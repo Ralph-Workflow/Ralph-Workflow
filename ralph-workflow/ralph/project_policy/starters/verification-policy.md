@@ -467,7 +467,7 @@ to address later. Run only the commands you declare here. Then delete this
 comment. -->
 
 RALPH-COMMAND: PROJECT-FACT-UNRESOLVED
-RALPH-REVIEW: review that every declared profile has run within its staleness horizon, that no check has been demoted out of the default gate to avoid a red result, and that the recorded gate duration still matches reality; evidence: dated gate-lane review listing each profile with its last-run date; owner: the named person or team recorded in the gate_lane_review_cadence_and_owner fact
+RALPH-REVIEW: review that every declared profile has run within its staleness horizon, that no check has been demoted out of the default gate to avoid a red result, and that the authoritative gate still passes inside its recorded budget; evidence: dated gate-lane review listing each profile with its last-run date; owner: the named person or team recorded in the gate_lane_review_cadence_and_owner fact
 
 Expected result: exit 0 from the authoritative entry point within the
 recorded budget. On failure report the failing gate and the category —
@@ -477,7 +477,12 @@ failure: fix the slow check, never the budget.
 The gate-lane review runs on the cadence in
 `gate_lane_review_cadence_and_owner`, and a review older than that cadence
 is itself a finding — without it, nothing enforces the staleness horizon
-that keeps a declared profile honest.
+that keeps a declared profile honest. Keep one gate-lane review entry per
+cadence period: when a review falls due, replace the previous entry instead of
+appending another, and never add an entry because a gate ran again inside the
+period. The entry records each profile with a calendar date and a pass or fail
+verdict, never a measured duration, share, count, or run-by-run narrative —
+those belong to the run's own record, which the gate derives at run time.
 
 ## Bypass detection
 
