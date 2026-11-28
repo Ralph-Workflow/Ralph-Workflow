@@ -4515,6 +4515,13 @@ ralph.diagnostics.host_pressure
    :members:
    :show-inheritance:
 
+ralph.diagnostics.heap_census
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.diagnostics.heap_census
+   :members:
+   :show-inheritance:
+
 ralph.display
 ~~~~~~~~~~~~~
 
