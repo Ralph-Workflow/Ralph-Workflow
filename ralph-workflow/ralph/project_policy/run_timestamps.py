@@ -9,8 +9,12 @@ _RUN_TIMESTAMP_RE: Final[re.Pattern[str]] = re.compile(
     r"(?<![\w-])\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?(?![\w:.])"
 )
 
+_RUN_MEASUREMENT_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?<![\w.])\d+\.\d{2,}\s?(?:ms|s|%)(?![\w])"
+)
 
-def run_timestamps_in_added_lines(diff: str) -> tuple[str, ...]:
+
+def _introduced(diff: str, pattern: re.Pattern[str], kind: str) -> tuple[str, ...]:
     path = ""
     removed: set[tuple[str, str]] = set()
     added: list[tuple[str, str]] = []
@@ -21,17 +25,25 @@ def run_timestamps_in_added_lines(diff: str) -> tuple[str, ...]:
             continue
         if line.startswith(("+++", "---")) or line[:1] not in {"+", "-"}:
             continue
-        stamps = ((path, match.group(0)) for match in _RUN_TIMESTAMP_RE.finditer(line[1:]))
+        found = ((path, match.group(0)) for match in pattern.finditer(line[1:]))
         if line.startswith("-"):
-            removed.update(stamps)
+            removed.update(found)
         else:
-            added.extend(stamps)
+            added.extend(found)
     findings: list[str] = []
-    for entry_path, stamp in added:
-        finding = f"{entry_path}: run timestamp {stamp}"
-        if (entry_path, stamp) not in removed and finding not in findings:
+    for entry_path, text in added:
+        finding = f"{entry_path}: {kind} {text}"
+        if (entry_path, text) not in removed and finding not in findings:
             findings.append(finding)
     return tuple(findings)
 
 
-__all__ = ["run_timestamps_in_added_lines"]
+def run_timestamps_in_added_lines(diff: str) -> tuple[str, ...]:
+    return _introduced(diff, _RUN_TIMESTAMP_RE, "run timestamp")
+
+
+def run_measurements_in_added_lines(diff: str) -> tuple[str, ...]:
+    return _introduced(diff, _RUN_MEASUREMENT_RE, "run measurement")
+
+
+__all__ = ["run_measurements_in_added_lines", "run_timestamps_in_added_lines"]

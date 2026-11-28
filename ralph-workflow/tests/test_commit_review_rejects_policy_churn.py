@@ -170,3 +170,45 @@ def test_rewording_a_line_that_keeps_its_existing_run_timestamp_is_still_approve
     events = _run_phase(tmp_git_repo)
 
     assert [type(event) for event in events] == [CommitReviewApproved]
+
+
+_GUARD_ROW = (
+    "| `suite-budget-ratchet` Suite budget ratchet | Test owner | advisory: the canonical gate "
+    "make verify {state}; review: when make verify passes inside its budget |\n"
+)
+
+
+def test_an_approved_proposal_that_records_run_measurements_in_the_policy_is_rejected(
+    tmp_git_repo: Path,
+) -> None:
+    policy = _tracked(tmp_git_repo, _POLICY, _GUARD_ROW.format(state="is red on its cap (exit 5)"))
+    policy.write_text(
+        _GUARD_ROW.format(
+            state="passes exit 0 (42.939% of the 540.0s budget, 231.87s charged, 259.083s wall)"
+        ),
+        encoding="utf-8",
+    )
+    _approve(tmp_git_repo)
+
+    events = _run_phase(tmp_git_repo)
+
+    assert len(events) == 1
+    event = events[0]
+    assert isinstance(event, CommitReviewRejected)
+    assert event.hard is True
+    assert "42.939%" in event.reason
+
+
+def test_a_round_configured_budget_added_to_the_policy_is_still_approved(
+    tmp_git_repo: Path,
+) -> None:
+    policy = _tracked(tmp_git_repo, _POLICY, "# Verification policy\n")
+    policy.write_text(
+        "# Verification policy\n\nThe suite runs inside a 540.0s budget with a 270.0s limit.\n",
+        encoding="utf-8",
+    )
+    _approve(tmp_git_repo)
+
+    events = _run_phase(tmp_git_repo)
+
+    assert [type(event) for event in events] == [CommitReviewApproved]
