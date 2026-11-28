@@ -6,6 +6,7 @@ import signal
 import sys
 import tempfile
 import time
+import tracemalloc
 from collections import Counter, deque
 from collections.abc import Sized
 from itertools import islice
@@ -24,6 +25,9 @@ if TYPE_CHECKING:
 HEAP_CENSUS_TOP_TYPES: Final[int] = 60
 HEAP_CENSUS_TOP_CONTAINERS: Final[int] = 25
 HEAP_CENSUS_HOLDERS: Final[int] = 3
+ALLOCATION_TRACE_FRAMES: Final[int] = 1
+ALLOCATION_GROWTH_TOP: Final[int] = 40
+_ALLOCATION_BASELINE: deque[tracemalloc.Snapshot] = deque(maxlen=1)
 _CONTAINER_TYPES: Final[tuple[type, ...]] = (list, dict, set, deque)
 DEFAULT_HEAP_CENSUS_DIR: Final[Path] = Path(tempfile.gettempdir()) / "ralph-heap-census"
 
@@ -108,6 +112,55 @@ def _container_row(
     return f"container {length} {_type_name(value)} held_by={held_by} holds={holds}"
 
 
+def allocation_growth_path(directory: Path, pid: int) -> Path:
+    return directory / f"allocation-growth-{pid}.txt"
+
+
+def allocation_growth_text() -> str:
+    stamp = f"pid {os.getpid()} at {time.strftime('%Y-%m-%dT%H:%M:%S')}"
+    if not tracemalloc.is_tracing():
+        tracemalloc.start(ALLOCATION_TRACE_FRAMES)
+        _ALLOCATION_BASELINE.append(tracemalloc.take_snapshot())
+        return f"{stamp} allocation tracing started; signal again to list what grew since now\n"
+    if not _ALLOCATION_BASELINE:
+        _ALLOCATION_BASELINE.append(tracemalloc.take_snapshot())
+        return f"{stamp} allocation baseline recorded; signal again to list what grew since now\n"
+    current, peak = tracemalloc.get_traced_memory()
+    stats = tracemalloc.take_snapshot().compare_to(_ALLOCATION_BASELINE[0], "lineno")
+    rows = [
+        f"grew {stat.size_diff} {stat.count_diff} {stat.traceback[0].filename}:{stat.traceback[0].lineno}"
+        for stat in stats
+        if stat.size_diff > 0
+    ][:ALLOCATION_GROWTH_TOP]
+    header = f"{stamp} traced_bytes {current} traced_peak_bytes {peak}"
+    return "\n".join([header, *rows]) + "\n"
+
+
+def write_allocation_growth(directory: Path) -> Path:
+    DEFAULT_FILE_BACKEND.mkdir(directory, parents=True, exist_ok=True)
+    target = allocation_growth_path(directory, os.getpid())
+    atomic_write_text_if_changed(
+        DEFAULT_FILE_BACKEND,
+        target,
+        allocation_growth_text(),
+        tmp_path=target.with_name(f".{target.name}.tmp"),
+    )
+    return target
+
+
+def install_allocation_growth(directory: Path = DEFAULT_HEAP_CENSUS_DIR) -> SignalHandler | None:
+    def _on_signal(_signum: int, _frame: FrameType | None) -> None:
+        try:
+            logger.info("allocation growth written to {}", write_allocation_growth(directory))
+        except OSError as exc:
+            logger.warning("allocation growth could not be written to {}: {}", directory, exc)
+
+    try:
+        return signal.signal(signal.SIGUSR1, _on_signal)
+    except ValueError:
+        return None
+
+
 def write_heap_census(
     directory: Path,
     objects: Callable[[], list[object]] = tracked_objects,
@@ -148,15 +201,21 @@ def install_heap_census(
 
 
 __all__ = [
+    "ALLOCATION_GROWTH_TOP",
+    "ALLOCATION_TRACE_FRAMES",
     "DEFAULT_HEAP_CENSUS_DIR",
     "HEAP_CENSUS_HOLDERS",
     "HEAP_CENSUS_TOP_CONTAINERS",
     "HEAP_CENSUS_TOP_TYPES",
+    "allocation_growth_path",
+    "allocation_growth_text",
     "census_path",
     "heap_census_text",
+    "install_allocation_growth",
     "install_heap_census",
     "log_heap_census",
     "referrers_of",
     "tracked_objects",
+    "write_allocation_growth",
     "write_heap_census",
 ]

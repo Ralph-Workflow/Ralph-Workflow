@@ -76,3 +76,47 @@ def test_the_census_names_the_largest_container_and_what_holds_it(tmp_path: Path
         for fields in containers
     )
     assert buffer.lines
+
+
+def test_a_second_census_names_the_source_line_that_kept_allocating(tmp_path: Path) -> None:
+    import tracemalloc
+
+    from ralph.diagnostics.heap_census import write_allocation_growth
+
+    was_tracing = tracemalloc.is_tracing()
+    try:
+        first = write_allocation_growth(tmp_path).read_text(encoding="utf-8")
+        retained = [f"retained text {index}" * 4 for index in range(20000)]
+        second = write_allocation_growth(tmp_path).read_text(encoding="utf-8")
+    finally:
+        if not was_tracing:
+            tracemalloc.stop()
+
+    assert "allocation tracing started" in first
+    growth = [line for line in second.splitlines() if line.startswith("grew ")]
+    assert any("test_heap_census_names_what_fills_the_heap.py" in line for line in growth[:5])
+    assert retained
+
+
+def test_sigusr1_starts_allocation_tracing_then_reports_growth(tmp_path: Path) -> None:
+    import tracemalloc
+
+    from ralph.diagnostics.heap_census import allocation_growth_path, install_allocation_growth
+
+    was_tracing = tracemalloc.is_tracing()
+    previous = install_allocation_growth(tmp_path)
+    assert previous is not None
+    try:
+        os.kill(os.getpid(), signal.SIGUSR1)
+        started = allocation_growth_path(tmp_path, os.getpid()).read_text(encoding="utf-8")
+        kept = [bytes(64) for _ in range(5000)]
+        os.kill(os.getpid(), signal.SIGUSR1)
+        report = allocation_growth_path(tmp_path, os.getpid()).read_text(encoding="utf-8")
+    finally:
+        signal.signal(signal.SIGUSR1, previous)
+        if not was_tracing:
+            tracemalloc.stop()
+
+    assert "allocation tracing started" in started
+    assert "traced_bytes" in report
+    assert kept

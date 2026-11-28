@@ -475,10 +475,11 @@ def _execute_pipeline(
         active_display.emit_warning("Pipeline runner is unavailable")
         return _EXIT_CONFIG_ERROR
 
-    from ralph.diagnostics.heap_census import install_heap_census
+    from ralph.diagnostics.heap_census import install_allocation_growth, install_heap_census
     from ralph.mcp.explore.dirty_paths import _dirty_scheduler
 
     install_heap_census()
+    install_allocation_growth()
 
     try:
         kwargs = _build_runner_kwargs(
