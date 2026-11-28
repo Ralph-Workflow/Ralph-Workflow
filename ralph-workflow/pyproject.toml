@@ -43,7 +43,7 @@ dependencies = [
   "jinja2>=3.1",
   "loguru>=0.7",
   "tqdm>=4.66",
-  "watchdog>=4.0",
+  "watchdog>=7.1.1",
   "gitpython>=3.1",
   "ddgs>=9.14.0",
   "readability-lxml>=0.8.1",
@@ -356,4 +356,8 @@ dev = [
 
 [tool.ralph.dependency-evidence.bandit]
 publisher = "PyCQA"
+registry = "https://pypi.org/simple"
+
+[tool.ralph.dependency-evidence.watchdog]
+publisher = "gorakhargosh/watchdog (maintainer Mickaël Schoentgen)"
 registry = "https://pypi.org/simple"
