@@ -3174,6 +3174,33 @@ def _handle_retained_integration(
     return state, (state, prev_phase, 0)
 
 
+def _settle_published_deferral(state: PipelineState, ctx: LoopContext) -> PipelineState:
+    from ralph.pipeline.auto_integrate_remote_sync import settle_published_deferral
+
+    general: object = read_attr(read_attr(ctx, "config", None), "general", None)
+    target: object = read_attr(general, "auto_integrate_target", None)
+    remote: object = read_attr(general, "auto_integrate_remote", None)
+    if not isinstance(target, str) or not isinstance(remote, str):
+        return state
+    settled = settle_published_deferral(
+        Path(ctx.workspace_scope.root),
+        state.rebase,
+        target=target,
+        remote=remote,
+    )
+    if settled is state.rebase:
+        return state
+    state = state.copy_with(rebase=settled)
+    _push_status_bar_if_changed(
+        ctx.active_display,
+        state,
+        ctx.policy_bundle,
+        ctx.workspace_scope.root,
+        last_sig=None,
+    )
+    return state
+
+
 def _block_unresolved_integration(
     state: PipelineState,
     ctx: LoopContext,
@@ -3931,6 +3958,7 @@ def _run_inner_loop_after_startup(
             state = _wait_for_integration_retry(blocked_integration[0], ctx, backend=backend)
             continue
         state = _reconcile_dispatch_state(state)
+        state = _settle_published_deferral(state, ctx)
         state, blocked_sync = _ensure_planning_in_sync(state, ctx, prev_phase)
         if blocked_sync is not None:
             state = _wait_for_integration_retry(state, ctx, backend=backend)

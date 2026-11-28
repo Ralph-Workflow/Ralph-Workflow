@@ -129,6 +129,7 @@ __all__ = [
     "remote_target_name",
     "remote_unreachable_reason",
     "resolver_allowed",
+    "settle_published_deferral",
 ]
 
 
@@ -637,6 +638,37 @@ def refresh_observation_record(
             "last_reason": _render_unpublished_reason(target, remote),
         }
     ).set_publication_decision(PublicationDecision.PUBLISH_DEFERRED_REMOTE)
+
+
+_SETTLEABLE_DEFERRALS: frozenset[str] = frozenset(
+    {
+        PublicationDecision.PUBLISH_DEFERRED_REMOTE.value,
+        PublicationDecision.PUBLISH_DEFERRED_FRESHNESS.value,
+    }
+)
+
+
+def settle_published_deferral(
+    repo_root: Path,
+    state: RebaseState,
+    *,
+    target: str | None,
+    remote: str | None,
+) -> RebaseState:
+    if state.last_publication_decision not in _SETTLEABLE_DEFERRALS or not target or not remote:
+        return state
+    local_sha = _safe_local_sha(repo_root, target)
+    if local_sha is None:
+        return state
+    tracking_sha = _read_remote_tracking_sha(_DEFAULT_REMOTE_CLIENT, repo_root, target, remote)
+    if tracking_sha != local_sha:
+        return state
+    return _record_publication_failure(
+        state,
+        last_remote_sync=REMOTE_ALREADY_CURRENT,
+        last_reason=_render_converged_reason(target, remote),
+        publication_decision=PublicationDecision.PUBLICATION_TERMINAL,
+    )
 
 
 def _render_converged_reason(target: str, remote: str) -> str:
