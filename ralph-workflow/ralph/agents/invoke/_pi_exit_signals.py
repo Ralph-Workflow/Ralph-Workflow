@@ -119,4 +119,22 @@ def pi_provider_failure_reason(agent_name: str, output: list[str]) -> str | None
     return None
 
 
-__all__ = ["has_pi_context_exhaustion_signal", "pi_provider_failure_reason"]
+def _line_is_pi_settle(line: str) -> bool:
+    try:
+        parsed = cast("object", json.loads(line))
+    except json.JSONDecodeError:
+        return False
+    return isinstance(parsed, dict) and cast("dict[str, object]", parsed).get("type") == (
+        "agent_settled"
+    )
+
+
+def pi_settled_on_its_own(agent_name: str, output: list[str]) -> bool:
+    return _is_pi_agent(agent_name) and any(_line_is_pi_settle(line) for line in output)
+
+
+__all__ = [
+    "has_pi_context_exhaustion_signal",
+    "pi_provider_failure_reason",
+    "pi_settled_on_its_own",
+]

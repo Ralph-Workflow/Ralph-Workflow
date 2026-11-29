@@ -25,6 +25,7 @@ from ralph.agents.invoke._completion_verdicts import (
     _raise_if_pi_reported_failed_exit,
 )
 from ralph.agents.invoke._errors import AgentInvocationError
+from ralph.agents.invoke._pi_exit_signals import pi_settled_on_its_own
 from ralph.agents.invoke._quota_detection import raise_if_quota_exhausted
 from ralph.agents.invoke._session import _bounded_output_lines
 from ralph.agents.invoke.termination_recorder import return_code_may_be_a_signal
@@ -172,7 +173,7 @@ def _handle_non_zero_returncode(
         parsed_output,
         include_output=True,
     )
-    if not intentional:
+    if not intentional or pi_settled_on_its_own(agent_name, bounded_output):
         _raise_if_pi_reported_failed_exit(
             handle,
             agent_name,

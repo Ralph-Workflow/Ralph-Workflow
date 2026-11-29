@@ -61,3 +61,19 @@ def test_a_completion_enforced_pi_run_that_hit_a_provider_outage_names_the_outag
         check_process_result(_FakeHandle(returncode=0), "pi", _PI_EXHAUSTED_ITS_RETRIES, options)
 
     assert "Unavailable (reset after 29m 49s)" in excinfo.value.stderr
+
+
+def test_a_pi_run_that_settled_after_its_provider_failed_names_the_outage_after_teardown(
+    tmp_path: Path,
+) -> None:
+    options = CompletionCheckOptions(
+        execution_strategy=strategy_for_transport(AgentTransport.PI),
+        workspace_path=tmp_path,
+        policy=TimeoutPolicy(idle_timeout_seconds=None, parent_exit_grace_seconds=0.0),
+    )
+    reaped_after_settling = _FakeHandle(returncode=-15, termination_issuer="invoke:process")
+
+    with pytest.raises(PiProviderFailureExitError) as excinfo:
+        check_process_result(reaped_after_settling, "pi", _PI_EXHAUSTED_ITS_RETRIES, options)
+
+    assert "Unavailable (reset after 29m 49s)" in excinfo.value.stderr
