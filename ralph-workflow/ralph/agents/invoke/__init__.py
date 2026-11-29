@@ -117,7 +117,7 @@ from ralph.agents.invoke._workspace_change_classifier import (
     _normalize_workspace_change_weights,
 )
 from ralph.agents.invoke._workspace_seams import WorkspaceWatchSeams
-from ralph.agents.invoke.agent_temp_dir import private_agent_tmpdir
+from ralph.agents.invoke.agent_temp_dir import contained_run_env, private_agent_tmpdir
 from ralph.agents.invoke.attempt_supervision import AttemptSupervisor
 from ralph.agents.invoke.raw_transcript_attempt import mark_raw_transcript_attempt_start
 from ralph.agents.invoke.termination_recorder import TerminationRecorder
@@ -504,13 +504,7 @@ def _enter_private_agent_tmpdir() -> tuple[AbstractContextManager[Path], str]:
 def _agent_runtime_env(
     agent_env: dict[str, str] | None, scope_env: dict[str, str], agent_tmp: str
 ) -> dict[str, str]:
-    return {
-        **(agent_env or {}),
-        **scope_env,
-        "TMPDIR": agent_tmp,
-        "TMP": agent_tmp,
-        "TEMP": agent_tmp,
-    }
+    return {**(agent_env or {}), **scope_env, **contained_run_env(agent_tmp)}
 
 
 def invoke_agent(

@@ -133,6 +133,21 @@ def remove_private_tmpdir(tmpdir: Path) -> None:
         logger.warning("agent temp dir {} could not be fully removed", tmpdir)
 
 
+_REUSABLE_BUILD_SERVERS_THAT_OUTLIVE_A_RUN_OFF: Final[dict[str, str]] = {
+    "MSBUILDDISABLENODEREUSE": "1",
+}
+
+
+def contained_run_env(tmpdir: Path | str) -> dict[str, str]:
+    location = str(tmpdir)
+    return {
+        **_REUSABLE_BUILD_SERVERS_THAT_OUTLIVE_A_RUN_OFF,
+        "TMPDIR": location,
+        "TMP": location,
+        "TEMP": location,
+    }
+
+
 @contextmanager
 def private_agent_tmpdir(root: Path | None = None) -> Iterator[Path]:
     tmpdir = create_private_tmpdir(root)
@@ -143,6 +158,7 @@ def private_agent_tmpdir(root: Path | None = None) -> Iterator[Path]:
 
 
 __all__ = [
+    "contained_run_env",
     "create_private_tmpdir",
     "private_agent_tmpdir",
     "remove_private_tmpdir",
