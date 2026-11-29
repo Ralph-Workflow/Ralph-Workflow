@@ -223,3 +223,17 @@ def test_build_master_prompt_does_not_include_dispatcher_hint_for_claude_transpo
         current_plan_path=None,
     )
     assert "call_mcp_tool" not in default_prompt
+
+
+def test_the_master_prompt_carries_no_template_syntax() -> None:
+    for planning_style in (True, False):
+        prompt = master_prompt_module.build_master_prompt(
+            planning_style=planning_style,
+            master_prompt_path=".agent/tmp/development_master_prompt.md",
+            product_criteria_path="PROMPT.md",
+            current_plan_path=None if planning_style else ".agent/PLAN.md",
+        )
+
+        assert "{%" not in prompt
+        assert "{{" not in prompt
+        assert "*** UNATTENDED MODE ***" in prompt

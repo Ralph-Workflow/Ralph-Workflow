@@ -10,6 +10,7 @@ from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.pro_support.prompt import resolve_effective_prompt_path
 from ralph.prompts._mcp_dispatcher_hint import agy_dispatcher_hint_text
 from ralph.prompts.prompt_digest import record_prompt_digest
+from ralph.prompts.template_engine import render_template
 from ralph.prompts.template_registry import _packaged_template_cache, packaged_template_root
 
 if TYPE_CHECKING:
@@ -243,8 +244,12 @@ def exec_job_guidance_text() -> str:
 
 
 def _unattended_mode_text() -> str:
-    return _packaged_template_cache.get(
-        "shared/_unattended_mode.jinja", root=packaged_template_root()
+    return render_template(
+        _packaged_template_cache.get(
+            "shared/_unattended_mode.jinja", root=packaged_template_root()
+        ),
+        {},
+        {},
     )
 
 

@@ -6,9 +6,6 @@ from ralph.agents.invoke.agent_temp_dir import contained_run_env
 from ralph.mcp.tools.exec import run_command
 from ralph.pipeline.publication_gate import check_publication_gate
 
-# 2026-11-28 21:40: 121 idle MSBuild worker nodes (`/nodeReuse:true`) from agent builds,
-# re-parented to launchd and waiting to be reused, held 7.7 GB and pushed the host 5.6 GB
-# into swap. A process started for a run must not leave build servers behind it.
 _PRINT_NODE_REUSE = 'printf "%s" "$MSBUILDDISABLENODEREUSE"'
 
 
