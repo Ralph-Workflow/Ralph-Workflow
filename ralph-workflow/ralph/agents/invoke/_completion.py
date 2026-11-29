@@ -310,6 +310,12 @@ def _check_process_result(
                 supervisor=supervisor,
             ):
                 return
+            _raise_if_pi_reported_failed_exit(
+                handle,
+                agent_name,
+                bounded_output,
+                supervisor=supervisor,
+            )
             supervisor.cleanup(ProcessTerminationIssuer.INVOKE_TEARDOWN)
             diagnostic_factory = lookup_empty_output_diagnostic_factory(agent_name)
             diagnostic = (
