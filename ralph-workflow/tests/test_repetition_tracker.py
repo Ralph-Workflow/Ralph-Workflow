@@ -354,6 +354,8 @@ def test_note_progress_preserves_bounded_window_evidence() -> None:
     [
         ("exec_wait", {"job_id": "job_RHoES7", "wait_ms": 45000}),
         ("mcp__ralph__exec_wait", {"job_id": "job_RHoES7", "wait_ms": 45000}),
+        ("ralph_exec_wait", {"job_id": "job_z-EdaltLdlkls2wm", "wait_ms": 45000}),
+        ("ralph_bg_wait", {"job_id": "job_z-EdaltLdlkls2wm", "wait_ms": 45000}),
         (
             "call_mcp_tool",
             {"ServerName": "ralph", "ToolName": "exec_wait", "Arguments": {"job_id": "job_1"}},
@@ -369,3 +371,12 @@ def test_polling_a_running_exec_job_is_waiting_not_a_repeated_call_loop(
         tracker.mark_tool_call(tool_name, tool_args)
 
     assert not tracker.tripped()
+
+
+def test_a_tool_that_only_ends_in_wait_is_still_counted() -> None:
+    clock = FakeClock()
+    tracker = _tracker(clock, consecutive_threshold=2, window_count=None, window_seconds=None)
+    for _ in range(3):
+        tracker.mark_tool_call("ralph_job_wait", {"job_id": "job_1"})
+
+    assert tracker.tripped()

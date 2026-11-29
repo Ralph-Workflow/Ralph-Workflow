@@ -39,12 +39,17 @@ def _base_tool_name(name: str) -> str:
     return name
 
 
+def _names_wait_tool(name: str) -> bool:
+    base = _base_tool_name(name)
+    return base in _WAIT_TOOLS or any(base.endswith(f"_{tool}") for tool in _WAIT_TOOLS)
+
+
 def _is_wait_tool(name: str, tool_args: object) -> bool:
-    if _base_tool_name(name) in _WAIT_TOOLS:
+    if _names_wait_tool(name):
         return True
     if _base_tool_name(name) == "call_mcp_tool" and isinstance(tool_args, dict):
         inner = cast("dict[str, object]", tool_args).get("ToolName")
-        return isinstance(inner, str) and _base_tool_name(inner) in _WAIT_TOOLS
+        return isinstance(inner, str) and _names_wait_tool(inner)
     return False
 
 
