@@ -27,6 +27,7 @@ from ralph.pipeline.publication_gate_run import PublicationGateRun
 from ralph.pipeline.publication_gate_slots import publication_gate_slot
 from ralph.process.session_orphan_reaper import reaped_process_scope
 from ralph.project_policy.markers import CANONICAL_DIR, FACT_MARKER
+from ralph.verify_budget import contended_step_timeout, host_load_share
 
 if TYPE_CHECKING:
     from ralph.policy.models import PipelinePolicy
@@ -455,11 +456,22 @@ def _as_seconds(value: object) -> float:
     return max(0.0, float(value))
 
 
-def gate_timeout_seconds(previous: PublicationGateResult | None) -> float:
+def gate_timeout_seconds(
+    previous: PublicationGateResult | None, *, load_share: float = 0.0
+) -> float:
     if previous is None or previous.pass_seconds <= 0:
         return PUBLICATION_GATE_TIMEOUT_SECONDS
-    scaled = previous.pass_seconds * PASS_TIME_TIMEOUT_MULTIPLIER
-    return min(PUBLICATION_GATE_TIMEOUT_SECONDS, max(MIN_PUBLICATION_GATE_TIMEOUT_SECONDS, scaled))
+    scaled = max(
+        MIN_PUBLICATION_GATE_TIMEOUT_SECONDS,
+        previous.pass_seconds * PASS_TIME_TIMEOUT_MULTIPLIER,
+    )
+    return min(PUBLICATION_GATE_TIMEOUT_SECONDS, contended_step_timeout(scaled, load_share))
+
+
+def _gate_host_load(load_share: float | None, runner: GateRunner | None) -> float:
+    if load_share is not None:
+        return load_share
+    return host_load_share() if runner is None else 0.0
 
 
 def check_publication_gate(
@@ -469,6 +481,7 @@ def check_publication_gate(
     timeout_seconds: float | None = None,
     runner: GateRunner | None = None,
     tree_of: TreeLookup | None = None,
+    load_share: float | None = None,
 ) -> PublicationGateResult | None:
     declaration = resolve_publication_gate(root)
     if declaration is None:
@@ -487,7 +500,9 @@ def check_publication_gate(
     if declaration.command is None:
         return _record_misconfigured_gate(root, declaration, tree_sha, previous)
     if timeout_seconds is None:
-        timeout_seconds = gate_timeout_seconds(previous)
+        timeout_seconds = gate_timeout_seconds(
+            previous, load_share=_gate_host_load(load_share, runner)
+        )
     logger.info(
         "Running the publication gate `{}` on tree {} (stopped after {:.0f}s)",
         command,
