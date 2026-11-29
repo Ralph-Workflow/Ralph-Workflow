@@ -53,6 +53,10 @@ class _FakeCleanupGit:
         del root
         return "h" * 40
 
+    def is_ancestor(self, root: Path, *, ancestor: str, descendant: str) -> bool:
+        del root, ancestor, descendant
+        return False
+
     def in_progress_kind(self, root: Path) -> Reading[InProgressKind]:
         del root
         return self._in_progress

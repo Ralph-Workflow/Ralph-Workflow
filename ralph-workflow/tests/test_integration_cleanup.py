@@ -89,6 +89,7 @@ class _FakeCleanupGit:
         self.existing_refs: set[str] = set()
         self.snapshot_count = 0
         self.restore_calls: list[tuple[str, tuple[str, ...]]] = []
+        self.ancestors: set[tuple[str, str]] = set()
         self.preserve_calls: list[tuple[str, ...]] = []
         self.quarantine_calls: list[tuple[str, ...]] = []
         self.quarantined: dict[str, str] = {}
@@ -140,6 +141,10 @@ class _FakeCleanupGit:
 
     def head_sha(self, root: Path) -> str | None:
         return self.head
+
+    def is_ancestor(self, root: Path, *, ancestor: str, descendant: str) -> bool:
+        del root
+        return (ancestor, descendant) in self.ancestors
 
     def in_progress_kind(self, root: Path) -> Reading[InProgressKind]:
         if self.operation_probe_unreadable:
@@ -623,6 +628,22 @@ def test_unreadable_operation_probe_fails_closed_without_restore() -> None:
     assert git.restore_calls == []
     assert git.worktree["src/app.py"] == "planning wrote here"
     assert warns
+
+
+def test_residue_left_after_ralphs_own_fast_forward_is_restored_from_the_new_head() -> None:
+    git = _FakeCleanupGit()
+    baseline = _baseline(git)
+    git.head = "head-sha-2"
+    git.ancestors.add(("head-sha-1", "head-sha-2"))
+    git.worktree["src/app.py"] = "planning wrote here"
+    ledger = _FakeLedger()
+
+    outcome = _run(git, baseline, ledger)
+
+    assert not outcome.head_moved
+    assert outcome.action is NextAction.SAVE_AND_RESTORE
+    assert git.restore_calls == [("head-sha-2", ("src/app.py",))]
+    assert outcome.restored_paths == ("src/app.py",)
 
 
 def test_head_moved_refuses_restore_without_charge() -> None:

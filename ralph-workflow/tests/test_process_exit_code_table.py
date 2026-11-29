@@ -141,6 +141,12 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "a git diff of the policy corpus without --exit-code whose only answer is rc=0, so the "
         "pinned digest of emitted labels changes"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.planning_residue_is_ancestor": (
+        "the reviewed process-label inventory now includes the planning-residue cleanup's "
+        "ancestry probe, which tells Ralph's own fast-forward of HEAD apart from an "
+        "unexplained HEAD move (rc=1 is git's 'not an ancestor' answer and rc=128 an "
+        "unknown revision, both decisions rather than failures), so the pinned digest changes"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.agent_commit_fold": (
         "the reviewed process-label inventory now includes commit review's fold of commits made "
         "outside Ralph Workflow: a remote listing, a rev-list of unpublished commits and a HEAD "
@@ -197,7 +203,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "beeffa42c266b91d610273eaf7b42b692f54820dad9d90aa3b4744ed6b6bcbad"
+    "f7aba65d2c69095959c2cd56de9a31cffa8f011d0c6ba914face8f3cc3433c93"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds integration-preservation:list-content (ls-files of the "

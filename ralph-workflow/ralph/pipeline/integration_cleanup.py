@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
 
@@ -303,6 +303,8 @@ class CleanupGitPort(Protocol):
 
     def head_sha(self, root: Path) -> str | None: ...
 
+    def is_ancestor(self, root: Path, *, ancestor: str, descendant: str) -> bool: ...
+
     def in_progress_kind(self, root: Path) -> Reading[InProgressKind]: ...
 
     def index_flag_dirt(self, root: Path) -> Reading[IndexFlagDirt]: ...
@@ -562,6 +564,10 @@ def _classify_and_clear_residue(
     head: str,
     emit: Callable[[str], None],
 ) -> ResidueCleanupOutcome:
+    if head != baseline.head_sha and git.is_ancestor(
+        root, ancestor=baseline.head_sha, descendant=head
+    ):
+        baseline = replace(baseline, head_sha=head)
     if head != baseline.head_sha:
         emit(
             _operator_message(
@@ -1000,6 +1006,14 @@ class RunGitCleanupPort:
         if result.returncode != 0 or not sha:
             return None
         return sha
+
+    def is_ancestor(self, root: Path, *, ancestor: str, descendant: str) -> bool:
+        result = run_git(
+            ("merge-base", "--is-ancestor", ancestor, descendant),
+            cwd=root,
+            label="planning-residue:is-ancestor",
+        )
+        return result.returncode == 0
 
     def in_progress_kind(self, root: Path) -> Reading[InProgressKind]:
         return read_in_progress_kind(root)
