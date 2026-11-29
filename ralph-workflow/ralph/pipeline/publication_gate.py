@@ -72,6 +72,7 @@ _CORRECTNESS_FAILURE = re.compile(
             r"\b[1-9]\d* (?:failed|failures?|errors?|offenses?)\b",
             r":\d+(?::\d+)?: error\b",
             r"\berror TS\d+",
+            r"\bfailed with exit (?:code |status )?[1-9]\d*",
         )
     ),
     re.IGNORECASE,
@@ -93,6 +94,7 @@ _DIGEST_LINE = re.compile(
             _TIME_BUDGET_MARKER.pattern,
             _CANCELLED_MARKER.pattern,
             r"\bError:",
+            r"^\s*\S*make(?:\[\d+\])?: \*\*\* .*\bError \d+",
         )
     ),
     re.IGNORECASE | re.MULTILINE,
