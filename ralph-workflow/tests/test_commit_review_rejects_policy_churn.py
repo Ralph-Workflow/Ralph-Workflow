@@ -212,3 +212,40 @@ def test_a_round_configured_budget_added_to_the_policy_is_still_approved(
     events = _run_phase(tmp_git_repo)
 
     assert [type(event) for event in events] == [CommitReviewApproved]
+
+
+_REVIEW = "Dated gate-lane review ({date}, {scope}): every declared profile {verdict}.\n"
+
+
+def test_an_approved_proposal_that_appends_another_gate_lane_review_is_rejected(
+    tmp_git_repo: Path,
+) -> None:
+    first = _REVIEW.format(date="2026-11-27", scope="monthly review", verdict="passed")
+    policy = _tracked(tmp_git_repo, _POLICY, "# Verification policy\n\n" + first)
+    later = _REVIEW.format(
+        date="2026-11-28", scope="later instance", verdict="ran again on a busy host"
+    )
+    policy.write_text("# Verification policy\n\n" + first + "\n" + later, encoding="utf-8")
+    _approve(tmp_git_repo)
+
+    events = _run_phase(tmp_git_repo)
+
+    assert len(events) == 1
+    event = events[0]
+    assert isinstance(event, CommitReviewRejected)
+    assert event.hard is True
+    assert "gate-lane review" in event.reason
+
+
+def test_replacing_the_gate_lane_review_when_it_falls_due_is_still_approved(
+    tmp_git_repo: Path,
+) -> None:
+    old = _REVIEW.format(date="2026-10-28", scope="monthly review", verdict="passed")
+    policy = _tracked(tmp_git_repo, _POLICY, "# Verification policy\n\n" + old)
+    new = _REVIEW.format(date="2026-11-28", scope="monthly review", verdict="passed")
+    policy.write_text("# Verification policy\n\n" + new, encoding="utf-8")
+    _approve(tmp_git_repo)
+
+    events = _run_phase(tmp_git_repo)
+
+    assert [type(event) for event in events] == [CommitReviewApproved]

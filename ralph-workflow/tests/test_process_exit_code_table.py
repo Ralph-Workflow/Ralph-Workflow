@@ -141,6 +141,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "a git diff of the policy corpus without --exit-code whose only answer is rc=0, so the "
         "pinned digest of emitted labels changes"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.policy_churn_base": (
+        "the reviewed process-label inventory now includes commit review's read of a policy "
+        "file at the proposal base, which counts its gate-lane review entries; rc=128 is git's "
+        "answer that the path does not exist there, so the pinned digest of emitted labels changes"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.landed_revert_review": (
         "the reviewed process-label inventory now includes commit review's landed-revert "
         "check: a first-parent git log of recent mainline commits and a reflog read of the "
@@ -186,7 +191,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "49c4e317dd92349643e15f1b6adc4b217dc38777f18d7fe796b412c7afa53a48"
+    "a98c5c28f73fa4a3c7c16fdc587b9e2478e4b2bd1f5bd1dde8135a106d139f1d"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds integration-preservation:list-content (ls-files of the "

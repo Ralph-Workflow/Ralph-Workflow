@@ -11,14 +11,29 @@ from ralph.project_policy import (
 from ralph.project_policy.guard_downgrades import downgraded_guards
 from ralph.project_policy.markers import CANONICAL_DIR
 from ralph.project_policy.run_timestamps import (
+    appended_gate_lane_reviews,
+    gate_lane_review_entries,
     run_measurements_in_added_lines,
     run_timestamps_in_added_lines,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 _SHOWN_FINDINGS = 10
+
+
+def _base_review_entries(repo_root: Path, base: str) -> Callable[[str], int]:
+    def count(path: str) -> int:
+        result = run_git(
+            ("show", f"{base}:{path}"),
+            cwd=repo_root,
+            label="commit-review:policy-churn-base",
+        )
+        return gate_lane_review_entries(result.stdout) if result.returncode == 0 else 0
+
+    return count
 
 
 def proposal_policy_churn(repo_root: Path, base: str, tree_sha: str) -> tuple[str, ...]:
@@ -35,6 +50,7 @@ def proposal_policy_churn(repo_root: Path, base: str, tree_sha: str) -> tuple[st
         *volatile_citations_in_added_lines(diff),
         *run_timestamps_in_added_lines(diff),
         *run_measurements_in_added_lines(diff),
+        *appended_gate_lane_reviews(diff, _base_review_entries(repo_root, base)),
         *refreshed_measurement_facts(diff),
         *(f"{path}: {new[:80]}" for path, _old, new in refreshed_measurement_lines(diff)),
     )
@@ -52,8 +68,9 @@ def render_policy_churn_reason(findings: tuple[str, ...]) -> str:
         "run: cite a stage name and a dated, durable source instead of a worktree-local or "
         "append-only record (tmp/, .agent/, a log, an *.ndjson ledger), record a run as a "
         "calendar date rather than a run timestamp or a run's measured figures, and never "
-        "re-record a measured fact, timing, count or status from a newer run. Remove these "
-        "edits and keep the rule."
+        "re-record a measured fact, timing, count or status from a newer run. Keep one "
+        "gate-lane review entry per cadence period and replace it instead of appending "
+        "another. Remove these edits and keep the rule."
     )
 
 
