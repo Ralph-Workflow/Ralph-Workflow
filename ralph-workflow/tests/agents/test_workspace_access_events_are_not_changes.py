@@ -111,7 +111,7 @@ def test_an_agent_that_writes_a_file_still_changed_the_workspace(tmp_path: Path)
     readme, _source = _workspace(tmp_path)
     workspace = FsWorkspace(tmp_path)
     probe = DefaultWorkspaceChangeProbe()
-    monitor = WorkspaceMonitor(tmp_path)
+    monitor = WorkspaceMonitor(tmp_path, seams=WorkspaceWatchSeams(observer_factory=_InertObserver))
     monitor.start()
     try:
         probe.observe_before(_PHASE, workspace)
