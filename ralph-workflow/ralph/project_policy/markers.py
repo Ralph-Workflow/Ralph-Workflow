@@ -287,6 +287,7 @@ MIGRATED_MARKER_TEMPLATE: Final[str] = (
 MIGRATED_MARKER_PREFIX: Final[str] = "<!-- ralph-workflow-policy:migrated ->"
 
 CACHE_REL_PATH: Final[str] = ".agent/tmp/policy_readiness_cache.json"
+CAPTURE_FAILURE_REL_PATH: Final[str] = ".agent/visual_capture_failure.json"
 SCHEMA_CHOICE_REL_PATH: Final[str] = ".agent/policy_schema_choice.json"
 POLICY_REMEDIATION_WRITES_REL_PATH: Final[str] = ".agent/policy_remediation_writes.json"
 

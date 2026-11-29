@@ -5103,6 +5103,13 @@ ralph.project_policy.instruction_surface
    :members:
    :show-inheritance:
 
+ralph.project_policy.capture_failure_record
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.capture_failure_record
+   :members:
+   :show-inheritance:
+
 ralph.project_policy.cache
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

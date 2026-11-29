@@ -42,6 +42,7 @@ from ralph.project_policy._volatile_evidence import (
     check_added_volatile_citations,
     check_volatile_evidence_citations,
 )
+from ralph.project_policy.capture_failure_record import check_recorded_capture_failure
 from ralph.project_policy.models import PolicyFinding, PortfolioError
 from ralph.project_policy.portfolio import parse_portfolio_toml
 from ralph.workspace.memory import MemoryWorkspace
@@ -816,6 +817,7 @@ def validate_readiness(workspace: Workspace, stack: ProjectStack) -> list[Policy
         )
 
     findings.extend(_check_migration(workspace))
+    findings.extend(check_recorded_capture_failure(workspace))
     return findings
 
 

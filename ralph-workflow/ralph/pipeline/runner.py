@@ -222,6 +222,10 @@ from ralph.policy.loader import (
 )
 from ralph.process.manager import process_phase_scope
 from ralph.process.mcp_supervisor import McpSupervisor
+from ralph.project_policy.capture_failure_record import (
+    forget_capture_failure,
+    record_capture_failure,
+)
 from ralph.prompts.master_prompt import materialize_master_prompt
 from ralph.prompts.materialize import MissingPlanHandoffError, materialize_prompt_for_phase
 from ralph.recovery.classifier import FailureContext
@@ -792,9 +796,12 @@ def _run_policy_declared_visual_capture(
         )
     except (MediaCaptureError, ValueError) as exc:
         logger.warning("visual-review blocked: {}", exc)
+        if isinstance(exc, MediaCaptureError) and exc.returncode is not None:
+            record_capture_failure(workspace_root, facts.design_capture_command, exc.reason)
         if agent_result is not None:
             return agent_result
         return invoke_agent()
+    forget_capture_failure(workspace_root)
     return result
 
 
