@@ -87,6 +87,7 @@ from ralph.phases._commit_review_verdict import (
     maybe_succeed_after_identity_bound,
     persist_unapplied_hint,
 )
+from ralph.phases.agent_commit_fold import fold_agent_commits
 from ralph.phases.landed_revert_review import (
     proposal_reverted_landings,
     render_landed_revert_reason,
@@ -557,6 +558,7 @@ def run_commit_review_stage1_preflight(
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         logger.warning("auto_seed_default_git_exclude failed: {}", exc)
 
+    fold_agent_commits(repo_root)
     try:
         from ralph.project_policy import pin_measurement_facts
 

@@ -2136,6 +2136,13 @@ ralph.phases.commit_review
    :members:
    :show-inheritance:
 
+ralph.phases.agent_commit_fold
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.phases.agent_commit_fold
+   :members:
+   :show-inheritance:
+
 ralph.phases.landed_revert_review
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

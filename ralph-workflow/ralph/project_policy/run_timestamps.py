@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 _FILE_HEADER: Final[str] = "+++ "
 
 _RUN_TIMESTAMP_RE: Final[re.Pattern[str]] = re.compile(
-    r"(?<![\w-])\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?(?![\w:.])"
+    r"(?<![\w-])\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?(?![\w:]|\.\d)"
 )
 
 _RUN_MEASUREMENT_RE: Final[re.Pattern[str]] = re.compile(

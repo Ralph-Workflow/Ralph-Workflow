@@ -141,6 +141,12 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "a git diff of the policy corpus without --exit-code whose only answer is rc=0, so the "
         "pinned digest of emitted labels changes"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.agent_commit_fold": (
+        "the reviewed process-label inventory now includes commit review's fold of commits made "
+        "outside Ralph Workflow: a remote listing, a rev-list of unpublished commits and a HEAD "
+        "reflog read (rc=128 is git's answer that HEAD does not exist yet) and the soft reset "
+        "whose failure is a real error, so the pinned digest of emitted labels changes"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.policy_churn_base": (
         "the reviewed process-label inventory now includes commit review's read of a policy "
         "file at the proposal base, which counts its gate-lane review entries; rc=128 is git's "
@@ -191,7 +197,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "a98c5c28f73fa4a3c7c16fdc587b9e2478e4b2bd1f5bd1dde8135a106d139f1d"
+    "beeffa42c266b91d610273eaf7b42b692f54820dad9d90aa3b4744ed6b6bcbad"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds integration-preservation:list-content (ls-files of the "
