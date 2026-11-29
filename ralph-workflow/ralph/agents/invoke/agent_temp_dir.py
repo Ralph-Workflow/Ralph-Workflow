@@ -66,17 +66,39 @@ def _owner_is_alive(stamp: str) -> bool:
         return True
 
 
+def _owner_stamp_outside(tmpdir: Path) -> Path:
+    return tmpdir.parent / f".{tmpdir.name}{_OWNER_STAMP}"
+
+
+def _read_owner_stamp(candidate: Path) -> str | None:
+    for stamp_path in (_owner_stamp_outside(candidate), candidate / _OWNER_STAMP):
+        try:
+            return stamp_path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            continue
+    return None
+
+
 def _is_abandoned(candidate: Path, now: float) -> bool:
     try:
-        stamp = (candidate / _OWNER_STAMP).read_text(encoding="utf-8")
-    except FileNotFoundError:
+        stamp = _read_owner_stamp(candidate)
+    except OSError:
+        return False
+    if stamp is None:
         try:
             return now - candidate.stat().st_mtime > _UNSTAMPED_GRACE_SECONDS
         except OSError:
             return False
-    except OSError:
-        return False
     return not _owner_is_alive(stamp.strip())
+
+
+def _drop_owner_record_of_a_vanished_dir(entry: Path) -> None:
+    name = entry.name
+    if not (name.startswith(f".{_PREFIX}") and name.endswith(_OWNER_STAMP)):
+        return
+    owned = entry.with_name(name[1 : -len(_OWNER_STAMP)])
+    if len(owned.name) == _NAME_LENGTH and not DEFAULT_FILE_BACKEND.exists(owned):
+        entry.unlink(missing_ok=True)
 
 
 def sweep_abandoned_private_tmpdirs(root: Path | None = None, *, now: float | None = None) -> int:
@@ -88,6 +110,7 @@ def sweep_abandoned_private_tmpdirs(root: Path | None = None, *, now: float | No
     except OSError:
         return 0
     for candidate in entries:
+        _drop_owner_record_of_a_vanished_dir(candidate)
         if (
             len(candidate.name) != _NAME_LENGTH
             or not candidate.name.startswith(_PREFIX)
@@ -123,7 +146,7 @@ def create_private_tmpdir(root: Path | None = None) -> Path:
     base = root or _default_root()
     _sweep_if_due(base)
     tmpdir = Path(tempfile.mkdtemp(prefix=_PREFIX, dir=base))
-    write_text_if_changed(DEFAULT_FILE_BACKEND, tmpdir / _OWNER_STAMP, _owner_stamp())
+    write_text_if_changed(DEFAULT_FILE_BACKEND, _owner_stamp_outside(tmpdir), _owner_stamp())
     return tmpdir
 
 
@@ -131,6 +154,8 @@ def remove_private_tmpdir(tmpdir: Path) -> None:
     shutil.rmtree(tmpdir, ignore_errors=True)
     if DEFAULT_FILE_BACKEND.exists(tmpdir):
         logger.warning("agent temp dir {} could not be fully removed", tmpdir)
+        return
+    _owner_stamp_outside(tmpdir).unlink(missing_ok=True)
 
 
 _REUSABLE_BUILD_SERVERS_THAT_OUTLIVE_A_RUN_OFF: Final[dict[str, str]] = {
