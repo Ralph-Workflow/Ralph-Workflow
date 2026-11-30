@@ -4,7 +4,8 @@ import threading as _threading
 from importlib import import_module
 from typing import Literal, Protocol, cast
 
-from pydantic import ConfigDict, model_validator
+from pydantic import ConfigDict, Field, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from ralph.pydantic_compat import RalphBaseModel
 
@@ -22,7 +23,7 @@ class _RecoveryActionForFailureReason(Protocol):
 
 
 class AgentRetryIntent(RalphBaseModel):
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     action: AgentRetryAction | None = None
     session_id: str | None = None
@@ -33,6 +34,7 @@ class AgentRetryIntent(RalphBaseModel):
     broken_agent_reason: Literal["no_output", "prompt_echo", "no_llm_activity"] | None = None
     broken_agent_returncode: int | None = None
     broken_agent_stderr: str = ""
+    failure: SkipJsonSchema[BaseException | None] = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def _validate_action_session_pair(self) -> AgentRetryIntent:

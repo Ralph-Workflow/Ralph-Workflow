@@ -55,6 +55,7 @@ def _intent_from_outcome(
             if isinstance(exc, BrokenAgentExitError)
             else None,
             broken_agent_stderr=exc.stderr if isinstance(exc, BrokenAgentExitError) else "",
+            failure=exc,
         )
     if outcome.kind is AttemptOutcomeKind.RUNTIME_ENDED:
         return AgentRetryIntent(
@@ -103,6 +104,7 @@ def _intent_from_exception(
             if isinstance(exc, BrokenAgentExitError)
             else None,
             broken_agent_stderr=exc.stderr if isinstance(exc, BrokenAgentExitError) else "",
+            failure=exc,
         )
     if retryable_failure.retryable_agent_failure_reason(exc, inactivity_error_type) is None:
         return None

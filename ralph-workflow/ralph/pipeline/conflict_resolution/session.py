@@ -516,8 +516,10 @@ def invoke_resolution_agent(
                 session.last_attempt_evidence = attempt.outcome.reason
                 session.last_attempt_failure = attempt.outcome.reason
     if attempt.event != PipelineEvent.AGENT_SUCCESS:
-        failure_evidence = _failed_attempt_evidence(session, agent_name)
-        _record_attempt_failure(session, failure_evidence)
+        failure_evidence, failure_cause = _failed_attempt_evidence(session, agent_name)
+        _record_attempt_failure(
+            session, failure_cause if failure_cause is not None else failure_evidence
+        )
         _record_attempt_without_agent_work(
             session, agent_name, not_installed=failure_evidence == AGENT_NOT_FOUND_REASON
         )
@@ -650,7 +652,9 @@ def _record_attempt_failure(
         session.last_attempt_failure = failure
 
 
-def _failed_attempt_evidence(session: ResolutionSession | None, agent_name: str) -> str:
+def _failed_attempt_evidence(
+    session: ResolutionSession | None, agent_name: str
+) -> tuple[str, BaseException | None]:
     intent = pop_last_captured_retry_intent()
     if session is not None:
         session.last_attempt_outcome = ConflictAttemptOutcome.ATTEMPT_FAILED
@@ -661,7 +665,7 @@ def _failed_attempt_evidence(session: ResolutionSession | None, agent_name: str)
             session.last_attempt_evidence
             if session is not None and session.last_attempt_evidence
             else ATTEMPT_FAILED_EVIDENCE
-        )
+        ), None
     if session is not None:
         session.last_attempt_evidence = intent.failure_reason
         if intent.failure_reason == AGENT_NOT_FOUND_REASON:
@@ -671,7 +675,7 @@ def _failed_attempt_evidence(session: ResolutionSession | None, agent_name: str)
                 "workspace; handing over to the next candidate",
                 agent_name,
             )
-    return intent.failure_reason
+    return intent.failure_reason, intent.failure
 
 
 def _record_resolution_termination(session: ResolutionSession | None, exc: Exception) -> None:
