@@ -52,12 +52,16 @@ def _owner_stamp() -> str:
     return f"{pid} {started:.3f}"
 
 
-def _owner_is_alive(stamp: str) -> bool:
+def _parsed_owner(stamp: str) -> tuple[int, float] | None:
     try:
         pid_text, started_text = stamp.split()
-        pid, started = int(pid_text), float(started_text)
+        return int(pid_text), float(started_text)
     except ValueError:
-        return False
+        return None
+
+
+def _owner_is_alive(owner: tuple[int, float]) -> bool:
+    pid, started = owner
     try:
         return abs(psutil.Process(pid).create_time() - started) < 1.0
     except psutil.NoSuchProcess:
@@ -84,12 +88,13 @@ def _is_abandoned(candidate: Path, now: float) -> bool:
         stamp = _read_owner_stamp(candidate)
     except OSError:
         return False
-    if stamp is None:
+    owner = _parsed_owner(stamp) if stamp is not None else None
+    if owner is None:
         try:
             return now - candidate.stat().st_mtime > _UNSTAMPED_GRACE_SECONDS
         except OSError:
             return False
-    return not _owner_is_alive(stamp.strip())
+    return not _owner_is_alive(owner)
 
 
 def _drop_owner_record_of_a_vanished_dir(entry: Path) -> None:
