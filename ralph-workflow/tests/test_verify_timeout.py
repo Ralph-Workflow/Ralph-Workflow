@@ -128,6 +128,7 @@ def test_raw_pytest_run_is_hard_capped_by_suite_timeout(tmp_path: Path) -> None:
                 SUITE_TIMEOUT_ENV: "0.2",
                 TEST_TIMEOUT_ENV: "5.0",
             },
+            env_remove=frozenset({"PYTEST_DISABLE_PLUGIN_AUTOLOAD"}),
             timeout=5.0,
         ),
     )
