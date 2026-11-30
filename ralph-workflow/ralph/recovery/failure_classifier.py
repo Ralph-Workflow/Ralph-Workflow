@@ -18,7 +18,7 @@ from .transport_failure_frames import (
     terminal_transport_failure_messages,
     transport_failure_messages,
 )
-from .unavailability_reason import UnavailabilityReason
+from .unavailability_reason import PROVIDER_UNAVAILABILITY_REASONS, UnavailabilityReason
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -644,6 +644,11 @@ _TYPED_OUTCOME_CLASSIFICATION: dict[
 }
 
 
+_OUTCOMES_WITHOUT_AGENT_WORK: frozenset[ConflictAttemptOutcome] = frozenset(
+    {ConflictAttemptOutcome.NO_ACTIVITY, ConflictAttemptOutcome.ATTEMPT_FAILED}
+)
+
+
 _WATCHDOG_REASON_UNAVAILABILITY: dict[str, UnavailabilityReason] = {
     "no_output_at_start": UnavailabilityReason.NO_OUTPUT_AT_START,
     "no_progress_quiet": UnavailabilityReason.STALE_CHILD_QUIET,
@@ -704,6 +709,11 @@ class FailureClassifier:
                 agent=agent,
                 facts=facts,
             )
+
+        if outcome in _OUTCOMES_WITHOUT_AGENT_WORK and raw_failure is not None:
+            underlying = self.classify(raw_failure, phase=phase, agent=agent, facts=facts)
+            if underlying.unavailability_reason in PROVIDER_UNAVAILABILITY_REASONS:
+                return underlying
 
         classification = _TYPED_OUTCOME_CLASSIFICATION.get(outcome)
         if classification is None:
