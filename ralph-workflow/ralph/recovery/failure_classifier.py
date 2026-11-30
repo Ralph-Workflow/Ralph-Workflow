@@ -342,10 +342,30 @@ def provider_text_unavailability_reason(
     return None
 
 
+_FRAME_STATUS_UNAVAILABILITY: dict[str, UnavailabilityReason] = {
+    "status 429": UnavailabilityReason.OUT_OF_CREDITS,
+    "status 500": UnavailabilityReason.PROVIDER_UNAVAILABLE,
+    "status 502": UnavailabilityReason.PROVIDER_UNAVAILABLE,
+    "status 503": UnavailabilityReason.PROVIDER_UNAVAILABLE,
+    "status 504": UnavailabilityReason.PROVIDER_UNAVAILABLE,
+    "status 529": UnavailabilityReason.PROVIDER_UNAVAILABLE,
+}
+
+
+def _frame_status_unavailability_reason(
+    texts: tuple[str, ...],
+) -> UnavailabilityReason | None:
+    return next(
+        (reason for text in texts if (reason := _FRAME_STATUS_UNAVAILABILITY.get(text))),
+        None,
+    )
+
+
 def transport_frame_unavailability_reason(
     exc: BaseException | None,
 ) -> UnavailabilityReason | None:
-    return provider_text_unavailability_reason(transport_failure_messages(exc))
+    texts = transport_failure_messages(exc)
+    return provider_text_unavailability_reason(texts) or _frame_status_unavailability_reason(texts)
 
 
 def terminal_transport_unavailability_reason(lines: list[str]) -> UnavailabilityReason | None:

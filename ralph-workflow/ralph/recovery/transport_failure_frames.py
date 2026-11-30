@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -19,6 +20,10 @@ class TransportFailureFrameShape:
     matches: Callable[[_Frame], bool]
     message_paths: tuple[_Path, ...]
     status_paths: tuple[_Path, ...] = ()
+    message_leads_with_status: bool = False
+
+
+_LEADING_HTTP_STATUS = re.compile(r"^\s*\[?(\d{3})\]?\s*:")
 
 
 def _type_is(*names: str) -> Callable[[_Frame], bool]:
@@ -44,6 +49,10 @@ def _pi_failed_message(frame: _Frame) -> bool:
         and isinstance(message.get("stopReason"), str)
         and str(message.get("stopReason")).casefold() == "error"
     )
+
+
+def _pi_stopped_retrying(frame: _Frame) -> bool:
+    return frame.get("type") == "auto_retry_end" and frame.get("success") is False
 
 
 def _agy_failed_result(frame: _Frame) -> bool:
@@ -87,6 +96,13 @@ TRANSPORT_FAILURE_FRAME_SHAPES: tuple[TransportFailureFrameShape, ...] = (
         "pi",
         _pi_failed_message,
         (("message", "errorMessage"),),
+        message_leads_with_status=True,
+    ),
+    TransportFailureFrameShape(
+        "pi",
+        _pi_stopped_retrying,
+        (("finalError",),),
+        message_leads_with_status=True,
     ),
     TransportFailureFrameShape(
         "agy",
@@ -115,11 +131,18 @@ def _frame_texts(frame: _Frame) -> list[str]:
     for shape in TRANSPORT_FAILURE_FRAME_SHAPES:
         if not shape.matches(frame):
             continue
-        texts.extend(
+        messages = [
             value
             for path in shape.message_paths
             if isinstance(value := _value_at(frame, path), str) and value
-        )
+        ]
+        texts.extend(messages)
+        if shape.message_leads_with_status:
+            texts.extend(
+                f"status {leading.group(1)}"
+                for message in messages
+                if (leading := _LEADING_HTTP_STATUS.match(message)) is not None
+            )
         texts.extend(
             f"status {value}"
             for path in shape.status_paths

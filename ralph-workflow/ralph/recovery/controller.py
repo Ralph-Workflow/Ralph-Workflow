@@ -29,6 +29,7 @@ from ralph.policy.validation import (
     CheckpointPolicyMismatchError,
     PolicyValidationError,
 )
+from ralph.recovery._provider_stated_reset import provider_stated_reset_ms
 from ralph.recovery.agent_failure_ledger import (
     AgentFailureLedger,
     AgentStatus,
@@ -74,7 +75,11 @@ from ralph.recovery.failure_classifier import (
 from ralph.recovery.false_cooldown_feedback import FalseCooldownFeedback
 from ralph.recovery.recovery_controller_options import RecoveryControllerOptions
 from ralph.recovery.restored_cooldowns import persisted_cooldowns
-from ralph.recovery.unavailability_reason import UnavailabilityReason
+from ralph.recovery.transport_failure_frames import transport_failure_messages
+from ralph.recovery.unavailability_reason import (
+    PROVIDER_UNAVAILABILITY_REASONS,
+    UnavailabilityReason,
+)
 from ralph.timeout_defaults import (
     AGENT_MAX_CONSECUTIVE_UNPRODUCTIVE_DEFAULT,
     AGENT_MAX_TOTAL_UNPRODUCTIVE_DEFAULT,
@@ -1190,7 +1195,16 @@ class RecoveryController:
         elif (
             attempt_failed and cooldown_reason is not None and not probe_mode and agent is not None
         ):
-            self._mark_agent_unavailable(phase, agent, reason=cooldown_reason)
+            self._mark_agent_unavailable(
+                phase,
+                agent,
+                reason=cooldown_reason,
+                at_least_ms=(
+                    provider_stated_reset_ms(" ".join(transport_failure_messages(exc)))
+                    if exc is not None and cooldown_reason in PROVIDER_UNAVAILABILITY_REASONS
+                    else None
+                ),
+            )
             self._last_attempt_cooldown_reason = cooldown_reason
         self._last_attempt_charged_ledger = False
         if (
@@ -1649,17 +1663,19 @@ class RecoveryController:
         agent: str,
         reason: UnavailabilityReason | None = None,
         verdict: PersistedVerdict | None = None,
+        *,
+        at_least_ms: int | None = None,
     ) -> int:
         entry = self._unavailability_tracker.mark_unavailable(phase, agent, reason)
         multiplier: int = pow(2, entry.attempt)
         computed = entry.base_backoff_ms * multiplier
         duration_ms = min(computed, entry.max_backoff_ms)
-        attempt_ms = self._attempt_durations.get((phase, agent), 0)
-        if attempt_ms > duration_ms:
+        floor_ms = max(self._attempt_durations.get((phase, agent), 0), at_least_ms or 0)
+        if floor_ms > duration_ms:
             entry = self._unavailability_tracker.mark_unavailable(
-                phase, agent, reason, duration_ms=attempt_ms
+                phase, agent, reason, duration_ms=floor_ms
             )
-            duration_ms = attempt_ms
+            duration_ms = entry.unavailable_until_ms - int(self._clock.monotonic() * 1000)
         effective_reason = reason or UnavailabilityReason.DEAD_AGENT_NO_PROGRESS
         self._log_cooldown_decision(
             phase,

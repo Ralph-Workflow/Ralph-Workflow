@@ -44,7 +44,7 @@ def _raise_if_pi_reported_failed_exit(
     if provider_failure is None:
         return
     supervisor.cleanup(ProcessTerminationIssuer.INVOKE_TEARDOWN)
-    raise PiProviderFailureExitError(agent_name, provider_failure)
+    raise PiProviderFailureExitError(agent_name, provider_failure, parsed_output=output)
 
 
 def _as_str_object_dict(value: object) -> dict[str, object] | None:

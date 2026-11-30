@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+import pytest
+
+from ralph.agents.execution_state import strategy_for_transport
+from ralph.agents.idle_watchdog import TimeoutPolicy
+from ralph.agents.invoke import (
+    CompletionCheckOptions,
+    PiProviderFailureExitError,
+    attempt_facts_for_failure,
+    check_process_result,
+)
+from ralph.agents.timeout_clock import FakeClock
+from ralph.config.enums import AgentTransport
+from ralph.recovery.agent_failure_ledger import Cooldown
+from ralph.recovery.controller import RecoveryController, RecoveryControllerOptions
+from ralph.recovery.unavailability_reason import UnavailabilityReason
+from tests.fake_handle import _FakeHandle
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+_PHASE = "development_analysis"
+_KIMI = "pi/omnirouter/kmc/kimi-for-coding"
+_ROUTER_LOCKED_UNTIL_WEEKLY_RESET = (
+    '503: {"message":"[kimi-coding/kimi-for-coding] Unavailable (reset after 83h 18m 19s)",'
+    '"retry_after":299899,"reset_at":"2026-12-03T18:47:13.001Z"}'
+)
+_PROVIDER_WEEKLY_LIMIT = (
+    "[429]: You've reached your weekly (7-day) usage limit. Your quota will reset when the "
+    "current 7-day window ends."
+)
+_SHORT_RETRY_AFTER = '503: {"message":"Unavailable","retry_after":900}'
+_NO_STATED_RESET = '503: {"message":"Service Unavailable"}'
+
+
+def _pi_frames_for(error: str) -> list[str]:
+    return [
+        json.dumps(
+            {
+                "type": "message_end",
+                "message": {
+                    "role": "assistant",
+                    "content": [],
+                    "stopReason": "error",
+                    "errorMessage": error,
+                },
+            }
+        ),
+        json.dumps({"type": "auto_retry_end", "success": False, "attempt": 3, "finalError": error}),
+        json.dumps({"type": "agent_settled", "aborted": False}),
+    ]
+
+
+def _refusal_raised_by_pi(tmp_path: Path, error: str) -> PiProviderFailureExitError:
+    options = CompletionCheckOptions(
+        execution_strategy=strategy_for_transport(AgentTransport.PI),
+        workspace_path=tmp_path,
+        policy=TimeoutPolicy(idle_timeout_seconds=None, parent_exit_grace_seconds=0.0),
+    )
+    with pytest.raises(PiProviderFailureExitError) as raised:
+        check_process_result(_FakeHandle(returncode=0), "pi", _pi_frames_for(error), options)
+    return raised.value
+
+
+def _controller_after(tmp_path: Path, error: str) -> RecoveryController:
+    controller = RecoveryController(options=RecoveryControllerOptions(clock=FakeClock(start=0.0)))
+    controller.register_phase_chain(_PHASE, [_KIMI, "claude"])
+    refusal = _refusal_raised_by_pi(tmp_path, error)
+    controller.finalize_attempt(
+        _PHASE,
+        _KIMI,
+        facts=attempt_facts_for_failure(refusal),
+        attempt_failed=True,
+        exc=refusal,
+    )
+    return controller
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (_ROUTER_LOCKED_UNTIL_WEEKLY_RESET, UnavailabilityReason.PROVIDER_UNAVAILABLE),
+        (_NO_STATED_RESET, UnavailabilityReason.PROVIDER_UNAVAILABLE),
+        (_PROVIDER_WEEKLY_LIMIT, UnavailabilityReason.OUT_OF_CREDITS),
+    ],
+)
+def test_one_refusal_reported_by_pi_cools_the_agent_for_the_status_the_provider_sent(
+    tmp_path: Path, error: str, reason: UnavailabilityReason
+) -> None:
+    controller = _controller_after(tmp_path, error)
+
+    status = controller.agent_eligibility(_PHASE, _KIMI)
+    assert isinstance(status, Cooldown)
+    assert status.reason == str(reason)
+
+
+def test_a_stated_reset_beyond_the_cooldown_cap_cools_the_agent_for_the_whole_cap(
+    tmp_path: Path,
+) -> None:
+    controller = _controller_after(tmp_path, _ROUTER_LOCKED_UNTIL_WEEKLY_RESET)
+
+    wait_ms = controller.earliest_eligible_wait_ms(_PHASE, [_KIMI])
+    assert wait_ms is not None
+    assert wait_ms >= 5 * 3_600_000
+
+
+def test_a_short_stated_retry_after_is_honoured_exactly(tmp_path: Path) -> None:
+    controller = _controller_after(tmp_path, _SHORT_RETRY_AFTER)
+
+    wait_ms = controller.earliest_eligible_wait_ms(_PHASE, [_KIMI])
+    assert wait_ms is not None
+    assert 900_000 <= wait_ms < 1_000_000
+
+
+def test_the_refusal_keeps_the_frames_pi_reported_it_in(tmp_path: Path) -> None:
+    refusal = _refusal_raised_by_pi(tmp_path, _NO_STATED_RESET)
+
+    assert refusal.parsed_output == _pi_frames_for(_NO_STATED_RESET)
