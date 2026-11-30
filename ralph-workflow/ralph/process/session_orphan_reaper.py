@@ -115,7 +115,7 @@ def _psutil_process_table(
             pid = process.pid
             parents[pid] = process.ppid()
             environment = process.environ()
-        except (psutil.Error, OSError):
+        except (psutil.Error, OSError, SystemError):
             continue
         if (
             environment.get(marker_name) == session_id
