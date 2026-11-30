@@ -25,6 +25,16 @@ if TYPE_CHECKING:
     import pytest
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_cursor_invocation_without_credentials_fails_before_spawn": (
+        "the refusal no longer says keychain logins are never used: Ralph now reads the macOS "
+        "keychain beside auth.json and the Cursor IDE and refuses only when no unexpired login "
+        "exists, so the asserted wording follows the new message; the env var, the "
+        "CURSOR_API_KEY prefix and the before-spawn refusal are still asserted"
+    ),
+}
+
+
 def _no_workspace_monitor(_workspace_path: Path, _classifier: object) -> None:
     return None
 
@@ -266,7 +276,7 @@ def test_cursor_invocation_without_credentials_fails_before_spawn(
 
     assert excinfo.value.env_var == "CURSOR_API_KEY"
     assert excinfo.value.stderr.startswith("CURSOR_API_KEY")
-    assert "file-backed Cursor login" in excinfo.value.stderr
+    assert "no unexpired Cursor login projected" in excinfo.value.stderr
 
 
 @mark.parametrize("auth_payload", ["{}", '{"invalid":true}', "not json"])

@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import sqlite3
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
@@ -23,6 +22,13 @@ from ralph.agents.invoke._invoke_options import (
 )
 from ralph.agents.invoke._resolved_invocation_runtime import ResolvedInvocationRuntime
 from ralph.agents.invoke._runtime_resolvers._agy_skills import project_agy_skill_roots
+from ralph.agents.invoke._runtime_resolvers._cursor_login import (
+    CursorLogin,
+    choose_cursor_login,
+    ide_login,
+    keychain_login,
+    payload_has_token,
+)
 from ralph.config.enums import AgentTransport
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
@@ -277,9 +283,6 @@ def _get_endpoint(runtime_env: dict[str, str], base_env: Mapping[str, str]) -> s
     return runtime_env.get(MCP_ENDPOINT_ENV) or base_env.get(MCP_ENDPOINT_ENV)
 
 
-_CURSOR_AUTH_TOKEN_KEYS = frozenset(
-    {"accessToken", "token", "refreshToken", "cursorAuth/accessToken", "cursorAuth/refreshToken"}
-)
 _CURSOR_SSH_MARKERS = ("SSH_CLIENT", "SSH_TTY", "SSH_CONNECTION")
 
 
@@ -291,12 +294,7 @@ def _read_valid_cursor_auth(source: Path) -> dict[str, object] | None:
     if not isinstance(payload, dict):
         return None
     credential_payload = cast("dict[str, object]", payload)
-    if not any(
-        isinstance(token := credential_payload.get(key), str) and token.strip()
-        for key in _CURSOR_AUTH_TOKEN_KEYS
-    ):
-        return None
-    return credential_payload
+    return credential_payload if payload_has_token(credential_payload) else None
 
 
 def _is_valid_cursor_auth_file(source: Path) -> bool:
@@ -314,32 +312,26 @@ def _replace_private_cursor_auth(destination: Path, payload: dict[str, object]) 
     )
 
 
-def _cursor_ide_auth(source_home: Path, source_config_home: Path) -> dict[str, object] | None:
-    state_db = (
-        source_home / "Library/Application Support/Cursor/User/globalStorage/state.vscdb"
-        if _current_platform() == "darwin"
-        else source_config_home / "Cursor/User/globalStorage/state.vscdb"
-    )
-    try:
-        with sqlite3.connect(
-            state_db.resolve().as_uri() + "?mode=ro", uri=True, timeout=2.0
-        ) as connection:
-            credentials: dict[str, object] = {}
-            for key, name in (
-                ("cursorAuth/accessToken", "accessToken"),
-                ("cursorAuth/refreshToken", "refreshToken"),
-            ):
-                row = cast(
-                    "tuple[object, ...] | None",
-                    connection.execute(
-                        "SELECT value FROM ItemTable WHERE key = ?", (key,)
-                    ).fetchone(),
-                )
-                if row is not None and isinstance(token := row[0], str) and token.strip():
-                    credentials[name] = token
-    except (OSError, sqlite3.Error, ValueError):
-        return None
-    return credentials or None
+def _cursor_ide_state_db(source_home: Path, source_config_home: Path) -> Path:
+    if _current_platform() == "darwin":
+        return source_home / "Library/Application Support/Cursor/User/globalStorage/state.vscdb"
+    return source_config_home / "Cursor/User/globalStorage/state.vscdb"
+
+
+def _cursor_login_candidates(source_home: Path, source_config_home: Path) -> list[CursorLogin]:
+    candidates = [
+        CursorLogin(f"auth.json at {source_auth}", payload)
+        for source_auth in (
+            source_config_home / "cursor" / "auth.json",
+            source_home / ".cursor" / "auth.json",
+        )
+        if (payload := _read_valid_cursor_auth(source_auth)) is not None
+    ]
+    if _current_platform() == "darwin" and (keychain := keychain_login(source_home)):
+        candidates.append(keychain)
+    if ide := ide_login(_cursor_ide_state_db(source_home, source_config_home)):
+        candidates.append(ide)
+    return candidates
 
 
 class OpencodeRuntimeResolver:
@@ -715,24 +707,23 @@ class CursorRuntimeResolver:
         )
         _mirror_cursor_home(source_home / ".cursor", private_home / ".cursor")
         private_config_home = private_home / "config"
-        source_auth_paths = (
-            source_config_home / "cursor" / "auth.json",
-            source_home / ".cursor" / "auth.json",
+        login_choice = choose_cursor_login(
+            _cursor_login_candidates(source_home, source_config_home)
         )
-        credential_payload = next(
-            (
-                payload
-                for source_auth in source_auth_paths
-                if (payload := _read_valid_cursor_auth(source_auth)) is not None
-            ),
-            None,
-        ) or _cursor_ide_auth(source_home, source_config_home)
-        if credential_payload is not None:
-            for private_auth in (
-                private_home / ".cursor" / "auth.json",
-                private_config_home / "cursor" / "auth.json",
-            ):
-                _replace_private_cursor_auth(private_auth, credential_payload)
+        for expired_login in login_choice.expired:
+            logger.warning(
+                "Cursor credentials: not using the {} login, it expired at {}",
+                expired_login.source,
+                expired_login.expires_at,
+            )
+        for private_auth in (
+            private_home / ".cursor" / "auth.json",
+            private_config_home / "cursor" / "auth.json",
+        ):
+            if login_choice.chosen is not None:
+                _replace_private_cursor_auth(private_auth, login_choice.chosen.payload)
+            else:
+                private_auth.unlink(missing_ok=True)
         _redirect_home(runtime_env, _env, source_home, private_home)
         runtime_env["XDG_CONFIG_HOME"] = str(private_config_home)
         for marker in _CURSOR_SSH_MARKERS:
@@ -743,6 +734,9 @@ class CursorRuntimeResolver:
             server_env=server_env or None,
             mcp_endpoint=endpoint,
             cleanup=cleanup,
+            credential_refusal=(
+                login_choice.refusal_detail() if login_choice.chosen is None else None
+            ),
         )
 
 

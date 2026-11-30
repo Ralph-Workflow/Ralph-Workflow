@@ -13,3 +13,4 @@ class ResolvedInvocationRuntime:
     server_env: dict[str, str] | None = None
     mcp_endpoint: str | None = None
     cleanup: Callable[[], None] | None = None
+    credential_refusal: str | None = None

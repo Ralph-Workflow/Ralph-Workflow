@@ -97,6 +97,10 @@ _PLATFORM_OVERRIDE: ContextVar[str | None] = ContextVar(
     "ralph_invoke_platform_override",
     default=None,
 )
+_KEYCHAIN_READER_OVERRIDE: ContextVar[Callable[[str], str | None] | None] = ContextVar(
+    "ralph_invoke_keychain_reader_override",
+    default=None,
+)
 _SPAWN_REPORT_CALLBACK: ContextVar[Callable[[int], None] | None] = ContextVar(
     "ralph_invoke_spawn_report_callback",
     default=None,
@@ -248,6 +252,15 @@ class InvokeOptions:
             yield
         finally:
             _PLATFORM_OVERRIDE.reset(token)
+
+    @classmethod
+    @contextmanager
+    def keychain_reader_override(cls, reader: Callable[[str], str | None]) -> Iterator[None]:
+        token = _KEYCHAIN_READER_OVERRIDE.set(reader)
+        try:
+            yield
+        finally:
+            _KEYCHAIN_READER_OVERRIDE.reset(token)
 
     @classmethod
     @contextmanager

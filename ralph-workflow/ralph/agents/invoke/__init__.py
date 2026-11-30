@@ -87,6 +87,7 @@ from ralph.agents.invoke._quota_detection import (
 )
 from ralph.agents.invoke._quota_exhausted_error import QuotaExhaustedError
 from ralph.agents.invoke._runtime_resolvers import RUNTIME_RESOLVERS
+from ralph.agents.invoke._runtime_resolvers._cursor_login import usable_login_payload
 from ralph.agents.invoke._session import (
     TURN_BOUNDARY_MARKER,
     _bounded_output_lines,
@@ -389,11 +390,6 @@ def _prepare_interactive_claude_options(opts: InvokeOptions, config: AgentConfig
     )
 
 
-_CURSOR_AUTH_TOKEN_KEYS = frozenset(
-    {"accessToken", "token", "refreshToken", "cursorAuth/accessToken", "cursorAuth/refreshToken"}
-)
-
-
 def _as_str_object_dict(value: object) -> dict[str, object] | None:
     if not isinstance(value, dict):
         return None
@@ -415,10 +411,7 @@ def _has_cursor_file_credentials(config_home: Path | None, home: Path | None = N
             credential_payload = as_object_dict(payload)
         except TypeError:
             continue
-        if any(
-            isinstance(token := credential_payload.get(key), str) and token.strip()
-            for key in _CURSOR_AUTH_TOKEN_KEYS
-        ):
+        if usable_login_payload(credential_payload):
             return True
     return False
 
@@ -538,9 +531,10 @@ def invoke_agent(
             if not (runtime_env and runtime_env.get("CURSOR_API_KEY")) and not has_cursor_auth:
                 raise MissingCredentialsError(
                     config.cmd.split()[0],
-                    "CURSOR_API_KEY not set and no file-backed Cursor login projected: "
-                    "set CURSOR_API_KEY or run 'AGENT_CLI_CREDENTIAL_STORE=file agent login' "
-                    "once (keychain logins are never used by unattended runs)",
+                    "CURSOR_API_KEY not set and no unexpired Cursor login projected ("
+                    + (runtime.credential_refusal or "no Cursor login was found")
+                    + "): Ralph reads auth.json, the macOS keychain and the Cursor IDE; "
+                    "run 'agent login' or set CURSOR_API_KEY",
                 )
         opts = _prepare_interactive_claude_options(base_opts, config)
         mcp_endpoint = runtime.mcp_endpoint

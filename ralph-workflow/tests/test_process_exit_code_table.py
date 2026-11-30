@@ -203,10 +203,12 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "f7aba65d2c69095959c2cd56de9a31cffa8f011d0c6ba914face8f3cc3433c93"
+    "7eddab9e891565a710be6c546eb73d524ef3c2b784c8716592cb9b4a5bace978"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
-    "The reviewed inventory adds integration-preservation:list-content (ls-files of the "
+    "The reviewed inventory adds cursor-login:keychain-read (security find-generic-password "
+    "of a Cursor login token; rc=44 is the keychain's answer that no such item exists), "
+    "integration-preservation:list-content (ls-files of the "
     "tracked and unignored paths a preservation bundle archives; a failure is a real error), "
     "catchup-blob-of (rev-parse --verify --quiet of a path at a "
     "commit while deciding whether an uncommitted copy already matches the incoming version; "
