@@ -6,6 +6,7 @@ from ralph.pipeline.conflict_resolution import driver as driver_module
 from ralph.pipeline.conflict_resolution.driver import run_conflict_resolution_pipeline
 from ralph.pipeline.conflict_resolution.session import ResolutionSession
 from ralph.recovery.controller import RecoveryController
+from tests._conflict_attempt_evidence import attempt_result_showing_work
 from tests._conflict_resolution_phase_parity_seams import _config, _install_seams, _policy_bundle
 
 if TYPE_CHECKING:
@@ -29,7 +30,7 @@ def test_a_bad_exit_after_a_repaired_worktree_spends_no_further_candidate(
 
     def _killed_after_repairing(agent_name: str, *_args: object) -> bool:
         invoked.append(agent_name)
-        session.last_attempt_saw_activity = True
+        session.last_attempt_result = attempt_result_showing_work(True)
         return False
 
     assert (
@@ -67,7 +68,7 @@ def test_a_bad_exit_with_markers_left_still_hands_over_to_the_next_candidate(
 
     def _killed_mid_work(agent_name: str, *_args: object) -> bool:
         invoked.append(agent_name)
-        session.last_attempt_saw_activity = True
+        session.last_attempt_result = attempt_result_showing_work(True)
         return False
 
     assert (

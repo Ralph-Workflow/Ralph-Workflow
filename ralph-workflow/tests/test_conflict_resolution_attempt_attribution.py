@@ -17,6 +17,7 @@ from ralph.pipeline.integration_actions import install_executors, reset_executor
 from ralph.pipeline.resolution_outcome import RetryLaterOutcome
 from ralph.recovery.agent_failure_ledger import AgentFailureLedger
 from ralph.recovery.controller import RecoveryController, RecoveryControllerOptions
+from tests._conflict_attempt_evidence import attempt_result_showing_work
 from tests._conflict_resolution_phase_parity_seams import (
     _CONFLICTED,
     _config,
@@ -333,7 +334,7 @@ def test_an_unavailable_candidate_does_not_answer_for_the_one_after_it(
         if agent_name == "ghost":
             session.terminal_reason = ResolutionTerminationReason.CANDIDATE_UNAVAILABLE
         else:
-            session.last_attempt_saw_activity = True
+            session.last_attempt_result = attempt_result_showing_work(True)
         return False
 
     token = install_executors(clock=clock)

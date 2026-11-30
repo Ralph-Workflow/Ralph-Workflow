@@ -207,10 +207,12 @@ def _handle_candidate_failure(
     else:
         typed_outcome = session.last_attempt_outcome or ConflictAttemptOutcome.ATTEMPT_FAILED
         exc = None
+    observed = session.last_attempt_result
     _driver_mod.finalize_resolution_attempt_failure(
         session,
         agent_name,
-        facts=AttemptFacts(
+        facts=replace(
+            observed.facts if observed is not None else AttemptFacts(),
             artifact_valid=False,
             workspace_changed=workspace_changed,
             unresolved_count=len(session.unresolved_paths),

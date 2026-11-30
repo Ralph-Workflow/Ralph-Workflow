@@ -5,8 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from ralph.agents.execution_state import AgentExecutionState
-from ralph.agents.idle_watchdog import IdleWatchdog, TimeoutPolicy
+from ralph.agents.idle_watchdog import TimeoutPolicy
 from ralph.agents.idle_watchdog.timeout_policy import TimeoutProfile
 from ralph.agents.invoke import (
     AgentInvocationError,
@@ -20,16 +19,13 @@ from ralph.display.context import make_display_context
 from ralph.pipeline.conflict_resolution._resolution_termination_reason import (
     ResolutionTerminationReason,
 )
-from ralph.pipeline.conflict_resolution.graph import PHASE_RESOLUTION
 from ralph.pipeline.conflict_resolution.session import (
     ResolutionSession,
     invoke_resolution_agent,
-    wrap_activity_listener,
 )
 from ralph.pipeline.effect_executor import execute_agent_effect
 from ralph.pipeline.effects import InvokeAgentEffect
 from ralph.pipeline.resolution_outcome import ResolvedOutcome, RetryLaterOutcome
-from ralph.recovery.agent_failure_ledger import AgentFailureLedger
 from ralph.workspace.scope import WorkspaceScope
 from tests._conflict_resolution_phase_parity_seams import _policy_bundle
 from tests._pipeline_deps_factory import make_test_pipeline_deps
@@ -37,6 +33,13 @@ from tests._session_fake_mcp_bridge import _FakeMcpBridge
 from tests._session_registry_instance import _RegistryInstance
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_one_quoted_fault_does_not_escalate_on_repeated_watchdog_ticks": (
+        "removed with wrap_activity_listener: nothing in ralph/ ever installed that "
+        "listener, so the guarded path never ran in a real attempt; whether a "
+        "conflict attempt saw activity is now derived from the attempt's own facts "
+        "(AttemptFacts.shows_agent_ran), covered by "
+        "tests/test_a_conflict_attempt_that_worked_is_never_recorded_as_no_activity.py"
+    ),
     "test_confirmed_relay_error_interrupts_resolution_despite_fresh_subagent_output": (
         "invoke_resolution_agent returns the sealed RetryLaterOutcome and records failure details on the session"
     ),
@@ -108,36 +111,6 @@ def test_confirmed_relay_error_interrupts_resolution_despite_fresh_subagent_outp
 
 
 _REPEATED_WATCHDOG_TICKS = 6
-
-
-def test_one_quoted_fault_does_not_escalate_on_repeated_watchdog_ticks() -> None:
-    clock = FakeClock()
-    ledger = AgentFailureLedger(clock=clock)
-    session = ResolutionSession(ledger=ledger)
-    faults: list[ResolutionTerminationReason] = []
-    watchdog = IdleWatchdog(
-        TimeoutPolicy(
-            profile=TimeoutProfile.ACTIVITY_ONLY,
-            idle_timeout_seconds=900.0,
-            activity_only_status_interval_seconds=1.0,
-        ),
-        clock,
-        listener=wrap_activity_listener(
-            None, session, agent_name="resolver", on_fault=faults.append
-        ),
-    )
-    watchdog.record_invocation_start()
-    watchdog.record_subagent_work(
-        description="read source: SUPERVISION_INFRASTRUCTURE_FAILURE: activity relay sender"
-    )
-    for _ in range(_REPEATED_WATCHDOG_TICKS):
-        clock.advance(1.0)
-        watchdog.evaluate(lambda: AgentExecutionState.WAITING_ON_CHILD)
-    assert faults == []
-    assert session.terminal_reason is None
-    assert session.charge_conflict_budget is True
-    assert session.last_attempt_saw_activity is True
-    assert ledger.is_available(PHASE_RESOLUTION, "resolver") is True
 
 
 def test_silent_infrastructure_failure_does_not_charge_conflict_budget(

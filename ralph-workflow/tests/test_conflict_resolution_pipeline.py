@@ -45,6 +45,7 @@ from ralph.pipeline.status_bar_authority import show_phase_status
 from ralph.policy.loader import load_policy
 from ralph.recovery import dead_agent_probe
 from ralph.recovery.canary_probe import CANARY_PROMPT_FILENAME, ProbeOutcome, ProbeResult
+from tests._conflict_attempt_evidence import attempt_result_showing_work
 from tests._pipeline_deps_factory import make_test_pipeline_deps
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
@@ -702,7 +703,7 @@ def test_work_the_agent_finished_is_not_thrown_away_by_a_bad_exit(
     session = ResolutionSession()
 
     def _worked_then_exited_badly(name: str, path: Path, index: int) -> bool:
-        session.last_attempt_saw_activity = True
+        session.last_attempt_result = attempt_result_showing_work(True)
         return False
 
     assert _run(tmp_path, invoke=_worked_then_exited_badly, session=session) is True
@@ -715,7 +716,7 @@ def test_a_round_that_never_reached_an_agent_still_proves_nothing(
     session = ResolutionSession()
 
     def _never_reached_the_agent(name: str, path: Path, index: int) -> bool:
-        session.last_attempt_saw_activity = False
+        session.last_attempt_result = attempt_result_showing_work(False)
         return False
 
     assert _run(tmp_path, invoke=_never_reached_the_agent, session=session) is False
@@ -730,7 +731,7 @@ def test_an_earlier_candidates_finished_work_survives_a_later_one_not_starting(
     session = ResolutionSession()
 
     def _invoke(agent_name: str, prompt_path: Path, round_index: int) -> bool:
-        session.last_attempt_saw_activity = agent_name == "one"
+        session.last_attempt_result = attempt_result_showing_work(agent_name == "one")
         return False
 
     assert _run(tmp_path, invoke=_invoke, session=session) is True
@@ -753,7 +754,7 @@ def test_a_heartbeat_does_not_credit_a_decision_nobody_declared(
     session = ResolutionSession()
 
     def _ticked_but_declared_nothing(name: str, _p: Path, _r: int) -> bool:
-        session.last_attempt_saw_activity = True
+        session.last_attempt_result = attempt_result_showing_work(True)
         return False
 
     assert _run(tmp_path, invoke=_ticked_but_declared_nothing, session=session) is False
@@ -789,7 +790,7 @@ def test_a_file_the_resolver_destroyed_is_not_a_resolution(
 
     def _destroys_the_file(name: str, _p: Path, _r: int) -> bool:
         (tmp_path / "src" / "alpha.py").unlink()
-        session.last_attempt_saw_activity = True
+        session.last_attempt_result = attempt_result_showing_work(True)
         return False
 
     assert (
@@ -820,7 +821,7 @@ def test_a_deletion_is_still_unresolved_on_the_round_after_it(
         target = tmp_path / "src" / "alpha.py"
         if target.exists():
             target.unlink()
-        session.last_attempt_saw_activity = True
+        session.last_attempt_result = attempt_result_showing_work(True)
         return False
 
     assert _run(tmp_path, invoke=_deletes_then_heartbeats, session=session) is False
@@ -840,7 +841,7 @@ def test_a_truncated_conflict_is_not_a_resolution(
 
     def _truncates(name: str, _p: Path, _r: int) -> bool:
         (tmp_path / "src" / "alpha.py").write_text("")
-        session.last_attempt_saw_activity = True
+        session.last_attempt_result = attempt_result_showing_work(True)
         return False
 
     assert _run(tmp_path, invoke=_truncates, session=session) is False

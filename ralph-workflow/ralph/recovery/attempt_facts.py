@@ -2,14 +2,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
+from ralph.agents.agent_activity_kind import AgentActivityKind
 from ralph.recovery.termination_log_entry import TerminationLogEntry
 
 if TYPE_CHECKING:
     from ralph.recovery.dead_agent_verdict import TypedSignal
 
 __all__ = [
+    "AGENT_RAN_EVIDENCE_KINDS",
     "AttemptFacts",
     "TerminationIssuer",
     "TerminationRecord",
@@ -108,6 +110,19 @@ class _TerminationRecord:
         )
 
 
+AGENT_RAN_EVIDENCE_KINDS: Final[frozenset[str]] = frozenset(
+    kind.value
+    for kind in (
+        AgentActivityKind.TOOL_USE,
+        AgentActivityKind.TOOL_RESULT,
+        AgentActivityKind.CHILD_PROCESS,
+        AgentActivityKind.CHILD_HEARTBEAT,
+        AgentActivityKind.CHILD_PROGRESS,
+        AgentActivityKind.CHILD_TERMINAL_ACK,
+    )
+)
+
+
 @dataclass(frozen=True)
 class _AttemptFacts:
     event_kinds: tuple[str, ...] = field(default_factory=tuple)
@@ -123,6 +138,14 @@ class _AttemptFacts:
     termination: _TerminationRecord | None = None
     typed_signal: TypedSignal | None = None
     unresolved_count: int | None = None
+
+    @property
+    def shows_agent_ran(self) -> bool:
+        return (
+            any(kind in AGENT_RAN_EVIDENCE_KINDS for kind in self.event_kinds)
+            or bool(self.tool_calls)
+            or self.subagent_activity_observed is True
+        )
 
 
 def has_return_code_discrepancy(termination: _TerminationRecord | None) -> bool:

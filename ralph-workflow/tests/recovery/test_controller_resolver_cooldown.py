@@ -41,6 +41,7 @@ from ralph.recovery.agent_failure_ledger import Cooldown
 from ralph.recovery.controller import RecoveryController, RecoveryControllerOptions
 from ralph.recovery.events import FailureEventBus
 from ralph.recovery.unavailability_reason import UnavailabilityReason
+from tests._conflict_attempt_evidence import attempt_result_showing_work
 
 if TYPE_CHECKING:
     from ralph.pipeline.conflict_resolution import RebaseStopResolver
@@ -197,7 +198,7 @@ def test_prior_dead_launch_records_tool_surface_dead(
 
     def _invoke(agent_name: str, prompt_path: Path, round_index: int) -> RetryLaterOutcome:
         invoked_agents.append(agent_name)
-        session.last_attempt_saw_activity = True
+        session.last_attempt_result = attempt_result_showing_work(True)
         session.terminal_reason = ResolutionTerminationReason.TOOL_SURFACE_DEAD
         session.last_failure_cause = ResolutionFailureCause.AGENT_FAILURE
         return RetryLaterOutcome(on_change="agent tool surface becomes available")
@@ -474,7 +475,7 @@ def test_sequential_dead_launch_to_unproductive_limit_repeat(
 
     def _dead_invoke(agent_name: str, prompt_path: Path, round_index: int) -> RetryLaterOutcome:
         invoked.append(agent_name)
-        session.last_attempt_saw_activity = True
+        session.last_attempt_result = attempt_result_showing_work(True)
         session.terminal_reason = ResolutionTerminationReason.TOOL_SURFACE_DEAD
         session.last_failure_cause = ResolutionFailureCause.AGENT_FAILURE
         return RetryLaterOutcome(on_change="agent tool surface becomes available")

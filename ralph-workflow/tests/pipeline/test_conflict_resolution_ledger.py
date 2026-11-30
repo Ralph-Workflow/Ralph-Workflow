@@ -91,6 +91,13 @@ def test_resolver_falls_over_after_three_failures(
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_fault_activity_text_does_not_exclude_candidate": (
+        "removed with wrap_activity_listener: nothing in ralph/ ever installed that "
+        "listener, so the guarded path never ran in a real attempt; whether a "
+        "conflict attempt saw activity is now derived from the attempt's own facts "
+        "(AttemptFacts.shows_agent_ran), covered by "
+        "tests/test_a_conflict_attempt_that_worked_is_never_recorded_as_no_activity.py"
+    ),
     "test_all_cooling_candidates_preserve_pending_rebase_state": (
         "operator rule: agent availability is cooldown-only and the cooldown system is its only name; renamed from test_all_demoted_candidates_preserve_pending_rebase_state with an unchanged body"
     ),
@@ -119,10 +126,6 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_other_phase_cooldown_applies_to_resolution_until_it_expires": (
         "operator rule: an agent is either on cooldown or not; asserts the agent-keyed "
         "cooldown and its expiry"
-    ),
-    "test_fault_activity_text_does_not_exclude_candidate": (
-        "operator rule: an agent is either on cooldown or not; skipped_candidates is gone, "
-        "so the test asserts the candidate stays eligible in the session ledger"
     ),
     "test_ledger_is_sole_authority_for_candidate_exclusion": (
         "operator rule: an agent is either on cooldown or not; skipped_candidates is gone, "
@@ -770,30 +773,6 @@ def test_all_cooldown_outer_integration_preserves_rebase_state_not_failed(
         assert choice.wait_ms > 0
     finally:
         reset_executors(token)
-
-
-def test_fault_activity_text_does_not_exclude_candidate() -> None:
-    from ralph.pipeline.conflict_resolution.graph import PHASE_RESOLUTION
-    from ralph.pipeline.conflict_resolution.session import wrap_activity_listener
-
-    ledger = AgentFailureLedger(clock=FakeClock())
-    session = ResolutionSession(ledger=ledger)
-    listener = wrap_activity_listener(None, session)
-    assert listener is not None
-
-    class FakeEvent:
-        def __init__(self) -> None:
-            self.diagnostic = {"last_activity_kind": "transport_loop_detected"}
-
-        def __str__(self) -> str:
-            return "transport_loop_detected: some event"
-
-    event = FakeEvent()
-    for _ in range(10):
-        listener(event)
-
-    assert ledger.is_available(PHASE_RESOLUTION, "agentA")
-    assert ledger.status(PHASE_RESOLUTION, "agentA").is_eligible
 
 
 def test_ledger_is_sole_authority_for_candidate_exclusion() -> None:

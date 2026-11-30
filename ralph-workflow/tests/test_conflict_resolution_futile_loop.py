@@ -32,6 +32,27 @@ pytestmark = pytest.mark.timeout_seconds(5)
 _REPEATED_WATCHDOG_TICKS = 6
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_resolver_quoting_ralphs_own_fault_tokens_survives": (
+        "removed with wrap_activity_listener: nothing in ralph/ ever installed that "
+        "listener, so the guarded path never ran in a real attempt; whether a "
+        "conflict attempt saw activity is now derived from the attempt's own facts "
+        "(AttemptFacts.shows_agent_ran), covered by "
+        "tests/test_a_conflict_attempt_that_worked_is_never_recorded_as_no_activity.py"
+    ),
+    "test_a_watchdog_authored_fault_never_bars_the_surface": (
+        "removed with wrap_activity_listener: nothing in ralph/ ever installed that "
+        "listener, so the guarded path never ran in a real attempt; whether a "
+        "conflict attempt saw activity is now derived from the attempt's own facts "
+        "(AttemptFacts.shows_agent_ran), covered by "
+        "tests/test_a_conflict_attempt_that_worked_is_never_recorded_as_no_activity.py"
+    ),
+    "test_an_agents_activity_event_cannot_kill_its_own_tool_surface": (
+        "removed with wrap_activity_listener: nothing in ralph/ ever installed that "
+        "listener, so the guarded path never ran in a real attempt; whether a "
+        "conflict attempt saw activity is now derived from the attempt's own facts "
+        "(AttemptFacts.shows_agent_ran), covered by "
+        "tests/test_a_conflict_attempt_that_worked_is_never_recorded_as_no_activity.py"
+    ),
     "test_all_cooling_candidates_wait_on_cooldown_then_report_no_runnable_candidate (renamed)": (
         "operator rule: agent availability is cooldown-only and the cooldown system is its only name; renamed from test_all_spent_candidates_wait_on_cooldown_then_report_candidate_exhausted with an unchanged body"
     ),
@@ -59,14 +80,6 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "operator rule: an agent is either on cooldown or not; skipped_candidates is gone, so "
         "the test asserts the unproductive_limit cooldown and its expiry"
     ),
-    "test_a_resolver_quoting_ralphs_own_fault_tokens_survives": (
-        "operator rule: an agent is either on cooldown or not; skipped_candidates is gone, so "
-        "the test asserts the agent is not cooling"
-    ),
-    "test_a_watchdog_authored_fault_never_bars_the_surface": (
-        "the resolver no longer classifies activity text; the watchdog's fault marker is "
-        "activity like any other and never decides the resolver's verdict"
-    ),
     "test_transport_loop_detected_is_a_typed_attempt_failure": (
         "removed: the resolver's message-text classifier was deleted with the shared agent "
         "path, so no text can produce the transport-loop verdict"
@@ -86,10 +99,6 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_status_reports_activity_whatever_the_activity_text_says": (
         "the status reporter no longer suppresses a report because the activity text looks "
         "like a fault; the report is emitted for the activity either way"
-    ),
-    "test_an_agents_activity_event_cannot_kill_its_own_tool_surface": (
-        "operator rule: an agent is either on cooldown or not; skipped_candidates is gone, so "
-        "the test asserts the agent is not cooling"
     ),
     "test_an_infrastructure_fault_does_not_kill_the_agent_for_the_whole_rebase": (
         "operator rule: an agent is either on cooldown or not; skipped_candidates is gone, so "
@@ -298,73 +307,6 @@ def test_status_reports_activity_whatever_the_activity_text_says() -> None:
     assert reporter._last_emitted_at == 1.0
 
 
-def test_a_resolver_quoting_ralphs_own_fault_tokens_survives(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    from ralph.agents.idle_watchdog.waiting_status_event import WaitingStatusEvent
-    from ralph.agents.idle_watchdog.waiting_status_kind import WaitingStatusKind
-    from ralph.pipeline.conflict_resolution.session import wrap_activity_listener
-
-    clock = FakeClock()
-    ledger = AgentFailureLedger(clock=clock)
-    session = ResolutionSession(ledger=ledger)
-    listener = wrap_activity_listener(None, session)
-    assert listener is not None
-    for echoed in (
-        'read attempt_fault.py: _TRANSPORT_LOOP = "transport_loop_detected"',
-        "grep: transport_loop_detected (3 matches)",
-        "edit: SUPERVISION_INFRASTRUCTURE_FAILURE: activity relay sender: {exc}",
-    ):
-        listener(
-            WaitingStatusEvent(
-                kind=next(iter(WaitingStatusKind)),
-                cumulative_seconds=1.0,
-                current_run_seconds=1.0,
-                idle_elapsed_seconds=1.0,
-                ceiling_seconds=900.0,
-                suspect_threshold_seconds=None,
-                diagnostic={"last_activity_kind": "mcp_tool", "current_subagent_tool_call": echoed},
-                subagent_activity=echoed,
-                stall_active=False,
-            )
-        )
-    assert "claude" not in _cooling(session, ("claude",))
-    assert session.terminal_reason is None
-    assert ledger.is_available(PHASE_RESOLUTION, "claude") is True
-
-
-def test_a_watchdog_authored_fault_never_bars_the_surface() -> None:
-    from ralph.agents.idle_watchdog.waiting_status_event import WaitingStatusEvent
-    from ralph.agents.idle_watchdog.waiting_status_kind import WaitingStatusKind
-    from ralph.pipeline.conflict_resolution.session import wrap_activity_listener
-
-    clock = FakeClock()
-    ledger = AgentFailureLedger(clock=clock)
-    session = ResolutionSession(ledger=ledger)
-    listener = wrap_activity_listener(None, session)
-    assert listener is not None
-    faulting = WaitingStatusEvent(
-        kind=next(iter(WaitingStatusKind)),
-        cumulative_seconds=1.0,
-        current_run_seconds=1.0,
-        idle_elapsed_seconds=1.0,
-        ceiling_seconds=900.0,
-        suspect_threshold_seconds=None,
-        diagnostic={"last_activity_kind": "transport_loop_detected"},
-        subagent_activity="working",
-        stall_active=False,
-    )
-    listener(faulting)
-    assert "claude" not in _cooling(session, ("claude",)), "one tick is not a barred agent"
-    assert session.last_attempt_saw_activity is True, "a fault tick is still activity"
-
-    for _ in range(_REPEATED_WATCHDOG_TICKS):
-        listener(faulting)
-    assert "claude" not in _cooling(session, ("claude",)), "a plumbing fault is never run-scoped"
-    assert session.terminal_reason is None, "activity text never decides the resolver's verdict"
-    assert ledger.is_available(PHASE_RESOLUTION, "claude") is True
-
-
 def test_an_unspendable_chain_reports_candidate_unavailable_until_its_cooldowns_expire(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -513,36 +455,6 @@ def test_all_cooling_candidates_wait_on_cooldown_then_report_no_runnable_candida
         )
     )
     assert mixed_ledger.earliest_wait_ms(PHASE_RESOLUTION, candidates) == 0
-
-
-def test_an_agents_activity_event_cannot_kill_its_own_tool_surface(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    from ralph.agents.idle_watchdog.waiting_status_event import WaitingStatusEvent
-    from ralph.agents.idle_watchdog.waiting_status_kind import WaitingStatusKind
-    from ralph.pipeline.conflict_resolution.session import wrap_activity_listener
-
-    clock = FakeClock()
-    ledger = AgentFailureLedger(clock=clock)
-    session = ResolutionSession(ledger=ledger)
-    listener = wrap_activity_listener(None, session)
-    assert listener is not None
-    listener(
-        WaitingStatusEvent(
-            kind=next(iter(WaitingStatusKind)),
-            cumulative_seconds=1.0,
-            current_run_seconds=1.0,
-            idle_elapsed_seconds=1.0,
-            ceiling_seconds=900.0,
-            suspect_threshold_seconds=None,
-            diagnostic={"last_activity_kind": "mcp_tool"},
-            subagent_activity="reading tool_contract.py: the live Ralph-owned tool surface",
-            stall_active=False,
-        )
-    )
-    assert "claude" not in _cooling(session, ("claude",))
-    assert session.terminal_reason is None
-    assert ledger.is_available(PHASE_RESOLUTION, "claude") is True
 
 
 def test_ralph_infrastructure_faults_are_not_recorded_as_a_chain_without_a_runnable_resolver(

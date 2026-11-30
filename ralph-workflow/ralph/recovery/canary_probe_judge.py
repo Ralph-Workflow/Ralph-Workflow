@@ -4,8 +4,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
-from ralph.agents.agent_activity_kind import AgentActivityKind
-from ralph.recovery.attempt_facts import TerminationIssuer
+from ralph.recovery.attempt_facts import AGENT_RAN_EVIDENCE_KINDS, TerminationIssuer
 from ralph.recovery.canary_marker_state import CanaryMarkerState
 
 if TYPE_CHECKING:
@@ -28,18 +27,6 @@ _REQUIRED_PROBE_JUDGE_OUTCOME_VALUES: Final[tuple[str, ...]] = (
 
 _PROBE_COULD_NOT_RUN: Final[str] = "probe_could_not_run"
 _RUNTIME_TERMINATION_REASON_PREFIX: Final[str] = "probe_terminated_by_runtime:"
-
-AGENT_RAN_EVIDENCE_KINDS: Final[frozenset[str]] = frozenset(
-    kind.value
-    for kind in (
-        AgentActivityKind.TOOL_USE,
-        AgentActivityKind.TOOL_RESULT,
-        AgentActivityKind.CHILD_PROCESS,
-        AgentActivityKind.CHILD_HEARTBEAT,
-        AgentActivityKind.CHILD_PROGRESS,
-        AgentActivityKind.CHILD_TERMINAL_ACK,
-    )
-)
 
 CANONICAL_DETAIL_VALUES: Final[frozenset[str]] = frozenset(
     {
@@ -133,8 +120,4 @@ def judge_probe(
 
 
 def _agent_ran(facts: AttemptFacts) -> bool:
-    if any(kind in AGENT_RAN_EVIDENCE_KINDS for kind in facts.event_kinds):
-        return True
-    if facts.tool_calls:
-        return True
-    return facts.subagent_activity_observed is True
+    return facts.shows_agent_ran

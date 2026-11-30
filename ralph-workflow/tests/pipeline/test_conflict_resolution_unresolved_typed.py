@@ -32,6 +32,7 @@ from ralph.pipeline.resolution_outcome import (
 )
 from ralph.policy.loader import default_dir, load_policy
 from ralph.policy.models import AgentChainConfig
+from tests._conflict_attempt_evidence import attempt_result_showing_work
 from tests._resolver_controller import make_resolver_controller
 
 if TYPE_CHECKING:
@@ -190,7 +191,7 @@ class _ScriptedRunner:
         if step.raw_error is not None:
             raise RuntimeError(step.raw_error)
         if step.active_failure:
-            self._session.last_attempt_saw_activity = True
+            self._session.last_attempt_result = attempt_result_showing_work(True)
             return RetryLaterOutcome(on_change="unresolved conflict remains")
         return step.report_success
 

@@ -10,6 +10,7 @@ from ralph.agents.invoke import (
     AgentInactivityTimeoutError,
     AgentInvocationError,
     SupervisionInfrastructureError,
+    attempt_facts_for_failure,
 )
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
 from ralph.pipeline import effect_executor as _effect_executor_module
@@ -50,7 +51,7 @@ from ralph.recovery.failure_classifier import typed_outcome_reason
 from ralph.recovery.unavailability_reason import PROVIDER_UNAVAILABILITY_REASONS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
     from pathlib import Path
 
     from ralph.agents.invoke.idle_diagnostic import IdleDiagnosticValue
@@ -143,7 +144,6 @@ class ResolutionSession:
     last_attempt_failure: BaseException | str | None = None
     last_attempt_outcome: ConflictAttemptOutcome | None = None
     last_attempt_result: AttemptResult | None = None
-    last_attempt_saw_activity: bool = False
     rounds_spent: int = 0
     last_failure_cause: ResolutionFailureCause = ResolutionFailureCause.NONE
     workspace: Workspace | None = None
@@ -151,6 +151,16 @@ class ResolutionSession:
     caller_provided: bool = False
     last_resolution_outcome: StopResolutionOutcome | None = None
     inactivity_timeout_seconds: float | None = None
+
+    @property
+    def last_attempt_saw_activity(self) -> bool:
+        result = self.last_attempt_result
+        if result is not None and result.facts.shows_agent_ran:
+            return True
+        failure = self.last_attempt_failure
+        return isinstance(failure, BaseException) and (
+            attempt_facts_for_failure(failure).shows_agent_ran
+        )
 
 
 def begin_resolution_stop(
@@ -164,7 +174,7 @@ def begin_resolution_stop(
     session.last_attempt_evidence = None
     session.last_attempt_failure = None
     session.last_attempt_outcome = None
-    session.last_attempt_saw_activity = False
+    session.last_attempt_result = None
     session.terminal_reason = None
     session.last_activity_kind = None
     session.last_activity_at = None
@@ -433,7 +443,6 @@ def invoke_resolution_agent(
         session.last_attempt_failure = None
         session.last_attempt_outcome = None
         session.last_attempt_result = None
-        session.last_attempt_saw_activity = False
     inactivity_timeout = session.inactivity_timeout_seconds if session is not None else None
     config = _conflict_config_with_inactivity(config, inactivity_timeout)
     if display_context is None:
@@ -743,24 +752,6 @@ def _log_resolution_termination(exc: Exception, unresolved_paths: tuple[str, ...
         fields.get("invocation_elapsed_seconds", "unknown"),
         ", ".join(unresolved_paths),
     )
-
-
-def wrap_activity_listener(
-    listener: Callable[[object], None] | None,
-    session: ResolutionSession | None,
-    *,
-    agent_name: str | None = None,
-    on_fault: Callable[[ResolutionTerminationReason], None] | None = None,
-) -> Callable[[object], None] | None:
-    del agent_name, on_fault
-
-    def _observe(event: object) -> None:
-        if session is not None:
-            session.last_attempt_saw_activity = True
-        if listener is not None:
-            listener(event)
-
-    return _observe
 
 
 def session_ledger(session: ResolutionSession | None) -> AgentFailureLedger | None:
