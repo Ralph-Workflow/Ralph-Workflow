@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast
 
 from ralph.agents.invoke._invoke_options import _KEYCHAIN_READER_OVERRIDE
+from ralph.agents.invoke._runtime_resolvers._cursor_login_choice import CursorLoginChoice
 from ralph.executor import ProcessExecutionError, ProcessRunOptions, run_process
 
 if TYPE_CHECKING:
@@ -49,20 +50,6 @@ class CursorLogin:
     def expired(self, now: float) -> bool:
         expires_at = self.expires_at
         return expires_at is not None and expires_at <= now
-
-
-@dataclass(frozen=True)
-class CursorLoginChoice:
-    chosen: CursorLogin | None
-    expired: tuple[CursorLogin, ...]
-
-    def refusal_detail(self) -> str:
-        if not self.expired:
-            return "no Cursor login was found"
-        return "; ".join(
-            f"{login.source} login expired {_local_time(login.expires_at)}"
-            for login in self.expired
-        )
 
 
 def payload_has_token(payload: Mapping[str, object]) -> bool:
@@ -164,12 +151,6 @@ def _jwt_expiry(token: str) -> float | None:
         return None
     expiry = cast("dict[str, object]", claims).get("exp")
     return float(expiry) if isinstance(expiry, int | float) else None
-
-
-def _local_time(epoch_seconds: float | None) -> str:
-    if epoch_seconds is None:
-        return "at an unknown time"
-    return time.strftime("%Y-%m-%d %H:%M", time.localtime(epoch_seconds))
 
 
 __all__ = [
