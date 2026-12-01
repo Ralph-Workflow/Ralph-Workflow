@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -229,3 +230,30 @@ def test_closed_publisher_never_rewrites_the_sidecar(tmp_path: Path) -> None:
     publisher.flush()
 
     assert sidecar.published == [["src/a.py"]]
+
+
+def test_closing_stops_a_drain_already_in_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        sys.modules[WorkspaceChangeCoalescer.__module__], "CLOSE_DRAIN_WAIT_SECONDS", 0.0
+    )
+    checked: list[str] = []
+    coalescers: list[WorkspaceChangeCoalescer] = []
+
+    def is_within(path: str) -> bool:
+        checked.append(path)
+        if len(checked) == 1:
+            coalescers[0].close()
+        return True
+
+    coalescer = WorkspaceChangeCoalescer(
+        deliver=lambda _path: None, is_within=is_within, on_overflow=lambda: None
+    )
+    coalescers.append(coalescer)
+    for index in range(400):
+        coalescer.dispatch(_Event(str(tmp_path / f"file-{index}.py")))
+
+    coalescer.flush()
+
+    assert len(checked) == 1

@@ -103,12 +103,6 @@ STRUCTURAL_EXEMPTIONS: dict[_ExemptionKey, str] = {
         1,
     ): "the force-kill follow-up wait is wrapped by asyncio.wait_for with a bounded timeout",
     (
-        "ralph.agents.invoke._workspace_change_coalescer",
-        "WorkspaceChangeCoalescer.close",
-        "wait",
-        0,
-    ): "the teardown waits for the single active drain to finish before returning",
-    (
         "ralph.agents.subprocess_executor",
         "SubprocessAgentExecutor._supervise",
         "wait",

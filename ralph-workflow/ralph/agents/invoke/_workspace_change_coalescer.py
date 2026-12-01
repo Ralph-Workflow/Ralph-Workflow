@@ -19,6 +19,8 @@ CHANGE_DRAIN_INTERVAL_SECONDS = 0.1
 
 MAX_PENDING_CHANGES = 4096
 
+CLOSE_DRAIN_WAIT_SECONDS = 5.0
+
 ACCESS_ONLY_EVENT_TYPES: frozenset[str] = frozenset({"opened", "closed_no_write"})
 
 
@@ -102,6 +104,8 @@ class WorkspaceChangeCoalescer:
             if overflowed:
                 self._on_overflow()
             for (src_path, dest_path), mutating in changes:
+                if self._is_closed():
+                    break
                 deliver = (
                     self._deliver
                     if mutating or self._deliver_access is None
@@ -118,6 +122,9 @@ class WorkspaceChangeCoalescer:
                 if not self._closed and self._pending and self._timer is None:
                     self._schedule_drain_locked()
 
+    def _is_closed(self) -> bool:
+        return self._closed
+
     def close(self) -> None:
         with self._lock:
             self._closed = True
@@ -125,4 +132,4 @@ class WorkspaceChangeCoalescer:
                 self._timer.cancel()
                 self._timer = None
             self._pending.clear()
-        self._drain_finished.wait()
+        self._drain_finished.wait(CLOSE_DRAIN_WAIT_SECONDS)
