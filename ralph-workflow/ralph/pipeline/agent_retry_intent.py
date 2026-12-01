@@ -10,6 +10,7 @@ from pydantic.json_schema import SkipJsonSchema
 from ralph.pydantic_compat import RalphBaseModel
 
 AgentRetryAction = Literal["fresh", "resume", "new_session_with_id"]
+AGENT_NOT_FOUND_REASON = "AgentNotFound"
 
 
 class _RecoveryActionForFailureReason(Protocol):
@@ -139,6 +140,7 @@ def pop_last_captured_retry_intent() -> AgentRetryIntent:
 
 
 __all__ = (
+    "AGENT_NOT_FOUND_REASON",
     "AgentRetryAction",
     "AgentRetryIntent",
     "agent_retry_intent_for_failure",

@@ -43,6 +43,7 @@ from ralph.pipeline._fan_out_authority import (
 from ralph.pipeline._pipeline_state_machine import PhaseDecision, decide_phase_transition
 from ralph.pipeline.agent_chain_state import AgentChainState
 from ralph.pipeline.agent_retry_intent import (
+    AGENT_NOT_FOUND_REASON,
     AgentRetryIntent,
     cleared_agent_retry_intent,
     resume_agent_retry_intent,
@@ -1083,6 +1084,11 @@ def _handle_skip_same_agent_retries(
             else None
         )
         observation = observation_from_event(event)
+        if (
+            current_agent is not None
+            and state.agent_retry_intent.failure_reason == AGENT_NOT_FOUND_REASON
+        ):
+            recovery.mark_candidate_unavailable(state.phase, current_agent)
         if current_agent is not None:
             facts = _route_attempt_facts(observation)
             if observation is None or not observation.already_charged:

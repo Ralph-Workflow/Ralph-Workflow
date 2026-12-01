@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shlex
 import time
 import uuid
 from collections import deque
@@ -68,6 +69,7 @@ from ralph.pipeline.agent_recovery_input import AgentRecoveryInput
 from ralph.pipeline.agent_recovery_plan import AgentRecoveryPlan
 from ralph.pipeline.agent_retry_decision import resolve_retry_intent
 from ralph.pipeline.agent_retry_intent import (
+    AGENT_NOT_FOUND_REASON,
     AgentRetryIntent,
     clear_fresh_bridge_requested,
     cleared_agent_retry_intent,
@@ -1329,12 +1331,42 @@ def _invoke_agent_with_recovery(
                 ),
             )
         raise
-    except (OSError, RuntimeError, ValueError, KeyError):
+    except (OSError, RuntimeError, ValueError, KeyError) as exc:
+        missing_executable = _missing_agent_executable(exc, ctx.agent_config)
+        if missing_executable is not None:
+            logger.error(
+                "Agent not found: {} (executable {!r} is not installed)",
+                ctx.effect.agent_name,
+                missing_executable,
+            )
+            _set_last_captured_retry_intent(
+                AgentRetryIntent(
+                    failure_reason=AGENT_NOT_FOUND_REASON,
+                    skip_same_agent_retries=True,
+                    failed_agent_name=ctx.effect.agent_name,
+                )
+            )
+            return PipelineEvent.AGENT_FAILURE
         logger.exception("Unexpected error during agent invocation")
         return PipelineEvent.AGENT_FAILURE
     finally:
         if (own_bridge or terminal_mcp_error) and bridge is not None:
             bridge.shutdown()
+
+
+def _missing_agent_executable(exc: BaseException, agent_config: AgentConfig) -> str | None:
+    if not isinstance(exc, FileNotFoundError):
+        return None
+    filename: object = exc.filename
+    if not isinstance(filename, str) or not filename:
+        return None
+    try:
+        argv = shlex.split(agent_config.cmd)
+    except ValueError:
+        return None
+    if not argv or Path(filename).name != Path(argv[0]).name:
+        return None
+    return filename
 
 
 def _record_invocation_baseline_if_required(
@@ -2418,7 +2450,6 @@ def _write_agent_retry_prompt(
 recovery_error_parts = _recovery_error_parts
 resolve_recovery_session_id = _resolve_recovery_session_id
 recovery_context_lines = _recovery_context_lines
-AGENT_NOT_FOUND_REASON = "AgentNotFound"
 
 retry_prompt_file_for_context = _retry_prompt_file_for_context
 write_agent_retry_prompt = _write_agent_retry_prompt

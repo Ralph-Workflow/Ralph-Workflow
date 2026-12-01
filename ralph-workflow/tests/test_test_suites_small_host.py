@@ -14,8 +14,8 @@ from tests._test_test_suites_helpers import (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
-    "test_real_git_lane_shards_are_capped_by_the_host_cores expects the eight-shard lane": (
-        "the required real-git lane now runs as eight shards (_REQUIRED_E2E_SHARD_COUNT = 8); the cases still prove the lane is capped by the host cores (1, 4 and 6 cores) and by the shard count on larger hosts (8, 12 and 40 cores give 8)"
+    "test_real_git_lane_shards_are_capped_by_the_host_cores expects the twelve-shard lane": (
+        "the required real-git lane now runs as twelve shards (_REQUIRED_E2E_SHARD_COUNT = 12) because at eight its slowest shard exceeded the 75 s budget on a quiet host; the cases still prove the lane is capped by the host cores (1, 4, 6 and 8 cores) and by the shard count on larger hosts (12 and 40 cores give 12)"
     ),
 }
 
@@ -56,7 +56,7 @@ def _dedicated_lane_shard_count(
 
 @pytest.mark.parametrize(
     ("cpu_count", "expected_shards"),
-    ((None, 1), (1, 1), (4, 4), (6, 6), (8, 8), (12, 8), (40, 8)),
+    ((None, 1), (1, 1), (4, 4), (6, 6), (8, 8), (12, 12), (40, 12)),
 )
 def test_real_git_lane_shards_are_capped_by_the_host_cores(
     tmp_path: Path,

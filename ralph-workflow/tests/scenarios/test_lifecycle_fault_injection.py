@@ -43,20 +43,6 @@ if TYPE_CHECKING:
     from ralph.pipeline.resolution_outcome import StopResolutionOutcome
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
-    "test_fifty_commit_twenty_conflict_rebase_uses_the_two_commit_budget": (
-        "the fixture builds the real range: 50 commits of which 20 conflict; every "
-        "conflicting stop is handed to the resolver, so the drive needs at least "
-        "20 resolver launches; the same observable: a progressing conflict rebase "
-        "beyond the two-commit design point completes under scenario_config without "
-        "hitting a stop, round, attempt or time cap"
-    ),
-    "test_fifty_commit_twenty_conflict_rebase_survives_midwork_agent_failure": (
-        "the fixture builds the real range: 50 commits of which 20 conflict; the "
-        "mid-work failure fires at launch 11 (conflicts // 2 + 1), the first drive "
-        "completes 10 stops before the failing launch, and after the shared "
-        "cooldown the continuation finishes the remaining stops without redoing a "
-        "finished one: 21 launches and 20 completed stops in total"
-    ),
     "lifecycle fault injection uses GitPython setup, resolver staging, and landing checks": (
         "each fault cell still seeds the same tips and asserts autonomous landing "
         "or skipped external-rebase; only subprocess git for setup commits, "
@@ -362,72 +348,6 @@ def _drive(
     if config is not None:
         return drive_integration(root, config=config, resolver=effective, clock=clock)
     return drive_integration(root, resolver=effective, clock=clock)
-
-
-def test_fifty_commit_twenty_conflict_rebase_uses_the_two_commit_budget(tmp_git_repo: Path) -> None:
-    clock = FakeClock()
-    feature_sha = _large_conflicted_range(
-        tmp_git_repo,
-        commits=_LARGE_RANGE_COMMITS,
-        conflicts=_LARGE_RANGE_CONFLICTS,
-    )
-    target_before = _rev_parse(tmp_git_repo, "main")
-    run = _drive(
-        tmp_git_repo,
-        config=scenario_config(),
-        resolver=_FastAgentRunner(clock=clock),
-        clock=clock,
-    )
-    assert run.error is None, f"large finite work must not crash: {run.error}"
-    assert run.resolver_launches >= _LARGE_RANGE_CONFLICTS, (
-        f"every one of the {_LARGE_RANGE_CONFLICTS} conflicting stops must reach the "
-        "resolver: a progressing conflict rebase beyond the two-commit design point "
-        "must not hit a stop, round, attempt or time cap"
-    )
-    _assert_content_equivalence(
-        tmp_git_repo,
-        contract="large finite work must reach the target with the same configuration as two commits",
-        feature=feature_sha,
-        source_refs=(target_before,),
-    )
-
-
-def test_fifty_commit_twenty_conflict_rebase_survives_midwork_agent_failure(
-    tmp_git_repo: Path,
-) -> None:
-    clock = FakeClock()
-    feature_sha = _large_conflicted_range(
-        tmp_git_repo,
-        commits=_LARGE_RANGE_COMMITS,
-        conflicts=_LARGE_RANGE_CONFLICTS,
-    )
-    target_before = _rev_parse(tmp_git_repo, "main")
-    fail_at_launch = _LARGE_RANGE_CONFLICTS // 2 + 1
-    runner = _FastAgentRunner(fail_at_launch=fail_at_launch, clock=clock)
-    run1 = _drive(tmp_git_repo, config=scenario_config(), resolver=runner, clock=clock)
-    assert run1.error is None, f"large finite work must survive one resolver failure: {run1.error}"
-    assert runner.launches == fail_at_launch
-    assert len(runner.completed_stops) == fail_at_launch - 1
-
-    durable = record_path(tmp_git_repo)
-    assert durable.exists(), "the shared rebase state must be durably observable"
-    record_data = json.loads(durable.read_text(encoding="utf-8"))
-    gate_key = record_data.get("resolution_gate_key")
-    assert gate_key is not None and gate_key[1] == [], (
-        "shared cooldown must empty eligible agents in gate key"
-    )
-
-    clock.advance(3600.0)
-    run2 = _drive(tmp_git_repo, config=scenario_config(), resolver=runner, clock=clock)
-    assert run2.error is None, f"continuation must succeed: {run2.error}"
-    assert runner.launches == _LARGE_RANGE_CONFLICTS + 1
-    assert len(runner.completed_stops) == _LARGE_RANGE_CONFLICTS
-    _assert_content_equivalence(
-        tmp_git_repo,
-        contract="large finite work with a mid-work agent failure must still land",
-        feature=feature_sha,
-        source_refs=(target_before,),
-    )
 
 
 def test_fault_injection_repeated_resolver_failure_waits_with_durable_resume_point(

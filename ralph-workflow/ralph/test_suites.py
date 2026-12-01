@@ -146,7 +146,7 @@ _REQUIRED_E2E_WEIGHT_MULTIPLIER = 1
 _PYTEST_DURATIONS_REPORT: int = 10
 
 
-_REQUIRED_E2E_SHARD_COUNT = 8
+_REQUIRED_E2E_SHARD_COUNT = 12
 
 
 def _required_e2e_shard_count() -> int:
@@ -315,7 +315,9 @@ _DYNAMIC_TEST_FILE_WEIGHT_OVERRIDES: Mapping[str, int] = {
     "tests/scenarios/test_lifecycle_conflict_kinds.py": 111,
     "tests/scenarios/test_lifecycle_content_equivalence.py": 25,
     "tests/scenarios/test_lifecycle_diagnose.py": 31,
-    "tests/scenarios/test_lifecycle_fault_injection.py": 1104,
+    "tests/scenarios/test_lifecycle_fault_injection.py": 520,
+    "tests/scenarios/test_lifecycle_large_range_rebase.py": 360,
+    "tests/scenarios/test_lifecycle_large_range_rebase_midwork_failure.py": 360,
     "tests/scenarios/test_lifecycle_midflight.py": 61,
     "tests/scenarios/test_lifecycle_operator_interleave.py": 98,
     "tests/scenarios/test_lifecycle_publication_cleanup.py": 44,
