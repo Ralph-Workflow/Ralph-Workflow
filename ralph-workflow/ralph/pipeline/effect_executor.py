@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from loguru import logger
 
+from ralph.agents.host_login_guard import restore_deleted_host_logins, snapshot_host_logins
 from ralph.agents.invoke import (
     AgentInactivityTimeoutError,
     AgentInvocationError,
@@ -1152,6 +1153,7 @@ def _invoke_agent_with_recovery(
         last_agent_session_id=_safe_last_agent_session_id(ctx.state),
     )
     attempt_workspace: Workspace = FsWorkspace(ctx.workspace_scope.root)
+    host_logins = snapshot_host_logins()
     try:
         master_prompt_file = _materialize_master_prompt(
             ctx,
@@ -1350,6 +1352,7 @@ def _invoke_agent_with_recovery(
         logger.exception("Unexpected error during agent invocation")
         return PipelineEvent.AGENT_FAILURE
     finally:
+        restore_deleted_host_logins(host_logins, agent=ctx.effect.agent_name)
         if (own_bridge or terminal_mcp_error) and bridge is not None:
             bridge.shutdown()
 

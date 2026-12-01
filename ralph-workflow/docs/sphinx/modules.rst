@@ -2265,6 +2265,13 @@ ralph.agents.clock
    :members:
    :show-inheritance:
 
+ralph.agents.host_login_guard
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.host_login_guard
+   :members:
+   :show-inheritance:
+
 ralph.agents.drain_not_bound_error
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
