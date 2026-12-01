@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "PROCESS_SCOPE_ENV",
+    "reap_attempt_cgroup_leaks",
     "reap_scope_orphans",
     "reap_session_orphans",
     "reaped_process_scope",
@@ -27,6 +28,7 @@ _SCOPE_ENV = PROCESS_SCOPE_ENV.encode() + b"="
 _OWNER_ENV = b"RALPH_MCP_OWNER_PID="
 _POLL_SECONDS = 0.1
 _START_TIME_FIELD = 19
+_CGROUP_ROOT = Path("/sys/fs/cgroup")
 
 
 def _default_alive(pid: int) -> bool:
@@ -237,6 +239,25 @@ def _reap(
             marker.decode().removesuffix("="), session_id, owner_pid
         )
     targets = _with_descendants(roots, parents) - _protected(parents)
+    return _terminate(
+        targets,
+        description=f"ended agent session {session_id}",
+        signal_fn=signal_fn,
+        alive_fn=alive_fn,
+        sleep=sleep,
+        grace_seconds=grace_seconds,
+    )
+
+
+def _terminate(
+    targets: set[int],
+    *,
+    description: str,
+    signal_fn: Callable[[int, int], None],
+    alive_fn: Callable[[int], bool],
+    sleep: Callable[[float], None],
+    grace_seconds: float,
+) -> int:
     if not targets:
         return 0
     for pid in sorted(targets):
@@ -256,12 +277,96 @@ def _reap(
         except (ProcessLookupError, PermissionError):
             continue
     logger.warning(
-        "reaped {} process(es) left running by ended agent session {} ({} needed SIGKILL)",
+        "reaped {} process(es) left running by {} ({} needed SIGKILL)",
         len(targets),
-        session_id,
+        description,
         len(survivors),
     )
     return len(targets)
+
+
+def _own_cgroup_procs(proc_root: Path) -> Path | None:
+    raw = _read_proc_file(proc_root, os.getpid(), "cgroup")
+    if raw is None:
+        return None
+    for line in raw.decode(errors="replace").splitlines():
+        if line.startswith("0::"):
+            return _CGROUP_ROOT / line.removeprefix("0::").lstrip("/") / "cgroup.procs"
+    return None
+
+
+def _descends_from(pid: int, ancestor: int, parents: dict[int, int | None]) -> bool:
+    seen: set[int] = set()
+    current: int | None = parents.get(pid)
+    while current is not None and current not in seen:
+        if current == ancestor:
+            return True
+        seen.add(current)
+        current = parents.get(current)
+    return False
+
+
+def _cgroup_members(path: Path) -> list[int]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    return [int(token) for token in text.split() if token.isdigit()]
+
+
+def _left_by_attempt(proc_root: Path, pid: int, scope_marker: bytes) -> bool:
+    raw = _read_proc_file(proc_root, pid, "environ")
+    if raw is None:
+        return True
+    return scope_marker in raw.split(b"\0")
+
+
+def reap_attempt_cgroup_leaks(
+    scope_id: str,
+    *,
+    started_after_ticks: int | None,
+    owner_pid: int,
+    cgroup_procs: Path | None = None,
+    proc_root: Path = Path("/proc"),
+    signal_fn: Callable[[int, int], None] = os.kill,
+    alive_fn: Callable[[int], bool] = _default_alive,
+    sleep: Callable[[float], None] = time.sleep,
+    grace_seconds: float = 5.0,
+) -> int:
+    if not scope_id or started_after_ticks is None:
+        return 0
+    members_path = cgroup_procs if cgroup_procs is not None else _own_cgroup_procs(proc_root)
+    if members_path is None:
+        return 0
+    pids = _cgroup_members(members_path)
+    stats = {pid: _stat_fields(proc_root, pid) for pid in pids}
+    parents = {
+        pid: int(fields[1]) if len(fields) > 1 and fields[1].isdigit() else None
+        for pid, fields in stats.items()
+    }
+    scope_marker = _SCOPE_ENV + scope_id.encode()
+    members = set(pids)
+    leaked: set[int] = set()
+    for pid in pids:
+        if pid == owner_pid or _descends_from(pid, owner_pid, parents):
+            continue
+        parent = parents.get(pid)
+        if parent is not None and parent != 1 and parent in members:
+            continue
+        started = _started_at(stats[pid])
+        if started is None or started < started_after_ticks:
+            continue
+        if _left_by_attempt(proc_root, pid, scope_marker):
+            leaked.add(pid)
+    in_cgroup = {pid: parent for pid, parent in parents.items() if pid in members}
+    return _terminate(
+        _with_descendants(leaked, in_cgroup) - _protected(parents),
+        description=f"agent scope {scope_id} outside Ralph's process tree",
+        signal_fn=signal_fn,
+        alive_fn=alive_fn,
+        sleep=sleep,
+        grace_seconds=grace_seconds,
+    )
 
 
 @contextmanager
@@ -274,3 +379,5 @@ def reaped_process_scope(prefix: str, *, owner_pid: int) -> Iterator[dict[str, s
     finally:
         with suppress(OSError, RuntimeError, ValueError):
             reap_scope_orphans(scope, owner_pid=owner_pid, started_after_ticks=started_after)
+        with suppress(OSError, RuntimeError, ValueError):
+            reap_attempt_cgroup_leaks(scope, started_after_ticks=started_after, owner_pid=owner_pid)
