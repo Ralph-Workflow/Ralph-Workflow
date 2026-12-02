@@ -24,6 +24,7 @@ from ralph.git._lock_recovery import (
     reap_stale_locks,
     recover_stale_git_lock,
     reset_probe_executor,
+    retry_after_lock_failure,
     run_git_operation_with_stale_lock_recovery,
 )
 from ralph.git._run_git_lock_recovery import git_subcommand, run_with_lock_recovery
@@ -101,6 +102,7 @@ __all__ = [
     "reap_stale_locks",
     "recover_stale_git_lock",
     "reset_probe_executor",
+    "retry_after_lock_failure",
     "rule_out_unreadable",
     "run_git_operation_with_stale_lock_recovery",
     "run_with_lock_recovery",

@@ -309,7 +309,7 @@ def _stale_age_or_none(
     now = now_fn() if now_fn is not None else time.time()
     age_seconds = now - lock_path.stat().st_mtime
     if age_seconds < _STALE_GIT_LOCK_AGE_SECONDS:
-        logger.warning(
+        logger.debug(
             "Refusing to auto-unlink git lock for {} (path={}, age={:.1f}s < {}s); "
             "too young to be proven stale.",
             operation,

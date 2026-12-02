@@ -254,3 +254,35 @@ def test_check_true_failures_are_recovered_too(
     result = run_with_lock_recovery(lambda call: call(), spawn, ["add", "-A"], tmp_path, "t", None)
     assert result.returncode == 0
     assert calls["n"] == 2
+
+
+def test_waiting_out_another_checkouts_fresh_lock_logs_no_warning(tmp_path: Path) -> None:
+    from loguru import logger
+
+    git_dir = _git_dir(tmp_path)
+    other_branch_lock = git_dir / "refs" / "heads" / "wt-c.lock"
+    other_branch_lock.write_text("")
+    polls: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        polls.append(seconds)
+        if len(polls) == 2:
+            other_branch_lock.unlink()
+
+    warnings: list[str] = []
+    sink_id = logger.add(lambda message: warnings.append(str(message)), level="WARNING")
+    try:
+        recovered = lr.retry_after_lock_failure(
+            git_dir,
+            None,
+            "fatal: some git failure mentioning a lock",
+            cwd=tmp_path,
+            operation="run_git:git-worktree-list",
+            sleep=sleep,
+        )
+    finally:
+        logger.remove(sink_id)
+
+    assert recovered is True
+    assert len(polls) == 2
+    assert warnings == []
