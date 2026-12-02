@@ -368,6 +368,8 @@ def _mentions_revision(argv: tuple[str, ...]) -> bool:
 
 def _diff_answer_exit_codes(argv: tuple[str, ...]) -> frozenset[int]:
     flags = frozenset(argv)
+    if "--check" in flags:
+        return frozenset({2})
     if "--quiet" in flags:
         return frozenset({1, 128})
     if "--no-index" in flags:

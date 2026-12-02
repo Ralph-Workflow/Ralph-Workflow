@@ -60,6 +60,7 @@ EXPECTED_EXIT_CODES: Final[Mapping[str, frozenset[int]]] = {
     "git-rev-parse-head-verify": frozenset({128}),
     "git-rev-parse-local-branch": frozenset({128}),
     "git-rev-parse-remote-tracking": frozenset({128}),
+    "git-staged-marker-check": frozenset({2}),
     "git-staged-marker-line": frozenset({128}),
     "git-stray-tracked": frozenset({1}),
     "git-symbolic-ref": frozenset({1}),
