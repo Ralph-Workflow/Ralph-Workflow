@@ -13,6 +13,29 @@ import pytest
 from ralph.agents.subprocess_executor import SubprocessAgentExecutor
 from ralph.display.raw_overflow import RawOverflowLog
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_byte_cap_survives_a_new_writer": (
+        "a raw log that reached its byte cap stopped writing for the rest of the run, so "
+        "every later attempt of that agent had no transcript; it now rotates to .previous.log "
+        "and keeps capturing"
+    ),
+    "test_append_hard_stops_at_max_bytes": (
+        "a raw log that reached its byte cap stopped writing for the rest of the run, so "
+        "every later attempt of that agent had no transcript; it now rotates to .previous.log "
+        "and keeps capturing"
+    ),
+    "test_is_disabled_true_after_max_bytes": (
+        "a raw log that reached its byte cap stopped writing for the rest of the run, so "
+        "every later attempt of that agent had no transcript; it now rotates to .previous.log "
+        "and keeps capturing"
+    ),
+    "test_cap_warning_is_emitted_once_per_file": (
+        "a raw log that reached its byte cap stopped writing for the rest of the run, so "
+        "every later attempt of that agent had no transcript; it now rotates to .previous.log "
+        "and keeps capturing"
+    ),
+}
+
 
 def test_append_writes_lines(tmp_path: Path) -> None:
     log = RawOverflowLog(tmp_path, "unit-1")
@@ -59,7 +82,9 @@ def test_a_later_writer_in_one_run_continues_the_file(tmp_path: Path) -> None:
     log2.close()
 
 
-def test_the_byte_cap_survives_a_new_writer(tmp_path: Path) -> None:
+def test_a_new_writer_counts_the_bytes_already_in_the_file_against_the_cap(
+    tmp_path: Path,
+) -> None:
     log1 = RawOverflowLog(tmp_path, "unit-1", max_bytes=40)
     log1.append("x" * 30)
     log1.close()
@@ -67,8 +92,12 @@ def test_the_byte_cap_survives_a_new_writer(tmp_path: Path) -> None:
     log2 = RawOverflowLog(tmp_path, "unit-1", max_bytes=40)
 
     assert log2.size_bytes == 0
-    assert log2.append("y" * 30) is False
-    assert log2.is_disabled
+    assert log2.append("y" * 30) is True
+    log2.flush()
+    assert log2.path.read_text(encoding="utf-8") == "y" * 30 + "\n"
+    assert log2.path.with_name("unit-1.previous.log").read_text(encoding="utf-8") == (
+        "x" * 30 + "\n"
+    )
 
 
 def test_unit_id_sanitization(tmp_path: Path) -> None:
@@ -149,17 +178,19 @@ def test_append_strips_trailing_newline(tmp_path: Path) -> None:
     log.close()
 
 
-def test_append_hard_stops_at_max_bytes(tmp_path: Path) -> None:
+def test_append_rotates_at_max_bytes(tmp_path: Path) -> None:
     max_bytes = 16
     log = RawOverflowLog(tmp_path, "unit-1", max_bytes=max_bytes)
 
     assert log.append("1234567") is True
     assert log.append("abcdefg") is True
-    assert log.append("overflow") is False
+    assert log.append("overflow") is True
 
     log.flush()
-    assert log.path.stat().st_size == max_bytes
-    assert log.path.read_text(encoding="utf-8") == "1234567\nabcdefg\n"
+    assert log.path.read_text(encoding="utf-8") == "overflow\n"
+    previous = log.path.with_name("unit-1.previous.log")
+    assert previous.stat().st_size == max_bytes
+    assert previous.read_text(encoding="utf-8") == "1234567\nabcdefg\n"
 
 
 def test_size_bytes_returns_zero_before_first_write(tmp_path: Path) -> None:
@@ -213,18 +244,15 @@ def test_size_bytes_returns_zero_when_prior_run_file_exists(tmp_path: Path) -> N
     log2.close()
 
 
-def test_is_disabled_true_after_max_bytes(tmp_path: Path) -> None:
+def test_reaching_max_bytes_never_disables_the_log(tmp_path: Path) -> None:
     log = RawOverflowLog(tmp_path, "unit-1", max_bytes=16)
-    assert log.is_disabled is False
 
     log.append("1234567")
-    assert log.is_disabled is False
-
     log.append("abcdefg")
-    assert log.is_disabled is False
-
     log.append("overflow attempt")
-    assert log.is_disabled is True
+    log.append("next line")
+
+    assert log.is_disabled is False
 
 
 def test_is_disabled_true_after_io_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -495,11 +523,12 @@ def test_cap_warning_is_emitted_once_per_file(tmp_path: Path) -> None:
 
     reset_raw_overflow_path_state()
     messages: list[str] = []
-    sink_id = logger.add(lambda record: messages.append(str(record)), level="WARNING")
+    sink_id = logger.add(lambda record: messages.append(str(record)), level="INFO")
     try:
         for _ in range(3):
             log = RawOverflowLog(tmp_path, "unit-cap", max_bytes=8)
-            log.append("x" * 32)
+            for _ in range(4):
+                log.append("x" * 6)
             log.close()
     finally:
         logger.remove(sink_id)

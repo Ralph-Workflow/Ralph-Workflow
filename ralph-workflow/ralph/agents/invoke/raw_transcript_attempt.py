@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
     from ralph.config.models import AgentConfig
 
-_ATTEMPT_STARTS: deque[tuple[str, int]] = deque(maxlen=64)
+_ATTEMPT_STARTS: deque[tuple[str, int, int | None]] = deque(maxlen=64)
 _ATTEMPT_TEXT_LIMIT_BYTES = 32 * 1024 * 1024
 
 
@@ -28,20 +28,28 @@ def _size(path: Path) -> int:
         return 0
 
 
+def _identity(path: Path) -> int | None:
+    try:
+        return path.stat().st_ino
+    except OSError:
+        return None
+
+
 def mark_raw_transcript_attempt_start(workspace_root: Path | None, config: AgentConfig) -> None:
     if workspace_root is None:
         return
     path = _transcript_path(workspace_root, config)
     if path is None:
         return
-    _ATTEMPT_STARTS.append((str(path), _size(path)))
+    _ATTEMPT_STARTS.append((str(path), _size(path), _identity(path)))
 
 
 def raw_transcript_attempt_start(path: Path) -> int:
     key = str(path)
-    for recorded, start in reversed(_ATTEMPT_STARTS):
+    for recorded, start, identity in reversed(_ATTEMPT_STARTS):
         if recorded == key:
-            return start if _size(path) >= start else 0
+            same_file = identity is not None and identity == _identity(path)
+            return start if same_file and _size(path) >= start else 0
     return 0
 
 

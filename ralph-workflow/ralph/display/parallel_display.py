@@ -1909,13 +1909,13 @@ class ParallelDisplay:
         warn_key = str(overflow.path)
         if warn_key in self._overflow_warned:
             return
-        if overflow.size_bytes >= _MAX_OVERFLOW_FILE_BYTES or overflow.is_disabled:
+        if overflow.is_disabled:
             self._overflow_warned.add(warn_key)
             overflow.disable()
             self.emit_activity_line(
                 unit_id,
                 "progress",
-                f"\\[overflow log full, {overflow.path.name} for {unit_id} "
+                f"\\[overflow log stopped, {overflow.path.name} for {unit_id} "
                 "is no longer being written]",
             )
 

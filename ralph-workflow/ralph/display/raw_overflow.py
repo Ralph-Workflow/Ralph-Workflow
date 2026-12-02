@@ -388,18 +388,10 @@ class RawOverflowLog:
                     self._needs_live_claim = False
                     if foreign:
                         self._file_bytes = max(self._file_bytes, _current_size(self.path))
-                if self._file_bytes + len(encoded) > self._max_bytes:
-                    self._close_locked()
-                    self._disabled = True
-                    if _claim_cap_warning(self._path_key):
-                        logger.warning(
-                            "raw log {path} reached its {cap}-byte cap and is no "
-                            "longer being written; the remainder of this unit's "
-                            "output is not captured",
-                            path=self.path,
-                            cap=self._max_bytes,
-                        )
+                if len(encoded) > self._max_bytes:
                     return False
+                if self._file_bytes + len(encoded) > self._max_bytes:
+                    self._rotate_locked()
                 if self._fh is None:
                     self.path.parent.mkdir(parents=True, exist_ok=True)
                     if not self._first_write and not self.path.exists():
@@ -426,6 +418,21 @@ class RawOverflowLog:
                 return False
             else:
                 return True
+
+    def _rotate_locked(self) -> None:
+        self._close_locked()
+        _retire_earlier_run(self.path)
+        self._file_bytes = 0
+        self._first_write = True
+        _record_path_bytes(self._path_key, 0)
+        if _claim_cap_warning(self._path_key):
+            logger.info(
+                "raw log {path} reached its {cap}-byte cap; it was moved to {previous} "
+                "and capture continues in a fresh file",
+                path=self.path,
+                cap=self._max_bytes,
+                previous=self.path.with_name(f"{self.path.stem}.previous.log").name,
+            )
 
     def flush(self) -> None:
         with self._lock:

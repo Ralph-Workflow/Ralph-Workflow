@@ -26,6 +26,15 @@ EXIT_CODE_FAILURE = 42
 EXPECTED_ACTIVITY_ENTRIES = 2
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_activity_router_raw_log_is_bounded": (
+        "a raw log that reached its byte cap stopped writing for the rest of the run, so "
+        "every later attempt of that agent had no transcript; it now rotates to .previous.log "
+        "and keeps capturing"
+    ),
+}
+
+
 def ignore_output(_line: str) -> None:
     return None
 
@@ -279,10 +288,8 @@ async def test_activity_router_raw_log_is_bounded(
     assert log_path.exists()
     assert log_path.stat().st_size <= max_bytes
 
-    previous_size = log_path.stat().st_size
-    raw_log = executor._get_raw_log(unit.unit_id)
-    assert raw_log.append(payload) is False
-    assert log_path.stat().st_size == previous_size
+    previous_log = log_path.with_name("bounded-raw-log.previous.log")
+    assert previous_log.stat().st_size <= max_bytes
 
 
 @pytest.mark.asyncio
