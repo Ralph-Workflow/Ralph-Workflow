@@ -13,6 +13,14 @@ from ralph.process.manager._liveness_sampler import (
     _LivenessProc,
 )
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_long_delay_exceeding_evidence_window_resets_baseline": (
+        "a sampler starved past the evidence window used to drop its only baseline and report no "
+        "rates, which the stall integrator charged as idle time and killed busy jobs on a loaded "
+        "host; the rate now spans the gap from the last sample at or before the window start"
+    ),
+}
+
 
 class _CpuTimesNamedTuple(NamedTuple):
     user: float
@@ -496,7 +504,7 @@ def test_children_recursive_type_error_falls_back_to_bfs() -> None:
     assert window.child_events == 2
 
 
-def test_long_delay_exceeding_evidence_window_resets_baseline() -> None:
+def test_long_delay_exceeding_evidence_window_measures_across_the_gap() -> None:
     clock = FakeClock(100.0)
     root = FakeProcess(pid=1001, user_cpu=1.0)
     psutil_mod = FakePsutilModule({1001: root})
@@ -507,13 +515,20 @@ def test_long_delay_exceeding_evidence_window_resets_baseline() -> None:
     clock.advance(35.0)
     root.user_cpu += 10.0
     w1 = sampler.sample(1001, last_output_at=100.0, output_samples=[])
-    assert w1.cpu_ratio is None
+    assert w1.cpu_ratio is not None
+    assert abs(w1.cpu_ratio - 10.0 / 35.0) < 1e-6
 
     clock.advance(2.0)
     root.user_cpu += 1.0
     w2 = sampler.sample(1001, last_output_at=100.0, output_samples=[])
     assert w2.cpu_ratio is not None
-    assert abs(w2.cpu_ratio - 0.5) < 1e-6
+    assert abs(w2.cpu_ratio - 11.0 / 37.0) < 1e-6
+
+    clock.advance(30.0)
+    root.user_cpu += 3.0
+    w3 = sampler.sample(1001, last_output_at=100.0, output_samples=[])
+    assert w3.cpu_ratio is not None
+    assert abs(w3.cpu_ratio - 3.0 / 30.0) < 1e-6
 
 
 def test_backwards_clock_returns_none() -> None:

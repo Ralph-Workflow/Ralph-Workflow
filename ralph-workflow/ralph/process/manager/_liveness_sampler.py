@@ -199,7 +199,7 @@ def _windowed_rate(
     cap_to_unit_interval: bool,
 ) -> float | None:
     cutoff = now - evidence_window_s
-    while history and history[0][0] < cutoff:
+    while len(history) > 1 and history[1][0] <= cutoff:
         history.popleft()
     history.append((now, current_total))
     min_samples = 2

@@ -54,6 +54,18 @@ class _LivenessWindow:
     voluntary_ctx_per_s: float | None
     elapsed_s: float
 
+    @property
+    def measures_activity(self) -> bool:
+        return any(
+            signal is not None
+            for signal in (
+                self.seconds_since_output,
+                self.cpu_ratio,
+                self.io_bytes_per_s,
+                self.voluntary_ctx_per_s,
+            )
+        )
+
 
 VerdictKind = Literal["working", "suspicious", "stalled", "unknown"]
 
@@ -292,7 +304,7 @@ def step_with_assessment(
     stall_window_s: float,
 ) -> LivenessVerdict:
     raw = assess(window, config)
-    new_pressure = integrator.step(raw.score, dt)
+    new_pressure = integrator.step(raw.score, dt if window.measures_activity else 0.0)
     return dataclasses.replace(
         raw,
         pressure=new_pressure,

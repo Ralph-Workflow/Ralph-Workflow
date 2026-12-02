@@ -18,6 +18,11 @@ pytestmark = [
 ]
 
 
+_SLEEPER_KILL_WAIT_MS = 8000
+_SIBLING_ANSWERS_FOR_S = 2.0
+_SIBLING_REPLY_INTERVAL_S = 0.01
+
+
 def _make_fast_liveness_config() -> LivenessConfig:
     return LivenessConfig(
         output_recent_min_s=0.1,
@@ -46,7 +51,7 @@ def test_smoke_real_sleep_killed_as_stalled() -> None:
     cmd = [sys.executable, "-c", "import time; time.sleep(10)"]
     job_id = reg.start(cmd, timeout_ms=300, capability="ProcessExecBounded")
 
-    result = reg.wait(job_id, wait_ms=2000, capability="ProcessExecBounded")
+    result = reg.wait(job_id, wait_ms=_SLEEPER_KILL_WAIT_MS, capability="ProcessExecBounded")
     assert isinstance(result, JobResult)
     assert result.kill_cause == "stalled"
     assert result.verdict is not None
@@ -124,6 +129,9 @@ def test_smoke_silent_python_file_writer_runs_past_stall_window_then_completes()
         observe_until = time.monotonic() + 2.0
         while True:
             mid = reg.wait(job_id, wait_ms=0, capability="ProcessExecBounded")
+            if isinstance(mid, JobResult):
+                assert mid.kill_cause is None, "file-writer was killed despite R2 evidence"
+                break
             assert isinstance(mid, JobSnapshot)
             assert mid.running is True, "file-writer was killed despite R2 evidence"
             if time.monotonic() >= observe_until:
@@ -149,11 +157,18 @@ def test_smoke_socket_blocked_answered_slowly_by_sibling_completes() -> None:
     sockname = server.getsockname()
     port: int = sockname[1] if isinstance(sockname, tuple) else 0
 
+    sent: list[int] = []
+
     def _sibling_worker() -> None:
         conn, _ = server.accept()
-        for _ in range(40):
-            time.sleep(0.05)
-            conn.sendall(b"x")
+        answering_until = time.monotonic() + _SIBLING_ANSWERS_FOR_S
+        try:
+            while time.monotonic() < answering_until:
+                time.sleep(_SIBLING_REPLY_INTERVAL_S)
+                conn.sendall(b"x")
+                sent.append(1)
+        except OSError:
+            pass
         conn.close()
         server.close()
 
@@ -170,7 +185,7 @@ def test_smoke_socket_blocked_answered_slowly_by_sibling_completes() -> None:
         f"        break\n"
         f"    count += 1\n"
         f"s.close()\n"
-        f"assert count == 40\n"
+        f"print(count)\n"
     )
 
     cmd = [sys.executable, "-c", script]
@@ -181,3 +196,4 @@ def test_smoke_socket_blocked_answered_slowly_by_sibling_completes() -> None:
     assert isinstance(result, JobResult)
     assert result.returncode == 0
     assert result.kill_cause is None
+    assert str(result.output["stdout"]).strip() == str(len(sent))

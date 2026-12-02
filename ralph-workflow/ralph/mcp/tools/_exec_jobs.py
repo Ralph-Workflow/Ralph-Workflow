@@ -544,9 +544,10 @@ class ExecJobRegistry:
         raw_verdict = assess(window, job.liveness_config)
 
         stall_window_s = job.timeout_ms / 1000.0
-        new_pressure = job.stall_integrator.step(raw_verdict.score, step_dt)
+        observed_dt = step_dt if window.measures_activity else 0.0
+        new_pressure = job.stall_integrator.step(raw_verdict.score, observed_dt)
 
-        job.suspicion_clock.step(strongest_rule=raw_verdict.strongest_rule, dt=step_dt)
+        job.suspicion_clock.step(strongest_rule=raw_verdict.strongest_rule, dt=observed_dt)
 
         verdict = dataclasses.replace(
             raw_verdict,
