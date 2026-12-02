@@ -166,7 +166,12 @@ def _unowned_operation_may_be_live(root: Path, git_dir: Path) -> bool:
 
 
 def _collect_blocking_markers(git_dir: Path, root: Path) -> list[str] | None:
-    blocking: list[str] = [name for name in _TERMINAL_MARKER_FILES if (git_dir / name).exists()]
+    blocking: list[str] = [
+        name
+        for name in _TERMINAL_MARKER_FILES
+        if (git_dir / name).exists()
+        and not (name == "REBASE_HEAD" and not rebase_in_progress(root))
+    ]
     lock_paths = [git_dir / "index.lock", *_common_dir_lock_paths(root)]
     for lock_path in lock_paths:
         if not lock_path.exists():

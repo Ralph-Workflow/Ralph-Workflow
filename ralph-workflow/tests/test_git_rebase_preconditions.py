@@ -186,3 +186,31 @@ def test_real_cherry_pick_and_revert_still_block(tmp_git_repo: Path) -> None:
                 check_rebase_preconditions(tmp_git_repo)
         finally:
             marker.unlink()
+
+
+def test_rebase_head_left_by_a_finished_conflicted_rebase_does_not_block(
+    tmp_git_repo: Path,
+) -> None:
+    repo = Repo(tmp_git_repo)
+    shared = tmp_git_repo / "shared.txt"
+    shared.write_text("base\n", encoding="utf-8")
+    repo.index.add(["shared.txt"])
+    repo.index.commit("base")
+    base_branch = repo.active_branch.name
+    repo.git.switch("-c", "feature")
+    shared.write_text("feature\n", encoding="utf-8")
+    repo.git.commit("-am", "feature")
+    repo.git.switch(base_branch)
+    shared.write_text("target\n", encoding="utf-8")
+    repo.git.commit("-am", "target")
+    repo.git.switch("feature")
+    with pytest.raises(Exception, match="CONFLICT|conflict"):
+        repo.git.rebase(base_branch)
+    shared.write_text("resolved\n", encoding="utf-8")
+    repo.git.add("shared.txt")
+    repo.git.rebase("--continue", env={"GIT_EDITOR": "true"})
+    git_dir = tmp_git_repo / ".git"
+    assert not (git_dir / "rebase-merge").exists()
+    assert (git_dir / "REBASE_HEAD").exists()
+
+    check_rebase_preconditions(tmp_git_repo)

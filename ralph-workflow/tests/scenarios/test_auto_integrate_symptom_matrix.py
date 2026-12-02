@@ -43,6 +43,16 @@ pytestmark = [
 ]
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "completed-rebase-is-promoted": (
+        "the lone REBASE_HEAD git leaves after a finished conflicted rebase no longer counts as a "
+        "rebase in progress, so promotion no longer passes through two false stale-state reclaim "
+        "warnings; launches and terminal state are unchanged"
+    ),
+    "multi-commit-empty-stop-moved-target-anchor-proof": (
+        "the lone REBASE_HEAD git leaves after a finished conflicted rebase no longer counts as a "
+        "rebase in progress, so the anchor proof no longer passes through two false stale-state "
+        "reclaim warnings; launches and terminal state are unchanged"
+    ),
     "in_process_supervisor_restart": (
         "moved-target anchor proof probes integrate_before_planning in-process instead of "
         "a cold python -I subprocess; anchor_proven vs restart head asserts unchanged"
@@ -298,7 +308,7 @@ CASES = (
     (
         "completed-rebase-is-promoted",
         _promote_paused,
-        Expected(1, 2, "WARNING", "reclaim", "promoted"),
+        Expected(1, 0, None, None, "promoted"),
     ),
     (
         "unchanged-gate-remains-closed-after-one-second",
@@ -308,7 +318,7 @@ CASES = (
     (
         "multi-commit-empty-stop-moved-target-anchor-proof",
         _moved_target_after_restart,
-        Expected(1, 2, "WARNING", "reclaim", "anchor_proven"),
+        Expected(1, 0, None, None, "anchor_proven"),
     ),
     (
         "resolved-unstaged-text-plus-gitlink",

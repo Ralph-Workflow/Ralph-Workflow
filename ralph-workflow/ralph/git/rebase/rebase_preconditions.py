@@ -28,11 +28,18 @@ _IN_PROGRESS_MARKER_FILES: tuple[tuple[str, str], ...] = (
     ("MERGE_HEAD", "merge"),
     ("CHERRY_PICK_HEAD", "cherry-pick"),
     ("REVERT_HEAD", "revert"),
-    ("REBASE_HEAD", "rebase"),
 )
 
 _BENIGN_LEFTOVER_ENTRIES: frozenset[str] = frozenset(
-    {"AUTO_MERGE", "MERGE_MSG", "MERGE_MODE", "MERGE_RR", "SQUASH_MSG", "ORIG_HEAD"}
+    {
+        "AUTO_MERGE",
+        "MERGE_MSG",
+        "MERGE_MODE",
+        "MERGE_RR",
+        "SQUASH_MSG",
+        "ORIG_HEAD",
+        "REBASE_HEAD",
+    }
 )
 
 
