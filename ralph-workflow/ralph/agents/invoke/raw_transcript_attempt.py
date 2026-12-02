@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from ralph.config.models import AgentConfig
 
 _ATTEMPT_STARTS: deque[tuple[str, int]] = deque(maxlen=64)
+_ATTEMPT_TEXT_LIMIT_BYTES = 32 * 1024 * 1024
 
 
 def _transcript_path(workspace_root: Path, config: AgentConfig) -> Path | None:
@@ -44,4 +45,23 @@ def raw_transcript_attempt_start(path: Path) -> int:
     return 0
 
 
-__all__ = ["mark_raw_transcript_attempt_start", "raw_transcript_attempt_start"]
+def raw_transcript_attempt_text(workspace_root: Path | None, config: AgentConfig) -> str:
+    if workspace_root is None:
+        return ""
+    path = _transcript_path(workspace_root, config)
+    if path is None:
+        return ""
+    start = raw_transcript_attempt_start(path)
+    try:
+        with path.open("rb") as handle:
+            handle.seek(start)
+            return handle.read(_ATTEMPT_TEXT_LIMIT_BYTES).decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+__all__ = [
+    "mark_raw_transcript_attempt_start",
+    "raw_transcript_attempt_start",
+    "raw_transcript_attempt_text",
+]

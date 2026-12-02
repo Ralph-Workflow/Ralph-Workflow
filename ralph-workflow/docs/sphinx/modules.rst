@@ -2668,6 +2668,20 @@ ralph.agents.invoke._completion_verdicts
    :members:
    :show-inheritance:
 
+ralph.agents.invoke.agent_scratch
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.invoke.agent_scratch
+   :members:
+   :show-inheritance:
+
+ralph.agents.invoke.agent_scratch_reclaim
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.invoke.agent_scratch_reclaim
+   :members:
+   :show-inheritance:
+
 ralph.agents.invoke.agent_temp_dir
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

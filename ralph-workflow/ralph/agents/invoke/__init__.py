@@ -118,9 +118,14 @@ from ralph.agents.invoke._workspace_change_classifier import (
     _normalize_workspace_change_weights,
 )
 from ralph.agents.invoke._workspace_seams import WorkspaceWatchSeams
+from ralph.agents.invoke.agent_scratch import TempRootCensus, scratch_env
+from ralph.agents.invoke.agent_scratch_reclaim import settle_attempt_scratch
 from ralph.agents.invoke.agent_temp_dir import contained_run_env, private_agent_tmpdir
 from ralph.agents.invoke.attempt_supervision import AttemptSupervisor
-from ralph.agents.invoke.raw_transcript_attempt import mark_raw_transcript_attempt_start
+from ralph.agents.invoke.raw_transcript_attempt import (
+    mark_raw_transcript_attempt_start,
+    raw_transcript_attempt_text,
+)
 from ralph.agents.invoke.termination_recorder import TerminationRecorder
 from ralph.agents.spec import AgentSpec
 from ralph.agents.watchdog_fire_reason import WatchdogFireReason
@@ -495,9 +500,17 @@ def _enter_private_agent_tmpdir() -> tuple[AbstractContextManager[Path], str]:
 
 
 def _agent_runtime_env(
-    agent_env: dict[str, str] | None, scope_env: dict[str, str], agent_tmp: str
+    agent_env: dict[str, str] | None,
+    scope_env: dict[str, str],
+    agent_tmp: str,
+    workspace_path: Path | None = None,
 ) -> dict[str, str]:
-    return {**(agent_env or {}), **scope_env, **contained_run_env(agent_tmp)}
+    return {
+        **(agent_env or {}),
+        **scope_env,
+        **contained_run_env(agent_tmp),
+        **scratch_env(workspace_path),
+    }
 
 
 def invoke_agent(
@@ -518,12 +531,15 @@ def invoke_agent(
         unsafe_mode=base_opts.unsafe_mode,
     )
     mark_raw_transcript_attempt_start(base_opts.workspace_path, config)
+    scratch_census = TempRootCensus.take()
     monitor: WorkspaceMonitor | None = None
     process_scope = reaped_process_scope("agent", owner_pid=os.getpid())
     scope_env = process_scope.__enter__()
     agent_tmp_scope, agent_tmp = _enter_private_agent_tmpdir()
     try:
-        runtime_env = _agent_runtime_env(runtime.agent_env, scope_env, agent_tmp)
+        runtime_env = _agent_runtime_env(
+            runtime.agent_env, scope_env, agent_tmp, base_opts.workspace_path
+        )
         if _agent_transport(config) == AgentTransport.CURSOR:
             cursor_config_home = Path(runtime_env["XDG_CONFIG_HOME"]) if runtime_env else None
             cursor_home = Path(runtime_env["HOME"]) if runtime_env else None
@@ -650,6 +666,11 @@ def invoke_agent(
         _stop_workspace_monitor(monitor)
         process_scope.__exit__(None, None, None)
         agent_tmp_scope.__exit__(None, None, None)
+        settle_attempt_scratch(
+            base_opts.workspace_path,
+            scratch_census,
+            raw_transcript_attempt_text(base_opts.workspace_path, config),
+        )
 
 
 def _fail_for_missing_credentials(
