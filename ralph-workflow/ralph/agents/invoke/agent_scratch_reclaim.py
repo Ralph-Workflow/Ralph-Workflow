@@ -133,11 +133,14 @@ def reclaim_unused_scratch(
             settled.add(candidate)
             removed += 1
     if settled.intersection(claims):
-        with _claims_lock:
-            _write_claims(
-                workspace_root,
-                [claim for claim in _read_claims(workspace_root) if claim not in settled],
-            )
+        try:
+            with _claims_lock:
+                _write_claims(
+                    workspace_root,
+                    [claim for claim in _read_claims(workspace_root) if claim not in settled],
+                )
+        except OSError as error:
+            logger.debug("agent scratch ledger for {} was not updated: {}", workspace_root, error)
     if removed:
         logger.info("reclaimed {} unused agent scratch location(s) for {}", removed, workspace_root)
     return removed

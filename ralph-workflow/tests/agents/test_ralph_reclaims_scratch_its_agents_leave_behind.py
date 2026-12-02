@@ -136,3 +136,17 @@ def test_settling_an_attempt_records_what_it_left_behind(tmp_path: Path) -> None
 
     assert claimed == (temp_root / "diag_scripts",)
     assert scratch_claims(workspace) == (temp_root / "diag_scripts",)
+
+
+def test_a_claims_ledger_that_cannot_be_rewritten_does_not_fail_the_reclaim(
+    tmp_path: Path,
+) -> None:
+    temp_root, workspace = _roots(tmp_path)
+    vanished = temp_root / "already-gone"
+    record_scratch_claims(workspace, (vanished,))
+    agent_dir = workspace / ".agent"
+    agent_dir.chmod(0o500)
+    try:
+        assert reclaim_unused_scratch(workspace, roots=(temp_root,)) == 0
+    finally:
+        agent_dir.chmod(0o700)

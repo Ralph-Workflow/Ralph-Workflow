@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 __all__ = [
     "PROCESS_SCOPE_ENV",
     "reap_attempt_cgroup_leaks",
+    "reap_detached_leaks_in",
     "reap_scope_orphans",
     "reap_session_orphans",
     "reaped_process_scope",
@@ -362,6 +363,59 @@ def reap_attempt_cgroup_leaks(
     return _terminate(
         _with_descendants(leaked, in_cgroup) - _protected(parents),
         description=f"agent scope {scope_id} outside Ralph's process tree",
+        signal_fn=signal_fn,
+        alive_fn=alive_fn,
+        sleep=sleep,
+        grace_seconds=grace_seconds,
+    )
+
+
+def _within(path: Path, roots: tuple[Path, ...]) -> bool:
+    return any(path == root or root in path.parents for root in roots)
+
+
+def _detached_leaks(
+    roots: tuple[Path, ...], started_after: float, scope_id: str | None
+) -> tuple[dict[int, int | None], set[int]]:
+    uid = os.getuid()
+    parents: dict[int, int | None] = {}
+    leaked: set[int] = set()
+    for process in psutil.process_iter():
+        try:
+            pid = process.pid
+            parents[pid] = process.ppid()
+            if parents[pid] != 1 or process.uids().real != uid:
+                continue
+            if process.create_time() < started_after:
+                continue
+            scope = process.environ().get(PROCESS_SCOPE_ENV)
+            if scope is not None and scope != scope_id:
+                continue
+            cwd = Path(process.cwd())
+        except (psutil.Error, OSError, SystemError, ValueError):
+            continue
+        if _within(cwd, roots):
+            leaked.add(pid)
+    return parents, leaked
+
+
+def reap_detached_leaks_in(
+    roots: Iterable[Path],
+    *,
+    started_after: float,
+    scope_id: str | None = None,
+    signal_fn: Callable[[int, int], None] = os.kill,
+    alive_fn: Callable[[int], bool] = _default_alive,
+    sleep: Callable[[float], None] = time.sleep,
+    grace_seconds: float = 5.0,
+) -> int:
+    resolved = tuple(root.resolve() for root in roots)
+    if not resolved:
+        return 0
+    parents, leaked = _detached_leaks(resolved, started_after, scope_id)
+    return _terminate(
+        _with_descendants(leaked, parents) - _protected(parents),
+        description="an agent attempt, detached in its workspace or scratch",
         signal_fn=signal_fn,
         alive_fn=alive_fn,
         sleep=sleep,

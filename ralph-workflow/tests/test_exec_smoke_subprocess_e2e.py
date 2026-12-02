@@ -18,7 +18,17 @@ pytestmark = [
 ]
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_smoke_silent_python_file_writer_runs_past_stall_window_then_completes": (
+        "the wait for the unkilled file-writer to finish grows from 5 s to 10 s, like the "
+        "sleeper's 8 s kill wait: on a loaded host the 3.2 s script took over 7 s end to end, "
+        "still running and never killed, so only the completion wait ran out; the 15 s "
+        "per-test budget is unchanged"
+    ),
+}
+
 _SLEEPER_KILL_WAIT_MS = 8000
+_FILE_WRITER_COMPLETES_WITHIN_MS = 10000
 _SIBLING_ANSWERS_FOR_S = 2.0
 _SIBLING_REPLY_INTERVAL_S = 0.01
 
@@ -138,7 +148,9 @@ def test_smoke_silent_python_file_writer_runs_past_stall_window_then_completes()
                 break
             time.sleep(0.05)
 
-        result = reg.wait(job_id, wait_ms=5000, capability="ProcessExecBounded")
+        result = reg.wait(
+            job_id, wait_ms=_FILE_WRITER_COMPLETES_WITHIN_MS, capability="ProcessExecBounded"
+        )
         assert isinstance(result, JobResult)
         assert result.returncode == 0
         assert result.kill_cause is None

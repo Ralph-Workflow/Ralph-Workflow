@@ -6,6 +6,8 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import time
+from collections import deque
 from contextlib import AbstractContextManager
 from dataclasses import replace
 from importlib import import_module
@@ -178,7 +180,11 @@ from ralph.pipeline.status_bar_authority import running_agent_status
 from ralph.process.child_liveness import ChildLivenessRegistry
 from ralph.process.liveness import DefaultLivenessProbe
 from ralph.process.manager import get_process_manager
-from ralph.process.session_orphan_reaper import reaped_process_scope
+from ralph.process.session_orphan_reaper import (
+    PROCESS_SCOPE_ENV,
+    reap_detached_leaks_in,
+    reaped_process_scope,
+)
 from ralph.timeout_defaults import (
     CHILD_EXIT_RECONCILE_SECONDS,
     CHILD_HEARTBEAT_TTL_SECONDS,
@@ -494,6 +500,34 @@ def _run_pty_execution(
     return (yield from run_pty_and_read_lines(cmd, ctx, PtyExtras()))
 
 
+_DETACHED_LEAK_SCAN_INTERVAL_S = 30.0
+_detached_leak_scans: deque[tuple[str, float]] = deque(maxlen=64)
+
+
+def _settle_attempt_leftovers(
+    workspace_path: Path | None,
+    census: TempRootCensus,
+    transcript: str,
+    scope_id: str | None,
+) -> None:
+    claimed = settle_attempt_scratch(workspace_path, census, transcript)
+    if workspace_path is None:
+        return
+    key = str(workspace_path)
+    now = time.time()
+    previous_scan = next((at for root, at in reversed(_detached_leak_scans) if root == key), None)
+    if previous_scan is not None and now - previous_scan < _DETACHED_LEAK_SCAN_INTERVAL_S:
+        return
+    window_start = (
+        census.started_at if previous_scan is None else min(census.started_at, previous_scan)
+    )
+    _detached_leak_scans.append((key, now))
+    with contextlib.suppress(OSError, RuntimeError, ValueError):
+        reap_detached_leaks_in(
+            (workspace_path, *claimed), started_after=window_start, scope_id=scope_id
+        )
+
+
 def _enter_private_agent_tmpdir() -> tuple[AbstractContextManager[Path], str]:
     scope = private_agent_tmpdir()
     return scope, str(scope.__enter__())
@@ -666,10 +700,11 @@ def invoke_agent(
         _stop_workspace_monitor(monitor)
         process_scope.__exit__(None, None, None)
         agent_tmp_scope.__exit__(None, None, None)
-        settle_attempt_scratch(
+        _settle_attempt_leftovers(
             base_opts.workspace_path,
             scratch_census,
             raw_transcript_attempt_text(base_opts.workspace_path, config),
+            scope_env.get(PROCESS_SCOPE_ENV),
         )
 
 

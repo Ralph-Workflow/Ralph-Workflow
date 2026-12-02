@@ -85,7 +85,9 @@ class _Phase:
     cpu_start: float
     wall_start: float
     next_check: float
+    interrupts_on_cpu_overrun: bool = True
     overrun: str | None = None
+    hung: bool = False
     finished: bool = False
 
     def check(self) -> str | None:
@@ -97,6 +99,7 @@ class _Phase:
             elif now - self.wall_start > self.wall_cap and now - self.wall_start > (
                 effective := _host_wall_cap(self.wall_cap)
             ):
+                self.hung = True
                 self.overrun = (
                     f"test {self.label} exceeded the {effective:.1f} s wall-clock hang cap "
                     f"({self.wall_cap} s scaled for host load; {self.budget} s budget)"
@@ -119,7 +122,14 @@ class _Watchdog:
         self._handler = self._on_signal
         self._wake_at = math.inf
 
-    def arm(self, label: str, budget: float, wall_cap: float | None = None) -> _Phase:
+    def arm(
+        self,
+        label: str,
+        budget: float,
+        wall_cap: float | None = None,
+        *,
+        interrupts_on_cpu_overrun: bool = True,
+    ) -> _Phase:
         now = _monotonic()
         cap = wall_hang_cap(budget) if wall_cap is None else wall_cap
         phase = _Phase(
@@ -129,6 +139,7 @@ class _Watchdog:
             cpu_start=_thread_time(),
             wall_start=now,
             next_check=now + min(budget, cap),
+            interrupts_on_cpu_overrun=interrupts_on_cpu_overrun,
         )
         if _current_handler(_SIGNAL) is not self._handler:
             _install_handler(_SIGNAL, self._handler)
@@ -173,8 +184,9 @@ class _Watchdog:
             if phase is None or phase.finished:
                 return
             overrun = phase.check()
+            interrupt = phase.interrupts_on_cpu_overrun or phase.hung
             self._condition.notify()
-        if overrun is not None:
+        if overrun is not None and interrupt:
             raise TestExecutionTimeoutError(overrun)
 
     def _run(self) -> None:
@@ -200,9 +212,15 @@ _WATCHDOG = _Watchdog()
 
 @contextmanager
 def phase_budget(
-    label: str, budget: float, *, wall_cap: float | None = None
+    label: str,
+    budget: float,
+    *,
+    wall_cap: float | None = None,
+    interrupts_on_cpu_overrun: bool = True,
 ) -> Generator[None, None, None]:
-    phase = _WATCHDOG.arm(label, budget, wall_cap)
+    phase = _WATCHDOG.arm(
+        label, budget, wall_cap, interrupts_on_cpu_overrun=interrupts_on_cpu_overrun
+    )
     try:
         yield
     except TestExecutionTimeoutError:
@@ -229,7 +247,9 @@ def _charged(item: pytest.Item, when: str) -> Generator[None, None, None]:
         if when != "teardown":
             raise
         budget = DEFAULT_TEST_TIMEOUT_SECONDS
-    with phase_budget(f"{when} of {item.nodeid}", budget):
+    with phase_budget(
+        f"{when} of {item.nodeid}", budget, interrupts_on_cpu_overrun=when != "teardown"
+    ):
         yield
 
 

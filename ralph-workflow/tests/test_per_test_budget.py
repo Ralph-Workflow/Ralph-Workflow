@@ -177,3 +177,47 @@ def test_fixture_setup_and_teardown_are_each_charged_and_a_zero_marker_errors(
             output,
         ), output
     assert "must be a positive, finite number of seconds (got 0)" in output
+
+
+def test_a_teardown_cpu_overrun_still_finishes_teardown_before_failing(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makepyfile(
+        test_teardown_finishes=textwrap.dedent(
+            """
+            import os
+            import time
+
+            import pytest
+
+
+            def _burn(seconds):
+                start = time.thread_time()
+                while time.thread_time() - start < seconds:
+                    pass
+
+
+            @pytest.fixture
+            def heavy_cleanup():
+                yield
+                _burn(0.5)
+
+
+            @pytest.mark.timeout_seconds(0.05)
+            def test_patches_the_environment(monkeypatch, heavy_cleanup):
+                monkeypatch.setenv("BUDGET_LEAK_PROBE", "leaked")
+
+
+            def test_the_next_test_sees_a_clean_environment():
+                assert "BUDGET_LEAK_PROBE" not in os.environ
+            """
+        )
+    )
+
+    result = pytester.runpytest_inprocess("-p", "tests._per_test_budget", "-p", "no:randomly")
+
+    result.assert_outcomes(passed=2, errors=1)
+    assert re.search(
+        r"teardown of test_teardown_finishes\.py::test_patches_the_environment used more than",
+        result.stdout.str(),
+    ), result.stdout.str()

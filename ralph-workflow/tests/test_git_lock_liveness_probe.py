@@ -20,6 +20,11 @@ from ralph.git.lock_recovery import (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_live_fd_holder_found_in_large_proc_before_full_walk_budget": (
+        "the fake /proc shrinks from 400 to 150 idle processes: pytest removes a passing "
+        "test's tmp_path in its teardown, and deleting 4,400 fake entries overran the 1 s "
+        "teardown budget on a loaded host; 150 idle processes still precede the holder"
+    ),
     "fake probe gates widened from 1-2s self-release to a 60s hang cap": (
         "the same observable is asserted: a stalled probe or metadata read must "
         "fail closed to 'unknown' within the production probe timeout. The fake "
@@ -143,9 +148,9 @@ def test_live_fd_holder_found_in_large_proc_before_full_walk_budget(
     noise = tmp_path / "noise.txt"
     noise.write_text("x", encoding="utf-8")
     fake_proc = tmp_path / "proc"
-    _populate_large_idle_proc(fake_proc, 400, fd_noise=noise)
+    _populate_large_idle_proc(fake_proc, 150, fd_noise=noise)
 
-    holder = fake_proc / "401"
+    holder = fake_proc / "151"
     holder.mkdir()
     holder_fd = holder / "fd"
     holder_fd.mkdir()
