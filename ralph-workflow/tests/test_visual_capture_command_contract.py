@@ -10,6 +10,7 @@ from ralph.project_policy import check_capture_command_fact
 from ralph.visual.policy_facts import (
     DESIGN_SYSTEM_POLICY_RELPATH,
     capture_command_problem,
+    declares_visual_capture,
     parse_policy_facts,
     validate_capture_command,
 )
@@ -179,3 +180,15 @@ def test_a_viewport_the_visual_capture_cannot_parse_fails_readiness() -> None:
 
     assert len(findings) == 1
     assert str(runtime.value) in findings[0].missing_evidence
+
+
+def test_only_a_project_with_a_design_system_policy_declares_visual_capture(
+    tmp_path: Path,
+) -> None:
+    assert declares_visual_capture(tmp_path) is False
+
+    policy = tmp_path / DESIGN_SYSTEM_POLICY_RELPATH
+    policy.parent.mkdir(parents=True)
+    policy.write_text(_policy("make visual-capture"), encoding="utf-8")
+
+    assert declares_visual_capture(tmp_path) is True

@@ -733,12 +733,18 @@ def _run_policy_declared_visual_capture(
     invoke_agent: Callable[[], Event | CommitReviewEvent],
     env_getter: EnvGetter = os.environ.get,
 ) -> Event | CommitReviewEvent:
-    if run_id is None:
-        logger.warning("visual-review blocked: development invocation has no run id")
+    from ralph.visual.policy_facts import declares_visual_capture
+
+    if not declares_visual_capture(workspace_root):
         return invoke_agent()
     secret = env_getter("RALPH_BROKER_SECRET")
-    if secret is None:
-        logger.warning("visual-review blocked: no broker secret for ledger-backed capture")
+    if run_id is None or secret is None:
+        logger.warning(
+            "visual-review blocked: {}",
+            "development invocation has no run id"
+            if run_id is None
+            else "no broker secret for ledger-backed capture",
+        )
         return invoke_agent()
     from ralph.mcp.server._wire_ledger import wire_evidence_for
     from ralph.mcp.tools.workspace._media_capture import (

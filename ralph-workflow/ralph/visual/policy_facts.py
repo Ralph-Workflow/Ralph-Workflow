@@ -3,6 +3,10 @@ from __future__ import annotations
 import re
 import shlex
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 REQUIRED_STATES: tuple[str, ...] = ("default", "empty", "loading", "error", "overflow")
 
@@ -298,6 +302,10 @@ def default_policy_facts(*, target: str, command: str) -> PolicyFacts:
     )
 
 
+def declares_visual_capture(workspace_root: Path) -> bool:
+    return (workspace_root / DESIGN_SYSTEM_POLICY_RELPATH).is_file()
+
+
 __all__ = [
     "DEFAULT_THEMES",
     "DESIGN_SYSTEM_POLICY_RELPATH",
@@ -310,6 +318,7 @@ __all__ = [
     "VIEWPORT_DEFAULT_WIDTH_WIDE",
     "PolicyFacts",
     "Viewport",
+    "declares_visual_capture",
     "default_policy_facts",
     "parse_policy_facts",
 ]
