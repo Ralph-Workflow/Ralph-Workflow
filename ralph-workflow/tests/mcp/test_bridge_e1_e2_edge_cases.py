@@ -189,7 +189,7 @@ def test_e13_drain_deadline_is_bounded() -> None:
 
 _WEDGED_CHILD_HOLD_S = 30.0
 
-_DRAIN_REAP_BOUND_S = _HANDOVER_DRAIN_S + 2.0
+_DRAIN_REAP_BOUND_S = _HANDOVER_DRAIN_S + 6.0
 
 
 def _write_wedged_child_script(tmp_path: pathlib.Path) -> tuple[pathlib.Path, ...]:

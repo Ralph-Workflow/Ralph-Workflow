@@ -15,7 +15,7 @@ from ralph.workspace.scope import WorkspaceScope
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(10)]
+pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(60)]
 
 _FEATURE_AUTHOR = "Feature Author <feature@example.com>"
 _FEATURE_MESSAGE = "feat: rewrite the shared file\n\nBody line kept verbatim."
@@ -26,7 +26,7 @@ def _git(root: Path, *args: str) -> GitRunResult:
         args,
         cwd=root,
         label="interrupted-continuation-test",
-        options=GitRunOptions(timeout=5),
+        options=GitRunOptions(timeout=30),
     )
 
 

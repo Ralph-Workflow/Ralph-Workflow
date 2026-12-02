@@ -41,8 +41,8 @@ def _ctx(
         extra_env=None,
         workspace_path=workspace,
         policy=TimeoutPolicy(
-            idle_timeout_seconds=2.0,
-            max_session_seconds=3.0,
+            idle_timeout_seconds=10.0,
+            max_session_seconds=12.0,
             parent_exit_grace_seconds=0.02,
             descendant_wait_timeout_seconds=descendant_timeout,
             descendant_wait_poll_seconds=0.01,

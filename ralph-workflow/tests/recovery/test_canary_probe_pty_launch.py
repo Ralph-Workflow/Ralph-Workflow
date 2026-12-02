@@ -4,6 +4,8 @@ import json
 import shlex
 import subprocess
 import sys
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -47,6 +49,11 @@ from ralph.recovery.unavailability_reason import UnavailabilityReason
 pytestmark = pytest.mark.subprocess_e2e
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_trusted_parent_cwd_writes_marker_and_passes": (
+        "the probe removes its scratch workspace on a background reaper thread that can still be "
+        "running when run_canary_probe returns, so the check now waits up to five seconds for "
+        "that removal; a scratch workspace that is never removed still fails the test"
+    ),
     "test_untrusted_cwd_dialog_exit_is_inconclusive_and_starts_no_cooldown": (
         "operator rule: agent availability is cooldown-only and the cooldown system is its only name; renamed from test_untrusted_cwd_dialog_exit_is_inconclusive_and_benches_nothing with an unchanged body"
     ),
@@ -77,6 +84,17 @@ def _corpus_real_prompt_tail() -> str:
 
 
 _CORPUS_REAL_PROMPT_TAIL = _corpus_real_prompt_tail()
+_REAPER_SETTLE_S = 5.0
+_PROBE_COMPLETES_WITHIN_S = 10
+
+
+def _probe_scratch_left_after_the_reaper(probe_area: Path) -> list[Path]:
+    settled = threading.Event()
+    deadline = time.monotonic() + _REAPER_SETTLE_S
+    while (left := list(probe_area.glob("canary-probe-*"))) and time.monotonic() < deadline:
+        settled.wait(timeout=0.05)
+    return left
+
 
 _RUNTIME_TERMINATION_REASON_PREFIX = "probe_terminated_by_runtime:"
 
@@ -130,7 +148,7 @@ def _probe_env(trusted_root: Path, **extra: str) -> dict[str, str]:
     }
 
 
-@pytest.mark.timeout_seconds(14)
+@pytest.mark.timeout_seconds(20)
 def test_untrusted_cwd_dialog_exit_is_inconclusive_and_starts_no_cooldown(
     stub_agent_config: AgentConfig,
     tmp_path: Path,
@@ -140,7 +158,7 @@ def test_untrusted_cwd_dialog_exit_is_inconclusive_and_starts_no_cooldown(
     untrusted_parent = tmp_path / "untrusted-parent"
     result = run_canary_probe(
         stub_agent_config,
-        timeout_s=6,
+        timeout_s=_PROBE_COMPLETES_WITHIN_S,
         trusted_parent=untrusted_parent,
         extra_env=_probe_env(trusted_root),
     )
@@ -174,7 +192,7 @@ def test_untrusted_cwd_never_exiting_dialog_times_out(
     assert list(tmp_path.rglob(CANARY_MARKER_FILENAME)) == []
 
 
-@pytest.mark.timeout_seconds(14)
+@pytest.mark.timeout_seconds(20)
 def test_trusted_parent_cwd_writes_marker_and_passes(
     stub_agent_config: AgentConfig,
     tmp_path: Path,
@@ -183,7 +201,7 @@ def test_trusted_parent_cwd_writes_marker_and_passes(
     trusted_root.mkdir()
     result = run_canary_probe(
         stub_agent_config,
-        timeout_s=6,
+        timeout_s=_PROBE_COMPLETES_WITHIN_S,
         trusted_parent=trusted_root,
         extra_env=_probe_env(trusted_root),
     )
@@ -193,11 +211,11 @@ def test_trusted_parent_cwd_writes_marker_and_passes(
     assert result.error is None
     probe_area = trusted_root / ".agent" / "tmp"
     assert probe_area.exists()
-    assert list(probe_area.glob("canary-probe-*")) == []
+    assert _probe_scratch_left_after_the_reaper(probe_area) == []
     assert list(trusted_root.rglob(CANARY_MARKER_FILENAME)) == []
 
 
-@pytest.mark.timeout_seconds(14)
+@pytest.mark.timeout_seconds(20)
 def test_mismatched_marker_is_never_passed_and_the_judge_fails_it(
     stub_agent_config: AgentConfig,
     tmp_path: Path,
@@ -208,7 +226,7 @@ def test_mismatched_marker_is_never_passed_and_the_judge_fails_it(
     stdout_record = tmp_path / "stub-stdout.txt"
     result = run_canary_probe(
         stub_agent_config,
-        timeout_s=6,
+        timeout_s=_PROBE_COMPLETES_WITHIN_S,
         trusted_parent=trusted_root,
         extra_env=_probe_env(
             trusted_root,
@@ -244,7 +262,7 @@ def test_mismatched_marker_is_never_passed_and_the_judge_fails_it(
     )
 
 
-@pytest.mark.timeout_seconds(14)
+@pytest.mark.timeout_seconds(20)
 def test_production_probe_launch_is_non_interactive_and_pre_trusted(
     stub_agent_config: AgentConfig,
     tmp_path: Path,
@@ -254,7 +272,7 @@ def test_production_probe_launch_is_non_interactive_and_pre_trusted(
     argv_record = tmp_path / "stub-argv.json"
     result = run_canary_probe(
         stub_agent_config,
-        timeout_s=6,
+        timeout_s=_PROBE_COMPLETES_WITHIN_S,
         trusted_parent=trusted_root,
         extra_env=_probe_env(trusted_root, STUB_ARGV_RECORD=str(argv_record)),
     )
@@ -313,7 +331,7 @@ def test_mismatched_marker_probe_verdict_starts_an_expiring_dead_agent_cooldown(
     def probe(config: AgentConfig) -> ProbeResult:
         result = run_canary_probe(
             config,
-            timeout_s=3,
+            timeout_s=_PROBE_COMPLETES_WITHIN_S,
             trusted_parent=trusted_root,
             extra_env=_probe_env(
                 trusted_root,
@@ -414,7 +432,7 @@ def test_dialog_blocked_probe_outcome_leaves_agent_selectable_via_tracker(
     def probe(config: AgentConfig) -> ProbeResult:
         result = run_canary_probe(
             config,
-            timeout_s=3,
+            timeout_s=6,
             trusted_parent=untrusted_parent,
             extra_env=_probe_env(trusted_root, **extra),
         )

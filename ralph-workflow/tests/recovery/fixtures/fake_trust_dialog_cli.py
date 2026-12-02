@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import select
 import sys
+import termios
 import time
 from pathlib import Path
 
+_STDOUT_FD = 1
 MARKER_FILENAME = "ralph_canary_marker.txt"
 MARKER_CONTENT = "RALPH_CANARY_OK"
 MISMATCHED_MARKER_CONTENT = "RALPH_CANARY_WRONG"
@@ -71,6 +74,11 @@ def _emit(line: str) -> None:
         handle.flush()
 
 
+def _wait_until_the_reader_has_the_output() -> None:
+    with contextlib.suppress(OSError, termios.error):
+        termios.tcdrain(_STDOUT_FD)
+
+
 def _dialog_tail() -> str:
     return os.environ.get(DIALOG_TEXT_ENV) or DIALOG_TAIL
 
@@ -119,6 +127,7 @@ def main() -> int:
         if _mismatched_marker_mode():
             _emit("claude tool: Write\n")
         _emit("fake-trust-dialog-cli: trusted cwd, marker written\n")
+        _wait_until_the_reader_has_the_output()
         return 0
     _emit(f"{_dialog_tail()}\n")
     if os.environ.get(BLOCK_ENV) == "1":
