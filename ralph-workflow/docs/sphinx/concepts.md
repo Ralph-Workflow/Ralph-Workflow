@@ -119,7 +119,7 @@ The runtime:
 
 ### Fail-closed behavior
 
-If policy is unsatisfiable (e.g. a chain references an unknown agent, or a recovery transition has no budget), the runtime **fails closed** rather than guessing. The `ralph --check-policy` command validates a policy bundle before a real run; the validation runs the same code path the runtime uses, so a green check means the runtime will not fail with a policy-shaped error during the run.
+If policy is unsatisfiable (e.g. a chain has no agent Ralph Workflow can resolve, or a recovery transition has no budget), the runtime **fails closed** rather than guessing. The `ralph --check-policy` command validates a policy bundle before a real run; the validation runs the same code path the runtime uses, so a green check means the runtime will not fail with a policy-shaped error during the run.
 
 ### Where policy ends and code begins
 

@@ -268,12 +268,29 @@ def _warn_on_agy_listing_error(configured_agy: list[str]) -> None:
         )
 
 
+def _agy_help_for(unresolved_agy: list[str]) -> str:
+    if not unresolved_agy:
+        return ""
+    registry: object = import_module("ralph.agents.registry")
+    if not isinstance(registry, _AgyAliasHelpModule):
+        raise TypeError("ralph.agents.registry lacks agy_alias_help")
+    agy_error = registry.agy_models_error()
+    if agy_error is not None:
+        raise PolicyValidationError(
+            f"AGY error: {agy_error}. These chains cannot be checked until "
+            "`agy models` answers: "
+            + "; ".join(unresolved_agy)
+            + ". Ralph keeps no built-in AGY model list."
+        )
+    return f" {registry.agy_alias_help()}"
+
+
 def validate_agent_chains_satisfiable(
     bundle: PolicyBundle,
     agent_registry: AgentRegistry,
+    *,
+    warn: Callable[[str], None] | None = None,
 ) -> None:
-    unknown_agents: list[str] = []
-    unresolved_agy: list[str] = []
     configured_agy = sorted(
         {
             agent_name
@@ -284,37 +301,37 @@ def validate_agent_chains_satisfiable(
     )
     if configured_agy:
         _warn_on_agy_listing_error(configured_agy)
+    fatal: list[str] = []
+    fatal_agy: list[str] = []
+    skipped: list[str] = []
+    skipped_agy: list[str] = []
     for chain_name, chain_config in bundle.agents.agent_chains.items():
-        for agent_name in chain_config.agents:
-            agent_config = agent_registry.get(agent_name)
-            if agent_config is None:
-                unknown_agents.append(
-                    f"chain '{chain_name}' references unknown agent '{agent_name}'"
-                )
-                if agent_name.startswith("agy/"):
-                    unresolved_agy.append(f"chain '{chain_name}' uses '{agent_name}'")
-                continue
+        unknown = [name for name in chain_config.agents if agent_registry.get(name) is None]
+        if not unknown:
+            continue
+        whole_chain = len(unknown) == len(chain_config.agents)
+        lines = fatal if whole_chain else skipped
+        agy_lines = fatal_agy if whole_chain else skipped_agy
+        lines.extend(f"chain '{chain_name}' references unknown agent '{name}'" for name in unknown)
+        agy_lines.extend(
+            f"chain '{chain_name}' uses '{name}'" for name in unknown if name.startswith("agy/")
+        )
 
-    if unknown_agents:
-        agy_help = ""
-        if unresolved_agy:
-            registry: object = import_module("ralph.agents.registry")
-            if not isinstance(registry, _AgyAliasHelpModule):
-                raise TypeError("ralph.agents.registry lacks agy_alias_help")
-            agy_error = registry.agy_models_error()
-            if agy_error is not None:
-                raise PolicyValidationError(
-                    f"AGY error: {agy_error}. These chains cannot be checked until "
-                    "`agy models` answers: "
-                    + "; ".join(unresolved_agy)
-                    + ". Ralph keeps no built-in AGY model list."
-                )
-            agy_help = f" {registry.agy_alias_help()}"
+    if fatal:
         raise PolicyValidationError(
             "Agent chains reference unknown agents (check configuration, not PATH): "
-            + "; ".join(unknown_agents)
-            + agy_help
+            + "; ".join(fatal)
+            + _agy_help_for(fatal_agy)
         )
+    if skipped:
+        message = (
+            "Agent chains reference unknown fallback agents, which will be skipped "
+            "(check configuration, not PATH): " + "; ".join(skipped) + _agy_help_for(skipped_agy)
+        )
+        if warn is None:
+            logger.warning(message)
+        else:
+            warn(message)
 
 
 def validate_chain_agents_on_path(

@@ -324,7 +324,9 @@ def _run_policy_preflight_checks(
     display = resolve_active_display(None, display_context)
     try:
         agent_registry = AgentRegistry.from_config(request.config)
-        validate_agent_chains_satisfiable(request.policy_bundle, agent_registry)
+        validate_agent_chains_satisfiable(
+            request.policy_bundle, agent_registry, warn=display.emit_warning
+        )
         validate_chain_agents_on_path(
             request.policy_bundle.agents, warn=_warn_missing_chain_fallback
         )

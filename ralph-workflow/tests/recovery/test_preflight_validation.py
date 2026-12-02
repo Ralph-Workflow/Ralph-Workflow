@@ -444,3 +444,85 @@ def test_run_pipeline_returns_2_on_negative_max_retries(
         )
         mp.setattr(run_module.state, "run_func", _fail_if_runner_reached)
         assert run_module.run_pipeline() == _EXIT_PREFLIGHT
+
+
+def test_a_vanished_fallback_model_warns_and_the_run_still_starts() -> None:
+    bundle = _FakeBundle(
+        chains={
+            "development": _FakeChainConfig(
+                agents=["pi/minimax/MiniMax-M3", "agy/gemini-3.8-flash-low", "cursor/auto"]
+            )
+        },
+        drains={},
+        phases={},
+    )
+    warnings: list[str] = []
+
+    validate_agent_chains_satisfiable(
+        bundle,
+        _FakeAgentRegistry(known_agents={"pi/minimax/MiniMax-M3", "cursor/auto"}),
+        warn=warnings.append,
+    )
+
+    assert len(warnings) == 1
+    assert "agy/gemini-3.8-flash-low" in warnings[0]
+    assert "development" in warnings[0]
+
+
+def test_a_chain_with_no_known_agent_still_stops_the_run() -> None:
+    bundle = _FakeBundle(
+        chains={
+            "development": _FakeChainConfig(agents=["pi/minimax/MiniMax-M3"]),
+            "commit": _FakeChainConfig(agents=["gone-a", "gone-b"]),
+        },
+        drains={},
+        phases={},
+    )
+
+    with pytest.raises(PolicyValidationError, match="'commit'.*gone-a.*gone-b"):
+        validate_agent_chains_satisfiable(
+            bundle,
+            _FakeAgentRegistry(known_agents={"pi/minimax/MiniMax-M3"}),
+            warn=lambda _message: None,
+        )
+
+
+def test_run_pipeline_starts_when_only_a_fallback_agent_is_unknown(tmp_path: Path) -> None:
+    workspace = Path(tmp_path)
+    (workspace / "PROMPT.md").write_text("Test prompt\n")
+    (workspace / ".agent").mkdir()
+    scope = WorkspaceScope(workspace)
+    chain = ["claude", "nonexistent-agent"]
+    config = UnifiedConfig(
+        agent_chains={"development": chain},
+        agent_drains={"development": "development"},
+    )
+    bundle = _build_policy_bundle(
+        chains={"development": chain},
+        drains={"development": "development"},
+    )
+    reached: list[bool] = []
+
+    def runner(*args: object, **kwargs: object) -> int:
+        reached.append(True)
+        return 0
+
+    with pytest.MonkeyPatch().context() as mp:
+        mp.setattr(run_module, "resolve_workspace_scope", lambda: scope)
+        mp.setattr(run_module, "load_config", lambda *args, **kwargs: config)
+        mp.setattr(run_module, "load_policy", lambda *args, **kwargs: bundle)
+        mp.setattr(run_module.state, "run_func", runner)
+        mp.setenv("PATH", str(_fake_claude_on_path(tmp_path)))
+        exit_code = run_module.run_pipeline()
+
+    assert exit_code != _EXIT_PREFLIGHT
+    assert reached == [True]
+
+
+def _fake_claude_on_path(tmp_path: Path) -> Path:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    claude = bin_dir / "claude"
+    claude.write_text("#!/bin/sh\nexit 0\n")
+    claude.chmod(0o755)
+    return bin_dir
