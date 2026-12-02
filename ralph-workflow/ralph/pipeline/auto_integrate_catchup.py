@@ -1020,6 +1020,8 @@ class AutoIntegrateCatchupWorker:
         self._last_progress_at = self._effective_clock.now()
         self._last_warned_failure: str | None = None
         self._stall_state: _CatchupStallState | None = None
+        self._publication_held_since: float | None = None
+        self._publication_starvation_warned = False
         self._tick: Callable[[], str] = tick if tick is not None else self._default_tick
         self._stop_event = threading.Event()
         self._wait = wait if wait is not None else self._stop_event.wait
@@ -1166,17 +1168,31 @@ class AutoIntegrateCatchupWorker:
             return self._root
         return owner if verdict == WORKTREE_FOUND and owner is not None else self._root
 
+    def _defer_publication(self, reason: str) -> None:
+        now = self._effective_clock.now()
+        if self._publication_held_since is None:
+            self._publication_held_since = now
+        held_for = now - self._publication_held_since
+        if reason != CATCHUP_REFUSED_AGENT_ACTIVE or (
+            held_for >= self._stall_window and not self._publication_starvation_warned
+        ):
+            self._publication_starvation_warned = reason == CATCHUP_REFUSED_AGENT_ACTIVE
+            logger.warning(
+                "auto_integrate catch-up publication deferred for {:.0f}s: {}", held_for, reason
+            )
+            return
+        logger.debug("auto_integrate catch-up publication deferred: {}", reason)
+
     def _publish_after_tick(self) -> None:
         target = resolve_integration_target(self._config, self._root)
         if target is None:
             return
         with _mutation_lease(self._target_checkout(target)) as lease_verdict:
             if lease_verdict != "acquired":
-                logger.warning(
-                    "auto_integrate catch-up publication deferred: {}",
-                    _lease_failure(lease_verdict),
-                )
+                self._defer_publication(_lease_failure(lease_verdict))
                 return
+            self._publication_held_since = None
+            self._publication_starvation_warned = False
             from ralph.pipeline.auto_integrate_remote_sync import (
                 reconcile_remote_publication,
             )
