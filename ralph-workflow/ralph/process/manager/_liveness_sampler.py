@@ -203,6 +203,8 @@ def _windowed_rate(
         history.popleft()
     history.append((now, current_total))
     min_samples = 2
+    if len(history) > min_samples and history[0][0] < cutoff:
+        history.popleft()
     if len(history) < min_samples:
         return None
     oldest_ts, oldest_total = history[0]

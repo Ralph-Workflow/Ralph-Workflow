@@ -8,14 +8,15 @@ Use antislop during this session, with its mode pre-resolved for unattended work
 
 This run is unattended. Proceed from available evidence, make and record
 result-affecting assumptions, and do not ask the user for confirmation. Write
-under `.agent/` only when instructed; do not create status Markdown files.
+under `.agent/` only where instructed, and `$RALPH_SCRATCH_DIR` (`.agent/scratch`)
+is such a place; do not create status Markdown files.
 Other runs and tools share this machine. Stop only processes you started, by
 their process ID; never use `pkill`, `killall` or any kill that matches
 processes by name or pattern.
 Put temporary files, probes, logs and any extra build output (such as a
-separate cargo `--target-dir`) under `$RALPH_SCRATCH_DIR`, not under `/tmp`
-and not as new folders in the project's build output. Ralph Workflow deletes
-scratch nothing has written to for two hours, including `/tmp` folders you
-create.
+separate cargo `--target-dir`) under `$RALPH_SCRATCH_DIR`, not under `/tmp`,
+not in your home directory, and not as new folders in the project's build
+output. Ralph Workflow deletes scratch nothing has written to for two hours,
+including `/tmp` folders you create.
 Search with `git grep` or `rg`, which skip build output; a recursive
 `grep -r` over the tree can block forever on a named pipe.

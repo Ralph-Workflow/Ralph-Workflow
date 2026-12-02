@@ -14,6 +14,12 @@ from ralph.process.manager._liveness_sampler import (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_long_delay_exceeding_evidence_window_measures_across_the_gap": (
+        "the pre-window baseline is now used only when the window holds no sample of its own: "
+        "measuring from it while an in-window sample existed diluted a busy job's rate across "
+        "a clock jump and turned a no_progress kill into stalled or no kill at all, so the "
+        "second window measures from the in-window sample (1 s of CPU over 2 s)"
+    ),
     "test_long_delay_exceeding_evidence_window_resets_baseline": (
         "a sampler starved past the evidence window used to drop its only baseline and report no "
         "rates, which the stall integrator charged as idle time and killed busy jobs on a loaded "
@@ -522,7 +528,7 @@ def test_long_delay_exceeding_evidence_window_measures_across_the_gap() -> None:
     root.user_cpu += 1.0
     w2 = sampler.sample(1001, last_output_at=100.0, output_samples=[])
     assert w2.cpu_ratio is not None
-    assert abs(w2.cpu_ratio - 11.0 / 37.0) < 1e-6
+    assert abs(w2.cpu_ratio - 1.0 / 2.0) < 1e-6
 
     clock.advance(30.0)
     root.user_cpu += 3.0
