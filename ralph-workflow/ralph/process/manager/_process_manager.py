@@ -48,6 +48,7 @@ from ralph.process.manager._process_status import _TERMINAL_STATUSES, ProcessSta
 from ralph.process.manager._process_termination_error import ProcessTerminationError
 from ralph.process.manager._pty_spawn_options import PtySpawnOptions
 from ralph.process.manager._spawn_options import SpawnOptions
+from ralph.process.manager._termination_survivors import describe_termination_survivors
 from ralph.process.manager.process_termination_issuer import ProcessTerminationIssuer
 from ralph.process.teardown import register_child_session
 from ralph.runtime_events import record_runtime_event
@@ -1491,9 +1492,7 @@ class ProcessManager:
         if harvested_rc is not None:
             self._note_proc_external_returncode(record, None, harvested_rc)
         if alive:
-            logger.warning(
-                f"Process {record.pid} survived graceful terminate, escalating to force kill"
-            )
+            logger.warning(describe_termination_survivors(record.pid, [p.pid for p in alive]))
         for proc in alive:
             with contextlib.suppress(psutil_mod.NoSuchProcess, psutil_mod.AccessDenied):
                 proc.kill()
@@ -1580,9 +1579,7 @@ class ProcessManager:
         if harvested_rc is not None:
             self._note_proc_external_returncode(record, proc, harvested_rc)
         if alive:
-            logger.warning(
-                f"Process {record.pid} survived graceful terminate, escalating to force kill"
-            )
+            logger.warning(describe_termination_survivors(record.pid, [p.pid for p in alive]))
             self._record_termination_outcome(record.pid, "force_kill", "sent")
         for p in alive:
             with contextlib.suppress(psutil_mod.NoSuchProcess, psutil_mod.AccessDenied):
@@ -1764,9 +1761,7 @@ class ProcessManager:
             if record.returncode is None:
                 record.returncode = harvested_rc
         if alive:
-            logger.warning(
-                f"Process {record.pid} survived graceful terminate, escalating to force kill"
-            )
+            logger.warning(describe_termination_survivors(record.pid, [p.pid for p in alive]))
         for p in alive:
             with contextlib.suppress(psutil_mod.NoSuchProcess, psutil_mod.AccessDenied):
                 p.kill()

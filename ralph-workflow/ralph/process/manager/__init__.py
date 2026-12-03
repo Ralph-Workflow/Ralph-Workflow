@@ -80,6 +80,7 @@ from ralph.process.manager._singleton import (
     shutdown_process_manager,
 )
 from ralph.process.manager._spawn_options import SpawnOptions
+from ralph.process.manager._termination_survivors import describe_termination_survivors
 from ralph.process.manager.liveness_verifier import LivenessVerifier
 from ralph.process.manager.process_termination_issuer import ProcessTerminationIssuer
 from ralph.process.pty import spawn_pty_process
@@ -312,6 +313,7 @@ __all__ = [
     "death_preexec",
     "default_liveness_config",
     "default_sync_process_factory",
+    "describe_termination_survivors",
     "evaluate_rules",
     "get_process_manager",
     "install_process_manager",
