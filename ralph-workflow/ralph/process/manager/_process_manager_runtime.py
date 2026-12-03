@@ -305,6 +305,11 @@ def redacted_command(command: Sequence[str]) -> str:
     return f"{command[0]!r} (+{remaining} argument{'s' if remaining != 1 else ''} withheld)"
 
 
+_INTENTIONAL_STOP_REASONS: frozenset[str | None] = frozenset(
+    {"interactive_completion", "operator_cancellation"}
+)
+
+
 def loguru_event_listener(event: ProcessEvent) -> None:
     record = event.record
     new_status = event.new_status
@@ -335,6 +340,17 @@ def loguru_event_listener(event: ProcessEvent) -> None:
             record.returncode,
             record.label or "<unlabeled>",
             redacted_command(record.command),
+        )
+        return
+    if new_status == ProcessStatus.KILLED and event.terminal_reason in _INTENTIONAL_STOP_REASONS:
+        bound.info(
+            "process {} {} rc={} label={} command={} (stopped intentionally: {})",
+            record.pid,
+            new_status.name,
+            record.returncode,
+            record.label or "<unlabeled>",
+            redacted_command(record.command),
+            event.terminal_reason,
         )
         return
     bound.warning(

@@ -2002,6 +2002,7 @@ class ProcessManager:
             previous_status=previous_status,
             new_status=new_status,
             timestamp=datetime.now(tz=UTC),
+            terminal_reason=self.original_terminal_reason(record.pid),
         )
         for callback in list(self._listeners.values()):
             try:

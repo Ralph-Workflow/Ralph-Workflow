@@ -16,3 +16,4 @@ class ProcessEvent:
     previous_status: ProcessStatus
     new_status: ProcessStatus
     timestamp: datetime
+    terminal_reason: str | None = None
