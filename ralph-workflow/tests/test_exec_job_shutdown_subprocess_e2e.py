@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -68,9 +69,23 @@ def _wait_for_sentinel(path: str, timeout_s: float = 15.0) -> int:
     raise AssertionError(f"sentinel {path!r} never written within {timeout_s}s")
 
 
+def _wait_or_dump_stacks(child: subprocess.Popen[str], *, timeout_s: float) -> None:
+    try:
+        child.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        os.kill(child.pid, signal.SIGUSR1)
+        time.sleep(0.5)
+        child.kill()
+        _, stderr = child.communicate(timeout=5.0)
+        raise AssertionError(
+            f"child still running {timeout_s}s after its shutdown hooks ran; stacks:\n{stderr}"
+        ) from None
+
+
 def _spawn_tree_script(pause_after_ready_s: float = 0.0) -> str:
     return (
-        "import os, subprocess, sys, time\n"
+        "import faulthandler, os, signal, subprocess, sys, time\n"
+        "faulthandler.register(signal.SIGUSR1, all_threads=True)\n"
         "worker_file = os.environ['WORKER_FILE']\n"
         "descendant_file = os.environ['DESCENDANT_FILE']\n"
         "from ralph.mcp.server.runtime import (\n"
@@ -136,7 +151,7 @@ def test_sigterm_shutdown_kills_worker_and_descendant(
     cause_line = child.stdout.readline().strip()
     assert cause_line == "CAUSE session_end", f"Expected 'CAUSE session_end', got: {cause_line!r}"
 
-    child.wait(timeout=5.0)
+    _wait_or_dump_stacks(child, timeout_s=5.0)
 
     worker_dead = _wait_for_pid_dead(worker_pid, timeout_s=3.0)
     descendant_dead = _wait_for_pid_dead(descendant_pid, timeout_s=3.0)

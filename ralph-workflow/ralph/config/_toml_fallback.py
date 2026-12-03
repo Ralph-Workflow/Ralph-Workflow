@@ -174,7 +174,10 @@ def _emit_fallback_warning(
     if _is_agents_config(path, kind):
         fix_hint = "Fix: run `ralph --regenerate-config` or `ralph --check-config`."
     else:
-        fix_hint = "Fix: run `ralph --check-config`."
+        fix_hint = (
+            f"Fix: correct {path} or delete it to use the current defaults, "
+            "then run `ralph --check-config`."
+        )
     emit_config_failure_warning(
         path,
         kind=kind,
