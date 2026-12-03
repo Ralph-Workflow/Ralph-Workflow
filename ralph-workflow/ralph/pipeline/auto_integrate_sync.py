@@ -187,6 +187,32 @@ def _has_remote(repo_root: Path, remote: str) -> bool:
     return result.returncode == 0
 
 
+_UNREACHABLE = object()
+
+
+def _advertised_remote_tip(
+    repo_root: Path,
+    target: str,
+    timeout_seconds: float,
+    *,
+    remote: str,
+) -> object:
+    try:
+        result = run_git(
+            ("ls-remote", remote, f"refs/heads/{target}"),
+            cwd=repo_root,
+            label=f"git-ls-remote-target-{remote}",
+            options=GitRunOptions(timeout=timeout_seconds),
+        )
+    except GIT_CALL_FAILURES as ls_remote_exc:
+        logger.debug("auto_integrate: ls-remote of '{}' failed: {}", remote, ls_remote_exc)
+        return _UNREACHABLE
+    if result.returncode != 0:
+        return _UNREACHABLE
+    fields = result.stdout.split()
+    return fields[0] if fields else None
+
+
 def _fetch_target(
     repo_root: Path,
     target: str,
@@ -194,6 +220,11 @@ def _fetch_target(
     *,
     remote: str,
 ) -> bool:
+    advertised = _advertised_remote_tip(repo_root, target, timeout_seconds, remote=remote)
+    if advertised is _UNREACHABLE:
+        return False
+    if advertised is not None and advertised == _remote_tracking_sha(repo_root, target, remote):
+        return True
     try:
         result = run_git(
             ("fetch", "--quiet", remote, "--", target),

@@ -203,10 +203,12 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "7eddab9e891565a710be6c546eb73d524ef3c2b784c8716592cb9b4a5bace978"
+    "56f3112160e791721ee027224a7fc4d973cd1352add88de13606e58143102fbc"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
-    "The reviewed inventory adds cursor-login:keychain-read (security find-generic-password "
+    "The reviewed inventory adds git-ls-remote-target-{remote} (ls-remote of the target "
+    "branch before a catch-up fetch; a non-zero exit means the remote is unreachable, a real "
+    "error), cursor-login:keychain-read (security find-generic-password "
     "of a Cursor login token; rc=44 is the keychain's answer that no such item exists), "
     "integration-preservation:list-content (ls-files of the "
     "tracked and unignored paths a preservation bundle archives; a failure is a real error), "
