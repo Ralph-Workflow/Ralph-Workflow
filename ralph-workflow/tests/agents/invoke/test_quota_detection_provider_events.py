@@ -624,3 +624,54 @@ def test_line_channel_tags_provider_errors_for_quota_detection(line: str) -> Non
     channel = line_channel("codex", line)
     assert channel is ContentChannel.PROVIDER
     assert provider_quota_line_evidence(line, channel=channel) is not None
+
+
+_PI_RATE_LIMIT_BODY = (
+    '429 {"type":"error","error":{"type":"rate_limit_error","message":"Token Plan rate limit '
+    'reached: Upgrade your Token Plan or switch to pay-as-you-go API usage. (2062)"}}'
+)
+
+
+def _pi_message_end(stop_reason: str, *, text: str = "", error_message: str = "") -> str:
+    message: dict[str, object] = {
+        "role": "assistant",
+        "content": [{"type": "text", "text": text}] if text else [],
+        "stopReason": stop_reason,
+    }
+    if error_message:
+        message["errorMessage"] = error_message
+    return json.dumps({"type": "message_end", "message": message})
+
+
+def test_a_pi_turn_that_ended_on_a_provider_rate_limit_is_a_quota_line() -> None:
+    assert is_provider_quota_output_line(
+        _pi_message_end("error", error_message=_PI_RATE_LIMIT_BODY)
+    )
+
+
+def test_a_pi_reply_that_only_quotes_rate_limit_words_is_not_a_quota_line() -> None:
+    assert not is_provider_quota_output_line(
+        _pi_message_end("stop", text="The provider said: Token Plan rate limit reached.")
+    )
+
+
+def test_a_pi_session_whose_turn_ends_on_a_rate_limit_is_terminated_at_once(
+    tmp_path: Path,
+) -> None:
+    handle = _Handle(
+        _FiniteStdout((_pi_message_end("error", error_message=_PI_RATE_LIMIT_BODY) + "\n",))
+    )
+    reader = ProcessLineReader(
+        handle,
+        ProcessReaderCtx(
+            config=AgentConfig(cmd="pi", transport=AgentTransport.PI),
+            policy=TimeoutPolicy(idle_timeout_seconds=300.0, process_monitor_enabled=False),
+            workspace_path=tmp_path,
+        ),
+        SystemClock(),
+    )
+
+    with pytest.raises(QuotaExhaustedError):
+        list(reader.read_lines())
+
+    assert handle.terminate_calls == [0.5]

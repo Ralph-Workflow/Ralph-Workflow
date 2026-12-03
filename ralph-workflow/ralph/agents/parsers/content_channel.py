@@ -58,7 +58,26 @@ def _is_provider_error_event(event: dict[str, object]) -> bool:
         item = event.get("item")
         item_type = item.get("type") if isinstance(item, dict) else None
         return isinstance(item_type, str) and item_type.casefold() == "error"
+    if declared in _TURN_CLOSING_EVENT_TYPES and _message_ended_on_provider_error(event):
+        return True
     return event.get("error") not in (None, "", {}, [])
+
+
+_TURN_CLOSING_EVENT_TYPES: frozenset[str] = frozenset({"message_end", "turn_end"})
+
+
+def _message_ended_on_provider_error(event: dict[str, object]) -> bool:
+    message = event.get("message")
+    if not isinstance(message, dict):
+        return False
+    stop_reason = message.get("stopReason")
+    error_message = message.get("errorMessage")
+    return (
+        isinstance(stop_reason, str)
+        and stop_reason.casefold() == "error"
+        and isinstance(error_message, str)
+        and bool(error_message.strip())
+    )
 
 
 def _is_explicit_provider_failure_output(line: str) -> bool:
