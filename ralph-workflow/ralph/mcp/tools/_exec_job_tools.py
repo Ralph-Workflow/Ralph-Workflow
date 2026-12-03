@@ -12,6 +12,7 @@ from ralph.mcp.tools._exec_execution_error import ExecutionError
 from ralph.mcp.tools._exec_jobs import (
     ExecJobError,
     ExecJobRegistry,
+    JobResult,
     JobSnapshot,
     serialize_liveness_verdict,
 )
@@ -94,6 +95,29 @@ def _resolve_session_capability_for_job(
     return PROCESS_EXEC_BOUNDED_CAPABILITY
 
 
+_REDELIVERED_TAIL_CHARS: Final[int] = 1000
+_REDELIVERED_INSTRUCTION: Final[str] = (
+    "This job already finished and an earlier exec_wait returned its full result. "
+    "Do not call exec_wait for this job again; continue from the result."
+)
+
+
+def _redelivered_result(res: JobResult) -> ToolResult:
+    combined = f"{res.output.get('stdout', '')}{res.output.get('stderr', '')}"
+    payload: dict[str, object] = {
+        "job_id": res.job_id,
+        "running": False,
+        "returncode": res.returncode,
+        "kill_cause": res.kill_cause,
+        "cancelled": res.cancelled,
+        "elapsed_s": res.elapsed_s,
+        "output_tail": combined[-_REDELIVERED_TAIL_CHARS:],
+        "instruction": _REDELIVERED_INSTRUCTION,
+    }
+    failed = res.kill_cause is not None or res.returncode not in (None, 0)
+    return ToolResult(content=[ToolContent.json_content(payload)], is_error=failed)
+
+
 def handle_exec_wait(
     session: CoordinationSessionLike,
     workspace: object,
@@ -134,6 +158,9 @@ def handle_exec_wait(
             content=[ToolContent.json_content(snapshot_payload)],
             is_error=False,
         )
+
+    if res.redelivered:
+        return _redelivered_result(res)
 
     if res.kill_cause is not None:
         verdict_dict = serialize_liveness_verdict(res.verdict)

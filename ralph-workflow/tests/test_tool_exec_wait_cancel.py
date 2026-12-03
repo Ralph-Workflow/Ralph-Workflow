@@ -456,3 +456,38 @@ def test_exec_wait_for_restart_lost_job_id_returns_idempotent_nonretryable_error
         "job_old_server_id",
         "job_old_server_id",
     ]
+
+
+def test_exec_wait_on_an_already_delivered_job_returns_a_short_final_answer(
+    tmp_path: Path,
+) -> None:
+    long_stdout = "line of build output\n" * 2000 + "all tests passed\n"
+    redelivered = JobResult(
+        job_id="job_done_twice",
+        returncode=0,
+        output={"stdout": long_stdout, "stderr": "", "preview": long_stdout},
+        kill_cause=None,
+        verdict=None,
+        elapsed_s=42.0,
+        cancelled=False,
+        redelivered=True,
+    )
+    reg = _MockExecJobRegistry(wait_outcome=redelivered)
+
+    result = handle_exec_wait(
+        MockSession({"ProcessExecBounded"}),
+        MockWorkspaceRoot(tmp_path),
+        {"job_id": "job_done_twice"},
+        registry=reg,
+    )
+
+    assert result.is_error is False
+    content = result.content[0]
+    assert isinstance(content, ToolContent)
+    assert len(content.text) < 2048
+    data = json.loads(content.text)
+    assert isinstance(data, dict)
+    assert data["running"] is False
+    assert data["returncode"] == 0
+    assert str(data["output_tail"]).endswith("all tests passed\n")
+    assert "do not call exec_wait" in str(data["instruction"]).lower()

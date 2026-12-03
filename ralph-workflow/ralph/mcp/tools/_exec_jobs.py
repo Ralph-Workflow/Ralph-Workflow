@@ -159,6 +159,7 @@ class _JobResult:
     elapsed_s: float
     cancelled: bool = False
     ceiling_ms: int | None = None
+    redelivered: bool = False
 
 
 @dataclass
@@ -302,6 +303,7 @@ class ExecJobRegistry:
     __slots__ = (
         "_background_sampler",
         "_clock",
+        "_delivered_job_ids",
         "_finished_capabilities",
         "_finished_results",
         "_liveness_config",
@@ -347,6 +349,7 @@ class ExecJobRegistry:
             maxlen=td.EXEC_JOB_RESULT_FIFO
         )
         self._finished_capabilities: dict[str, str] = {}
+        self._delivered_job_ids: set[str] = set()
         self._subscriptions: dict[str, ProgressSubscription] = {}
 
         if auto_register_runtime_hooks:
@@ -483,6 +486,7 @@ class ExecJobRegistry:
             self._finished_capabilities = {
                 k: v for k, v in self._finished_capabilities.items() if k in valid_ids
             }
+            self._delivered_job_ids &= valid_ids
         self._teardown_progress_for_job(job.job_id)
 
     def _kill_job(self, job: _ActiveJob, cause: KillCause | None) -> None:
@@ -759,7 +763,7 @@ class ExecJobRegistry:
         with self._lock:
             found = self._lookup_job_locked(job_id, capability)
             if isinstance(found, JobResult):
-                return found
+                return self._deliver_finished_locked(found)
             active = found
             active.last_wait_time = self._clock()
 
@@ -775,12 +779,14 @@ class ExecJobRegistry:
                 if not active.running or active.done_event.is_set():
                     for res in reversed(self._finished_results):
                         if res.job_id == job_id:
-                            return res
-                    return self._build_job_result(
-                        active,
-                        returncode=active.returncode,
-                        kill_cause=active.kill_cause,
-                        cancelled=active.cancelled,
+                            return self._deliver_finished_locked(res)
+                    return self._deliver_finished_locked(
+                        self._build_job_result(
+                            active,
+                            returncode=active.returncode,
+                            kill_cause=active.kill_cause,
+                            cancelled=active.cancelled,
+                        )
                     )
                 else:
                     now = self._clock()
@@ -797,6 +803,12 @@ class ExecJobRegistry:
                 active.last_wait_time = self._clock()
             if progress is not None:
                 self.unsubscribe_progress(progress.request_id)
+
+    def _deliver_finished_locked(self, result: JobResult) -> JobResult:
+        if result.job_id in self._delivered_job_ids:
+            return dataclasses.replace(result, redelivered=True)
+        self._delivered_job_ids.add(result.job_id)
+        return result
 
     def cancel(self, job_id: str, *, capability: str) -> JobResult:
         with self._lock:

@@ -197,3 +197,21 @@ def test_abandon_clock_restarts_when_wait_returns() -> None:
     result = env.registry.wait(job_id, wait_ms=0, capability=_CAP)
     assert isinstance(result, JobResult)
     assert result.kill_cause == "abandoned"
+
+
+def test_a_finished_job_is_marked_redelivered_on_every_wait_after_the_first() -> None:
+    env = _Env(stdout=io.BytesIO(b"done\n"))
+    job_id = env.registry.start(["emit"], capability=_CAP)
+    _finish_root(env, job_id)
+
+    first = env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+    second = env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+    third = env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+
+    assert isinstance(first, JobResult)
+    assert isinstance(second, JobResult)
+    assert isinstance(third, JobResult)
+    assert first.redelivered is False
+    assert second.redelivered is True
+    assert third.redelivered is True
+    assert second.returncode == first.returncode == 0
