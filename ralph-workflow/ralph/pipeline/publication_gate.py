@@ -146,6 +146,8 @@ class PublicationGateResult:
     def inconclusive(self) -> bool:
         if self.passed or self.timed_out or self.time_only:
             return False
+        if _shows_correctness_failure(self.failure_evidence):
+            return False
         return self._interrupted and self.inconclusive_runs < MAX_INCONCLUSIVE_GATE_RUNS
 
     @property

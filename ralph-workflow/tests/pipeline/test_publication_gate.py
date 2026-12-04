@@ -416,6 +416,34 @@ def test_a_gate_killed_by_a_signal_is_inconclusive_and_never_routes_back(
     assert not (tmp_path / retry_hint_path("development", pipeline_policy=policy)).exists()
 
 
+_KILLED_AFTER_A_RED_GATE = (
+    "rust test unitas-player: exit 0 (58.32s)\n"
+    "gate dotnet-build failed with exit 1\n"
+    "make[2]: *** [verify-dotnet-gates] Error 1\n"
+    "make[1]: *** [verify-gate-run] Error 1\n"
+)
+
+
+def test_a_gate_killed_after_a_correctness_failure_is_red_and_routes_back(
+    tmp_path: Path,
+) -> None:
+    policy = cached_default_policy_bundle().pipeline
+    _declare_gate(tmp_path)
+
+    result = check_publication_gate(
+        tmp_path,
+        "HEAD",
+        runner=_ScriptedGate(-15, _KILLED_AFTER_A_RED_GATE),
+        tree_of=_trees(_TREE_A),
+    )
+
+    assert result is not None
+    assert result.inconclusive is False
+    assert result.block is PublicationBlock.GATE_FAILED
+    assert result.routes_back_to_development is True
+    assert publication_gate_feedback(tmp_path, policy, "development_commit") is not None
+
+
 def test_an_inconclusive_gate_is_rerun_on_the_same_tree_a_bounded_number_of_times(
     tmp_path: Path,
 ) -> None:
