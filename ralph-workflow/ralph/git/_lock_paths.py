@@ -125,8 +125,16 @@ def _walk_locks(base: Path) -> list[Path]:
     return found
 
 
-def git_lock_candidates(git_dir: Path, common_dir: Path | None = None) -> list[Path]:
+def git_lock_candidates(
+    git_dir: Path,
+    common_dir: Path | None = None,
+    *,
+    include_sibling_worktrees: bool = True,
+) -> list[Path]:
     roots = [git_dir] if common_dir is None or common_dir == git_dir else [git_dir, common_dir]
+    subdirs: tuple[str, ...] = ("refs", "logs", "modules")
+    if include_sibling_worktrees:
+        subdirs = (*subdirs, "worktrees")
     found: list[Path] = []
     for root in roots:
         if root.is_symlink() or not root.is_dir():
@@ -134,7 +142,7 @@ def git_lock_candidates(git_dir: Path, common_dir: Path | None = None) -> list[P
         found.extend(
             root / name for name in sorted(_KNOWN_GIT_LOCK_NAMES) if (root / name).exists()
         )
-        for sub in ("refs", "logs", "modules", "worktrees"):
+        for sub in subdirs:
             found.extend(_walk_locks(root / sub))
     seen: set[Path] = set()
     candidates: list[Path] = []

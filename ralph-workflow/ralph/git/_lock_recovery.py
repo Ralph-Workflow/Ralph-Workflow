@@ -452,9 +452,12 @@ def reap_stale_locks(
     common_dir: Path | None = None,
     *,
     operation: str = "repair",
+    include_sibling_worktrees: bool = True,
 ) -> list[Path]:
     removed: list[Path] = []
-    for lock in git_lock_candidates(git_dir, common_dir):
+    for lock in git_lock_candidates(
+        git_dir, common_dir, include_sibling_worktrees=include_sibling_worktrees
+    ):
         if not lock.exists():
             continue
         if _reap_stale_lock(
@@ -511,11 +514,17 @@ def retry_after_lock_failure(
     named = _parse_lock_path_from_error(stderr, base_dir=cwd)
     started = time.monotonic()
     while True:
-        if reap_stale_locks(git_dir, common_dir, operation=operation):
+        if reap_stale_locks(
+            git_dir, common_dir, operation=operation, include_sibling_worktrees=False
+        ):
             return True
         pending = [
             p
-            for p in ([named] if named else git_lock_candidates(git_dir, common_dir))
+            for p in (
+                [named]
+                if named
+                else git_lock_candidates(git_dir, common_dir, include_sibling_worktrees=False)
+            )
             if p.exists()
         ]
         if not pending:

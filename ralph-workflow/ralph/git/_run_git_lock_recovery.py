@@ -135,7 +135,9 @@ def run_with_lock_recovery(
     def attempt(*, preflight: bool) -> _Attempt:
         if preflight and dirs is not None:
             if subcommand in _REF_WRITING:
-                reap_stale_locks(dirs[0], dirs[1], operation=operation)
+                reap_stale_locks(
+                    dirs[0], dirs[1], operation=operation, include_sibling_worktrees=False
+                )
             else:
                 reap_known_stale_locks(dirs[0], dirs[1], operation=operation)
         try:
@@ -149,7 +151,7 @@ def run_with_lock_recovery(
         return _unwrap(first)
 
     if subcommand not in _SAFE_TO_REPEAT:
-        reap_stale_locks(dirs[0], dirs[1], operation=operation)
+        reap_stale_locks(dirs[0], dirs[1], operation=operation, include_sibling_worktrees=False)
         return _unwrap(first)
 
     if not retry_after_lock_failure(dirs[0], dirs[1], text, cwd=cwd, operation=operation):

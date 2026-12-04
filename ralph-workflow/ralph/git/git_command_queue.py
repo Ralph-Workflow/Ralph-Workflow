@@ -298,7 +298,9 @@ def route_git_method(
         with queue.execute_lock:
             if preflight and dirs is not None:
                 if is_ref_writing(subcommand):
-                    reap_stale_locks(dirs[0], dirs[1], operation=operation)
+                    reap_stale_locks(
+                        dirs[0], dirs[1], operation=operation, include_sibling_worktrees=False
+                    )
                 else:
                     reap_known_stale_locks(dirs[0], dirs[1], operation=operation)
             return _dispatch_git_method(queue, repo, method_name, args, call_kwargs)
@@ -310,7 +312,7 @@ def route_git_method(
     if dirs is None or not is_lock_failure(text):
         raise first_error
     if not is_safe_to_repeat(subcommand):
-        reap_stale_locks(dirs[0], dirs[1], operation=operation)
+        reap_stale_locks(dirs[0], dirs[1], operation=operation, include_sibling_worktrees=False)
         raise first_error
     working_dir = repo.working_dir if hasattr(repo, "working_dir") else None
     cwd = Path(str(working_dir)) if working_dir else dirs[0]
