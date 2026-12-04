@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 import pytest
@@ -12,12 +13,24 @@ from ralph.config.models import UnifiedConfig
 from ralph.mcp.protocol.env import MCP_ENDPOINT_ENV
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 
 @pytest.fixture(autouse=True)
 def setup_default_registry() -> None:
     AgentRegistry.from_config(UnifiedConfig())
+
+
+@contextmanager
+def _no_host_process_scan(_prefix: str, *, owner_pid: int) -> Iterator[dict[str, str]]:
+    del owner_pid
+    yield {}
+
+
+@pytest.fixture(autouse=True)
+def _routing_never_scans_the_host_process_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("ralph.agents.invoke.reaped_process_scope", _no_host_process_scan)
 
 
 def test_invoke_dispatch_table(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

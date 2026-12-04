@@ -75,9 +75,15 @@ def acquire_gate_slot(
             slot_dir,
             wait_seconds,
         )
+    waited = handle is None
     while handle is None and monotonic() < deadline:
         pause(min(_RETRY_SECONDS, max(0.0, deadline - monotonic())))
         handle = _try_slots(slot_dir, slot_count)
+    if waited and handle is not None:
+        logger.info(
+            "acquired a publication gate slot after {:.0f}s",
+            monotonic() - (deadline - wait_seconds),
+        )
     return handle
 
 
