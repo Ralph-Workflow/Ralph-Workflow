@@ -4,19 +4,23 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from git import GitError
 from loguru import logger
 
 from ralph.agents.invoke.agent_temp_dir import contained_run_env, private_agent_tmpdir
 from ralph.checked_accessors import as_bool, as_int, as_mapping, as_str
 from ralph.executor.process import ProcessExecutionError, ProcessRunOptions, run_process
 from ralph.failure_digest import failure_line_digest
+from ralph.git.git_command_queue import WorktreeLeaseHolder, end_agent_lease, try_acquire_lease
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
@@ -476,6 +480,46 @@ def _gate_host_load(load_share: float | None, runner: GateRunner | None) -> floa
     return host_load_share() if runner is None else 0.0
 
 
+_LEASE_RETRY_ATTEMPTS: Final[int] = 30
+_LEASE_RETRY_SECONDS: Final[float] = 1.0
+
+
+@contextmanager
+def _checkout_lease(root: Path) -> Iterator[None]:
+    lease = None
+    for attempt in range(_LEASE_RETRY_ATTEMPTS):
+        try:
+            lease = try_acquire_lease(root, holder=WorktreeLeaseHolder(name="publication-gate"))
+        except (GitError, OSError, RuntimeError, ValueError, KeyError):
+            break
+        if lease is not None:
+            break
+        if attempt + 1 < _LEASE_RETRY_ATTEMPTS:
+            threading.Event().wait(_LEASE_RETRY_SECONDS)
+    else:
+        logger.info(
+            "Publication gate runs without the checkout lease: another mutation of {} held it",
+            root,
+        )
+    try:
+        yield
+    finally:
+        if lease is not None:
+            with suppress(OSError, RuntimeError, ValueError, KeyError):
+                end_agent_lease(lease)
+
+
+def _run_declared_gate(
+    command: str, root: Path, timeout_seconds: float, runner: GateRunner | None
+) -> PublicationGateRun | None:
+    if runner is not None:
+        return runner(command, root, timeout_seconds)
+    with publication_gate_slot() as acquired:
+        if not acquired:
+            return None
+        return _run_gate_command(command, root, timeout_seconds)
+
+
 def check_publication_gate(
     root: Path,
     feature_sha: str,
@@ -511,22 +555,19 @@ def check_publication_gate(
         tree_sha,
         timeout_seconds,
     )
-    if runner is not None:
-        run = runner(command, root, timeout_seconds)
-    else:
-        with publication_gate_slot() as acquired:
-            if not acquired:
-                return replace(
-                    PublicationGateResult(
-                        command=command,
-                        tree_sha=tree_sha,
-                        exit_code=_NO_SLOT_EXIT_CODE,
-                        timed_out=False,
-                        output_tail="no host-wide publication gate slot became free in time",
-                    ),
-                    route_backs=previous.route_backs if previous is not None else 0,
-                )
-            run = _run_gate_command(command, root, timeout_seconds)
+    with _checkout_lease(root):
+        run = _run_declared_gate(command, root, timeout_seconds, runner)
+    if run is None:
+        return replace(
+            PublicationGateResult(
+                command=command,
+                tree_sha=tree_sha,
+                exit_code=_NO_SLOT_EXIT_CODE,
+                timed_out=False,
+                output_tail="no host-wide publication gate slot became free in time",
+            ),
+            route_backs=previous.route_backs if previous is not None else 0,
+        )
     invocation_error = _invocation_error(run)
     if invocation_error:
         logger.error(
