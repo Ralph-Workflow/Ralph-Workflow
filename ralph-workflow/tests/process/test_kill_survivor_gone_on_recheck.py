@@ -64,3 +64,68 @@ def test_survivor_that_exits_before_the_recheck_is_a_successful_kill() -> None:
 
     assert record.status == ProcessStatus.KILLED
     assert record.cause == "gone_after_kill"
+
+
+class _SlowToDieAfterKill(FakePsutilProcess):
+    def __init__(self, pid: int) -> None:
+        super().__init__(pid=pid)
+        self.checks_after_kill = 0
+
+    def terminate(self) -> None:
+        pass
+
+    def is_running(self) -> bool:
+        if not self._killed:
+            return True
+        self.checks_after_kill += 1
+        return self.checks_after_kill == 1
+
+
+class _AliveThenGone:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self, pid: int, *, psutil_mod: object | None = None) -> LivenessResult:
+        del pid, psutil_mod
+        self.calls += 1
+        return LivenessResult.ALIVE if self.calls == 1 else LivenessResult.GONE
+
+
+class _ExitedRoot:
+    pid = 11
+
+    def poll(self) -> int | None:
+        return 143
+
+    def wait(self, timeout: float | None = None) -> int:
+        del timeout
+        return 143
+
+    def terminate(self) -> None:
+        pass
+
+    def kill(self) -> None:
+        pass
+
+
+def test_a_killed_child_that_dies_slowly_after_its_parent_is_still_a_successful_kill() -> None:
+    psutil = FakePsutil()
+    child = _SlowToDieAfterKill(pid=12)
+    root = FakePsutilProcess(pid=11, _children=[child])
+    psutil._processes = {11: root, 12: child}
+    manager = ProcessManager(policy=_FAST_POLICY, psutil=psutil, liveness_verifier=_AliveThenGone())
+    record = ProcessRecord(
+        pid=11,
+        pgid=11,
+        command=("mcp-server",),
+        cwd=None,
+        started_at=datetime.now(tz=UTC),
+        status=ProcessStatus.RUNNING,
+    )
+    manager._records[11] = record
+    manager.record_terminal_reason(11, "interactive_completion")
+
+    manager._escalate_termination_sync(record, _ExitedRoot(), grace_period_s=0.0)
+
+    assert record.status == ProcessStatus.KILLED
+    assert child.checks_after_kill >= 2

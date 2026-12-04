@@ -1414,6 +1414,17 @@ class ProcessManager:
         except (OSError, ProcessLookupError, ChildProcessError):
             pass
 
+    def _settle_killed_survivors(
+        self,
+        record: ProcessRecord,
+        survivors: Sequence[_PsutilProcessLike],
+        psutil_mod: _PsutilModuleLike,
+    ) -> tuple[list[_PsutilProcessLike], int | None]:
+        settled, remaining = self._safe_wait_procs(
+            psutil_mod, survivors, timeout=self.policy.kill_settle_timeout_s
+        )
+        return remaining, self._harvest_gone_processes(settled, root_pid=record.pid)
+
     def _check_and_reap_zombie_survivors(
         self,
         record: ProcessRecord,
@@ -1422,6 +1433,8 @@ class ProcessManager:
         proc: _SyncProcessLike | _PtyProcessLike | None = None,
         harvested_rc: int | None = None,
     ) -> bool:
+        survivors, settled_rc = self._settle_killed_survivors(record, survivors, psutil_mod)
+        harvested_rc = harvested_rc if harvested_rc is not None else settled_rc
         any_zombies = False
         all_resolved = True
         for p in survivors:

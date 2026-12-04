@@ -28,6 +28,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_session_ending_with_dispatch_still_pending_is_unattributed_not_agent_fault (cooldown vocabulary)": (
         "operator rule: agent availability is cooldown-only and the cooldown system is its only name; the check is unchanged and now reads the renamed cooldown vocabulary (benches_agent -> starts_cooldown, verdict_benches_agent -> verdict_starts_cooldown, false_bench_* -> false_cooldown_*, CANDIDATE_EXHAUSTED -> NO_RUNNABLE_CANDIDATE, exhaustion_reason -> halt_reason, 'spent/unavailable' -> 'on cooldown')"
     ),
+    "_wait_until": "the reader observes transcript lines through a polling tail that a saturated verify host delays past 2 s (test_unrelated_tool_result_does_not_clear_pending_dispatch failed with 'unrelated result was not observed' under a full make verify and passed 5/5 alone); the bound waits for an observation, so it is sized for a saturated host and returns as soon as the line is seen",
     "test_session_ending_with_dispatch_still_pending_is_unattributed_not_agent_fault": "operator rule: an agent is either on cooldown or not; the spent_agents snapshot key is gone, so the test asserts it is absent and the ledger status is eligible",
 }
 
@@ -107,7 +108,7 @@ def _start_reader(reader: PtyLineReader) -> tuple[list[str], threading.Thread]:
     return lines, thread
 
 
-def _wait_until(predicate: object, *, detail: str, timeout: float = 2.0) -> None:
+def _wait_until(predicate: object, *, detail: str, timeout: float = 10.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if callable(predicate) and predicate():
