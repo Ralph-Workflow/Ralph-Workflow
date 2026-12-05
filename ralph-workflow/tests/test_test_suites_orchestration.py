@@ -392,7 +392,10 @@ def test_required_auto_integrate_selection_accepts_complete_registry() -> None:
     )
 
 
-def test_real_child_startup_and_catalog_fail_closed_files_are_selected() -> None:
+def test_real_child_startup_and_catalog_fail_closed_files_are_selected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(test_suites_module.os, "cpu_count", lambda: 16)
     target_files = (
         "tests/mcp/test_whole_startup_budget_production.py",
         "tests/mcp/test_bounded_catalog_publish.py",
