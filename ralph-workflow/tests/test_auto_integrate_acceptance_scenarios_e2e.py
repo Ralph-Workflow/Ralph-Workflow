@@ -565,6 +565,12 @@ def test_unreachable_then_reachable_auto_pushes_real_refs(tmp_path: Path) -> Non
     )
 
     assert _run(repo, "remote", "set-url", _REMOTE, str(bare)).returncode == 0
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    pre_push = hooks / "pre-push"
+    pre_push.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    pre_push.chmod(0o755)
+    assert _run(repo, "config", "core.hooksPath", str(hooks)).returncode == 0
 
     state_second = remote_sync.reconcile_remote_publication(
         _build_config(),
