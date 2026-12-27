@@ -171,24 +171,49 @@ def _commit_batches(
     file_limit, line_limit = limits
     parent = base
     count = 0
-    for paths in _batches(root, base, approved, file_limit, line_limit):
-        for tree in _candidate_trees(root, parent, approved, paths, line_limit):
-            if _git(root, "rev-parse", "HEAD^{tree}").strip() == tree:
-                continue
-            if count >= _MAX_BATCHES:
-                raise GitOperationError("split_commit", "too many batches")
-            _git(root, "read-tree", parent)
-            _git(root, "read-tree", "--reset", "-u", tree)
-            count += 1
-            commit(root, count)
-            if _git(root, "rev-parse", "HEAD^{tree}").strip() != tree:
-                raise CommitTreeMismatchError("a hook changed the contents of a split commit")
-            if _git(root, "rev-parse", "HEAD^").strip() != parent:
-                raise CommitTreeMismatchError("a hook changed the parent of a split commit")
-            parent = _git(root, "rev-parse", "HEAD").strip()
+    pending = list(_batches(root, base, approved, file_limit, line_limit))
+    while pending:
+        previous_count = count
+        deferred: list[tuple[str, ...]] = []
+        blocked: CommitHookRejectedError | None = None
+        for paths in pending:
+            for tree in _candidate_trees(root, parent, approved, paths, line_limit):
+                if _git(root, "rev-parse", "HEAD^{tree}").strip() == tree:
+                    continue
+                if count >= _MAX_BATCHES:
+                    raise GitOperationError("split_commit", "too many batches")
+                _git(root, "read-tree", parent)
+                _git(root, "read-tree", "--reset", "-u", tree)
+                try:
+                    commit(root, count + 1)
+                except CommitHookRejectedError as exc:
+                    if _SIZE_REJECTION.search(exc.hook_output):
+                        raise
+                    if _git(root, "rev-parse", "HEAD").strip() != parent:
+                        raise CommitTreeMismatchError("a rejected hook advanced HEAD") from exc
+                    _git(root, "read-tree", "--reset", "-u", parent)
+                    deferred.append(paths)
+                    blocked = exc
+                    logger.info(
+                        "Deferring rejected split batch until other changes land: {}", paths
+                    )
+                    break
+                count += 1
+                parent = _validated_parent(root, tree, parent)
+        if blocked is not None and count == previous_count:
+            raise blocked
+        pending = deferred
     if _git(root, "rev-parse", "HEAD^{tree}").strip() != approved:
         raise CommitTreeMismatchError("split commits do not reproduce the approved tree")
     return parent
+
+
+def _validated_parent(root: Path, tree: str, parent: str) -> str:
+    if _git(root, "rev-parse", "HEAD^{tree}").strip() != tree:
+        raise CommitTreeMismatchError("a hook changed the contents of a split commit")
+    if _git(root, "rev-parse", "HEAD^").strip() != parent:
+        raise CommitTreeMismatchError("a hook changed the parent of a split commit")
+    return _git(root, "rev-parse", "HEAD").strip()
 
 
 def retry_size_rejection(

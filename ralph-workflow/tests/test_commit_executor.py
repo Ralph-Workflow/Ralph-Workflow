@@ -818,6 +818,9 @@ def test_size_hook_splits_approved_tree_and_rolls_back_later_rejection(tmp_path:
         "if git diff --cached --name-only | grep -q '^a.glb$'; then\n"
         "  git cat-file -e :a.glb.import || exit 1\n"
         "fi\n"
+        "if git diff --cached --name-only | grep -q '^a_loader.gd$'; then\n"
+        "  git cat-file -e :z_data.gd 2>/dev/null || { echo 'missing preload'; exit 1; }\n"
+        "fi\n"
         'if test -f "$(git rev-parse --git-common-dir)/block" && '
         "git diff --cached --name-only | grep -q '^z.txt$'; then\n"
         '  echo "BLOCK: invalid content"\n'
@@ -831,7 +834,9 @@ def test_size_hook_splits_approved_tree_and_rolls_back_later_rejection(tmp_path:
     (tmp_path / "z.txt").write_text("last\n", encoding="utf-8")
     (tmp_path / "a.glb").write_bytes(b"\x00asset")
     (tmp_path / "a.glb.import").write_text("asset metadata\n", encoding="utf-8")
-    repo.index.add(["initial.txt", "z.txt", "a.glb", "a.glb.import"])
+    (tmp_path / "a_loader.gd").write_text('preload("res://z_data.gd")\n', encoding="utf-8")
+    (tmp_path / "z_data.gd").write_text("extends Node\n", encoding="utf-8")
+    repo.index.add(["initial.txt", "z.txt", "a.glb", "a.glb.import", "a_loader.gd", "z_data.gd"])
     approved = write_tree(tmp_path)
     message = _create_commit_message_artifact(tmp_path)
     effect = CommitEffect(message_file=str(message), expected_tree_sha=approved)
