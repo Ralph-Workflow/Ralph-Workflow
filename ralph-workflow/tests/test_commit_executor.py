@@ -811,7 +811,7 @@ def test_size_hook_splits_approved_tree_and_rolls_back_later_rejection(tmp_path:
         "set -e\n"
         "files=$(git diff --cached --name-only | wc -l)\n"
         "lines=$(git diff --cached --numstat | awk '{n += $1 + $2} END {print n+0}')\n"
-        'if [ "$files" -gt 1 ] || [ "$lines" -gt 3 ]; then\n'
+        'if [ "$files" -gt 1 ] || [ "$lines" -gt 2 ]; then\n'
         '  echo "Commit too big: $files files, $lines changed text lines (limits: 1 files, 3 lines)."\n'
         "  exit 1\n"
         "fi\n"

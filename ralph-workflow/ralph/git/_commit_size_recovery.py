@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from ralph.git.commit_hook_rejected_error import CommitHookRejectedError
 from ralph.git.commit_tree_mismatch_error import CommitTreeMismatchError
 from ralph.git.git_operation_error import GitOperationError
 from ralph.git.subprocess_runner import GitRunOptions, run_git
@@ -15,14 +16,13 @@ from ralph.git.subprocess_runner import GitRunOptions, run_git
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from ralph.git.commit_hook_rejected_error import CommitHookRejectedError
-
 _SIZE_REJECTION = re.compile(
     r"^Commit too big: \d+ files, \d+ changed text lines "
     r"\(limits: ([1-9]\d{0,8}) files, ([1-9]\d{0,8}) lines\)\.?$",
     re.MULTILINE,
 )
 _MAX_BATCHES = 256
+_MAX_SPLIT_ATTEMPTS = 3
 
 
 def _git(root: Path, *args: str, input_data: str | None = None) -> str:
@@ -190,6 +190,28 @@ def retry_size_rejection(
     if match is None or not base or _git(root, "write-tree").strip() != approved:
         raise rejection
     limits = int(match[1]), int(match[2])
+    for attempt in range(_MAX_SPLIT_ATTEMPTS):
+        try:
+            return _split_approved_tree(root, ref, base, approved, limits, commit)
+        except CommitHookRejectedError as exc:
+            if not _SIZE_REJECTION.search(exc.hook_output) or attempt == _MAX_SPLIT_ATTEMPTS - 1:
+                raise
+            smaller = tuple(max(1, limit // 2) for limit in limits)
+            if smaller == limits:
+                raise
+            limits = smaller[0], smaller[1]
+            logger.info("Hook refused a split commit on size; retrying with limits {}", limits)
+    raise rejection
+
+
+def _split_approved_tree(
+    root: Path,
+    ref: str,
+    base: str,
+    approved: str,
+    limits: tuple[int, int],
+    commit: Callable[[Path, int], None],
+) -> str:
     with tempfile.TemporaryDirectory(prefix="ralph-split-") as scratch:
         checkout = Path(scratch) / "checkout"
         _git(root, "worktree", "add", "--detach", "--no-checkout", str(checkout), base)
