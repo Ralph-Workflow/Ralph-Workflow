@@ -1532,6 +1532,13 @@ def _handle_commit_success(
     try:
         progress_state = progress.apply_commit_outcome(state, state, skipped=False, policy=policy)
         progress_state = progress_state.copy_with(approved_tree_sha=None)
+        if state.integration_commit_resume_phase is not None:
+            return _advance_phase(
+                progress_state.copy_with(outer_progress=state.outer_progress),
+                state.integration_commit_resume_phase,
+                policy,
+                routing_timing=routing_timing,
+            )
         next_phase = resolve_post_commit_phase(progress_state, policy)
         has_override = progress_state.post_commit_phase_override is not None
         if has_override:

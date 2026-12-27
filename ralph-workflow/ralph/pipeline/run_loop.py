@@ -2486,12 +2486,15 @@ def _reconcile_dispatch_state(state: PipelineState) -> PipelineState:
     return state if reconciled is state.rebase else state.copy_with(rebase=reconciled)
 
 
-def _route_planning_commit(state: PipelineState, ctx: LoopContext) -> PipelineState:
+def _route_planning_commit(
+    state: PipelineState, ctx: LoopContext, *, already_synced: bool = False
+) -> PipelineState:
     from ralph.git.operations import has_uncommitted_changes
     from ralph.pipeline._planning_obstruction import (
         PlanningObstructionKind,
         identify_planning_obstruction,
     )
+    from ralph.pipeline.effect_router import is_empty_commit_phase
     from ralph.pipeline.progress import advance_phase
 
     if isinstance(state.rollback_ref, str) and state.rollback_ref:
@@ -2509,11 +2512,10 @@ def _route_planning_commit(state: PipelineState, ctx: LoopContext) -> PipelineSt
     else:
         obstruction_kind = identify_planning_obstruction(state.rebase.last_reason or "")
     if (
-        obstruction_kind is PlanningObstructionKind.NONE
-        or not inspect_integration_resolution(
-            ctx.workspace_scope.root, state.rebase
-        ).dispatch_allowed
-    ):
+        not already_synced and obstruction_kind is PlanningObstructionKind.NONE
+    ) or not inspect_integration_resolution(
+        ctx.workspace_scope.root, state.rebase
+    ).dispatch_allowed:
         return state
     pipeline = ctx.policy_bundle.pipeline
     cleanup = next(
@@ -2526,7 +2528,11 @@ def _route_planning_commit(state: PipelineState, ctx: LoopContext) -> PipelineSt
         ),
         None,
     )
-    if cleanup is None or not has_uncommitted_changes(ctx.workspace_scope.root):
+    root = ctx.workspace_scope.root
+    pending = (
+        is_empty_commit_phase(root) is False if already_synced else has_uncommitted_changes(root)
+    )
+    if cleanup is None or not pending:
         return state
     routed = advance_phase(state, cleanup, policy=pipeline).copy_with(
         integration_commit_resume_phase=state.phase,
@@ -2535,8 +2541,7 @@ def _route_planning_commit(state: PipelineState, ctx: LoopContext) -> PipelineSt
     with suppress(Exception):
         emit_integration_warn_line(
             ctx.active_display,
-            "planning synchronization requires committing pending work; "
-            f"running normal {cleanup} cleanup and commit workflow",
+            f"planning found pending work; running normal {cleanup} cleanup and commit workflow",
         )
     _save_recovered_rebase_checkpoint(routed, ctx)
     return routed
@@ -2771,7 +2776,7 @@ def _ensure_planning_in_sync(
         return state, None
     gap = _planning_sync_gap(ctx)
     if gap is None:
-        return state, None
+        return _route_planning_commit(state, ctx, already_synced=True), None
     root = Path(ctx.workspace_scope.root)
     _leave_red_gate_feedback(ctx, root)
     configured = _configured_sync_target(ctx)
@@ -2799,7 +2804,7 @@ def _ensure_planning_in_sync(
             _save_recovered_rebase_checkpoint(state, ctx)
         gap = _planning_sync_gap(ctx)
         if gap is None:
-            return state, None
+            return _route_planning_commit(state, ctx, already_synced=True), None
         routed = _route_planning_commit(state, ctx)
         if routed is not state:
             return routed, None

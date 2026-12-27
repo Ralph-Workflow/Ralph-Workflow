@@ -16,9 +16,14 @@ from ralph.workspace.memory import MemoryWorkspace
 from ralph.workspace.scope import WorkspaceScope
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_dirty_sync_dispatches_normal_commit_before_planning.synced": (
+        "Exercise the startup commit route when the branch is already synced or sync "
+        "succeeds with pending changes. Keep the same in-memory dispatch and rollback checks."
+    ),
     "test_dirty_sync_dispatches_normal_commit_before_planning.hook_rejected": (
         "KEEP planning sync coverage and exercise the dirty hook rejection on the same "
         "in-memory loop to verify the repair phase dispatches before planning resumes."
@@ -50,13 +55,14 @@ def _policy() -> PipelinePolicy:
 
 
 @pytest.mark.parametrize(
-    "commit_succeeds, obstructs, pending_rollback, hook_rejected",
+    "commit_succeeds, obstructs, pending_rollback, hook_rejected, starts_synced",
     [
-        (True, True, False, False),
-        (False, True, False, False),
-        (True, False, False, False),
-        (True, True, True, False),
-        (False, True, False, True),
+        (True, True, False, False, False),
+        (False, True, False, False, False),
+        (True, False, False, False, False),
+        (True, True, True, False, False),
+        (False, True, False, True, False),
+        (True, True, False, False, True),
     ],
 )
 def test_dirty_sync_dispatches_normal_commit_before_planning(
@@ -65,13 +71,14 @@ def test_dirty_sync_dispatches_normal_commit_before_planning(
     obstructs: bool,
     pending_rollback: bool,
     hook_rejected: bool,
+    starts_synced: bool,
 ) -> None:
     workspace = MemoryWorkspace()
     workspace.write("work", "completed change")
     dispatched: list[str] = []
     saved: list[PipelineState] = []
     waits: list[float] = []
-    landed = False
+    landed = starts_synced
 
     def dirty(_root: Path) -> bool:
         return workspace.exists("work")
@@ -138,7 +145,7 @@ def test_dirty_sync_dispatches_normal_commit_before_planning(
             snapshot_registry=None,
         ),
     )
-    monkeypatch.setattr("ralph.git.operations.has_uncommitted_changes", dirty)
+    _mock_pending_work(monkeypatch, dirty)
     monkeypatch.setattr(run_loop, "_planning_sync_gap", gap)
     monkeypatch.setattr(
         run_loop,
@@ -176,12 +183,9 @@ def test_dirty_sync_dispatches_normal_commit_before_planning(
             run_inner_loop(PipelineState(phase="planning"), ctx, "planning"),
             dispatched,
             waits,
-            obstructs,
         )
-        assert workspace.exists("work") is not obstructs
-        assert (
-            any(item.integration_commit_resume_phase == "planning" for item in saved) is obstructs
-        )
+        assert not workspace.exists("work")
+        assert any(item.integration_commit_resume_phase == "planning" for item in saved)
     else:
         with pytest.raises(_ObservedCooldownError):
             run_inner_loop(PipelineState(phase="planning"), ctx, "planning")
@@ -193,16 +197,22 @@ _REJECTED_REF = "refs/ralph/proposals/run/1-1"
 _REJECTED = PipelineState(phase="planning", rollback_pending=True, rollback_ref=_REJECTED_REF)
 
 
+def _mock_pending_work(monkeypatch: pytest.MonkeyPatch, dirty: Callable[[Path], bool]) -> None:
+    monkeypatch.setattr("ralph.git.operations.has_uncommitted_changes", dirty)
+    monkeypatch.setattr(
+        "ralph.pipeline.effect_router.is_empty_commit_phase", lambda root: not dirty(root)
+    )
+
+
 def _assert_planning_dispatches(
     outcome: tuple[PipelineState, str, int | None],
     dispatched: list[str],
     waits: list[float],
-    obstructs: bool,
 ) -> None:
     state, _, code = outcome
     assert code == 0
     assert state.phase == "planning"
-    assert dispatched == (["tidy", "package", "planning"] if obstructs else ["planning"])
+    assert dispatched == ["tidy", "package", "planning"]
     assert waits == []
 
 

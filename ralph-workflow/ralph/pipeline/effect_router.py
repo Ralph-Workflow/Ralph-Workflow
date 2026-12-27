@@ -465,7 +465,9 @@ def _is_empty_commit_phase(
             changed_paths if changed_paths is not None else list_changed_paths(workspace_root)
         )
         return not any(
-            not is_recognized_secret_path(path) and not is_agent_internal_path(path)
+            path != ".agent/"
+            and not is_recognized_secret_path(path)
+            and not is_agent_internal_path(path)
             for path in effective_changed
         )
     except (GitError, OSError, RuntimeError, ValueError, KeyError):
