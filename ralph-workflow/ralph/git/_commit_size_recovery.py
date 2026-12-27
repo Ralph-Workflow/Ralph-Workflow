@@ -1,0 +1,212 @@
+from __future__ import annotations
+
+import re
+import tempfile
+from difflib import SequenceMatcher
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from loguru import logger
+
+from ralph.git.commit_tree_mismatch_error import CommitTreeMismatchError
+from ralph.git.git_operation_error import GitOperationError
+from ralph.git.subprocess_runner import GitRunOptions, run_git
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+    from ralph.git.commit_hook_rejected_error import CommitHookRejectedError
+
+_SIZE_REJECTION = re.compile(
+    r"^Commit too big: \d+ files, \d+ changed text lines "
+    r"\(limits: ([1-9]\d{0,8}) files, ([1-9]\d{0,8}) lines\)\.?$",
+    re.MULTILINE,
+)
+_MAX_BATCHES = 256
+
+
+def _git(root: Path, *args: str, input_data: str | None = None) -> str:
+    result = run_git(
+        args,
+        cwd=root,
+        label="git-split-commit",
+        options=GitRunOptions(input_data=input_data, text=False),
+    )
+    if result.returncode:
+        raise GitOperationError("split_commit", result.stderr.strip() or result.stdout.strip())
+    return result.stdout
+
+
+def _changed_paths(root: Path, base: str, approved: str) -> Iterator[tuple[str, int]]:
+    stats = _git(root, "diff", "--numstat", "-z", "--no-renames", base, approved)
+    for record in stats.rstrip("\0").split("\0"):
+        if record:
+            added, deleted, path = record.split("\t", 2)
+            yield path, 0 if added == "-" else int(added) + int(deleted)
+
+
+def _batches(
+    root: Path, base: str, approved: str, file_limit: int, line_limit: int
+) -> Iterator[tuple[str, ...]]:
+    batch: list[str] = []
+    lines = 0
+    for path, changed_lines in _changed_paths(root, base, approved):
+        if batch and (len(batch) >= file_limit or lines + changed_lines > line_limit):
+            yield tuple(batch)
+            batch.clear()
+            lines = 0
+        if changed_lines > line_limit:
+            yield (path,)
+        else:
+            batch.append(path)
+            lines += changed_lines
+    if batch:
+        yield tuple(batch)
+
+
+def _entry(root: Path, tree: str, path: str) -> tuple[str, str]:
+    record = _git(root, "--literal-pathspecs", "ls-tree", "-z", tree, "--", path)
+    if not record:
+        return "100644", ""
+    metadata, _ = record.split("\t", 1)
+    mode, kind, oid = metadata.split()
+    if kind != "blob" or mode not in {"100644", "100755"}:
+        raise GitOperationError("split_commit", f"cannot split non-regular file {path!r}")
+    return mode, oid
+
+
+def _intermediate_blobs(before: str, after: str, limit: int) -> Iterator[str]:
+    old = _git_lines(before)
+    new = _git_lines(after)
+    current = old.copy()
+    shift = 0
+    budget = limit
+    for op, start, stop, new_start, new_stop in SequenceMatcher(None, old, new).get_opcodes():
+        if op == "equal":
+            continue
+        offset = start + shift
+        remaining = stop - start
+        while remaining:
+            size = min(remaining, budget)
+            del current[offset : offset + size]
+            remaining -= size
+            budget -= size
+            if not budget:
+                yield "".join(current)
+                budget = limit
+        cursor = new_start
+        while cursor < new_stop:
+            chunk = new[cursor : min(cursor + budget, new_stop)]
+            current[offset:offset] = chunk
+            offset += len(chunk)
+            cursor += len(chunk)
+            budget -= len(chunk)
+            if not budget:
+                yield "".join(current)
+                budget = limit
+        shift = offset - stop
+
+
+def _git_lines(content: str) -> list[str]:
+    *complete, tail = content.split("\n")
+    lines = [line + "\n" for line in complete]
+    if tail:
+        lines.append(tail)
+    return lines
+
+
+def _restore_index(root: Path, tree: str, paths: tuple[str, ...]) -> None:
+    _git(root, "--literal-pathspecs", "restore", "--staged", f"--source={tree}", "--", *paths)
+
+
+def _candidate_trees(
+    root: Path, parent: str, approved: str, paths: tuple[str, ...], line_limit: int
+) -> Iterator[str]:
+    _restore_index(root, approved, paths)
+    tree = _git(root, "write-tree").strip()
+    if len(paths) == 1 and sum(n for _, n in _changed_paths(root, parent, tree)) > line_limit:
+        path = paths[0]
+        old_mode, old_oid = _entry(root, parent, path)
+        mode, new_oid = _entry(root, approved, path)
+        before = _git(root, "cat-file", "blob", old_oid) if old_oid else ""
+        after = _git(root, "cat-file", "blob", new_oid) if new_oid else ""
+        for content in _intermediate_blobs(before, after, line_limit):
+            if content == after:
+                break
+            oid = _git(root, "hash-object", "-w", "--stdin", input_data=content).strip()
+            _git(
+                root,
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                mode if new_oid else old_mode,
+                oid,
+                path,
+            )
+            yield _git(root, "write-tree").strip()
+        _restore_index(root, approved, paths)
+    yield _git(root, "write-tree").strip()
+
+
+def _commit_batches(
+    root: Path,
+    base: str,
+    approved: str,
+    limits: tuple[int, int],
+    commit: Callable[[Path, int], None],
+) -> str:
+    file_limit, line_limit = limits
+    parent = base
+    count = 0
+    for paths in _batches(root, base, approved, file_limit, line_limit):
+        for tree in _candidate_trees(root, parent, approved, paths, line_limit):
+            if _git(root, "rev-parse", "HEAD^{tree}").strip() == tree:
+                continue
+            if count >= _MAX_BATCHES:
+                raise GitOperationError("split_commit", "too many batches")
+            _git(root, "read-tree", parent)
+            _git(root, "read-tree", "--reset", "-u", tree)
+            count += 1
+            commit(root, count)
+            if _git(root, "rev-parse", "HEAD^{tree}").strip() != tree:
+                raise CommitTreeMismatchError("a hook changed the contents of a split commit")
+            if _git(root, "rev-parse", "HEAD^").strip() != parent:
+                raise CommitTreeMismatchError("a hook changed the parent of a split commit")
+            parent = _git(root, "rev-parse", "HEAD").strip()
+    if _git(root, "rev-parse", "HEAD^{tree}").strip() != approved:
+        raise CommitTreeMismatchError("split commits do not reproduce the approved tree")
+    return parent
+
+
+def retry_size_rejection(
+    root: Path,
+    ref: str,
+    base: str,
+    approved: str,
+    rejection: CommitHookRejectedError,
+    commit: Callable[[Path, int], None],
+) -> str:
+    match = _SIZE_REJECTION.search(rejection.hook_output)
+    if match is None or not base or _git(root, "write-tree").strip() != approved:
+        raise rejection
+    limits = int(match[1]), int(match[2])
+    with tempfile.TemporaryDirectory(prefix="ralph-split-") as scratch:
+        checkout = Path(scratch) / "checkout"
+        _git(root, "worktree", "add", "--detach", "--no-checkout", str(checkout), base)
+        try:
+            _git(checkout, "read-tree", "--reset", "-u", base)
+            sha = _commit_batches(checkout, base, approved, limits, commit)
+            if _git(root, "write-tree").strip() != approved:
+                raise CommitTreeMismatchError("the approved index changed while splitting commits")
+            if _git(root, "symbolic-ref", "HEAD").strip() != ref:
+                raise GitOperationError("split_commit", "the active branch changed")
+            _git(root, "update-ref", ref, sha, base)
+        finally:
+            try:
+                _git(root, "worktree", "remove", "--force", str(checkout))
+            except GitOperationError as exc:
+                logger.warning("Could not clean up split commit checkout {}: {}", checkout, exc)
+    return sha
+
+
+__all__ = ["retry_size_rejection"]

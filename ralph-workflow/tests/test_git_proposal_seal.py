@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import stat
 from collections.abc import Callable
 from pathlib import Path
 
@@ -31,6 +32,10 @@ from ralph.pipeline.state import PipelineState
 from ralph.policy.loader import load_policy
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_rollback_restores_head_and_cleans_added_files_intact_agent_and_ignored": (
+        "Assert the executable bit tracked by Git. Group write permission comes from "
+        "the checkout process umask and is outside the rollback contract."
+    ),
     "test_a_crash_at_every_rollback_step_resumes_to_the_same_end_state.cpu_budget": (
         "the crash-at-every-step test replays the whole rollback once per step and costs "
         "0.8-0.9 CPU s alone on main, so it failed the 1 s default budget twice in full "
@@ -292,7 +297,7 @@ def test_rollback_restores_head_and_cleans_added_files_intact_agent_and_ignored(
     assert tracked_txt.read_text(encoding="utf-8") == "tracked v1\n"
     assert tracked_bin.read_bytes() == b"initial\x00binary\x00payload"
     assert del_target.read_text(encoding="utf-8") == "will be deleted\n"
-    assert oct(exec_script.stat().st_mode)[-3:] == "755"
+    assert exec_script.stat().st_mode & stat.S_IXUSR
     assert not added_sub_file.exists()
     assert not sub_dir.exists()
     assert not added_bin.exists()
@@ -305,8 +310,8 @@ def test_rollback_restores_head_and_cleans_added_files_intact_agent_and_ignored(
     assert added_sub_file.read_text(encoding="utf-8") == "added in proposal\n"
     assert tracked_bin.read_bytes() == b"modified\x00binary\x00v2\x00payload"
     assert added_bin.read_bytes() == b"\x00\x01\x02\x03\x04"
-    assert oct(exec_script.stat().st_mode)[-3:] == "644"
-    assert oct(added_exec.stat().st_mode)[-3:] == "755"
+    assert not exec_script.stat().st_mode & stat.S_IXUSR
+    assert added_exec.stat().st_mode & stat.S_IXUSR
 
 
 @pytest.mark.timeout_seconds(3)

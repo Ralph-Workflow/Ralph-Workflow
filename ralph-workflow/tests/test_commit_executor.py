@@ -28,6 +28,11 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.timeout_seconds(5)
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_size_hook_splits_approved_tree_and_rolls_back_later_rejection": (
+        "KEEP content rejection coverage. Commit executor owner, on hook changes, "
+        "real Git lane, one temporary repository. Review on changes to tree approval. "
+        "The hook checks each batch and the test checks the ref and index after rejection."
+    ),
     "test_detached_head_resolves_branch_from_opts": (
         "consolidated the three detached head branch resolution tests (branch argument, "
         "feature_branch argument, and FEATURE_BRANCH environment variable) into "
@@ -791,6 +796,51 @@ def test_a_rejecting_commit_hook_routes_its_rejection_to_development_until_fixed
     assert Repo(tmp_path).head.commit.tree.hexsha == fixed_tree
     landed, _ = reduce(routed.copy_with(phase="development_commit"), fixed, policy.pipeline)
     assert landed.phase != "failed_terminal"
+
+
+@pytest.mark.subprocess_e2e
+def test_size_hook_splits_approved_tree_and_rolls_back_later_rejection(tmp_path: Path) -> None:
+    from ralph.git.operations import write_tree
+    from ralph.pipeline.events import CommitHookRejected
+
+    repo = _init_test_git_repo(tmp_path)
+    hook = Path(repo.git_dir) / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(
+        "#!/bin/sh\n"
+        "set -e\n"
+        "files=$(git diff --cached --name-only | wc -l)\n"
+        "lines=$(git diff --cached --numstat | awk '{n += $1 + $2} END {print n+0}')\n"
+        'if [ "$files" -gt 1 ] || [ "$lines" -gt 3 ]; then\n'
+        '  echo "Commit too big: $files files, $lines changed text lines (limits: 1 files, 3 lines)."\n'
+        "  exit 1\n"
+        "fi\n"
+        'if test -f "$(git rev-parse --git-common-dir)/block" && '
+        "git diff --cached --name-only | grep -q '^z.txt$'; then\n"
+        '  echo "BLOCK: invalid content"\n'
+        "  exit 1\n"
+        "fi\n",
+        encoding="utf-8",
+    )
+    head = repo.head.commit.hexsha
+    hook.chmod(0o755)
+    (tmp_path / "initial.txt").write_text("one\ntwo\nthree\nfour\nfive\n", encoding="utf-8")
+    (tmp_path / "z.txt").write_text("last\n", encoding="utf-8")
+    repo.index.add(["initial.txt", "z.txt"])
+    approved = write_tree(tmp_path)
+    message = _create_commit_message_artifact(tmp_path)
+    effect = CommitEffect(message_file=str(message), expected_tree_sha=approved)
+    (tmp_path / ".git/block").touch()
+    rejected = execute_commit_effect(effect, tmp_path, branch="main")
+    assert isinstance(rejected, CommitHookRejected)
+    assert "BLOCK: invalid content" in rejected.hook_output
+    assert repo.head.commit.hexsha == head
+    assert write_tree(tmp_path) == approved
+    (tmp_path / ".git/block").unlink()
+    assert execute_commit_effect(effect, tmp_path, branch="main") == PipelineEvent.COMMIT_SUCCESS
+    assert repo.head.commit.tree.hexsha == approved
+    assert len(list(repo.iter_commits(f"{head}..HEAD"))) >= 3
+    assert not repo.is_dirty(untracked_files=True)
 
 
 def test_an_unchanged_hook_rejected_tree_fails_only_after_the_no_progress_limit() -> None:

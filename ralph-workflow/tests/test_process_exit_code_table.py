@@ -80,6 +80,11 @@ _NEW_ANSWER_LABELS = (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_every_emitted_label_has_an_exit_code_decision.split_commit": (
+        "Refresh the inventory for git-split-commit and the second git-hooks-path call site. "
+        "Every nonzero split Git command is a failure, with the existing hook-path probe "
+        "keeping its registered exit-code treatment."
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.land_fast_forward_check": (
         "the integration ladder's landing now asks git-is-ancestor whether the new tip descends "
         "from the target before it moves the target; the label is already reviewed (rc=1 is "
@@ -203,7 +208,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "56f3112160e791721ee027224a7fc4d973cd1352add88de13606e58143102fbc"
+    "93e9ccf6d76c7da3e27718e026c2b7d19b2e7258447610c336b6f9fc4fb6c8a3"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds git-ls-remote-target-{remote} (ls-remote of the target "
@@ -246,7 +251,8 @@ _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "and hardening:porcelain-z remain absent. pipeline/_dirty_landing.py reuses "
     "git-transition-status (status of the run worktree) and git-symbolic-ref-head (rc=1 is "
     "git's answer for a detached HEAD). Real recovery and conflict-resolution operations "
-    "whose nonzero exits are not answers keep the loud default."
+    "whose nonzero exits are not answers keep the loud default. git-split-commit covers "
+    "required Git commands during split recovery, so nonzero exits stay loud."
 )
 
 _GIT_SUBCOMMANDS: Final[frozenset[str]] = frozenset(

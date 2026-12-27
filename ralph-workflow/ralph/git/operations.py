@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 from git import Actor, GitError, InvalidGitRepositoryError, Repo
 from loguru import logger
 
+from ralph.git._commit_size_recovery import retry_size_rejection
 from ralph.git._lock_recovery import (
     _LOCK_BACKOFF_S as _BASE_LOCK_BACKOFF_S,
 )
@@ -856,6 +857,40 @@ def _undo_unapproved_commit(
     return restored
 
 
+def _run_native_commit(
+    root: Path,
+    message: str,
+    author_name: str,
+    author_email: str,
+    hooks_root: Path | None = None,
+) -> None:
+    config: tuple[str, ...] = ()
+    if hooks_root is not None:
+        hooks = run_git(
+            ("rev-parse", "--git-path", "hooks"), cwd=hooks_root, label="git-hooks-path"
+        )
+        if hooks.returncode != 0 or not hooks.stdout.strip():
+            _raise_git_commit_error("cannot resolve the original hook directory")
+        config = ("-c", f"core.hooksPath={hooks_root / hooks.stdout.strip()}")
+    commit_result = run_git(
+        (*config, "commit", "--allow-empty", "--cleanup=verbatim", "--no-gpg-sign", "--file=-"),
+        cwd=root,
+        label="git-commit",
+        options=GitRunOptions(
+            env={
+                "GIT_AUTHOR_NAME": author_name,
+                "GIT_AUTHOR_EMAIL": author_email,
+                "GIT_COMMITTER_NAME": author_name,
+                "GIT_COMMITTER_EMAIL": author_email,
+                "GIT_REFLOG_ACTION": "ralph create_commit",
+            },
+            input_data=message,
+        ),
+    )
+    if commit_result.returncode != 0:
+        _raise_commit_command_error(hooks_root or root, commit_result)
+
+
 def _execute_create_commit_with_hooks(
     repo: Repo,
     repo_root: Path | str,
@@ -866,48 +901,34 @@ def _execute_create_commit_with_hooks(
     author_name: str | None,
     author_email: str | None,
 ) -> CommitCreationResult:
+    root = Path(repo_root).resolve()
     message = _append_ralph_workflow_coauthor_trailer(message)
     current_head_sha = repo.head.commit.hexsha if hasattr(repo, "head") else ""
     if current_head_sha and current_head_sha != expected_head:
         return CommitCreationResult.already_advanced(current_head_sha)
-    author_name, author_email = _resolve_commit_identity(repo, author_name, author_email)
-    ref_name = _reattach_or_resolve_ref_name(Path(repo_root))
-
-    staged_tree_sha = _candidate_commit_tree(Path(repo_root))
+    author, email = _resolve_commit_identity(repo, author_name, author_email)
+    ref_name = _reattach_or_resolve_ref_name(root)
+    staged_tree_sha = _candidate_commit_tree(root)
     if staged_tree_sha != expected_tree_sha:
         raise CommitTreeMismatchError(
             f"staged tree SHA {staged_tree_sha} does not match approved tree SHA "
             f"{expected_tree_sha}"
         )
-    if _tree_matches_head(Path(repo_root), current_head_sha, staged_tree_sha):
+    if _tree_matches_head(root, current_head_sha, staged_tree_sha):
         return CommitCreationResult.already_advanced(current_head_sha)
 
-    with tempfile.TemporaryDirectory(prefix="ralph-commit-") as scratch:
-        message_path = Path(scratch) / "COMMIT_EDITMSG"
-        message_path.write_text(message, encoding="utf-8")
-        commit_result = run_git(
-            (
-                "commit",
-                "--allow-empty",
-                "--cleanup=verbatim",
-                "--no-gpg-sign",
-                "--file",
-                str(message_path),
-            ),
-            cwd=Path(repo_root),
-            label="git-commit",
-            options=GitRunOptions(
-                env={
-                    "GIT_AUTHOR_NAME": author_name,
-                    "GIT_AUTHOR_EMAIL": author_email,
-                    "GIT_COMMITTER_NAME": author_name,
-                    "GIT_COMMITTER_EMAIL": author_email,
-                    "GIT_REFLOG_ACTION": "ralph create_commit",
-                },
-            ),
+    def commit_part(checkout: Path, part: int) -> None:
+        subject, _, body = message.partition("\n")
+        _run_native_commit(checkout, f"{subject} (part {part})\n{body}", author, email, root)
+
+    try:
+        _run_native_commit(root, message, author, email)
+    except CommitHookRejectedError as rejection:
+        sha = retry_size_rejection(
+            root, ref_name, expected_head, expected_tree_sha, rejection, commit_part
         )
-    if commit_result.returncode != 0:
-        _raise_commit_command_error(Path(repo_root), commit_result)
+        logger.info("Created split commits through {} for approved tree {}", sha, expected_tree_sha)
+        return CommitCreationResult.created(sha)
 
     created_sha = _current_head_sha(Path(repo_root)) or ""
     if not created_sha:

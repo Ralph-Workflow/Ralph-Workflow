@@ -88,9 +88,8 @@ def _born_at_or_after(path: Path, moment: float) -> bool:
         return False
     if stat.S_ISLNK(status.st_mode) or not stat.S_ISDIR(status.st_mode):
         return False
-    if sys.platform != "darwin":
-        return False
-    return status.st_birthtime >= moment
+    birthtime: object = getattr(status, "st_birthtime", None)
+    return isinstance(birthtime, float) and birthtime >= moment and sys.platform == "darwin"
 
 
 def _named_target_dirs(transcript: str, workspace_root: Path) -> tuple[Path, ...]:
