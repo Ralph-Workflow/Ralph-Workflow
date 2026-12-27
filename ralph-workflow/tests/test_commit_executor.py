@@ -809,11 +809,14 @@ def test_size_hook_splits_approved_tree_and_rolls_back_later_rejection(tmp_path:
     hook.write_text(
         "#!/bin/sh\n"
         "set -e\n"
-        "files=$(git diff --cached --name-only | wc -l)\n"
+        "files=$(git diff --cached --name-only | grep -cv '\\.import$' || true)\n"
         "lines=$(git diff --cached --numstat | awk '{n += $1 + $2} END {print n+0}')\n"
         'if [ "$files" -gt 1 ] || [ "$lines" -gt 2 ]; then\n'
         '  echo "Commit too big: $files files, $lines changed text lines (limits: 1 files, 3 lines)."\n'
         "  exit 1\n"
+        "fi\n"
+        "if git diff --cached --name-only | grep -q '^a.glb$'; then\n"
+        "  git cat-file -e :a.glb.import || exit 1\n"
         "fi\n"
         'if test -f "$(git rev-parse --git-common-dir)/block" && '
         "git diff --cached --name-only | grep -q '^z.txt$'; then\n"
@@ -826,7 +829,9 @@ def test_size_hook_splits_approved_tree_and_rolls_back_later_rejection(tmp_path:
     hook.chmod(0o755)
     (tmp_path / "initial.txt").write_text("one\ntwo\nthree\nfour\nfive\n", encoding="utf-8")
     (tmp_path / "z.txt").write_text("last\n", encoding="utf-8")
-    repo.index.add(["initial.txt", "z.txt"])
+    (tmp_path / "a.glb").write_bytes(b"\x00asset")
+    (tmp_path / "a.glb.import").write_text("asset metadata\n", encoding="utf-8")
+    repo.index.add(["initial.txt", "z.txt", "a.glb", "a.glb.import"])
     approved = write_tree(tmp_path)
     message = _create_commit_message_artifact(tmp_path)
     effect = CommitEffect(message_file=str(message), expected_tree_sha=approved)

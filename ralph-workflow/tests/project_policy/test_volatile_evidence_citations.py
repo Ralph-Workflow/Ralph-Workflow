@@ -256,6 +256,8 @@ def test_a_working_tree_change_that_re_points_a_citation_in_any_file_blocks_read
 
 
 def test_a_working_tree_change_that_removes_citations_is_not_a_finding() -> None:
+    detector = r'VOLATILE_REF = re.compile(r"(?:\.agent/|\.ndjson\b|/tmp/)")'
+    assert _with_diff(f"+++ b/tools/audit.py\n+{detector}\n") == []
     assert _with_diff(_REMOVAL_DIFF) == []
 
 

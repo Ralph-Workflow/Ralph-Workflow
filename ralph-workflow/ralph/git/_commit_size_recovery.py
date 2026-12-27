@@ -49,16 +49,29 @@ def _batches(
     root: Path, base: str, approved: str, file_limit: int, line_limit: int
 ) -> Iterator[tuple[str, ...]]:
     batch: list[str] = []
+    files = 0
     lines = 0
-    for path, changed_lines in _changed_paths(root, base, approved):
-        if batch and (len(batch) >= file_limit or lines + changed_lines > line_limit):
+    paths = dict(_changed_paths(root, base, approved))
+    for asset in tuple(paths):
+        if asset not in paths:
+            continue
+        changed_lines = paths.pop(asset)
+        bundle = [asset]
+        for suffix in (".import", ".uid"):
+            sidecar = asset + suffix
+            if sidecar in paths:
+                changed_lines += paths.pop(sidecar)
+                bundle.append(sidecar)
+        if batch and (files >= file_limit or lines + changed_lines > line_limit):
             yield tuple(batch)
             batch.clear()
+            files = 0
             lines = 0
         if changed_lines > line_limit:
-            yield (path,)
+            yield tuple(bundle)
         else:
-            batch.append(path)
+            batch.extend(bundle)
+            files += 1
             lines += changed_lines
     if batch:
         yield tuple(batch)

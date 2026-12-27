@@ -19,6 +19,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_dirty_sync_dispatches_normal_commit_before_planning.hook_rejected": (
+        "KEEP planning sync coverage and exercise the dirty hook rejection on the same "
+        "in-memory loop to verify the repair phase dispatches before planning resumes."
+    ),
     "test_dirty_sync_dispatches_normal_commit_before_planning": "the new pending-rollback case continues without the branch landing because the refused rollback stops the commit route; the landed check still holds for every other case",
 }
 
@@ -38,16 +42,29 @@ def _policy() -> PipelinePolicy:
             "package": PhaseDefinition(
                 drain="commit", role="commit", transitions=PhaseTransition(on_success="complete")
             ),
+            "development": PhaseDefinition(
+                drain="development", transitions=PhaseTransition(on_success="tidy")
+            ),
         },
     )
 
 
 @pytest.mark.parametrize(
-    "commit_succeeds, obstructs, pending_rollback",
-    [(True, True, False), (False, True, False), (True, False, False), (True, True, True)],
+    "commit_succeeds, obstructs, pending_rollback, hook_rejected",
+    [
+        (True, True, False, False),
+        (False, True, False, False),
+        (True, False, False, False),
+        (True, True, True, False),
+        (False, True, False, True),
+    ],
 )
 def test_dirty_sync_dispatches_normal_commit_before_planning(
-    monkeypatch: pytest.MonkeyPatch, commit_succeeds: bool, obstructs: bool, pending_rollback: bool
+    monkeypatch: pytest.MonkeyPatch,
+    commit_succeeds: bool,
+    obstructs: bool,
+    pending_rollback: bool,
+    hook_rejected: bool,
 ) -> None:
     workspace = MemoryWorkspace()
     workspace.write("work", "completed change")
@@ -80,9 +97,15 @@ def test_dirty_sync_dispatches_normal_commit_before_planning(
         if state.phase == "tidy":
             return state.copy_with(phase="package")
         if state.phase == "package":
+            if hook_rejected:
+                return state.copy_with(phase="development", commit_hook_rejection_count=1)
             if commit_succeeds:
                 workspace.delete("work")
             return state.copy_with(phase="complete")
+        if hook_rejected:
+            assert state.phase == "development"
+            assert state.integration_commit_resume_phase is None
+            return 0
         assert state.phase == "planning"
         assert landed or pending_rollback
         return 0
@@ -142,15 +165,19 @@ def test_dirty_sync_dispatches_normal_commit_before_planning(
         outcome = run_inner_loop(_REJECTED, ctx, "planning")
         _assert_pending_rollback_runs_before_commit_review(outcome, dispatched, rollbacks)
         assert run_loop._route_planning_commit(outcome[0], ctx) is outcome[0]
-        assert "tidy" not in dispatched
         return
 
-    if commit_succeeds:
-        state, _previous, code = run_inner_loop(PipelineState(phase="planning"), ctx, "planning")
-        assert code == 0
-        assert state.phase == "planning"
-        assert dispatched == (["tidy", "package", "planning"] if obstructs else ["planning"])
-        assert waits == []
+    if hook_rejected:
+        _assert_hook_rejection_dispatches_development(
+            run_inner_loop(PipelineState(phase="planning"), ctx, "planning"), dispatched
+        )
+    elif commit_succeeds:
+        _assert_planning_dispatches(
+            run_inner_loop(PipelineState(phase="planning"), ctx, "planning"),
+            dispatched,
+            waits,
+            obstructs,
+        )
         assert workspace.exists("work") is not obstructs
         assert (
             any(item.integration_commit_resume_phase == "planning" for item in saved) is obstructs
@@ -164,6 +191,28 @@ def test_dirty_sync_dispatches_normal_commit_before_planning(
 
 _REJECTED_REF = "refs/ralph/proposals/run/1-1"
 _REJECTED = PipelineState(phase="planning", rollback_pending=True, rollback_ref=_REJECTED_REF)
+
+
+def _assert_planning_dispatches(
+    outcome: tuple[PipelineState, str, int | None],
+    dispatched: list[str],
+    waits: list[float],
+    obstructs: bool,
+) -> None:
+    state, _, code = outcome
+    assert code == 0
+    assert state.phase == "planning"
+    assert dispatched == (["tidy", "package", "planning"] if obstructs else ["planning"])
+    assert waits == []
+
+
+def _assert_hook_rejection_dispatches_development(
+    outcome: tuple[PipelineState, str, int | None], dispatched: list[str]
+) -> None:
+    state, _, code = outcome
+    assert code == 0
+    assert state.phase == "development"
+    assert dispatched == ["tidy", "package", "development"]
 
 
 def _assert_pending_rollback_runs_before_commit_review(

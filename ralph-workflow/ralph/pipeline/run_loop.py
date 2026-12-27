@@ -2569,6 +2569,14 @@ def _resume_planning_after_commit(
     definition = ctx.policy_bundle.pipeline.phases.get(str(state.phase))
     if definition is not None and definition.role in {"commit_review", "commit"}:
         return state
+    hook_rejected = (
+        state.commit_hook_rejection_count != previous.commit_hook_rejection_count
+        or state.commit_hook_rejection_signature != previous.commit_hook_rejection_signature
+    )
+    if hook_rejected:
+        state = state.copy_with(integration_commit_resume_phase=None)
+        _save_recovered_rebase_checkpoint(state, ctx)
+        return state
     if commit_route_was_rejected(previous, state):
         logger.warning(
             "Commit review rejected the pending work that blocks planning synchronization "

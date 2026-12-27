@@ -23,9 +23,9 @@ _LINE_CITATION_RE: Final[re.Pattern[str]] = re.compile(
 )
 
 _RUN_RECEIPT_RE: Final[re.Pattern[str]] = re.compile(
-    rf"(?<![\w/.:-])`?(?P<path>(?:tmp|\.agent)/{_PATH_CHARS}*"
+    rf"(?<![\w/.:-])`?(?P<path>(?:tmp|\.agent)/(?!\|){_PATH_CHARS}*"
     r"(?:\d{8}T\d{4,}|\d{6,}|[0-9a-f]{12,})"
-    rf"{_PATH_CHARS}*|\.agent/{_PATH_CHARS}+\.(?:ndjson|jsonl|log))`?"
+    rf"{_PATH_CHARS}*|\.agent/(?!\|){_PATH_CHARS}+\.(?:ndjson|jsonl|log))`?"
 )
 
 _VOLATILE_RECORD_RE: Final[re.Pattern[str]] = re.compile(
