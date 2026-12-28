@@ -28,6 +28,11 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.timeout_seconds(5)
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_size_hook_keeps_mutually_dependent_files_in_one_commit": (
+        "KEEP the one-way dependency scenario. Commit executor owner, real Git lane on "
+        "split recovery changes, one small checkout. Review when hook retry changes. "
+        "The hook requires three files together and the final tree must match approval."
+    ),
     "test_size_hook_splits_approved_tree_and_rolls_back_later_rejection": (
         "KEEP content rejection coverage. Commit executor owner, on hook changes, "
         "real Git lane, one temporary repository. Review on changes to tree approval. "
@@ -850,6 +855,39 @@ def test_size_hook_splits_approved_tree_and_rolls_back_later_rejection(tmp_path:
     assert execute_commit_effect(effect, tmp_path, branch="main") == PipelineEvent.COMMIT_SUCCESS
     assert repo.head.commit.tree.hexsha == approved
     assert len(list(repo.iter_commits(f"{head}..HEAD"))) >= 3
+    assert not repo.is_dirty(untracked_files=True)
+
+
+@pytest.mark.subprocess_e2e
+def test_size_hook_keeps_mutually_dependent_files_in_one_commit(tmp_path: Path) -> None:
+    from ralph.git.operations import write_tree
+
+    repo = _init_test_git_repo(tmp_path)
+    hook = Path(repo.git_dir) / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(
+        "#!/bin/sh\n"
+        "files=$(git diff --cached --name-only | wc -l)\n"
+        'if [ "$files" -gt 3 ]; then\n'
+        '  echo "Commit too big: $files files, $files changed text lines (limits: 3 files, 10 lines)."\n'
+        "  exit 1\n"
+        "fi\n"
+        "git cat-file -e :b.txt 2>/dev/null; b=$?\n"
+        "git cat-file -e :c.txt 2>/dev/null; c=$?\n"
+        "git cat-file -e :d.txt 2>/dev/null; d=$?\n"
+        'if [ "$b" != "$c" ] || [ "$c" != "$d" ]; then echo "mutual dependency missing"; exit 1; fi\n',
+        encoding="utf-8",
+    )
+    hook.chmod(0o755)
+    for path in ("a.txt", "b.txt", "c.txt", "d.txt"):
+        (tmp_path / path).write_text("line\n", encoding="utf-8")
+    repo.index.add(["a.txt", "b.txt", "c.txt", "d.txt"])
+    approved = write_tree(tmp_path)
+    message = _create_commit_message_artifact(tmp_path)
+    effect = CommitEffect(message_file=str(message), expected_tree_sha=approved)
+
+    assert execute_commit_effect(effect, tmp_path, branch="main") == PipelineEvent.COMMIT_SUCCESS
+    assert repo.head.commit.tree.hexsha == approved
     assert not repo.is_dirty(untracked_files=True)
 
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 import tempfile
 from difflib import SequenceMatcher
+from functools import partial
+from itertools import chain, combinations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,6 +25,8 @@ _SIZE_REJECTION = re.compile(
 )
 _MAX_BATCHES = 256
 _MAX_SPLIT_ATTEMPTS = 3
+_MAX_REPACK_ATTEMPTS = 32
+_MIN_OMISSION_BUNDLES = 4
 
 
 def _git(root: Path, *args: str, input_data: str | None = None) -> str:
@@ -166,6 +170,7 @@ def _commit_batches(
     base: str,
     approved: str,
     limits: tuple[int, int],
+    hook_limits: tuple[int, int],
     commit: Callable[[Path, int], None],
 ) -> str:
     file_limit, line_limit = limits
@@ -201,11 +206,89 @@ def _commit_batches(
                 count += 1
                 parent = _validated_parent(root, tree, parent)
         if blocked is not None and count == previous_count:
-            raise blocked
+            if count >= _MAX_BATCHES:
+                raise GitOperationError("split_commit", "too many batches")
+            recovered = _repack_deferred(
+                root,
+                parent,
+                approved,
+                deferred,
+                limits,
+                hook_limits,
+                partial(commit, root, count + 1),
+            )
+            if recovered is None:
+                raise blocked
+            tree, included = recovered
+            count += 1
+            parent = _validated_parent(root, tree, parent)
+            deferred = [
+                rest for batch in deferred if (rest := tuple(p for p in batch if p not in included))
+            ]
         pending = deferred
     if _git(root, "rev-parse", "HEAD^{tree}").strip() != approved:
         raise CommitTreeMismatchError("split commits do not reproduce the approved tree")
     return parent
+
+
+def _repack_deferred(
+    root: Path,
+    parent: str,
+    approved: str,
+    deferred: list[tuple[str, ...]],
+    limits: tuple[int, int],
+    hook_limits: tuple[int, int],
+    commit: Callable[[], None],
+) -> tuple[str, set[str]] | None:
+    file_limit, line_limit = hook_limits
+    remaining = dict(_changed_paths(root, parent, approved))
+    paths = tuple(path for batch in deferred for path in batch if path in remaining)
+    bundles = [
+        tuple(p for p in (path, path + ".import", path + ".uid") if p in paths)
+        for path in paths
+        if not (path.endswith((".import", ".uid")) and path.rsplit(".", 1)[0] in paths)
+    ]
+    batch_bundles = [tuple(path for path in batch if path in remaining) for batch in deferred]
+    sliced = (
+        batch for batch in batch_bundles if len(batch) == 1 and remaining[batch[0]] > limits[1]
+    )
+    attempts = 0
+    for group in chain(sliced, _repack_candidates(bundles, batch_bundles)):
+        if len(group) > file_limit or sum(remaining[p] for p in group) > line_limit:
+            continue
+        if attempts >= _MAX_REPACK_ATTEMPTS:
+            break
+        attempts += 1
+        _restore_index(root, approved, group)
+        tree = _git(root, "write-tree").strip()
+        _git(root, "read-tree", parent)
+        _git(root, "read-tree", "--reset", "-u", tree)
+        try:
+            commit()
+        except CommitHookRejectedError as exc:
+            if _git(root, "rev-parse", "HEAD").strip() != parent:
+                raise CommitTreeMismatchError("a rejected hook advanced HEAD") from exc
+            _git(root, "read-tree", "--reset", "-u", parent)
+        else:
+            return tree, set(group)
+    return None
+
+
+def _repack_candidates(
+    bundles: list[tuple[str, ...]], batches: list[tuple[str, ...]]
+) -> Iterator[tuple[str, ...]]:
+    original = set(batches)
+    yield from (bundle for bundle in bundles if bundle not in original)
+    yield tuple(path for bundle in bundles for path in bundle)
+    if len(bundles) >= _MIN_OMISSION_BUNDLES:
+        yield from (
+            tuple(path for bundle in group for path in bundle)
+            for group in combinations(bundles, len(bundles) - 1)
+        )
+    yield from (left + right for left, right in combinations(batches, 2) if left and right)
+    yield from (
+        left + right for left, right in combinations(bundles, 2) if left + right not in original
+    )
 
 
 def _validated_parent(root: Path, tree: str, parent: str) -> str:
@@ -228,9 +311,10 @@ def retry_size_rejection(
     if match is None or not base or _git(root, "write-tree").strip() != approved:
         raise rejection
     limits = int(match[1]), int(match[2])
+    hook_limits = limits
     for attempt in range(_MAX_SPLIT_ATTEMPTS):
         try:
-            return _split_approved_tree(root, ref, base, approved, limits, commit)
+            return _split_approved_tree(root, ref, base, approved, limits, hook_limits, commit)
         except CommitHookRejectedError as exc:
             if not _SIZE_REJECTION.search(exc.hook_output) or attempt == _MAX_SPLIT_ATTEMPTS - 1:
                 raise
@@ -248,6 +332,7 @@ def _split_approved_tree(
     base: str,
     approved: str,
     limits: tuple[int, int],
+    hook_limits: tuple[int, int],
     commit: Callable[[Path, int], None],
 ) -> str:
     with tempfile.TemporaryDirectory(prefix="ralph-split-") as scratch:
@@ -255,7 +340,7 @@ def _split_approved_tree(
         _git(root, "worktree", "add", "--detach", "--no-checkout", str(checkout), base)
         try:
             _git(checkout, "read-tree", "--reset", "-u", base)
-            sha = _commit_batches(checkout, base, approved, limits, commit)
+            sha = _commit_batches(checkout, base, approved, limits, hook_limits, commit)
             if _git(root, "write-tree").strip() != approved:
                 raise CommitTreeMismatchError("the approved index changed while splitting commits")
             if _git(root, "symbolic-ref", "HEAD").strip() != ref:
