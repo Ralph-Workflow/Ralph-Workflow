@@ -1072,13 +1072,6 @@ ralph.pipeline.events.phase_failure_event
    :members:
    :show-inheritance:
 
-ralph.pipeline.events.commit_hook_rejected_event
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. automodule:: ralph.pipeline.events.commit_hook_rejected_event
-   :members:
-   :show-inheritance:
-
 ralph.pipeline.events.pipeline_event
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -1788,13 +1781,6 @@ ralph.pipeline.publication_gate_slots
    :members:
    :show-inheritance:
 
-ralph.pipeline.commit_hook_feedback
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. automodule:: ralph.pipeline.commit_hook_feedback
-   :members:
-   :show-inheritance:
-
 ralph.pipeline.publication_block
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -2037,13 +2023,6 @@ ralph.git.commit_tree_mismatch_error
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.git.commit_tree_mismatch_error
-   :members:
-   :show-inheritance:
-
-ralph.git.commit_hook_rejected_error
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. automodule:: ralph.git.commit_hook_rejected_error
    :members:
    :show-inheritance:
 
@@ -5961,6 +5940,13 @@ ralph.testing.repo_structure_boundary_rules
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.testing.repo_structure_boundary_rules
+   :members:
+   :show-inheritance:
+
+ralph.testing.repo_structure_git_plumbing
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.testing.repo_structure_git_plumbing
    :members:
    :show-inheritance:
 

@@ -35,22 +35,4 @@ def failure_line_digest(
     return "\n".join((*head, *gap, *tail))
 
 
-def bounded_failure_output(output: str, pattern: re.Pattern[str], *, limit: int) -> str:
-    text = output.strip()
-    if len(text) <= limit:
-        return text
-    digest = failure_line_digest(
-        text, pattern, half_lines=limit // 160, half_chars=limit // 4, line_chars=400
-    )
-    tail_budget = max(0, limit - len(digest) - 80)
-    chunk = text[-tail_budget:] if tail_budget else ""
-    tail = chunk.partition("\n")[2] or chunk
-    omitted = len(text) - len(tail)
-    return (
-        f"Failure lines:\n{digest}\n\n... {omitted} chars omitted; output tail ...\n{tail}"
-        if digest
-        else f"... {omitted} chars omitted; output tail ...\n{tail}"
-    )
-
-
-__all__ = ["bounded_failure_output", "failure_line_digest"]
+__all__ = ["failure_line_digest"]

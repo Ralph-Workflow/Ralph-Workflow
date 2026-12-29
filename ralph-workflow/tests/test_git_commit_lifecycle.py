@@ -12,6 +12,14 @@ from ralph.git.commit_result import CommitCreationStatus
 from ralph.git.errors import GitOperationError
 from ralph.git.git_run_result import GitRunResult
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_create_commit_runs_message_hooks_and_preserves_head_when_commit_msg_aborts": (
+        "Ralph commits use pure Git plumbing and never execute repository hooks "
+        "(pre-commit, prepare-commit-msg, commit-msg, post-commit); replaced with "
+        "proof that create_commit ignores repository hooks"
+    ),
+}
+
 if TYPE_CHECKING:
     from ralph.git.subprocess_runner import GitRunOptions
 
@@ -85,50 +93,29 @@ def test_create_commit_cas_failure_with_unchanged_head_raises_operation_error(
 
 
 @pytest.mark.subprocess_e2e
-def test_create_commit_runs_message_hooks_and_preserves_head_when_commit_msg_aborts(
+def test_create_commit_ignores_repository_commit_hooks_via_plumbing(
     tmp_git_repo: Path,
 ) -> None:
     repo = Repo(tmp_git_repo)
     try:
         hooks_dir = tmp_git_repo / ".git" / "hooks"
-        prepare_hook = hooks_dir / "prepare-commit-msg"
-        commit_msg_hook = hooks_dir / "commit-msg"
-        observed_path = tmp_git_repo / "commit-msg-observed"
-        prepare_hook.write_text(
-            "#!/bin/sh\nprintf '%s' 'prepared: ' > \"$1.tmp\"\n"
-            'cat "$1" >> "$1.tmp"\nmv "$1.tmp" "$1"\n',
-            encoding="utf-8",
-        )
-        commit_msg_hook.write_text(
-            '#!/bin/sh\ncat "$1" > ' + str(observed_path) + "\n",
-            encoding="utf-8",
-        )
-        prepare_hook.chmod(0o755)
-        commit_msg_hook.chmod(0o755)
+        sentinel = tmp_git_repo / "hook-executed"
+        for hook_name in ("pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"):
+            hook = hooks_dir / hook_name
+            hook.write_text(
+                f"#!/bin/sh\nprintf '%s\\n' {hook_name} >> {sentinel}\nexit 1\n",
+                encoding="utf-8",
+            )
+            hook.chmod(0o755)
         expected_head = repo.head.commit.hexsha
-        _stage_change(repo, tmp_git_repo, "work.txt", "hooked work\n")
+        _stage_change(repo, tmp_git_repo, "work.txt", "hookless plumbing work\n")
 
         result = operations_module.create_commit(
             tmp_git_repo, "candidate", expected_head=expected_head
         )
 
         assert result.status is CommitCreationStatus.CREATED
-        assert repo.head.commit.message.startswith("prepared: candidate")
-        assert observed_path.read_text(encoding="utf-8").startswith("prepared: candidate")
-
-        head_after_success = repo.head.commit.hexsha
-        commit_msg_hook.write_text(
-            "#!/bin/sh\nexit 1\n",
-            encoding="utf-8",
-        )
-        commit_msg_hook.chmod(0o755)
-        _stage_change(repo, tmp_git_repo, "more.txt", "second pass work\n")
-
-        with pytest.raises(GitOperationError):
-            operations_module.create_commit(
-                tmp_git_repo, "aborted", expected_head=head_after_success
-            )
-
-        assert repo.head.commit.hexsha == head_after_success
+        assert repo.head.commit.message.startswith("candidate")
+        assert not sentinel.exists()
     finally:
         repo.close()

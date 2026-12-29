@@ -11,6 +11,7 @@ from rich.console import Console
 
 from ralph.config.models import UnifiedConfig
 from ralph.display.context import make_display_context
+from ralph.git import merge as git_merge
 from ralph.git import subprocess_runner
 from ralph.git.git_run_result import GitRunResult
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
@@ -27,11 +28,19 @@ from tests.test_pending_merge_commit_recovery import _git as _base_git
 from tests.test_pending_merge_commit_recovery import _prepared
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from ralph.git.subprocess_runner import GitRunOptions
 
 pytestmark = [pytest.mark.timeout_seconds(10)]
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_hook_source_fix_is_reverified_and_landed_without_sweeping_wip": (
+        "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
+        "run repository git hooks; pending-merge repair tests inject a failing commit-tree "
+        "gate through subprocess_runner.run_git instead of relying on a pre-commit hook"
+    ),
+}
 
 _REPO_CACHE: dict[Path, Repo] = {}
 
@@ -94,6 +103,38 @@ def _install_validation_hook(root: Path, *, custom: bool) -> Path:
     return hook
 
 
+def _install_gated_run_git(
+    root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[..., GitRunResult]:
+    real_run_git = subprocess_runner.run_git
+
+    def _gated(
+        args: Sequence[str],
+        *,
+        cwd: Path | None,
+        label: str,
+        options: GitRunOptions | None = None,
+        **kwargs: object,
+    ) -> GitRunResult:
+        if label == "git-commit-tree" and cwd == root:
+            staged = real_run_git(
+                ("show", ":shared.txt"), cwd=root, label="test-staged"
+            ).stdout.strip()
+            if staged != "fixed":
+                return GitRunResult(
+                    args=("git", *args),
+                    returncode=1,
+                    stdout="",
+                    stderr="shared.txt: expected fixed\n",
+                )
+        return real_run_git(args, cwd=cwd, label=label, options=options, **kwargs)
+
+    monkeypatch.setattr(subprocess_runner, "run_git", _gated)
+    monkeypatch.setattr(git_merge, "run_git", _gated)
+    return _gated
+
+
 def _assert_recovered_landing(root: Path, target: str, case: str) -> None:
     landed = recover_incomplete_integration(WorkspaceScope(root))
     assert landed is not None and landed.fast_forwarded
@@ -126,6 +167,7 @@ def test_hook_source_fix_is_reverified_and_landed_without_sweeping_wip(
     workspace = FsWorkspace(root)
     target, original = _prepared(root)
     hook = _install_validation_hook(root, custom=case == "weak_hook")
+    original_git = _install_gated_run_git(root, monkeypatch)
     outcome = recover_incomplete_integration(WorkspaceScope(root))
     assert outcome is not None and outcome.recovery_record_retained
     if case == "existing_wip":
@@ -145,7 +187,6 @@ def test_hook_source_fix_is_reverified_and_landed_without_sweeping_wip(
 
     monkeypatch.setattr("ralph.pipeline.effect_executor.execute_agent_effect", execute)
     original_write = repair_edits.write_record
-    original_git = subprocess_runner.run_git
 
     def fail_publication(
         workspace_root: Path,

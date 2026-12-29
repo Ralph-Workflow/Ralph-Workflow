@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import tempfile
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,12 +11,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
 
     from ralph.git._lock_recovery import LivenessProbeFn
-    from ralph.git.git_run_result import GitRunResult
 
 from git import Actor, GitError, InvalidGitRepositoryError, Repo
 from loguru import logger
 
-from ralph.git._commit_size_recovery import retry_size_rejection
 from ralph.git._lock_recovery import (
     _LOCK_BACKOFF_S as _BASE_LOCK_BACKOFF_S,
 )
@@ -46,7 +43,6 @@ from ralph.git._lock_recovery import (
 from ralph.git._lock_recovery import (
     _sleep_fn as _base_sleep_fn,
 )
-from ralph.git.commit_hook_rejected_error import CommitHookRejectedError
 from ralph.git.commit_result import CommitCreationResult, CommitCreationStatus
 from ralph.git.commit_tree_mismatch_error import CommitTreeMismatchError
 from ralph.git.git_command_queue import (
@@ -69,32 +65,6 @@ _PACKED_REF_PARTS = 2
 
 def _raise_git_commit_error(detail: str) -> NoReturn:
     raise GitOperationError("create_commit", detail)
-
-
-_COMMIT_HOOK_NAMES = ("pre-commit", "prepare-commit-msg", "commit-msg")
-
-
-def _hook_output(result: GitRunResult) -> str:
-    return "\n".join(part.strip() for part in (result.stderr, result.stdout) if part.strip())
-
-
-def _runs_a_commit_hook(repo_root: Path) -> bool:
-    hooks = run_git(("rev-parse", "--git-path", "hooks"), cwd=repo_root, label="git-hooks-path")
-    if hooks.returncode != 0 or not hooks.stdout.strip():
-        return False
-    hooks_dir = repo_root / hooks.stdout.strip()
-    return any(
-        (hooks_dir / name).is_file() and os.access(hooks_dir / name, os.X_OK)
-        for name in _COMMIT_HOOK_NAMES
-    )
-
-
-def _raise_commit_command_error(repo_root: Path, result: GitRunResult) -> NoReturn:
-    output = _hook_output(result)
-    git_refused = any(line.startswith("fatal:") for line in output.splitlines())
-    if not git_refused and _runs_a_commit_hook(repo_root):
-        raise CommitHookRejectedError(output)
-    _raise_git_commit_error(output or "git commit failed")
 
 
 def _close_repo(repo: Repo | None) -> None:
@@ -134,7 +104,7 @@ def _queued_remote_push(repo_root: Path | str, repo: Repo, remote: str, branch: 
     queue = get_queue_for_repo(Path(repo_root))
     with queue.execute_lock:
         try:
-            repo.remote(remote).push(branch)
+            repo.remote(remote).push(branch, no_verify=True)
         except BaseException as exc:
             queue.record_outcome(_queue_outcome_kind(exc))
             raise
@@ -224,33 +194,6 @@ def _resolve_commit_identity(
         )
     except (GitError, OSError, RuntimeError, ValueError, TypeError, AttributeError, KeyError):
         return author_name or "Ralph", author_email or "ralph@ai"
-
-
-def _run_commit_hooks(
-    repo_root: Path,
-    hooks_dir: Path,
-    message_path: Path,
-    hook_env: dict[str, str],
-) -> None:
-    hook_specs: tuple[tuple[str, tuple[str, ...]], ...] = (
-        ("pre-commit", ()),
-        ("prepare-commit-msg", (str(message_path), "message")),
-        ("commit-msg", (str(message_path),)),
-    )
-    for hook_name, hook_args in hook_specs:
-        if not (hooks_dir / hook_name).exists():
-            continue
-        hook_command: tuple[str, ...] = ("hook", "run", hook_name)
-        if hook_args:
-            hook_command += ("--", *hook_args)
-        hook_result = run_git(
-            hook_command,
-            cwd=repo_root,
-            label=f"git-hook-{hook_name}",
-            options=GitRunOptions(env=hook_env),
-        )
-        if hook_result.returncode != 0:
-            raise CommitHookRejectedError(_hook_output(hook_result))
 
 
 def find_repo_root(start: Path | str = Path()) -> Path:
@@ -636,13 +579,6 @@ def _reattach_or_resolve_ref_name(repo_root: Path) -> str:
     return reattached_ref
 
 
-def _run_prepare_commit_hooks(repo_root: Path, repo_git_dir: str, message_path: Path) -> str:
-    hook_env = {"GIT_REFLOG_ACTION": "ralph create_commit"}
-    hooks_dir = Path(repo_git_dir) / "hooks"
-    _run_commit_hooks(repo_root, hooks_dir, message_path, hook_env)
-    return message_path.read_text(encoding="utf-8")
-
-
 def _candidate_commit_tree(repo_root: Path) -> str:
     tree_result = run_git(("write-tree",), cwd=repo_root, label="git-write-tree")
     if tree_result.returncode != 0:
@@ -655,8 +591,6 @@ def _cas_publish_or_detect_advance(
     ref_name: str,
     candidate_sha: str,
     expected_head: str,
-    hooks_dir: Path | None,
-    hook_env: dict[str, str],
 ) -> CommitCreationResult:
     update_ref = run_git(
         ("update-ref", ref_name, candidate_sha, expected_head),
@@ -670,21 +604,6 @@ def _cas_publish_or_detect_advance(
             return CommitCreationResult.already_advanced(current_head)
         detail = update_ref.stderr.strip() or "git update-ref failed without diagnostics"
         raise GitOperationError("create_commit", detail)
-    if hooks_dir is not None:
-        post_commit = hooks_dir / "post-commit"
-        if post_commit.exists():
-            post_result = run_git(
-                ("hook", "run", "post-commit"),
-                cwd=repo_root,
-                label="git-hook-post-commit",
-                options=GitRunOptions(env=hook_env),
-            )
-            if post_result.returncode != 0:
-                logger.warning(
-                    "post-commit hook failed after commit {}: {}",
-                    candidate_sha[:8],
-                    post_result.stderr.strip() or "no diagnostics",
-                )
     return CommitCreationResult.created(candidate_sha)
 
 
@@ -695,6 +614,8 @@ def _execute_create_commit(
     author_name: str | None,
     author_email: str | None,
     expected_head: str,
+    *,
+    expected_tree_sha: str | None = None,
 ) -> CommitCreationResult:
     message = _append_ralph_workflow_coauthor_trailer(message)
     current_head_sha = repo.head.commit.hexsha if hasattr(repo, "head") else ""
@@ -711,24 +632,22 @@ def _execute_create_commit(
         return CommitCreationResult.created(commit.hexsha)
     author_name, author_email = _resolve_commit_identity(repo, author_name, author_email)
 
-    ref_name = _reattach_or_resolve_ref_name(Path(repo_root))
+    root = Path(repo_root)
+    ref_name = _reattach_or_resolve_ref_name(root)
+    candidate_tree_sha = _candidate_commit_tree(root)
 
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False) as message_file:
-        message_file.write(message)
-        message_path = Path(message_file.name)
-    try:
-        message = _run_prepare_commit_hooks(Path(repo_root), str(repo.git_dir), message_path)
-    finally:
-        message_path.unlink(missing_ok=True)
+    if expected_tree_sha is not None and candidate_tree_sha != expected_tree_sha:
+        raise CommitTreeMismatchError(
+            f"staged tree SHA {candidate_tree_sha} does not match approved tree SHA "
+            f"{expected_tree_sha}"
+        )
 
-    candidate_tree_sha = _candidate_commit_tree(Path(repo_root))
-
-    if _tree_matches_head(Path(repo_root), current_head_sha, candidate_tree_sha):
+    if _tree_matches_head(root, current_head_sha, candidate_tree_sha):
         return CommitCreationResult.already_advanced(current_head_sha)
 
     commit_result = run_git(
         ("commit-tree", candidate_tree_sha, "-p", expected_head),
-        cwd=Path(repo_root),
+        cwd=root,
         label="git-commit-tree",
         options=GitRunOptions(
             env={
@@ -747,12 +666,10 @@ def _execute_create_commit(
     result = _run_git_operation_with_stale_lock_recovery(
         "create_commit",
         lambda: _cas_publish_or_detect_advance(
-            Path(repo_root),
+            root,
             ref_name,
             candidate_sha,
             expected_head,
-            Path(repo.git_dir) / "hooks",
-            {"GIT_REFLOG_ACTION": "ralph create_commit"},
         ),
         repo_root,
     )
@@ -772,6 +689,7 @@ def create_commit(
     author_name: str | None = None,
     author_email: str | None = None,
     expected_head: str,
+    expected_tree_sha: str | None = None,
 ) -> CommitCreationResult:
     repo: Repo | None = None
     try:
@@ -783,213 +701,7 @@ def create_commit(
             author_name,
             author_email,
             expected_head,
-        )
-    except GitOperationError:
-        raise
-    except (GitError, OSError, RuntimeError, ValueError, TypeError, AttributeError) as exc:
-        raise GitOperationError("create_commit", str(exc)) from exc
-    finally:
-        _close_repo(repo)
-
-
-def _commit_parent_sha(repo_root: Path, commit_sha: str) -> str:
-    try:
-        repo = Repo(repo_root)
-        try:
-            parents = repo.commit(commit_sha).parents
-            return str(parents[0].hexsha) if parents else ""
-        finally:
-            _close_repo(repo)
-    except (GitError, OSError, RuntimeError, ValueError, TypeError, AttributeError) as exc:
-        logger.debug("Failed reading commit parent from GitPython: {}", exc)
-    result = run_git(
-        ("rev-parse", "--verify", f"{commit_sha}^"),
-        cwd=repo_root,
-        label="git-rev-parse-commit-parent",
-    )
-    if result.returncode != 0:
-        return ""
-    return result.stdout.strip()
-
-
-def _undo_unapproved_commit(
-    repo_root: Path,
-    ref_name: str,
-    created_sha: str,
-    parent_sha: str,
-    approved_tree_sha: str,
-) -> bool:
-    if parent_sha:
-        undo = run_git(
-            ("update-ref", ref_name, parent_sha, created_sha),
-            cwd=repo_root,
-            label="git-update-ref-undo-unapproved-commit",
-            options=GitRunOptions(env={"GIT_REFLOG_ACTION": "ralph undo unapproved commit"}),
-        )
-    else:
-        undo = run_git(
-            ("update-ref", "-d", ref_name, created_sha),
-            cwd=repo_root,
-            label="git-update-ref-delete-unapproved-commit",
-            options=GitRunOptions(env={"GIT_REFLOG_ACTION": "ralph undo unapproved commit"}),
-        )
-    restored = True
-    if undo.returncode != 0:
-        logger.error(
-            "Could not undo the unapproved commit {} on {}: {}",
-            created_sha[:8],
-            ref_name,
-            undo.stderr.strip() or "no diagnostics",
-        )
-        restored = False
-    restore = run_git(
-        ("read-tree", approved_tree_sha),
-        cwd=repo_root,
-        label="git-read-tree-restore-approved-tree",
-    )
-    if restore.returncode != 0:
-        logger.error(
-            "Could not restore the index to the approved tree {}: {}",
-            approved_tree_sha[:8],
-            restore.stderr.strip() or "no diagnostics",
-        )
-        restored = False
-    return restored
-
-
-def _run_native_commit(
-    root: Path,
-    message: str,
-    author_name: str,
-    author_email: str,
-    hooks_root: Path | None = None,
-) -> None:
-    config: tuple[str, ...] = ()
-    if hooks_root is not None:
-        hooks = run_git(
-            ("rev-parse", "--git-path", "hooks"), cwd=hooks_root, label="git-hooks-path"
-        )
-        if hooks.returncode != 0 or not hooks.stdout.strip():
-            _raise_git_commit_error("cannot resolve the original hook directory")
-        config = ("-c", f"core.hooksPath={hooks_root / hooks.stdout.strip()}")
-    commit_result = run_git(
-        (*config, "commit", "--allow-empty", "--cleanup=verbatim", "--no-gpg-sign", "--file=-"),
-        cwd=root,
-        label="git-commit",
-        options=GitRunOptions(
-            env={
-                "GIT_AUTHOR_NAME": author_name,
-                "GIT_AUTHOR_EMAIL": author_email,
-                "GIT_COMMITTER_NAME": author_name,
-                "GIT_COMMITTER_EMAIL": author_email,
-                "GIT_REFLOG_ACTION": "ralph create_commit",
-            },
-            input_data=message,
-        ),
-    )
-    if commit_result.returncode != 0:
-        _raise_commit_command_error(hooks_root or root, commit_result)
-
-
-def _execute_create_commit_with_hooks(
-    repo: Repo,
-    repo_root: Path | str,
-    message: str,
-    *,
-    expected_head: str,
-    expected_tree_sha: str,
-    author_name: str | None,
-    author_email: str | None,
-) -> CommitCreationResult:
-    root = Path(repo_root).resolve()
-    message = _append_ralph_workflow_coauthor_trailer(message)
-    current_head_sha = repo.head.commit.hexsha if hasattr(repo, "head") else ""
-    if current_head_sha and current_head_sha != expected_head:
-        return CommitCreationResult.already_advanced(current_head_sha)
-    author, email = _resolve_commit_identity(repo, author_name, author_email)
-    ref_name = _reattach_or_resolve_ref_name(root)
-    staged_tree_sha = _candidate_commit_tree(root)
-    if staged_tree_sha != expected_tree_sha:
-        raise CommitTreeMismatchError(
-            f"staged tree SHA {staged_tree_sha} does not match approved tree SHA "
-            f"{expected_tree_sha}"
-        )
-    if _tree_matches_head(root, current_head_sha, staged_tree_sha):
-        return CommitCreationResult.already_advanced(current_head_sha)
-
-    def commit_part(checkout: Path, part: int) -> None:
-        subject, _, body = message.partition("\n")
-        _run_native_commit(checkout, f"{subject} (part {part})\n{body}", author, email, root)
-
-    try:
-        _run_native_commit(root, message, author, email)
-    except CommitHookRejectedError as rejection:
-        sha = retry_size_rejection(
-            root, ref_name, expected_head, expected_tree_sha, rejection, commit_part
-        )
-        logger.info("Created split commits through {} for approved tree {}", sha, expected_tree_sha)
-        return CommitCreationResult.created(sha)
-
-    created_sha = _current_head_sha(Path(repo_root)) or ""
-    if not created_sha:
-        _raise_git_commit_error("git commit did not advance HEAD")
-    committed_tree_sha = _head_tree_sha(Path(repo_root), created_sha) or ""
-    parent_sha = _commit_parent_sha(Path(repo_root), created_sha)
-    if committed_tree_sha != expected_tree_sha:
-        undone = _undo_unapproved_commit(
-            Path(repo_root),
-            ref_name,
-            created_sha,
-            parent_sha,
-            expected_tree_sha,
-        )
-        if not undone:
-            raise CommitTreeMismatchError(
-                f"committed tree SHA {committed_tree_sha} does not match approved tree SHA "
-                f"{expected_tree_sha}; the unapproved commit {created_sha[:8]} could NOT be "
-                "undone and is still published - remove it manually"
-            )
-        raise CommitTreeMismatchError(
-            f"committed tree SHA {committed_tree_sha} does not match approved tree SHA "
-            f"{expected_tree_sha}"
-        )
-    if parent_sha and expected_head and parent_sha != expected_head:
-        _undo_unapproved_commit(
-            Path(repo_root),
-            ref_name,
-            created_sha,
-            parent_sha,
-            expected_tree_sha,
-        )
-        return CommitCreationResult.already_advanced(parent_sha)
-    logger.info(
-        "Created commit {}: {}",
-        created_sha[:8],
-        message.splitlines()[0] if message else "(no message)",
-    )
-    return CommitCreationResult.created(created_sha)
-
-
-def create_commit_with_hooks(
-    repo_root: Path | str,
-    message: str,
-    *,
-    expected_head: str,
-    expected_tree_sha: str,
-    author_name: str | None = None,
-    author_email: str | None = None,
-) -> CommitCreationResult:
-    repo: Repo | None = None
-    try:
-        repo = Repo(repo_root)
-        return _execute_create_commit_with_hooks(
-            repo,
-            repo_root,
-            message,
-            expected_head=expected_head,
             expected_tree_sha=expected_tree_sha,
-            author_name=author_name,
-            author_email=author_email,
         )
     except GitOperationError:
         raise

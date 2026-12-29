@@ -80,6 +80,11 @@ _NEW_ANSWER_LABELS = (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_every_emitted_label_has_an_exit_code_decision.plumbing_only_commits": (
+        "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
+        "run repository commit hooks; retired git-hook-*, git-hooks-path, git-commit, and "
+        "git-split-commit labels, refreshing the pinned label-inventory digest"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.split_commit": (
         "Refresh the inventory for git-split-commit and the second git-hooks-path call site. "
         "Every nonzero split Git command is a failure, with the existing hook-path probe "
@@ -208,7 +213,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "93e9ccf6d76c7da3e27718e026c2b7d19b2e7258447610c336b6f9fc4fb6c8a3"
+    "cb4c48407e3c727bf2521855722202408c319f510fb85da71fab5608fc747453"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds git-ls-remote-target-{remote} (ls-remote of the target "

@@ -17,8 +17,9 @@ from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
 from ralph.git.merge_obstructions import clear_untracked_merge_obstructions, merge_refusal
 from ralph.git.operations import _read_ref_from_disk, _resolve_gitdir_paths
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
-from ralph.git.subprocess_runner import run_git
+from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.pipeline import _terminal_emitter as terminal_emitter
+from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -225,14 +226,11 @@ def is_ancestor(repo_root: Path | str, ancestor: str, descendant: str) -> bool:
     return result.returncode == 0
 
 
-def merge_state(repo_root: Path | str) -> str:
-    repo_root_path = Path(repo_root)
+def _resolve_merge_git_dir(repo_root_path: Path) -> Path | None:
     try:
         gitdir, _commondir = _resolve_gitdir_paths(repo_root_path)
         if gitdir is not None and gitdir.is_dir():
-            if (gitdir / "MERGE_HEAD").exists():
-                return MERGE_STATE_IN_PROGRESS
-            return MERGE_STATE_NONE
+            return gitdir
     except (OSError, ValueError) as exc:
         logger.debug("direct merge state lookup failed: {}", exc)
     result = run_git(
@@ -241,11 +239,18 @@ def merge_state(repo_root: Path | str) -> str:
         label="git-merge-progress:git-dir",
     )
     if result.returncode != 0:
-        return MERGE_STATE_UNKNOWN
+        return None
     git_dir_raw = result.stdout.strip()
     git_dir = Path(git_dir_raw)
     if not git_dir.is_absolute():
         git_dir = (repo_root_path / git_dir).resolve()
+    return git_dir
+
+
+def merge_state(repo_root: Path | str) -> str:
+    git_dir = _resolve_merge_git_dir(Path(repo_root))
+    if git_dir is None:
+        return MERGE_STATE_UNKNOWN
     if (git_dir / "MERGE_HEAD").exists():
         return MERGE_STATE_IN_PROGRESS
     return MERGE_STATE_NONE
@@ -368,25 +373,123 @@ def paths_with_conflict_markers(repo_root: Path | str, paths: Sequence[str]) -> 
     return reported
 
 
+_MERGE_STATE_FILES: tuple[str, ...] = (
+    "MERGE_HEAD",
+    "MERGE_MSG",
+    "MERGE_MODE",
+    "MERGE_AUTOSTASH",
+)
+
+
+def _report_merge_commit_failure(reason: str, on_failure: Callable[[str], None] | None) -> bool:
+    terminal_emitter.critical("{}", reason)
+    if on_failure is not None:
+        on_failure(reason)
+    return False
+
+
+def _read_merge_parents_and_message(git_dir: Path) -> tuple[tuple[str, ...], str]:
+    git_ws = FsWorkspace(git_dir)
+    if not git_ws.exists("MERGE_HEAD"):
+        return (), ""
+    raw_heads = git_ws.read("MERGE_HEAD")
+    merge_parents = tuple(line.strip() for line in raw_heads.splitlines() if line.strip())
+    merge_msg = git_ws.read("MERGE_MSG") if git_ws.exists("MERGE_MSG") else "Merge branch\n"
+    return merge_parents, merge_msg
+
+
+def _clear_merge_state_files(git_dir: Path) -> None:
+    git_ws = FsWorkspace(git_dir)
+    for name in _MERGE_STATE_FILES:
+        if git_ws.exists(name):
+            git_ws.delete(name)
+
+
+def _plumbing_merge_commit(repo_root_path: Path, git_dir: Path) -> None:
+    head_res = run_git(
+        ("rev-parse", "--verify", "HEAD"),
+        cwd=repo_root_path,
+        label="git-rev-parse-head",
+    )
+    if head_res.returncode != 0 or not head_res.stdout.strip():
+        raise GitOperationError(
+            "commit_merge_in_progress",
+            f"plumbing merge commit failed: unreadable HEAD ({head_res.stderr.strip()})",
+        )
+    head_sha = head_res.stdout.strip()
+    merge_parents, merge_msg = _read_merge_parents_and_message(git_dir)
+    if not merge_parents:
+        raise GitOperationError(
+            "commit_merge_in_progress",
+            "plumbing merge commit failed: MERGE_HEAD missing or empty",
+        )
+    ref_res = run_git(
+        ("symbolic-ref", "--quiet", "HEAD"),
+        cwd=repo_root_path,
+        label="git-symbolic-ref-head",
+    )
+    ref_name = (
+        ref_res.stdout.strip() if ref_res.returncode == 0 and ref_res.stdout.strip() else "HEAD"
+    )
+    tree_res = run_git(("write-tree",), cwd=repo_root_path, label="git-write-tree")
+    if tree_res.returncode != 0 or not tree_res.stdout.strip():
+        raise GitOperationError(
+            "commit_merge_in_progress",
+            f"plumbing merge write-tree failed (exit {tree_res.returncode}): "
+            f"{(tree_res.stderr or tree_res.stdout).strip()[:2000]}",
+        )
+    parent_args: list[str] = ["-p", head_sha]
+    for parent in merge_parents:
+        parent_args.extend(["-p", parent])
+    commit_res = run_git(
+        ("commit-tree", tree_res.stdout.strip(), *parent_args),
+        cwd=repo_root_path,
+        label="git-commit-tree",
+        options=GitRunOptions(
+            env={"GIT_REFLOG_ACTION": "ralph merge commit"},
+            input_data=merge_msg,
+        ),
+    )
+    if commit_res.returncode != 0 or not commit_res.stdout.strip():
+        output = f"{commit_res.stdout}\n{commit_res.stderr}".strip()
+        raise GitOperationError(
+            "commit_merge_in_progress",
+            f"plumbing merge commit-tree failed (exit {commit_res.returncode}): "
+            f"{output[:2000] or 'merge completion unproven'}",
+        )
+    update_res = run_git(
+        ("update-ref", ref_name, commit_res.stdout.strip(), head_sha),
+        cwd=repo_root_path,
+        label="git-update-ref-cas",
+        options=GitRunOptions(env={"GIT_REFLOG_ACTION": "ralph merge commit"}),
+    )
+    if update_res.returncode != 0:
+        output = f"{update_res.stdout}\n{update_res.stderr}".strip()
+        raise GitOperationError(
+            "commit_merge_in_progress",
+            f"plumbing merge update-ref failed (exit {update_res.returncode}): "
+            f"{output[:2000] or 'merge completion unproven'}",
+        )
+    _clear_merge_state_files(git_dir)
+    if merge_state(repo_root_path) != MERGE_STATE_NONE:
+        raise GitOperationError(
+            "commit_merge_in_progress",
+            "plumbing merge commit failed: merge state files remained after update-ref",
+        )
+
+
 def commit_merge_in_progress(
     repo_root: Path | str, *, on_failure: Callable[[str], None] | None = None
 ) -> bool:
     repo_root_path = Path(repo_root)
-    if merge_state(repo_root_path) != MERGE_STATE_IN_PROGRESS:
+    git_dir = _resolve_merge_git_dir(repo_root_path)
+    if git_dir is None or not (git_dir / "MERGE_HEAD").exists():
         return False
-    result = run_git(
-        (*COMMIT_PIN_CONFIG_ARGS, "commit", "--no-edit"),
-        cwd=repo_root_path,
-        label="git-merge-commit",
-    )
-    committed = result.returncode == 0 and merge_state(repo_root_path) == MERGE_STATE_NONE
-    if not committed:
-        output = f"{result.stdout}\n{result.stderr}".strip()
-        reason = f"git commit --no-edit failed (exit {result.returncode}): {output[:2000] or 'merge completion unproven'}"
-        terminal_emitter.critical("{}", reason)
-        if on_failure is not None:
-            on_failure(reason)
-    return committed
+    try:
+        _plumbing_merge_commit(repo_root_path, git_dir)
+    except GitOperationError as exc:
+        return _report_merge_commit_failure(str(exc), on_failure)
+    return True
 
 
 def abort_merge(repo_root: Path | str) -> bool:

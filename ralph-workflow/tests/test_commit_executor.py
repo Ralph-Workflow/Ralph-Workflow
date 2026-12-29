@@ -29,14 +29,14 @@ pytestmark = pytest.mark.timeout_seconds(5)
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_size_hook_keeps_mutually_dependent_files_in_one_commit": (
-        "KEEP the one-way dependency scenario. Commit executor owner, real Git lane on "
-        "split recovery changes, one small checkout. Review when hook retry changes. "
-        "The hook requires three files together and the final tree must match approval."
+        "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
+        "run repository commit hooks; removed the hook-splitting test with the retired hook "
+        "recovery path"
     ),
     "test_size_hook_splits_approved_tree_and_rolls_back_later_rejection": (
-        "KEEP content rejection coverage. Commit executor owner, on hook changes, "
-        "real Git lane, one temporary repository. Review on changes to tree approval. "
-        "The hook checks each batch and the test checks the ref and index after rejection."
+        "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
+        "run repository commit hooks; removed the hook-splitting test with the retired hook "
+        "recovery path"
     ),
     "test_detached_head_resolves_branch_from_opts": (
         "consolidated the three detached head branch resolution tests (branch argument, "
@@ -72,16 +72,17 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "segment cannot be stored as PipelineState.run_id"
     ),
     "test_a_rejecting_commit_hook_routes_its_rejection_to_development_until_fixed": (
-        "KEEP the commit failure routing tests; ADD real-git proof that a pre-commit hook "
-        "printing a stdout progress line and a stderr rejection reaches the event, the "
-        "development retry hint and development routing, and that the fixed tree commits"
+        "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
+        "run repository commit hooks; removed the hook-routing test with the retired "
+        "CommitHookRejected flow"
     ),
     "test_an_unchanged_hook_rejected_tree_fails_only_after_the_no_progress_limit": (
-        "KEEP the commit-recovery cap tests; ADD the bound for hook rejections: the shared "
-        "no-progress limit on an unchanged rejected tree, reset by a changed tree"
+        "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
+        "run repository commit hooks; removed the CommitHookRejected reducer bound test"
     ),
     "test_a_long_hook_output_is_bounded_and_keeps_the_rejection_line": (
-        "ADD distinct proof that a hook output above the 8 KB bound keeps its rejection line"
+        "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
+        "run repository commit hooks; removed the CommitHookRejectedError truncation test"
     ),
 }
 
@@ -719,212 +720,3 @@ def test_two_rejections_seal_two_distinct_restorable_proposal_refs(tmp_path: Pat
     finally:
         repo.close()
     assert tracked.read_text(encoding="utf-8") == "first attempt\n"
-
-
-_REJECTING_PRE_COMMIT_HOOK = """#!/bin/sh
-echo " social-proof verifier ..."
-if git show :claims.md | grep -q UNSOURCED; then
-  echo "SOCIAL-PROOF BLOCK: claims.md states an unsourced count" >&2
-  exit 1
-fi
-"""
-
-
-def _install_rejecting_pre_commit_hook(repo_root: Path, repo: Repo) -> None:
-    hook = repo_root / ".githooks" / "pre-commit"
-    hook.parent.mkdir()
-    hook.write_text(_REJECTING_PRE_COMMIT_HOOK, encoding="utf-8")
-    hook.chmod(0o755)
-    repo.index.add([".githooks/pre-commit"])
-    actor = Actor("Test User", "test@example.com")
-    repo.index.commit("chore: add pre-commit hook", author=actor, committer=actor)
-    repo.git.config("core.hooksPath", ".githooks")
-
-
-def _stage_claims(repo_root: Path, repo: Repo, content: str) -> str:
-    from ralph.git.operations import write_tree
-
-    (repo_root / "claims.md").write_text(content, encoding="utf-8")
-    repo.index.add(["claims.md"])
-    return write_tree(repo_root)
-
-
-def test_a_rejecting_commit_hook_routes_its_rejection_to_development_until_fixed(
-    tmp_path: Path,
-) -> None:
-    from ralph.config.bootstrap import auto_seed_default_git_exclude
-    from ralph.phases.required_artifacts import read_validation_retry_hint
-    from ralph.pipeline.commit_hook_feedback import leave_commit_hook_feedback
-    from ralph.pipeline.events import CommitHookRejected
-    from ralph.pipeline.reducer import reduce
-    from ralph.pipeline.state import PipelineState
-
-    policy = load_policy(Path(__file__).resolve().parents[1] / "ralph" / "policy" / "defaults")
-    repo = _init_test_git_repo(tmp_path, "main")
-    auto_seed_default_git_exclude(tmp_path)
-    _install_rejecting_pre_commit_hook(tmp_path, repo)
-    head_before = repo.head.commit.hexsha
-    rejected_tree = _stage_claims(tmp_path, repo, "1,000,000 users (UNSOURCED)\n")
-    message_file = _create_commit_message_artifact(tmp_path, "docs: add claims")
-
-    event = execute_commit_effect(
-        CommitEffect(message_file=str(message_file), expected_tree_sha=rejected_tree),
-        tmp_path,
-        branch="main",
-    )
-
-    assert isinstance(event, CommitHookRejected)
-    assert event.tree_sha == rejected_tree
-    assert "SOCIAL-PROOF BLOCK: claims.md states an unsourced count" in event.hook_output
-    assert "social-proof verifier" in event.hook_output
-    assert repo.head.commit.hexsha == head_before
-    commit_state = PipelineState(
-        phase="development_commit", previous_phase="development_commit_review"
-    )
-    routed, _ = reduce(commit_state, event, policy.pipeline)
-    assert routed.phase == "development"
-    assert routed.last_error is not None
-    assert "SOCIAL-PROOF BLOCK: claims.md states an unsourced count" in routed.last_error
-    assert leave_commit_hook_feedback(tmp_path, policy.pipeline, "development_commit", event)
-    development_hint = read_validation_retry_hint(tmp_path, "development")
-    assert "SOCIAL-PROOF BLOCK: claims.md states an unsourced count" in development_hint
-
-    fixed_tree = _stage_claims(tmp_path, repo, "Used by our own team (source: README, 2026)\n")
-    _create_commit_message_artifact(tmp_path, "docs: add sourced claims")
-    fixed = execute_commit_effect(
-        CommitEffect(message_file=str(message_file), expected_tree_sha=fixed_tree),
-        tmp_path,
-        branch="main",
-    )
-
-    assert fixed == PipelineEvent.COMMIT_SUCCESS
-    assert Repo(tmp_path).head.commit.tree.hexsha == fixed_tree
-    landed, _ = reduce(routed.copy_with(phase="development_commit"), fixed, policy.pipeline)
-    assert landed.phase != "failed_terminal"
-
-
-@pytest.mark.subprocess_e2e
-def test_size_hook_splits_approved_tree_and_rolls_back_later_rejection(tmp_path: Path) -> None:
-    from ralph.git.operations import write_tree
-    from ralph.pipeline.events import CommitHookRejected
-
-    repo = _init_test_git_repo(tmp_path)
-    hook = Path(repo.git_dir) / "hooks" / "pre-commit"
-    hook.parent.mkdir(exist_ok=True)
-    hook.write_text(
-        "#!/bin/sh\n"
-        "set -e\n"
-        "files=$(git diff --cached --name-only | grep -cv '\\.import$' || true)\n"
-        "lines=$(git diff --cached --numstat | awk '{n += $1 + $2} END {print n+0}')\n"
-        'if [ "$files" -gt 1 ] || [ "$lines" -gt 2 ]; then\n'
-        '  echo "Commit too big: $files files, $lines changed text lines (limits: 1 files, 3 lines)."\n'
-        "  exit 1\n"
-        "fi\n"
-        "if git diff --cached --name-only | grep -q '^a.glb$'; then\n"
-        "  git cat-file -e :a.glb.import || exit 1\n"
-        "fi\n"
-        "if git diff --cached --name-only | grep -q '^a_loader.gd$'; then\n"
-        "  git cat-file -e :z_data.gd 2>/dev/null || { echo 'missing preload'; exit 1; }\n"
-        "fi\n"
-        'if test -f "$(git rev-parse --git-common-dir)/block" && '
-        "git diff --cached --name-only | grep -q '^z.txt$'; then\n"
-        '  echo "BLOCK: invalid content"\n'
-        "  exit 1\n"
-        "fi\n",
-        encoding="utf-8",
-    )
-    head = repo.head.commit.hexsha
-    hook.chmod(0o755)
-    (tmp_path / "initial.txt").write_text("one\ntwo\nthree\nfour\nfive\n", encoding="utf-8")
-    (tmp_path / "z.txt").write_text("last\n", encoding="utf-8")
-    (tmp_path / "a.glb").write_bytes(b"\x00asset")
-    (tmp_path / "a.glb.import").write_text("asset metadata\n", encoding="utf-8")
-    (tmp_path / "a_loader.gd").write_text('preload("res://z_data.gd")\n', encoding="utf-8")
-    (tmp_path / "z_data.gd").write_text("extends Node\n", encoding="utf-8")
-    repo.index.add(["initial.txt", "z.txt", "a.glb", "a.glb.import", "a_loader.gd", "z_data.gd"])
-    approved = write_tree(tmp_path)
-    message = _create_commit_message_artifact(tmp_path)
-    effect = CommitEffect(message_file=str(message), expected_tree_sha=approved)
-    (tmp_path / ".git/block").touch()
-    rejected = execute_commit_effect(effect, tmp_path, branch="main")
-    assert isinstance(rejected, CommitHookRejected)
-    assert "BLOCK: invalid content" in rejected.hook_output
-    assert repo.head.commit.hexsha == head
-    assert write_tree(tmp_path) == approved
-    (tmp_path / ".git/block").unlink()
-    assert execute_commit_effect(effect, tmp_path, branch="main") == PipelineEvent.COMMIT_SUCCESS
-    assert repo.head.commit.tree.hexsha == approved
-    assert len(list(repo.iter_commits(f"{head}..HEAD"))) >= 3
-    assert not repo.is_dirty(untracked_files=True)
-
-
-@pytest.mark.subprocess_e2e
-def test_size_hook_keeps_mutually_dependent_files_in_one_commit(tmp_path: Path) -> None:
-    from ralph.git.operations import write_tree
-
-    repo = _init_test_git_repo(tmp_path)
-    hook = Path(repo.git_dir) / "hooks" / "pre-commit"
-    hook.parent.mkdir(exist_ok=True)
-    hook.write_text(
-        "#!/bin/sh\n"
-        "files=$(git diff --cached --name-only | wc -l)\n"
-        'if [ "$files" -gt 3 ]; then\n'
-        '  echo "Commit too big: $files files, $files changed text lines (limits: 3 files, 10 lines)."\n'
-        "  exit 1\n"
-        "fi\n"
-        "git cat-file -e :b.txt 2>/dev/null; b=$?\n"
-        "git cat-file -e :c.txt 2>/dev/null; c=$?\n"
-        "git cat-file -e :d.txt 2>/dev/null; d=$?\n"
-        'if [ "$b" != "$c" ] || [ "$c" != "$d" ]; then echo "mutual dependency missing"; exit 1; fi\n',
-        encoding="utf-8",
-    )
-    hook.chmod(0o755)
-    for path in ("a.txt", "b.txt", "c.txt", "d.txt"):
-        (tmp_path / path).write_text("line\n", encoding="utf-8")
-    repo.index.add(["a.txt", "b.txt", "c.txt", "d.txt"])
-    approved = write_tree(tmp_path)
-    message = _create_commit_message_artifact(tmp_path)
-    effect = CommitEffect(message_file=str(message), expected_tree_sha=approved)
-
-    assert execute_commit_effect(effect, tmp_path, branch="main") == PipelineEvent.COMMIT_SUCCESS
-    assert repo.head.commit.tree.hexsha == approved
-    assert not repo.is_dirty(untracked_files=True)
-
-
-def test_an_unchanged_hook_rejected_tree_fails_only_after_the_no_progress_limit() -> None:
-    from ralph.pipeline.events import CommitHookRejected
-    from ralph.pipeline.no_progress_reroute import NO_PROGRESS_REROUTE_LIMIT
-    from ralph.pipeline.reducer import reduce
-    from ralph.pipeline.state import PipelineState
-
-    policy = load_policy(Path(__file__).resolve().parents[1] / "ralph" / "policy" / "defaults")
-    rejection = CommitHookRejected(hook_output="BLOCK: unsourced count", tree_sha="a" * 40)
-    state = PipelineState(phase="development_commit", previous_phase="development_commit_review")
-    for _ in range(NO_PROGRESS_REROUTE_LIMIT):
-        state, _ = reduce(state.copy_with(phase="development_commit"), rejection, policy.pipeline)
-        assert state.phase == "development"
-
-    changed, _ = reduce(
-        state.copy_with(phase="development_commit"),
-        CommitHookRejected(hook_output="BLOCK: still unsourced", tree_sha="b" * 40),
-        policy.pipeline,
-    )
-    assert changed.phase == "development"
-    stuck, _ = reduce(state.copy_with(phase="development_commit"), rejection, policy.pipeline)
-    assert stuck.phase == "failed_terminal"
-    assert stuck.last_error is not None
-    assert "BLOCK: unsourced count" in stuck.last_error
-
-
-def test_a_long_hook_output_is_bounded_and_keeps_the_rejection_line() -> None:
-    from ralph.git.commit_hook_rejected_error import (
-        HOOK_OUTPUT_LIMIT_CHARS,
-        CommitHookRejectedError,
-    )
-
-    noise = "\n".join(f"checked file {index}" for index in range(3000))
-    error = CommitHookRejectedError(f"{noise}\nBLOCK: unsourced count in claims.md\n{noise}")
-
-    assert len(error.hook_output) <= HOOK_OUTPUT_LIMIT_CHARS
-    assert "BLOCK: unsourced count in claims.md" in error.hook_output
-    assert "BLOCK: unsourced count in claims.md" in str(error)

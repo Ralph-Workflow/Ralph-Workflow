@@ -17,6 +17,7 @@ from tests._integration_obstruction_helpers import (
     _fast_branch_name,
     _fast_rev_parse,
     _fast_verify_ref,
+    _install_run_git_gate,
     _is_ancestor,
     _repo,
     _resolve_git_dirs,
@@ -60,7 +61,14 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "only wall-clock sleeps and policy-bundle controller construction are replaced"
     ),
     "test_rebase_continuation_rejection_retains_resolved_stop": (
-        "consolidated the normal and restore_crash continuation rejection cases into a single scenario testing both continuation hook denial and interrupted queue restore recovery to stay within the test CPU budget"
+        "Ralph blocks repository git hooks via core.hooksPath=/dev/null at subprocess_runner; "
+        "switched continuation failure injection from a reference-transaction hook to "
+        "rebase_continuation.run_git while preserving all continuation retention and recovery checks"
+    ),
+    "test_rejected_merge_commit_retains_resolution_until_commit_and_fast_forward": (
+        "Ralph merge commits use pure Git plumbing and never run pre-commit hooks; "
+        "switched merge commit failure injection from a pre-commit hook to git_merge.run_git "
+        "while preserving all resolution retention and recovery checks"
     ),
     "test_remote_reconciliation_preserves_and_resumes_target_agent_work": (
         "consolidated the raises parameter cases into the raising case which verifies that interrupted resolvers preserve partial repairs on disk and allow subsequent transaction recovery"
@@ -609,9 +617,10 @@ def test_failed_landing_recovers_and_fast_forwards_on_next_seam(
 
 
 def test_rejected_merge_commit_retains_resolution_until_commit_and_fast_forward(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from ralph.config.models import UnifiedConfig
+    from ralph.git import merge as git_merge
     from ralph.pipeline.auto_integrate_record import read_record
     from ralph.pipeline.auto_integrate_recovery import recover_incomplete_integration
     from ralph.pipeline.rebase_state import RebaseState
@@ -622,12 +631,12 @@ def test_rejected_merge_commit_retains_resolution_until_commit_and_fast_forward(
     feature_sha_before = _run(root, "rev-parse", "HEAD").stdout.strip()
 
     resolver_calls: list[str] = []
-    hook = root / ".git" / "hooks" / "pre-commit"
-    hook.parent.mkdir(parents=True, exist_ok=True)
-    hook.write_text(
-        "#!/bin/sh\nprintf '\\033[31mhook denied merge\\033[0m\\n' >&2\nexit 1\n", encoding="utf-8"
+    set_blocked = _install_run_git_gate(
+        monkeypatch,
+        git_merge,
+        frozenset({"git-commit-tree"}),
+        "\033[31mcommit denied merge\033[0m\n",
     )
-    hook.chmod(0o755)
     target_before = _run(root, "rev-parse", base).stdout.strip()
 
     def _resolver(repo: Path, target: str) -> ResolvedOutcome:
@@ -647,7 +656,7 @@ def test_rejected_merge_commit_retains_resolution_until_commit_and_fast_forward(
     )
     assert outcome is not None
     assert outcome.fast_forwarded is False
-    assert "hook denied merge" in (outcome.last_reason or "")
+    assert "commit denied merge" in (outcome.last_reason or "")
     assert _run(root, "rev-parse", "HEAD").stdout.strip() == feature_sha_before
     assert _run(root, "rev-parse", base).stdout.strip() == target_before
     assert _run(root, "rev-parse", "--verify", "MERGE_HEAD").returncode == 0
@@ -658,9 +667,9 @@ def test_rejected_merge_commit_retains_resolution_until_commit_and_fast_forward(
     assert retained.merge_commit_tree is not None
     rejected = recover_incomplete_integration(WorkspaceScope(root), config=config)
     assert rejected is not None and rejected.recovery_record_retained
-    assert "hook denied merge" in (rejected.last_reason or "")
+    assert "commit denied merge" in (rejected.last_reason or "")
     assert _run(root, "show", ":shared.txt").stdout == "resolved version\n"
-    hook.unlink()
+    set_blocked(False)
     outcome = recover_incomplete_integration(WorkspaceScope(root), config=config)
     assert resolver_calls == [base]
     assert outcome is not None
@@ -687,6 +696,7 @@ def test_rebase_continuation_rejection_retains_resolved_stop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from ralph.config.models import UnifiedConfig
+    from ralph.git.rebase import rebase_continuation
     from ralph.pipeline.auto_integrate_record import read_record
     from ralph.pipeline.auto_integrate_recovery import recover_incomplete_integration
     from ralph.pipeline.rebase_state import RebaseState
@@ -694,18 +704,19 @@ def test_rebase_continuation_rejection_retains_resolved_stop(
 
     root = tmp_path / "repo"
     target = _seed_rebase_continuation_repo(root)
-    hook = root / ".git" / "hooks" / "reference-transaction"
     calls: list[str] = []
+    set_blocked = _install_run_git_gate(
+        monkeypatch,
+        rebase_continuation,
+        frozenset({"git-rebase:continue", "git-rebase:skip"}),
+        "continuation denied\n",
+        initially_blocked=False,
+    )
 
     def resolve(repo: Path, branch: str, stop: RebaseStop) -> ResolvedOutcome:
         calls.append(stop.sha)
         (repo / "shared.txt").write_text("target\n", encoding="utf-8")
-        hook.parent.mkdir(parents=True, exist_ok=True)
-        hook.write_text(
-            '#!/bin/sh\nif [ "$1" = prepared ]; then echo "hook denied continuation" >&2; exit 1; fi\n',
-            encoding="utf-8",
-        )
-        hook.chmod(0o755)
+        set_blocked(True)
         return ResolvedOutcome()
 
     config = UnifiedConfig.model_validate(
@@ -724,13 +735,13 @@ def test_rebase_continuation_rejection_retains_resolved_stop(
         rebase_stop_resolver=resolve,
     )
     assert outcome is not None and outcome.recovery_record_retained
-    assert "hook denied continuation" in (outcome.last_reason or "")
+    assert "continuation denied" in (outcome.last_reason or "")
     assert _run(root, "show", ":shared.txt").stdout == "target\n"
     record = read_record(root)
     assert record is not None and record.rebase_continue_pending
     rejected = recover_incomplete_integration(WorkspaceScope(root), config=config)
     assert rejected is not None and rejected.recovery_record_retained
-    hook.unlink()
+    set_blocked(False)
     _interrupt_queue_restore(root, config, monkeypatch)
 
     landed = recover_incomplete_integration(WorkspaceScope(root), config=config)

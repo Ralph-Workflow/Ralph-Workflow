@@ -3,9 +3,18 @@ from __future__ import annotations
 import shutil
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from git import GitError, Repo
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+    from types import ModuleType
+
+    from ralph.git.git_call_policy import GitCallClass
+    from ralph.git.git_run_result import GitRunResult
+    from ralph.git.subprocess_runner import GitRunOptions
 
 pytestmark = pytest.mark.subprocess_e2e
 
@@ -173,3 +182,39 @@ def _clone_template(template: Path, root: Path) -> None:
         root,
         ignore=shutil.ignore_patterns("hooks", "*.sample", "description", "branches"),
     )
+
+
+def _install_run_git_gate(
+    monkeypatch: pytest.MonkeyPatch,
+    target_module: ModuleType,
+    labels: frozenset[str],
+    stderr: str,
+    *,
+    initially_blocked: bool = True,
+) -> Callable[[bool], None]:
+    from ralph.git.git_run_result import GitRunResult
+
+    blocked = initially_blocked
+    real_run_git = target_module.run_git
+
+    def _gated(
+        args: Sequence[str],
+        *,
+        cwd: Path | None,
+        label: str,
+        options: GitRunOptions | None = None,
+        call_class: GitCallClass | None = None,
+    ) -> GitRunResult:
+        if blocked and label in labels:
+            cmd = ["git", *args]
+            if options is not None and options.check:
+                raise subprocess.CalledProcessError(1, cmd, output="", stderr=stderr)
+            return GitRunResult(args=tuple(cmd), returncode=1, stdout="", stderr=stderr)
+        return real_run_git(args, cwd=cwd, label=label, options=options, call_class=call_class)
+
+    def _set_blocked(value: bool) -> None:
+        nonlocal blocked
+        blocked = value
+
+    monkeypatch.setattr(target_module, "run_git", _gated)
+    return _set_blocked

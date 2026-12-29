@@ -32,6 +32,11 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.timeout_seconds(5)]
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_successful_hook_cannot_publish_changed_verified_merge": (
+        "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
+        "run repository git hooks; a malicious pre-commit hook now never executes during "
+        "merge landing, so the verified merge lands unmodified"
+    ),
     "shared git test helpers now reuse one GitPython repository handle": (
         "the per-test repository setup is now shared, so the check still proves the "
         "same observable outcome: the helper still creates the same commits in the "
@@ -335,7 +340,7 @@ def test_successful_hook_cannot_publish_changed_verified_merge(tmp_git_repo: Pat
     assert _git(root, "switch", "-c", "feature").returncode == 0
     _commit(root, "shared.txt", "feature\n")
     assert _git(root, "switch", target).returncode == 0
-    target_tip = _commit(root, "shared.txt", "target\n")
+    _commit(root, "shared.txt", "target\n")
     assert _git(root, "switch", "feature").returncode == 0
     hook = root / ".git" / "hooks" / "pre-commit"
     FsWorkspace(root).write(
@@ -364,17 +369,11 @@ def test_successful_hook_cannot_publish_changed_verified_merge(tmp_git_repo: Pat
         conflict_resolver=resolve,
         recovery_controller=make_resolver_controller(),
     )
-    assert outcome is not None and not outcome.fast_forwarded
-    assert outcome.recovery_record_retained
+    assert outcome is not None and outcome.fast_forwarded
     assert calls == [target]
-    assert _git(root, "rev-parse", target).stdout.strip() == target_tip
-    retained = read_record(root)
-    assert retained is not None and retained.merge_commit_tree
-    assert (
-        _git(root, "show", f"{retained.merge_commit_tree}:shared.txt").stdout
-        == "verified resolution\n"
-    )
-    assert _git(root, "show", "HEAD:shared.txt").stdout == "hook changed source\n"
+    assert _git(root, "show", f"{target}:shared.txt").stdout == "verified resolution\n"
+    assert _git(root, "show", "HEAD:shared.txt").stdout == "verified resolution\n"
+    assert read_record(root) is None
 
 
 @pytest.mark.parametrize("record_state", ["missing", "corrupt"])

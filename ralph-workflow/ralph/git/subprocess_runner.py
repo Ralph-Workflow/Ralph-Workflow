@@ -132,6 +132,66 @@ def _terminate_spawned_proc(
         terminate_unmanaged(proc, grace_period_s=grace_period_s, issuer=issuer)
 
 
+_HOOK_DISABLE_CONFIG: tuple[str, str] = ("-c", f"core.hooksPath={os.devnull}")
+_ALLOWED_HOOKS_PATH_VALUES: frozenset[str] = frozenset({os.devnull, "/dev/null"})
+_FORBIDDEN_GIT_SUBCOMMANDS: frozenset[str] = frozenset({"hook"})
+
+
+def _validate_and_disable_git_hooks(args: Sequence[str]) -> tuple[str, ...]:
+    idx = 0
+    total = len(args)
+    subcommand: str | None = None
+    while idx < total:
+        arg = args[idx]
+        if arg == "-c" and idx + 1 < total:
+            config_entry = args[idx + 1]
+            key, sep, value = config_entry.partition("=")
+            if (
+                sep
+                and key.casefold() == "core.hookspath"
+                and value not in _ALLOWED_HOOKS_PATH_VALUES
+            ):
+                msg = (
+                    "Ralph Workflow forbids enabling repository git hooks via "
+                    f"core.hooksPath={value!r}"
+                )
+                raise ValueError(msg)
+            idx += 2
+            continue
+        if arg.startswith("-c"):
+            config_entry = arg[2:]
+            key, sep, value = config_entry.partition("=")
+            if (
+                sep
+                and key.casefold() == "core.hookspath"
+                and value not in _ALLOWED_HOOKS_PATH_VALUES
+            ):
+                msg = (
+                    "Ralph Workflow forbids enabling repository git hooks via "
+                    f"core.hooksPath={value!r}"
+                )
+                raise ValueError(msg)
+            idx += 1
+            continue
+        if (
+            arg in {"-C", "--git-dir", "--work-tree", "--namespace", "--config-env"}
+            and idx + 1 < total
+        ):
+            idx += 2
+            continue
+        if arg.startswith("-"):
+            idx += 1
+            continue
+        subcommand = arg
+        if arg in _FORBIDDEN_GIT_SUBCOMMANDS:
+            msg = f"Ralph Workflow forbids invoking git subcommand {arg!r}"
+            raise ValueError(msg)
+        break
+    if subcommand in {"config", "rev-parse"}:
+        return ("git", *args)
+    return ("git", *_HOOK_DISABLE_CONFIG, *args)
+
+
 def _spawn_git(
     args: Sequence[str],
     *,
@@ -143,7 +203,7 @@ def _spawn_git(
     phase = effective_options.phase
     terminate_grace_seconds = effective_terminate_grace_seconds(effective_options.call_class)
     effective_label = f"phase:{phase}:git:{label}" if phase is not None else label
-    cmd = ("git", *args)
+    cmd = _validate_and_disable_git_hooks(args)
     effective_timeout = (
         effective_options.timeout
         if effective_options.timeout is not None

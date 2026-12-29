@@ -59,6 +59,12 @@ DELETED_TEST_MODULES: dict[str, str] = {
         "scenarios; those tests now live unchanged in "
         "tests/scenarios/test_integration_scenario_matrix.py"
     ),
+    "ralph-workflow/tests/pipeline/test_commit_hook_rejection_bound.py": (
+        "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
+        "run repository commit hooks; the CommitHookRejected event and reducer counter were "
+        "deleted, and plumbing-only hook exclusion is pinned by "
+        "tests/integration/test_pipeline_commit_review_to_commit_e2e.py"
+    ),
 }
 
 CATEGORY_TEST_WEAKENING = "test-weakening"

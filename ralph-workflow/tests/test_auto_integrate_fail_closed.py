@@ -54,6 +54,18 @@ _WORKTREE_LIST_OUTPUT = (
     "branch refs/heads/feature\n"
 )
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_merge_regression_unreadable_git_dir_after_commit_is_not_a_merge_commit": (
+        "commit_merge_in_progress now uses pure Git plumbing (write-tree -> commit-tree -> "
+        "update-ref) instead of porcelain git commit --no-edit; updated stubbed plumbing calls "
+        "while preserving the fail-closed post-commit git-dir verification assertion"
+    ),
+    "test_merge_regression_unreadable_git_dir_never_commits_a_merge": (
+        "commit_merge_in_progress now uses pure Git plumbing; verify neither commit-tree nor "
+        "update-ref nor porcelain commit runs when git-dir is unreadable"
+    ),
+}
+
 
 def _result(args: tuple[str, ...], returncode: int, stdout: str = "") -> GitRunResult:
     return GitRunResult(args=args, returncode=returncode, stdout=stdout, stderr="")
@@ -287,12 +299,12 @@ def test_merge_regression_unreadable_git_dir_never_commits_a_merge(
         monkeypatch,
         {
             ("rev-parse", "--git-dir"): (128, ""),
-            ("commit", "--no-edit"): (0, ""),
+            ("write-tree",): (0, "3" * 40 + "\n"),
         },
     )
 
     assert commit_merge_in_progress(Path("/repos/main")) is False
-    assert ("commit", "--no-edit") not in calls
+    assert not any(call and call[0] in {"commit", "commit-tree", "update-ref"} for call in calls)
 
 
 def _install_resolve_stub(
@@ -400,19 +412,30 @@ def _install_sequenced_git_stub(
 def test_merge_regression_unreadable_git_dir_after_commit_is_not_a_merge_commit(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    git_dir = tmp_path / ".git"
+    git_dir = tmp_path / "external-git-dir"
     git_dir.mkdir()
-    (git_dir / "MERGE_HEAD").write_text("cafebabe\n", encoding="utf-8")
+    head_sha = "1" * 40
+    merge_head_sha = "2" * 40
+    tree_sha = "3" * 40
+    commit_sha = "4" * 40
+    (git_dir / "MERGE_HEAD").write_text(f"{merge_head_sha}\n", encoding="utf-8")
     calls, _ = _install_sequenced_git_stub(
         monkeypatch,
         {
             ("rev-parse", "--git-dir"): [(0, str(git_dir)), (128, "")],
-            ("commit", "--no-edit"): [(0, "")],
+            ("rev-parse", "--verify", "HEAD"): [(0, f"{head_sha}\n")],
+            ("symbolic-ref", "--quiet", "HEAD"): [(0, "refs/heads/main\n")],
+            ("write-tree",): [(0, f"{tree_sha}\n")],
+            ("commit-tree", tree_sha, "-p", head_sha, "-p", merge_head_sha): [
+                (0, f"{commit_sha}\n")
+            ],
+            ("update-ref", "refs/heads/main", commit_sha, head_sha): [(0, "")],
         },
     )
 
     assert commit_merge_in_progress(tmp_path) is False
-    assert ("commit", "--no-edit") in calls
+    assert ("update-ref", "refs/heads/main", commit_sha, head_sha) in calls
+    assert ("commit", "--no-edit") not in calls
 
 
 def _capture_warnings() -> tuple[list[str], int]:

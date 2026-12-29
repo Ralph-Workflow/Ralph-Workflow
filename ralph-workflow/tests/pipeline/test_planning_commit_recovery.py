@@ -25,8 +25,17 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "succeeds with pending changes. Keep the same in-memory dispatch and rollback checks."
     ),
     "test_dirty_sync_dispatches_normal_commit_before_planning.hook_rejected": (
-        "KEEP planning sync coverage and exercise the dirty hook rejection on the same "
-        "in-memory loop to verify the repair phase dispatches before planning resumes."
+        "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
+        "run repository commit hooks; removed the hook_rejected case with the retired "
+        "commit_hook_rejection_count field"
+    ),
+    "step": (
+        "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
+        "run repository commit hooks; removed the hook_rejected branch in the test helper"
+    ),
+    "_assert_hook_rejection_dispatches_development": (
+        "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
+        "run repository commit hooks; removed the retired hook-rejection assertion helper"
     ),
     "test_dirty_sync_dispatches_normal_commit_before_planning": "the new pending-rollback case continues without the branch landing because the refused rollback stops the commit route; the landed check still holds for every other case",
 }
@@ -55,14 +64,13 @@ def _policy() -> PipelinePolicy:
 
 
 @pytest.mark.parametrize(
-    "commit_succeeds, obstructs, pending_rollback, hook_rejected, starts_synced",
+    "commit_succeeds, obstructs, pending_rollback, starts_synced",
     [
-        (True, True, False, False, False),
-        (False, True, False, False, False),
-        (True, False, False, False, False),
-        (True, True, True, False, False),
-        (False, True, False, True, False),
-        (True, True, False, False, True),
+        (True, True, False, False),
+        (False, True, False, False),
+        (True, False, False, False),
+        (True, True, True, False),
+        (True, True, False, True),
     ],
 )
 def test_dirty_sync_dispatches_normal_commit_before_planning(
@@ -70,7 +78,6 @@ def test_dirty_sync_dispatches_normal_commit_before_planning(
     commit_succeeds: bool,
     obstructs: bool,
     pending_rollback: bool,
-    hook_rejected: bool,
     starts_synced: bool,
 ) -> None:
     workspace = MemoryWorkspace()
@@ -104,15 +111,9 @@ def test_dirty_sync_dispatches_normal_commit_before_planning(
         if state.phase == "tidy":
             return state.copy_with(phase="package")
         if state.phase == "package":
-            if hook_rejected:
-                return state.copy_with(phase="development", commit_hook_rejection_count=1)
             if commit_succeeds:
                 workspace.delete("work")
             return state.copy_with(phase="complete")
-        if hook_rejected:
-            assert state.phase == "development"
-            assert state.integration_commit_resume_phase is None
-            return 0
         assert state.phase == "planning"
         assert landed or pending_rollback
         return 0
@@ -174,11 +175,7 @@ def test_dirty_sync_dispatches_normal_commit_before_planning(
         assert run_loop._route_planning_commit(outcome[0], ctx) is outcome[0]
         return
 
-    if hook_rejected:
-        _assert_hook_rejection_dispatches_development(
-            run_inner_loop(PipelineState(phase="planning"), ctx, "planning"), dispatched
-        )
-    elif commit_succeeds:
+    if commit_succeeds:
         _assert_planning_dispatches(
             run_inner_loop(PipelineState(phase="planning"), ctx, "planning"),
             dispatched,
@@ -214,15 +211,6 @@ def _assert_planning_dispatches(
     assert state.phase == "planning"
     assert dispatched == ["tidy", "package", "planning"]
     assert waits == []
-
-
-def _assert_hook_rejection_dispatches_development(
-    outcome: tuple[PipelineState, str, int | None], dispatched: list[str]
-) -> None:
-    state, _, code = outcome
-    assert code == 0
-    assert state.phase == "development"
-    assert dispatched == ["tidy", "package", "development"]
 
 
 def _assert_pending_rollback_runs_before_commit_review(

@@ -369,8 +369,7 @@ To ensure review and commit operate on a consistent snapshot rather than an unco
 - Sealing uses a temporary Git index without mutating the developer's working tree or the real `.git/index`.
 - Any actions applied during review reseal the state to produce an updated `tree_sha`.
 - Before starting planning, Ralph Workflow sends pending changes through commit review and commit, including when the branch is already in sync.
-- The commit executor verifies `write-tree` matches the approved `tree_sha` before running `git commit`, ensuring only the exact approved state is committed.
-- When a hook reports `Commit too big` with file and changed-line limits, Ralph Workflow tries smaller commits in a temporary checkout. Every part runs the project's commit hooks. Ralph Workflow advances the branch only after the last commit reproduces the approved tree. If a part fails, the pending changes stay in the original checkout and the error identifies the rejection.
+- The commit executor verifies `write-tree` matches the approved `tree_sha` and publishes the commit with Git plumbing (`commit-tree` and `update-ref`), ensuring only the exact approved state is committed without running repository commit hooks.
 
 ### Rollback on rejection
 

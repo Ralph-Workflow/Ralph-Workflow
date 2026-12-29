@@ -25,7 +25,7 @@ from ralph.pipeline.effects import (
     EmptyCommitEffect,
     InvokeAgentEffect,
 )
-from ralph.pipeline.events import CommitHookRejected, PipelineEvent
+from ralph.pipeline.events import PipelineEvent
 from ralph.policy.loader import load_policy
 from ralph.workspace.fs import FsWorkspace
 from ralph.workspace.scope import WorkspaceScope
@@ -42,10 +42,12 @@ if TYPE_CHECKING:
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_sha_bound_commit_runs_pre_commit_hook_and_a_blocking_hook_stops_the_commit": (
-        "user requirement: a project commit hook rejection is a content problem routed back "
-        "to development, so the blocked commit now yields CommitHookRejected carrying the "
-        "hook diagnostic instead of COMMIT_FAILURE with a last commit error; the history "
-        "checks are kept"
+        "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
+        "run repository commit hooks; replaced with plumbing-only hook-bypass proof"
+    ),
+    "test_sha_bound_commit_refuses_a_hook_mutated_tree": (
+        "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
+        "run repository commit hooks; replaced with direct tree-SHA mismatch refusal proof"
     ),
 }
 
@@ -659,17 +661,19 @@ def _commit_history_shas(repo_root: Path) -> list[str]:
         repo.close()
 
 
-def test_sha_bound_commit_runs_pre_commit_hook_and_a_blocking_hook_stops_the_commit(
+def test_sha_bound_commit_uses_plumbing_and_ignores_blocking_pre_commit_hook(
     tmp_git_repo: Path,
 ) -> None:
     repo_root = tmp_git_repo
     approved_tree, head_before = _approved_repo(repo_root)
-    _install_hook(
-        repo_root,
-        "pre-commit",
-        "#!/bin/sh\necho 'PRE_COMMIT_BLOCKED' >&2\nexit 1\n",
-    )
-    _write_commit_message_artifacts(repo_root, "feat: blocked by hook")
+    sentinel = repo_root / ".git" / "hook-ran-sentinel"
+    for hook_name in ("pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"):
+        _install_hook(
+            repo_root,
+            hook_name,
+            f"#!/bin/sh\nprintf '%s\\n' '{hook_name}' >> '{sentinel}'\nexit 1\n",
+        )
+    _write_commit_message_artifacts(repo_root, "feat: plumbing ignores all commit hooks")
 
     message_file = repo_root / ".agent" / "artifacts" / "commit_message.md"
     event = execute_commit_effect(
@@ -677,31 +681,54 @@ def test_sha_bound_commit_runs_pre_commit_hook_and_a_blocking_hook_stops_the_com
         repo_root,
     )
 
-    assert isinstance(event, CommitHookRejected)
-    assert _commit_history_shas(repo_root) == [head_before], (
-        "A blocking pre-commit hook must leave the history untouched: no commit may be created."
-    )
+    assert event == PipelineEvent.COMMIT_SUCCESS
+    assert not sentinel.exists(), "Git plumbing commits must never execute git hooks"
+    history = _commit_history_shas(repo_root)
+    assert len(history) == 2
+    assert history[-1] == head_before
     repo = Repo(repo_root)
     try:
-        assert repo.head.commit.hexsha == head_before
+        assert repo.head.commit.tree.hexsha == approved_tree
     finally:
         repo.close()
-    assert event.tree_sha == approved_tree
-    assert "PRE_COMMIT_BLOCKED" in event.hook_output, (
-        f"The hook's own diagnostic must be surfaced, got: {event.hook_output!r}"
-    )
-    assert "PRE_COMMIT_BLOCKED" in event.feedback()
 
 
-def test_sha_bound_commit_refuses_a_hook_mutated_tree(tmp_git_repo: Path) -> None:
+def test_create_commit_uses_plumbing_and_never_runs_git_hooks(tmp_git_repo: Path) -> None:
+    from ralph.git.commit_result import CommitCreationStatus
+    from ralph.git.operations import create_commit
+
     repo_root = tmp_git_repo
     approved_tree, head_before = _approved_repo(repo_root)
-    _install_hook(
+    sentinel = repo_root / ".git" / "hook-ran-sentinel"
+    for hook_name in ("pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"):
+        _install_hook(
+            repo_root,
+            hook_name,
+            f"#!/bin/sh\nprintf '%s\\n' '{hook_name}' >> '{sentinel}'\nexit 1\n",
+        )
+
+    result = create_commit(
         repo_root,
-        "pre-commit",
-        "#!/bin/sh\nprintf 'smuggled\\n' > smuggled.txt\ngit add smuggled.txt\n",
+        "feat: direct create_commit plumbing ignores all commit hooks",
+        expected_head=head_before,
     )
-    _write_commit_message_artifacts(repo_root, "feat: hook mutated tree")
+
+    assert result.status is CommitCreationStatus.CREATED
+    assert result.sha is not None
+    assert not sentinel.exists(), "create_commit must never execute git hooks"
+    repo = Repo(repo_root)
+    try:
+        assert repo.head.commit.hexsha == result.sha
+        assert repo.head.commit.tree.hexsha == approved_tree
+    finally:
+        repo.close()
+
+
+def test_sha_bound_commit_refuses_mismatched_staged_tree(tmp_git_repo: Path) -> None:
+    repo_root = tmp_git_repo
+    approved_tree, head_before = _approved_repo(repo_root)
+    (repo_root / "smuggled.txt").write_text("smuggled\n", encoding="utf-8")
+    _write_commit_message_artifacts(repo_root, "feat: mismatched tree")
 
     message_file = repo_root / ".agent" / "artifacts" / "commit_message.md"
     event = execute_commit_effect(
@@ -711,8 +738,7 @@ def test_sha_bound_commit_refuses_a_hook_mutated_tree(tmp_git_repo: Path) -> Non
 
     assert event == PipelineEvent.COMMIT_FAILURE
     assert _commit_history_shas(repo_root) == [head_before], (
-        "The mismatched commit must never be published: the branch has to go "
-        "back to the state it had before the attempt."
+        "A tree that differs from the approved SHA must never be committed."
     )
     repo = Repo(repo_root)
     try:
@@ -720,10 +746,6 @@ def test_sha_bound_commit_refuses_a_hook_mutated_tree(tmp_git_repo: Path) -> Non
         assert "smuggled.txt" not in repo.head.commit.tree
     finally:
         repo.close()
-    assert write_tree(repo_root) == approved_tree, (
-        "The index must be restored to the approved tree so the hook's rewrite "
-        "cannot leak into the next attempt."
-    )
     last_error = get_last_commit_error()
     assert last_error is not None
     assert "COMMIT_TREE_SHA_MISMATCH" in last_error, (
