@@ -163,6 +163,8 @@ _SUBSCRIPTION_LIMIT_SUBSTRINGS: tuple[str, ...] = (
     "insufficient credits",
     "insufficient balance",
     "usage limit exceeded",
+    "third-party usage limit reached",
+    "third-party quota reached",
     "request limit exceeded",
     "token limit exceeded",
     "plan limit reached",

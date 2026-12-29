@@ -8,7 +8,7 @@ _MAX_QUOTA_DETAIL_CHARS = 512
 
 
 class QuotaExhaustedError(AgentInvocationError):
-    __slots__ = ("skip_same_agent_retries",)
+    __slots__ = ("provider_quota_detail", "skip_same_agent_retries")
     typed_signal_provider_originated: bool = True
 
     def __init__(
@@ -27,6 +27,7 @@ class QuotaExhaustedError(AgentInvocationError):
                 character if character.isprintable() else " "
                 for character in detail[:_MAX_QUOTA_DETAIL_CHARS]
             ).strip()
+        self.provider_quota_detail = excerpt
         message = "quota or rate limit is exhausted"
         if excerpt:
             message = f"{excerpt}; {message}"

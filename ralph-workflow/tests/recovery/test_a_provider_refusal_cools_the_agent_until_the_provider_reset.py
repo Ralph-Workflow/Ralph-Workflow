@@ -168,6 +168,33 @@ def test_a_stated_reset_beyond_the_cooldown_cap_cools_the_agent_for_the_whole_ca
     assert wait_ms >= 5 * 3_600_000
 
 
+@pytest.mark.parametrize(
+    "refusal", ["5-hour third-party usage limit reached", "Third-party quota reached"]
+)
+def test_third_party_quota_cools_until_the_reported_reset(tmp_path: Path, refusal: str) -> None:
+    agent = "agy/claude-sonnet-5-5-medium"
+    message = f"error: {refusal}. Switch to Gemini models or wait. Resets in 3h2m4s."
+    options = CompletionCheckOptions(
+        execution_strategy=strategy_for_transport(AgentTransport.AGY),
+        workspace_path=tmp_path,
+        policy=TimeoutPolicy(idle_timeout_seconds=None, parent_exit_grace_seconds=0.0),
+    )
+    with pytest.raises(QuotaExhaustedError) as raised:
+        check_process_result(_FakeHandle(returncode=3), agent, [message], options)
+    controller = RecoveryController(options=RecoveryControllerOptions(clock=FakeClock(start=0.0)))
+    controller.register_phase_chain(_PHASE, [agent, "claude"])
+    facts = attempt_facts_for_failure(raised.value)
+    controller.finalize_attempt(
+        _PHASE,
+        agent,
+        facts=facts,
+        attempt_failed=True,
+        typed_signal=facts.typed_signal,
+        exc=raised.value,
+    )
+    assert controller.earliest_eligible_wait_ms(_PHASE, [agent]) == 10_924_000
+
+
 def test_a_short_stated_retry_after_is_honoured_exactly(tmp_path: Path) -> None:
     controller = _controller_after(tmp_path, _SHORT_RETRY_AFTER)
 

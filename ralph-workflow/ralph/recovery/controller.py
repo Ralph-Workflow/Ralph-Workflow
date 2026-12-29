@@ -1394,7 +1394,10 @@ class RecoveryController:
             return None
         messages = transport_failure_messages(exc)
         if not messages:
-            return None
+            detail = read_attr(exc, "provider_quota_detail", None)
+            if not isinstance(detail, str) or not detail:
+                return None
+            messages = (detail,)
         return provider_stated_reset_ms("\n".join(messages), now_utc=self._clock.now_utc())
 
     def record_confirmed_unavailability(
