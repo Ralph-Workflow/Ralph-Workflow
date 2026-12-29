@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import tarfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -32,6 +34,16 @@ _NON_UTF8_BINARY_PAYLOAD = b"\x00\xff\xfe\xfd\x80\x81\x82\x83\xaa\xbb\xcc\xdd\xe
 _EXECUTABLE_SCRIPT_PAYLOAD = b"#!/bin/sh\necho execute\nexit 0\n"
 _ADDED_FILE_PAYLOAD = b"new added file payload that was not in pre-work tree\n"
 _MODIFIED_TRACKED_PAYLOAD = b"README modified during iteration\n"
+
+
+@pytest.fixture(autouse=True)
+def git_checkout_permissions(tmp_git_repo: Path) -> Iterator[None]:
+    (tmp_git_repo / "README.md").chmod(0o644)
+    previous = os.umask(0o022)
+    try:
+        yield
+    finally:
+        os.umask(previous)
 
 
 def _snapshot_tree(root: Path, *, exclude_ignored: bool = False) -> dict[str, tuple[bytes, int]]:

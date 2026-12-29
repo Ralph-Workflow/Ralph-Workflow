@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
+from multiprocessing.util import get_temp_dir
 from typing import TYPE_CHECKING
 
 import pytest
@@ -17,6 +18,7 @@ _SESSION_TEMP_PREFIX = "rpt-"
 
 @pytest.fixture(scope="session", autouse=True)
 def _contain_session_temp_files() -> Iterator[None]:
+    get_temp_dir()
     previous_tempdir = tempfile.tempdir
     previous_env = os.environ.get("TMPDIR")
     session_root = tempfile.mkdtemp(prefix=_SESSION_TEMP_PREFIX)

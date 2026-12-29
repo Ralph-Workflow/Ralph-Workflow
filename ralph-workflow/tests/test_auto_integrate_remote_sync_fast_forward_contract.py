@@ -19,8 +19,11 @@ from ralph.pipeline.auto_integrate import (
     auto_integrate_after_commit as _auto_integrate_after_commit,
 )
 from ralph.pipeline.auto_integrate_catchup import (
+    CATCHUP_DIVERGED,
+    CATCHUP_UP_TO_DATE,
     AgentPhaseActivity,
     AutoIntegrateCatchupWorker,
+    attempt_catchup_fast_forward,
     start_catchup_worker_if_enabled,
 )
 from ralph.pipeline.auto_integrate_recovery import recover_incomplete_integration
@@ -558,6 +561,16 @@ def test_post_commit_on_target_branch_fast_forwards_reconciles_and_ticker_syncs(
 
     assert topo.ref(_TARGET) == fourth_remote
     assert (topo.clone / "remote4.txt").exists()
+
+
+def test_catchup_distinguishes_local_commits_from_divergence(tmp_path: Path) -> None:
+    topo = _build(tmp_path)
+    config = _config(remote_enabled=False)
+    local = _commit(topo.feature, "local.txt", "local\n", "feature advance")
+    assert attempt_catchup_fast_forward(config, topo.feature) == CATCHUP_UP_TO_DATE
+    _commit(topo.clone, "other.txt", "other\n", "independent target advance")
+    assert attempt_catchup_fast_forward(config, topo.feature) == CATCHUP_DIVERGED
+    assert topo.ref(_FEATURE) == local
 
 
 def test_post_commit_uses_the_configured_non_default_remote(tmp_path: Path) -> None:

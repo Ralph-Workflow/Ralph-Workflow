@@ -969,6 +969,8 @@ def _observe_strictly_behind(
     if current_sha == target_sha:
         return None, CATCHUP_UP_TO_DATE
     if not is_ancestor(root, current_sha, target_sha):
+        if is_ancestor(root, target_sha, current_sha):
+            return None, CATCHUP_UP_TO_DATE
         return None, CATCHUP_DIVERGED
     obs = _CatchupObservation(target, current, target_sha, current_sha)
     return obs, ""

@@ -3,12 +3,10 @@ from __future__ import annotations
 import os
 import tempfile
 import textwrap
-from typing import TYPE_CHECKING
+from multiprocessing.util import get_temp_dir
+from pathlib import Path
 
 import pytest
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 pytest_plugins = ("pytester",)
 
@@ -70,3 +68,4 @@ def test_temp_files_a_session_leaves_behind_are_removed_when_it_ends(
 
 def test_the_suite_session_contains_its_temp_files(request: pytest.FixtureRequest) -> None:
     assert request.config.pluginmanager.has_plugin("tests._session_temp_containment")
+    assert not Path(get_temp_dir()).is_relative_to(tempfile.gettempdir())
