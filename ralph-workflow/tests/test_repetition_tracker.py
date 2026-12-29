@@ -380,3 +380,43 @@ def test_a_tool_that_only_ends_in_wait_is_still_counted() -> None:
         tracker.mark_tool_call("ralph_job_wait", {"job_id": "job_1"})
 
     assert tracker.tripped()
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "tool_args"),
+    [
+        ("subagent_wait", {"all": True, "timeoutMs": 60000}),
+        ("ralph_subagent_wait", {"all": True, "timeoutMs": 60000}),
+        ("mcp__pi__subagent_wait", {"all": True, "timeoutMs": 60000}),
+        (
+            "call_mcp_tool",
+            {
+                "ServerName": "pi",
+                "ToolName": "subagent_wait",
+                "Arguments": {"all": True, "timeoutMs": 60000},
+            },
+        ),
+    ],
+)
+def test_polling_subagent_wait_is_waiting_not_a_repeated_call_loop(
+    tool_name: str, tool_args: dict[str, object]
+) -> None:
+    clock = FakeClock()
+    tracker = _tracker(clock, consecutive_threshold=2, window_count=None, window_seconds=None)
+    for _ in range(5):
+        tracker.mark_tool_call(tool_name, tool_args)
+
+    assert not tracker.tripped()
+
+
+def test_same_call_id_across_multiple_frames_is_counted_once() -> None:
+    clock = FakeClock()
+    tracker = _tracker(clock, consecutive_threshold=2, window_count=None, window_seconds=None)
+    for _ in range(5):
+        tracker.mark_tool_call("Bash", {"command": "ls"}, call_id="call_1")
+    assert not tracker.tripped()
+    assert not tracker.tripped_tool_dimension()
+
+    tracker.mark_tool_call("Bash", {"command": "ls"}, call_id="call_2")
+    assert tracker.tripped()
+    assert tracker.tripped_tool_dimension()

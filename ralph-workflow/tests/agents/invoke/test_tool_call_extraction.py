@@ -5,7 +5,10 @@ import json
 from ralph.agents.activity import AgentActivityKind
 from ralph.agents.execution_state import strategy_for_transport
 from ralph.agents.idle_watchdog.repetition_tracker import RepetitionTracker
-from ralph.agents.invoke._tool_call_extraction import extract_tool_call_from_activity_signal
+from ralph.agents.invoke._tool_call_extraction import (
+    extract_tool_call_from_activity_signal,
+    extract_tool_call_id_from_activity_signal,
+)
 from ralph.agents.timeout_clock import FakeClock
 from ralph.config.enums import AgentTransport
 
@@ -396,3 +399,52 @@ def test_dispatching_the_same_agy_subagent_brief_repeatedly_still_trips() -> Non
 
     assert call is not None
     assert _tracker_after([call] * 8).tripped() is True
+
+
+def test_extract_tool_call_id_across_pi_claude_codex_and_opencode() -> None:
+    pi_toolcall_end = json.dumps(
+        {
+            "type": "message_update",
+            "assistantMessageEvent": {
+                "type": "toolcall_end",
+                "contentIndex": 0,
+                "toolCall": {"id": "call_pi_1", "name": "bash", "arguments": {"command": "ls"}},
+            },
+        }
+    )
+    pi_exec_start = json.dumps(
+        {
+            "type": "tool_execution_start",
+            "toolCallId": "call_pi_1",
+            "toolName": "bash",
+            "args": {"command": "ls"},
+        }
+    )
+    claude_tool_use = json.dumps(
+        {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "id": "toolu_1", "name": "Read", "input": {"path": "a.py"}}
+                ]
+            },
+        }
+    )
+    codex_item = json.dumps(
+        {
+            "type": "item.started",
+            "item": {"id": "item_1", "type": "command_execution", "command": "pytest"},
+        }
+    )
+    opencode_tool = json.dumps(
+        {
+            "type": "tool_use",
+            "part": {"type": "tool", "callID": "call_oc_1", "tool": "bash", "input": {}},
+        }
+    )
+
+    assert extract_tool_call_id_from_activity_signal(pi_toolcall_end) == "call_pi_1"
+    assert extract_tool_call_id_from_activity_signal(pi_exec_start) == "call_pi_1"
+    assert extract_tool_call_id_from_activity_signal(claude_tool_use) == "toolu_1"
+    assert extract_tool_call_id_from_activity_signal(codex_item) == "item_1"
+    assert extract_tool_call_id_from_activity_signal(opencode_tool) == "call_oc_1"

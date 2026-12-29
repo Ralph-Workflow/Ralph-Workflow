@@ -10700,7 +10700,10 @@ class _RecordingWatchdog:
         self.error_records: list[str] = []
         self._verdict = WatchdogVerdict.CONTINUE
 
-    def record_tool_call_activity(self, tool_name: str, tool_args: object) -> None:
+    def record_tool_call_activity(
+        self, tool_name: str, tool_args: object, *, call_id: str | None = None
+    ) -> None:
+        del call_id
         self.tool_call_observations.append((tool_name, tool_args))
 
     def record_activity(self) -> None:
@@ -11056,8 +11059,10 @@ class _BaseFakeWatchdog:
     def record_lifecycle_activity(self) -> None:
         pass
 
-    def record_tool_call_activity(self, tool_name: str, tool_args: object) -> None:
-        pass
+    def record_tool_call_activity(
+        self, tool_name: str, tool_args: object, *, call_id: str | None = None
+    ) -> None:
+        del tool_name, tool_args, call_id
 
     def record_error_activity(self, message: str) -> None:
         pass

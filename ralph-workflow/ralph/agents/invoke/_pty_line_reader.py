@@ -55,6 +55,7 @@ from ralph.agents.invoke._process_reader import (
     _TERMINAL_PROCESS_STATUSES,
     _append_conflict_termination_diagnostic,
     _extract_tool_call_from_activity_signal,
+    _extract_tool_call_id_from_activity_signal,
     _is_resumable_fire_reason,
     _raise_on_relay_health_error,
     check_broken_agent_timer,
@@ -1325,7 +1326,9 @@ class PtyLineReader:
             tool_call = _extract_tool_call_from_activity_signal(activity_signal.raw)
             self._last_tool_use_name = _tool_use_display_name(activity_signal.raw, tool_call)
             if tool_call is not None:
-                watchdog.record_tool_call_activity(*tool_call)
+                tool_name, tool_args = tool_call
+                call_id = _extract_tool_call_id_from_activity_signal(activity_signal.raw)
+                watchdog.record_tool_call_activity(tool_name, tool_args, call_id=call_id)
             watchdog.record_tool_use_activity()
         elif activity_signal.kind == AgentActivityKind.TOOL_RESULT:
             self._awaiting_post_tool_result_progress = True

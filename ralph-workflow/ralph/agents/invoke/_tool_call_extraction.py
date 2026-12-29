@@ -39,6 +39,56 @@ _CURSOR_TOOL_CALL_METADATA_KEYS = frozenset(
 )
 
 
+_TOOL_CALL_ID_KEYS: tuple[str, ...] = (
+    "toolCallId",
+    "tool_call_id",
+    "callID",
+    "call_id",
+    "id",
+)
+_EXPLICIT_CALL_ID_KEYS: tuple[str, ...] = (
+    "toolCallId",
+    "tool_call_id",
+    "callID",
+    "call_id",
+)
+
+
+def _extract_id_from_mapping(
+    mapping: dict[str, object],
+    keys: tuple[str, ...] = _TOOL_CALL_ID_KEYS,
+) -> str | None:
+    for key in keys:
+        value = mapping.get(key)
+        if isinstance(value, str):
+            stripped = value.strip()
+            if stripped:
+                return stripped
+    return None
+
+
+def extract_tool_call_id_from_activity_signal(raw: str) -> str | None:
+    top_level = _parse_json_object(raw)
+    if top_level is None:
+        return None
+    nested = _extract_claude_message_tool_use(top_level)
+    if nested is not None:
+        return _extract_id_from_mapping(nested)
+    obj = _unwrap_tool_use_envelope(top_level)
+    if _is_streaming_tool_placeholder(obj) or not _is_tool_use_dict(obj):
+        return None
+    for nested_key in ("part", "tool_call", "toolCall", "function_call"):
+        container = _as_str_object_dict(obj.get(nested_key))
+        if container is not None:
+            found = _extract_id_from_mapping(container)
+            if found is not None:
+                return found
+    found = _extract_id_from_mapping(obj)
+    if found is not None:
+        return found
+    return _extract_id_from_mapping(top_level, _EXPLICIT_CALL_ID_KEYS)
+
+
 def extract_tool_call_from_activity_signal(
     raw: str,
 ) -> tuple[str, dict[str, object]] | None:

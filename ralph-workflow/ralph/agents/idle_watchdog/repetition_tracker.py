@@ -30,7 +30,7 @@ _WHITESPACE = re.compile(r"\s+")
 _DIAGNOSTIC_PREVIEW_CHARS = 512
 
 
-_WAIT_TOOLS: Final[frozenset[str]] = frozenset({"bg_wait", "exec_wait"})
+_WAIT_TOOLS: Final[frozenset[str]] = frozenset({"bg_wait", "exec_wait", "subagent_wait"})
 
 
 def _base_tool_name(name: str) -> str:
@@ -89,6 +89,8 @@ class RepetitionTracker:
         self._last_fingerprint: str | None = None
         self._consecutive = 0
         self._tool_events: deque[tuple[str, float]] = deque(maxlen=self._event_maxlen)
+        self._inflight_tool_call_ids: set[str] = set()
+        self._inflight_tool_call_id_order: deque[str] = deque()
         self._last_tool_fingerprint: str | None = None
         self._last_tool_name: str | None = None
         self._last_tool_args_preview: str | None = None
@@ -122,7 +124,15 @@ class RepetitionTracker:
         self,
         tool_name: str,
         tool_args: object,
+        *,
+        call_id: str | None = None,
     ) -> None:
+        if call_id is not None:
+            normalized_id = call_id.strip()
+            if normalized_id:
+                if normalized_id in self._inflight_tool_call_ids:
+                    return
+                self._remember_inflight_tool_call_id(normalized_id)
         name = tool_name or "unknown"
         if _is_wait_tool(name, tool_args):
             self.note_progress()
@@ -139,6 +149,17 @@ class RepetitionTracker:
         self._last_tool_args_preview = _tool_args_preview(args)
         self._tool_events.append((fingerprint, now))
         self._prune_tool(now)
+
+    def note_tool_boundary(self) -> None:
+        self._inflight_tool_call_ids.clear()
+        self._inflight_tool_call_id_order.clear()
+
+    def _remember_inflight_tool_call_id(self, call_id: str) -> None:
+        if len(self._inflight_tool_call_id_order) >= self._event_maxlen:
+            evicted = self._inflight_tool_call_id_order.popleft()
+            self._inflight_tool_call_ids.discard(evicted)
+        self._inflight_tool_call_id_order.append(call_id)
+        self._inflight_tool_call_ids.add(call_id)
 
     def note_progress(self) -> None:
         self._consecutive = 0

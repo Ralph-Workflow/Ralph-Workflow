@@ -186,15 +186,18 @@ def record_tool_call_activity(
     self: IdleWatchdog,
     tool_name: str,
     tool_args: object,
+    *,
+    call_id: str | None = None,
 ) -> None:
     now = self._clock.monotonic()
     self._accumulate_waiting_run(now)
-    self._repetition_tracker.mark_tool_call(tool_name, tool_args)
+    self._repetition_tracker.mark_tool_call(tool_name, tool_args, call_id=call_id)
 
 
 def record_tool_result_activity(self: IdleWatchdog, *, is_harness_echo: bool = False) -> None:
     now = self._clock.monotonic()
     self._tool_call_open = False
+    self._repetition_tracker.note_tool_boundary()
     self._accumulate_waiting_run(now)
     if not is_harness_echo:
         self._reset_idle_baseline()

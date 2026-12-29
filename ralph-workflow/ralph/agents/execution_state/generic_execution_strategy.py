@@ -35,6 +35,14 @@ _RAW_TOOL_RESULT_TYPES = frozenset(
         "tool_execution_end",
     }
 )
+_RAW_TOOL_UPDATE_TYPES = frozenset(
+    {
+        "tool_execution_update",
+        "tool_call_update",
+        "tool_progress",
+        "mcp_tool_call_update",
+    }
+)
 _ITEM_TOOL_TYPES = frozenset(
     {
         "mcp_tool_call",
@@ -61,6 +69,10 @@ def _classify_item_event(
     event_type = str(obj.get("type", obj.get("event", "")))
     if event_type == "item.completed":
         return AgentActivitySignal(AgentActivityKind.TOOL_RESULT, raw=line, error_message=error_msg)
+    if event_type == "item.updated":
+        return AgentActivitySignal(
+            AgentActivityKind.STREAM_DELTA, raw=line, error_message=error_msg
+        )
     return AgentActivitySignal(AgentActivityKind.TOOL_USE, raw=line, error_message=error_msg)
 
 
@@ -104,6 +116,9 @@ def _classify_generic_event_type(
 
     if event_type in _RAW_TOOL_RESULT_TYPES:
         return AgentActivitySignal(AgentActivityKind.TOOL_RESULT, raw=line)
+
+    if event_type in _RAW_TOOL_UPDATE_TYPES:
+        return AgentActivitySignal(AgentActivityKind.STREAM_DELTA, raw=line)
 
     if "tool_name" in obj or "toolName" in obj or "toolCall" in obj:
         return AgentActivitySignal(AgentActivityKind.TOOL_USE, raw=line)

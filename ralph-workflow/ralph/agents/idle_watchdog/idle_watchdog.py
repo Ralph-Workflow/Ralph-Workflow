@@ -629,6 +629,7 @@ class IdleWatchdog:
 
     def record_lifecycle_activity(self) -> None:
         self.record_any_output()
+        self._repetition_tracker.note_tool_boundary()
         self._reset_idle_baseline()
 
     def record_tool_use_activity(self) -> None:
@@ -636,8 +637,14 @@ class IdleWatchdog:
         self._last_meaningful_output_at = self._clock.monotonic()
         self._has_meaningful_output = True
 
-    def record_tool_call_activity(self, tool_name: str, tool_args: object) -> None:
-        activity_record_tool_call_activity(self, tool_name, tool_args)
+    def record_tool_call_activity(
+        self,
+        tool_name: str,
+        tool_args: object,
+        *,
+        call_id: str | None = None,
+    ) -> None:
+        activity_record_tool_call_activity(self, tool_name, tool_args, call_id=call_id)
 
     def record_error_activity(self, message: str) -> None:
         now = self._clock.monotonic()

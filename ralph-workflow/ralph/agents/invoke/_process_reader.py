@@ -78,6 +78,9 @@ from ralph.agents.invoke._session import (
 from ralph.agents.invoke._tool_call_extraction import (
     extract_tool_call_from_activity_signal as _extract_tool_call_from_activity_signal_impl,
 )
+from ralph.agents.invoke._tool_call_extraction import (
+    extract_tool_call_id_from_activity_signal as _extract_tool_call_id_from_activity_signal_impl,
+)
 from ralph.agents.invoke._types import AgentRunCtx, ProcessReaderCtx
 from ralph.agents.invoke.agent_search_env import apply_safe_search_env
 from ralph.agents.invoke.attempt_supervision import (
@@ -615,6 +618,10 @@ def _extract_tool_call_from_activity_signal(
     raw: str,
 ) -> tuple[str, dict[str, object]] | None:
     return _extract_tool_call_from_activity_signal_impl(raw)
+
+
+def _extract_tool_call_id_from_activity_signal(raw: str) -> str | None:
+    return _extract_tool_call_id_from_activity_signal_impl(raw)
 
 
 class ProcessLineReader:
@@ -1362,7 +1369,8 @@ class ProcessLineReader:
             tool_call = _extract_tool_call_from_activity_signal(activity_signal.raw)
             if tool_call is not None:
                 tool_name, tool_args = tool_call
-                watchdog.record_tool_call_activity(tool_name, tool_args)
+                call_id = _extract_tool_call_id_from_activity_signal(activity_signal.raw)
+                watchdog.record_tool_call_activity(tool_name, tool_args, call_id=call_id)
             watchdog.record_tool_use_activity()
         elif activity_signal.kind == AgentActivityKind.TOOL_RESULT:
             watchdog.record_tool_result_activity()

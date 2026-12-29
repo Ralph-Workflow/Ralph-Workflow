@@ -165,13 +165,18 @@ def _classify_pi_activity(line: str) -> AgentActivitySignal | None:
 
 
 def _classify_pi_tool_event(obj: dict[str, object], line: str) -> AgentActivitySignal | None:
-    if obj.get("type") == "tool_execution_start":
+    event_type = obj.get("type")
+    if event_type == "tool_execution_start":
         return AgentActivitySignal(AgentActivityKind.TOOL_USE, raw=line)
-    if obj.get("type") == "tool_execution_end" and obj.get("isError") is True:
-        return AgentActivitySignal(
-            AgentActivityKind.ERROR_LINE,
-            raw=_pi_result_text(obj.get("result")) or "tool execution failed",
-        )
+    if event_type == "tool_execution_update":
+        return AgentActivitySignal(AgentActivityKind.STREAM_DELTA, raw=line)
+    if event_type == "tool_execution_end":
+        if obj.get("isError") is True:
+            return AgentActivitySignal(
+                AgentActivityKind.ERROR_LINE,
+                raw=_pi_result_text(obj.get("result")) or "tool execution failed",
+            )
+        return AgentActivitySignal(AgentActivityKind.TOOL_RESULT, raw=line)
     return None
 
 
