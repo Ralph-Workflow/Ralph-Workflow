@@ -49,7 +49,7 @@ dependencies = [
   "readability-lxml>=0.8.1",
   "selectolax>=0.3.21",
   "psutil>=5.9",
-  "sentry-sdk>=2.0",
+  "sentry-sdk>=2.0,<3",
   "tomli-w>=1.0",
 ]
 
@@ -356,6 +356,10 @@ dev = [
 
 [tool.ralph.dependency-evidence.bandit]
 publisher = "PyCQA"
+registry = "https://pypi.org/simple"
+
+[tool.ralph.dependency-evidence.primp]
+publisher = "deedy5"
 registry = "https://pypi.org/simple"
 
 [tool.ralph.dependency-evidence.watchdog]

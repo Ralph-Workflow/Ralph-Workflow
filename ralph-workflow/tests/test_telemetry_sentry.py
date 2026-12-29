@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tomllib
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -7,6 +8,7 @@ from types import MappingProxyType
 from typing import get_args
 
 import pytest
+from packaging.requirements import Requirement
 
 import ralph
 from ralph.config.agent_config import AgentConfig
@@ -38,6 +40,15 @@ def _reset_telemetry_state() -> Iterator[None]:
     _sentry.reset_telemetry_state()
     yield
     _sentry.reset_telemetry_state()
+
+
+def test_install_requires_an_sdk_supporting_the_pii_opt_out() -> None:
+    manifest = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    project = tomllib.loads(manifest.read_text(encoding="utf-8"))["project"]
+    requirements = [Requirement(entry) for entry in project["dependencies"]]
+    sdk = next(req for req in requirements if req.name == "sentry-sdk")
+    assert "2.61.0" in sdk.specifier
+    assert "3.0.2" not in sdk.specifier
 
 
 def test_init_sentry_calls_sentry_init(monkeypatch: pytest.MonkeyPatch) -> None:
