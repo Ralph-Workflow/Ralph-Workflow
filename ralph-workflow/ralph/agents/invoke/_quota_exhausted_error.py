@@ -18,6 +18,7 @@ class QuotaExhaustedError(AgentInvocationError):
         *,
         returncode: int = 0,
         issuer: str = TerminationIssuer.QUOTA_DETECTOR.value,
+        parsed_output: list[str] | None = None,
     ) -> None:
         self.skip_same_agent_retries = True
         excerpt = ""
@@ -29,7 +30,13 @@ class QuotaExhaustedError(AgentInvocationError):
         message = "quota or rate limit is exhausted"
         if excerpt:
             message = f"{excerpt}; {message}"
-        super().__init__(agent_name, returncode, message, issuer=issuer)
+        super().__init__(
+            agent_name,
+            returncode,
+            message,
+            parsed_output=parsed_output,
+            issuer=issuer,
+        )
 
     @property
     def typed_signal(self) -> TypedSignal:

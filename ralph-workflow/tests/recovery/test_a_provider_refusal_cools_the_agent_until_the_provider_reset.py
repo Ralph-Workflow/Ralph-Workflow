@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -8,15 +9,19 @@ import pytest
 from ralph.agents.execution_state import strategy_for_transport
 from ralph.agents.idle_watchdog import TimeoutPolicy
 from ralph.agents.invoke import (
+    AgentInvocationError,
     CompletionCheckOptions,
     PiProviderFailureExitError,
+    QuotaExhaustedError,
     attempt_facts_for_failure,
     check_process_result,
 )
 from ralph.agents.timeout_clock import FakeClock
 from ralph.config.enums import AgentTransport
 from ralph.recovery.agent_failure_ledger import Cooldown
+from ralph.recovery.attempt_facts import AttemptFacts, TerminationIssuer, TerminationRecord
 from ralph.recovery.controller import RecoveryController, RecoveryControllerOptions
+from ralph.recovery.dead_agent_verdict import TypedSignal
 from ralph.recovery.unavailability_reason import UnavailabilityReason
 from tests.fake_handle import _FakeHandle
 
@@ -35,6 +40,20 @@ _PROVIDER_WEEKLY_LIMIT = (
 )
 _SHORT_RETRY_AFTER = '503: {"message":"Unavailable","retry_after":900}'
 _NO_STATED_RESET = '503: {"message":"Service Unavailable"}'
+_OMNIROUTER_ISO_RETRY_WITH_RESET_SECONDS = (
+    '429: {"message":"All credentials for model gpt-5.6-sol-low are cooling down",'
+    '"type":"rate_limit_error","code":"model_cooldown","model":"gpt-5.6-sol-low",'
+    '"reset_seconds":98,"retry_after":"2026-12-29T01:35:53.438Z","credentials_cooling":3}'
+)
+_ISO_RETRY_AFTER_ONLY = (
+    '429: {"message":"All credentials cooling down","type":"rate_limit_error",'
+    '"retry_after":"2026-12-29T01:35:53.438Z"}'
+)
+_HTTP_DATE_RETRY_AFTER = (
+    '429: {"message":"Rate limited","retry_after":"Tue, 29 Dec 2026 01:35:53 GMT"}'
+)
+_PAST_ISO_RETRY_AFTER = '429: {"message":"Rate limited","retry_after":"2020-01-01T00:00:00Z"}'
+_WALL_NOW_2026 = datetime(2026, 12, 29, 1, 34, 16, tzinfo=UTC)
 
 
 def _pi_frames_for(error: str) -> list[str]:
@@ -66,15 +85,56 @@ def _refusal_raised_by_pi(tmp_path: Path, error: str) -> PiProviderFailureExitEr
     return raised.value
 
 
-def _controller_after(tmp_path: Path, error: str) -> RecoveryController:
-    controller = RecoveryController(options=RecoveryControllerOptions(clock=FakeClock(start=0.0)))
+def _failure_raised_by_pi(tmp_path: Path, error: str) -> AgentInvocationError:
+    options = CompletionCheckOptions(
+        execution_strategy=strategy_for_transport(AgentTransport.PI),
+        workspace_path=tmp_path,
+        policy=TimeoutPolicy(idle_timeout_seconds=None, parent_exit_grace_seconds=0.0),
+    )
+    frames = _pi_frames_for(error)
+    with pytest.raises((PiProviderFailureExitError, QuotaExhaustedError)) as raised:
+        check_process_result(_FakeHandle(returncode=0), "pi", frames, options)
+    return raised.value
+
+
+def _live_quota_kill_facts() -> AttemptFacts:
+    return AttemptFacts(
+        event_kinds=("output_line", "error_line"),
+        artifact_valid=False,
+        elapsed_to_terminal_ms=500,
+        liveness_observed=True,
+        subagent_activity_observed=False,
+        termination=TerminationRecord.create(
+            TerminationIssuer.QUOTA_DETECTOR,
+            observed_returncode=-15,
+            reported_returncode=-15,
+            liveness_observed=True,
+        ),
+        typed_signal=TypedSignal(name="QuotaExhaustedError", provider_originated=True),
+    )
+
+
+def _controller_after(
+    tmp_path: Path,
+    error: str,
+    *,
+    wall_time: datetime | None = None,
+) -> RecoveryController:
+    clock = FakeClock(start=0.0, wall_time=wall_time)
+    controller = RecoveryController(options=RecoveryControllerOptions(clock=clock))
     controller.register_phase_chain(_PHASE, [_KIMI, "claude"])
-    refusal = _refusal_raised_by_pi(tmp_path, error)
+    refusal = _failure_raised_by_pi(tmp_path, error)
+    facts = (
+        _live_quota_kill_facts()
+        if isinstance(refusal, QuotaExhaustedError)
+        else attempt_facts_for_failure(refusal)
+    )
     controller.finalize_attempt(
         _PHASE,
         _KIMI,
-        facts=attempt_facts_for_failure(refusal),
+        facts=facts,
         attempt_failed=True,
+        typed_signal=facts.typed_signal,
         exc=refusal,
     )
     return controller
@@ -120,3 +180,77 @@ def test_the_refusal_keeps_the_frames_pi_reported_it_in(tmp_path: Path) -> None:
     refusal = _refusal_raised_by_pi(tmp_path, _NO_STATED_RESET)
 
     assert refusal.parsed_output == _pi_frames_for(_NO_STATED_RESET)
+
+
+def test_iso_retry_after_with_reset_seconds_never_reads_the_year_as_seconds(
+    tmp_path: Path,
+) -> None:
+    controller = _controller_after(
+        tmp_path,
+        _OMNIROUTER_ISO_RETRY_WITH_RESET_SECONDS,
+        wall_time=_WALL_NOW_2026,
+    )
+
+    wait_ms = controller.earliest_eligible_wait_ms(_PHASE, [_KIMI])
+    assert wait_ms is not None
+    assert 98_000 <= wait_ms < 105_000
+
+
+def test_iso_retry_after_timestamp_computes_delta_from_clock(tmp_path: Path) -> None:
+    controller = _controller_after(
+        tmp_path,
+        _ISO_RETRY_AFTER_ONLY,
+        wall_time=_WALL_NOW_2026,
+    )
+
+    wait_ms = controller.earliest_eligible_wait_ms(_PHASE, [_KIMI])
+    assert wait_ms is not None
+    assert 97_000 <= wait_ms < 98_000
+
+
+def test_http_date_retry_after_computes_delta_from_clock(tmp_path: Path) -> None:
+    controller = _controller_after(
+        tmp_path,
+        _HTTP_DATE_RETRY_AFTER,
+        wall_time=_WALL_NOW_2026,
+    )
+
+    wait_ms = controller.earliest_eligible_wait_ms(_PHASE, [_KIMI])
+    assert wait_ms is not None
+    assert 97_000 <= wait_ms < 98_000
+
+
+def test_past_iso_retry_after_falls_back_to_default_backoff(tmp_path: Path) -> None:
+    controller = _controller_after(
+        tmp_path,
+        _PAST_ISO_RETRY_AFTER,
+        wall_time=_WALL_NOW_2026,
+    )
+
+    wait_ms = controller.earliest_eligible_wait_ms(_PHASE, [_KIMI])
+    assert wait_ms is not None
+    assert 60_000 <= wait_ms < 65_000
+
+
+def test_plain_text_iso_retry_after_header_computes_delta_from_clock(tmp_path: Path) -> None:
+    controller = _controller_after(
+        tmp_path,
+        "429: Too Many Requests; Retry-After: 2026-12-29T01:35:53.438Z",
+        wall_time=_WALL_NOW_2026,
+    )
+
+    wait_ms = controller.earliest_eligible_wait_ms(_PHASE, [_KIMI])
+    assert wait_ms is not None
+    assert 97_000 <= wait_ms < 98_000
+
+
+def test_reset_at_only_json_computes_delta_from_clock(tmp_path: Path) -> None:
+    controller = _controller_after(
+        tmp_path,
+        '429: {"message":"Model cooling down","reset_at":"2026-12-29T01:35:53.438Z"}',
+        wall_time=_WALL_NOW_2026,
+    )
+
+    wait_ms = controller.earliest_eligible_wait_ms(_PHASE, [_KIMI])
+    assert wait_ms is not None
+    assert 97_000 <= wait_ms < 98_000

@@ -107,9 +107,11 @@ from ralph.prompts.master_prompt import materialize_master_prompt
 from ralph.prompts.materialize import submit_artifact_tool_name_for_transport
 from ralph.prompts.template_registry import TemplateRegistry, default_template_dirs
 from ralph.recovery.failure_classifier import (
+    SESSION_NOT_FOUND_SUBSTRINGS,
     is_unsubmitted_artifact_failure,
     should_reset_tool_registry,
 )
+from ralph.recovery.failure_details import contains_casefolded_marker
 from ralph.recovery.unavailability_reason import UnavailabilityReason
 from ralph.workspace.scope import WorkspaceScope
 
@@ -514,6 +516,7 @@ def run_commit_plumbing(
     template_registry = TemplateRegistry(template_dirs=template_dirs)
     extra_env: dict[str, str] | None = None
     failure_details: list[str] = []
+    sessions_by_agent: dict[str, str] = {}
     last_session_id: str | None = None
     last_error: Exception | None = None
     output_lines: list[str] = []
@@ -584,7 +587,7 @@ def run_commit_plumbing(
                     prompt_file=prompt_file,
                     attempt_context=attempt_ctx,
                     display_context=display_context,
-                    prior_session_id=last_session_id,
+                    prior_session_id=sessions_by_agent.get(agent_name),
                     output_collector=output_lines,
                     materializer=materializer,
                     pipeline_deps=effective_pipeline_deps,
@@ -598,7 +601,11 @@ def run_commit_plumbing(
                     outcome=CommitAgentOutcome.FAILED,
                 )
             failure_details.extend(result.failure_details)
-            last_session_id = result.session_id or last_session_id
+            if result.session_id:
+                sessions_by_agent[agent_name] = result.session_id
+                last_session_id = result.session_id
+            else:
+                sessions_by_agent.pop(agent_name, None)
             last_error = result.last_error or last_error
 
             if result.skipped:
@@ -876,6 +883,11 @@ def _generate_commit_message_with_agent(
             latest_attempt = summary_retry
             break
 
+        next_session_id = _next_commit_retry_session_id(
+            latest_attempt.failure_detail,
+            last_error,
+            latest_attempt.resume_session_id or last_session_id,
+        )
         (
             latest_attempt,
             last_session_id,
@@ -887,7 +899,7 @@ def _generate_commit_message_with_agent(
             attempt_context=attempt_context,
             display_context=display_context,
             max_retries=max_retries,
-            prior_session_id=latest_attempt.resume_session_id or last_session_id,
+            prior_session_id=next_session_id,
             on_retry_failure=_record_retry_failure,
             output_collector=output_collector,
             materializer=materializer,
@@ -905,10 +917,25 @@ def _generate_commit_message_with_agent(
         failure_details.append(_NO_COMMIT_MESSAGE_REASON)
     return CommitAgentResult(
         failure_details=failure_details,
-        session_id=last_session_id,
+        session_id=_next_commit_retry_session_id(
+            latest_attempt.failure_detail,
+            last_error,
+            last_session_id,
+        ),
         last_error=last_error,
         outcome=CommitAgentOutcome.FAILED,
     )
+
+
+def _next_commit_retry_session_id(
+    failure_detail: str | None,
+    last_error: Exception | None,
+    candidate_session_id: str | None,
+) -> str | None:
+    parts = [part for part in (failure_detail, str(last_error) if last_error else None) if part]
+    if parts and contains_casefolded_marker(parts, SESSION_NOT_FOUND_SUBSTRINGS):
+        return None
+    return candidate_session_id
 
 
 def _reset_tool_registry_callback(

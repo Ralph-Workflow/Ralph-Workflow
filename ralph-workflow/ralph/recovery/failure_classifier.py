@@ -55,6 +55,7 @@ _ENV_ERRNOS: frozenset[int] = frozenset(
 
 SESSION_NOT_FOUND_SUBSTRINGS: tuple[str, ...] = (
     "No conversation found with session ID:",
+    "No session found matching",
     "Session not found",
     "Unknown session",
     "session does not exist",

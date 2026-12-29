@@ -90,14 +90,14 @@ def raise_if_quota_exhausted(
     for line in stderr_text.splitlines() or [stderr_text]:
         text = provider_evidence_text(line)
         if text is not None and provider_quota_stderr_line_matches(text):
-            raise QuotaExhaustedError(agent_name, line)
+            raise QuotaExhaustedError(agent_name, line, parsed_output=output or [line])
     for source in output:
         for line in source.splitlines() or [source]:
             text = provider_text(line)
             if text is not None and provider_quota_output_line_matches(
                 text, include_output=include_output
             ):
-                raise QuotaExhaustedError(agent_name, line)
+                raise QuotaExhaustedError(agent_name, line, parsed_output=output)
 
 
 __all__ = [

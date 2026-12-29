@@ -1276,3 +1276,67 @@ class TestPiParserProviderFailure:
         errors = [r for r in results if r.type == "error"]
         assert errors, "a fully failed provider run must not be silent"
         assert all("Connection error." in r.content for r in errors)
+
+
+class TestPiParserNonAssistantMessageEnd:
+    def test_user_message_end_does_not_emit_prompt_as_assistant_text(self) -> None:
+        parser = PiParser()
+        line = _line(
+            {
+                "type": "message_end",
+                "message": {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": "This is the session's master prompt.",
+                        }
+                    ],
+                },
+            }
+        )
+        results = list(parser.parse(_lines(line)))
+        assert results == []
+
+    def test_system_message_end_does_not_emit_system_prompt_as_assistant_text(self) -> None:
+        parser = PiParser()
+        line = _line(
+            {
+                "type": "message_end",
+                "message": {
+                    "role": "system",
+                    "content": [{"type": "text", "text": "You are a coding assistant."}],
+                },
+            }
+        )
+        results = list(parser.parse(_lines(line)))
+        assert results == []
+
+    def test_tool_result_role_message_end_does_not_emit_provider_text(self) -> None:
+        parser = PiParser()
+        lines = [
+            _line(
+                {
+                    "type": "tool_execution_end",
+                    "toolCallId": "c1",
+                    "toolName": "bash",
+                    "result": {"content": [{"type": "text", "text": "command output"}]},
+                    "isError": False,
+                }
+            ),
+            _line(
+                {
+                    "type": "message_end",
+                    "message": {
+                        "role": "toolResult",
+                        "toolCallId": "c1",
+                        "toolName": "bash",
+                        "content": [{"type": "text", "text": "command output"}],
+                        "isError": False,
+                    },
+                }
+            ),
+        ]
+        results = list(parser.parse(_lines(*lines)))
+        assert [r.type for r in results] == ["tool_result"]
+        assert results[0].content == "command output"

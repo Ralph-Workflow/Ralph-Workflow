@@ -1134,6 +1134,7 @@ class ProcessLineReader:
             detail,
             returncode=0 if returncode is None else returncode,
             issuer=TerminationIssuer.QUOTA_DETECTOR.value,
+            parsed_output=[detail],
         )
         self._lines_event.set()
 

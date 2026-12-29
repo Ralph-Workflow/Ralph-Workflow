@@ -1172,6 +1172,7 @@ class RecoveryController:
         preserved_reason = (
             cooldown_reason if cooldown_reason in _TYPED_NO_ACTIVITY_REASONS else None
         )
+        provider_reset_ms = self._provider_reset_floor_ms(cooldown_reason, exc)
         if outcome.starts_cooldown and not probe_mode and agent is not None:
             dead_agent_cooldown_reason = (
                 preserved_reason or UnavailabilityReason.DEAD_AGENT_NO_PROGRESS
@@ -1181,6 +1182,7 @@ class RecoveryController:
                 agent,
                 dead_agent_cooldown_reason,
                 outcome.verdict,
+                at_least_ms=provider_reset_ms,
             )
             self._false_cooldown_feedback.note_cooldown(
                 phase,
@@ -1199,11 +1201,7 @@ class RecoveryController:
                 phase,
                 agent,
                 reason=cooldown_reason,
-                at_least_ms=(
-                    provider_stated_reset_ms(" ".join(transport_failure_messages(exc)))
-                    if exc is not None and cooldown_reason in PROVIDER_UNAVAILABILITY_REASONS
-                    else None
-                ),
+                at_least_ms=provider_reset_ms,
             )
             self._last_attempt_cooldown_reason = cooldown_reason
         self._last_attempt_charged_ledger = False
@@ -1387,14 +1385,34 @@ class RecoveryController:
             logger.warning("dead-agent probe crashed phase={} agent={}: {}", phase, agent, exc)
             return fail_open_probe_result(PROBE_REASON_RUNNER_CRASHED)
 
+    def _provider_reset_floor_ms(
+        self,
+        cooldown_reason: UnavailabilityReason | None,
+        exc: BaseException | None,
+    ) -> int | None:
+        if exc is None or cooldown_reason not in PROVIDER_UNAVAILABILITY_REASONS:
+            return None
+        messages = transport_failure_messages(exc)
+        if not messages:
+            return None
+        return provider_stated_reset_ms("\n".join(messages), now_utc=self._clock.now_utc())
+
     def record_confirmed_unavailability(
         self,
         phase: str,
         agent: str,
         reason: UnavailabilityReason,
         verdict: PersistedVerdict | None = None,
+        *,
+        at_least_ms: int | None = None,
     ) -> int:
-        return self._mark_agent_unavailable(phase, agent, reason, verdict=verdict)
+        return self._mark_agent_unavailable(
+            phase,
+            agent,
+            reason,
+            verdict=verdict,
+            at_least_ms=at_least_ms,
+        )
 
     def record_rejected_proposal(self, phase: str, agent: str) -> int:
         return self.record_confirmed_unavailability(

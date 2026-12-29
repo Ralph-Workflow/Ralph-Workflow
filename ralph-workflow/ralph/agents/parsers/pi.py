@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar, cast
+from enum import StrEnum
+from typing import TYPE_CHECKING, ClassVar, assert_never, cast
 
 from ._ndjson_base import NdjsonParserBase
 from .agent_output_line import AgentOutputLine
@@ -62,6 +63,35 @@ _PI_PASSTHROUGH_TOP_LEVEL_EVENTS: frozenset[str] = frozenset(
 
 
 _PI_ERROR_STOP_REASON = "error"
+
+
+class _PiMessageRole(StrEnum):
+    ASSISTANT = "assistant"
+    USER = "user"
+    SYSTEM = "system"
+    TOOL_RESULT = "toolresult"
+    OTHER = "other"
+
+
+_PI_MESSAGE_ROLE_BY_NAME: dict[str, _PiMessageRole] = {
+    "assistant": _PiMessageRole.ASSISTANT,
+    "user": _PiMessageRole.USER,
+    "system": _PiMessageRole.SYSTEM,
+    "toolresult": _PiMessageRole.TOOL_RESULT,
+    "tool_result": _PiMessageRole.TOOL_RESULT,
+}
+
+
+def _classify_message_role(message: object) -> _PiMessageRole:
+    if not isinstance(message, dict):
+        return _PiMessageRole.OTHER
+    message_dict = cast("dict[str, object]", message)
+    raw_role = message_dict.get("role")
+    if raw_role is None:
+        return _PiMessageRole.ASSISTANT
+    if not isinstance(raw_role, str):
+        return _PiMessageRole.OTHER
+    return _PI_MESSAGE_ROLE_BY_NAME.get(raw_role.casefold(), _PiMessageRole.OTHER)
 
 
 def _message_failure_text(message: object) -> str:
@@ -167,18 +197,30 @@ class _PiDispatch:
         obj: dict[str, object],
         stripped: str,
     ) -> Iterator[AgentOutputLine]:
-        for key in list(self._owner._accumulators.keys()):
-            self._owner._accumulators.pop(key, None)
-        yield from self._emit_message_content(obj, stripped)
-        failure_text = _message_failure_text(obj.get("message"))
-        if failure_text:
-            yield AgentOutputLine(
-                type="error",
-                content=failure_text,
-                raw=stripped,
-                metadata=obj,
-            )
-        self._owner.reset_emission_flags()
+        role = _classify_message_role(obj.get("message"))
+        match role:
+            case _PiMessageRole.ASSISTANT:
+                for key in list(self._owner._accumulators.keys()):
+                    self._owner._accumulators.pop(key, None)
+                yield from self._emit_message_content(obj, stripped)
+                failure_text = _message_failure_text(obj.get("message"))
+                if failure_text:
+                    yield AgentOutputLine(
+                        type="error",
+                        content=failure_text,
+                        raw=stripped,
+                        metadata=obj,
+                    )
+                self._owner.reset_emission_flags()
+            case (
+                _PiMessageRole.USER
+                | _PiMessageRole.SYSTEM
+                | _PiMessageRole.TOOL_RESULT
+                | _PiMessageRole.OTHER
+            ):
+                return
+            case _ as unreachable:
+                assert_never(unreachable)
 
     def _handle_auto_retry_start(
         self,
