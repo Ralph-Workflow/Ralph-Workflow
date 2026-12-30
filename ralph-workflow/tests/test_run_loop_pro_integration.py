@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+import ralph.pipeline.runner as runner_module
 from ralph.config.enums import Verbosity
 from ralph.display.context import make_display_context
 from ralph.display.parallel_display import ParallelDisplay
@@ -705,7 +706,6 @@ def test_runner_exit_success_blocked_by_unreadable_record(
 ) -> None:
     import types
 
-    import ralph.pipeline.runner as runner_module
     from ralph.pipeline.auto_integrate_record import record_path
     from ralph.pipeline.effects.exit_success_effect import ExitSuccessEffect
     from ralph.pipeline.state import PipelineState

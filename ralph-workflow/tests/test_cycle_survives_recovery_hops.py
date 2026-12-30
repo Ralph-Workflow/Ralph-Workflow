@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from ralph.pipeline import runner as runner_module
 from ralph.pipeline._runner_state_helpers import recover_missing_plan_handoff
 from ralph.pipeline.cycle_timing import RoutingTiming
 from ralph.pipeline.events import PipelineEvent
@@ -124,7 +125,6 @@ def test_a_recovery_re_entry_is_still_bound_by_the_deadline() -> None:
 
 
 def test_the_runtime_re_entry_applies_that_decision(tmp_path: Path) -> None:
-    from ralph.pipeline import runner as runner_module
     from ralph.pipeline.effects import PreparePromptEffect
     from ralph.workspace.scope import WorkspaceScope
 
@@ -160,7 +160,6 @@ def test_recovery_reentry_applies_each_independent_timer_boundary(
     dev_active: bool,
     cycle_active: bool,
 ) -> None:
-    from ralph.pipeline import runner as runner_module
     from ralph.pipeline.effects import PreparePromptEffect
     from ralph.workspace.scope import WorkspaceScope
 
@@ -230,7 +229,6 @@ def test_a_redirected_recovery_hop_prepares_the_phase_it_actually_enters(
 ) -> None:
     from loguru import logger
 
-    from ralph.pipeline import runner as runner_module
     from ralph.pipeline.effects import PreparePromptEffect
     from ralph.workspace.scope import WorkspaceScope
 
@@ -264,7 +262,6 @@ def test_a_redirected_recovery_hop_prepares_the_phase_it_actually_enters(
 def test_the_recovery_hop_judges_the_deadline_on_the_sampled_clock(
     tmp_path: Path,
 ) -> None:
-    from ralph.pipeline import runner as runner_module
     from ralph.pipeline.effects import PreparePromptEffect
     from ralph.workspace.scope import WorkspaceScope
 

@@ -5,6 +5,7 @@ from pathlib import Path
 from ralph.pipeline.cycle_timing import RoutingTiming
 from ralph.pipeline.events import AnalysisDecisionEvent, PhaseFailureEvent, PipelineEvent
 from ralph.pipeline.reducer import reduce
+from ralph.pipeline.runner import fold_cycle_elapsed, sample_cycle_timing
 from ralph.pipeline.state import AgentChainState, PipelineState
 from ralph.policy.loader import load_policy
 from ralph.policy.models import PhaseWorkflowFallback
@@ -281,8 +282,6 @@ def _runner_sim_step(
     fake_clock: list[float],
 ) -> PipelineState:
     from dataclasses import dataclass
-
-    from ralph.pipeline.runner import fold_cycle_elapsed, sample_cycle_timing
 
     @dataclass
     class _ClockDeps:

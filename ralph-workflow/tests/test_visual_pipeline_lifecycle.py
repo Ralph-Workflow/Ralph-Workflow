@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ralph.pipeline.runner import run_visual_capture_lifecycle
 from ralph.visual.capture_lifecycle import CaptureLifecycle
 from ralph.visual.capture_request import CaptureRequest
 from ralph.visual.capture_set import CaptureSet
@@ -24,8 +25,6 @@ def _capture_set(*, target: str, run_id: str) -> CaptureSet:
 def test_visual_lifecycle_regression_runner_retains_before_and_recaptures_after(
     tmp_path: Path,
 ) -> None:
-    from ralph.pipeline.runner import run_visual_capture_lifecycle
-
     target = "checkout"
     before = _capture_set(target=target, run_id="capture-before")
     after = _capture_set(target=target, run_id="capture-after")

@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 from ralph.agents.clock import Clock
 from ralph.agents.timeout_clock import FakeClock
 from ralph.config.models import AgentConfig, UnifiedConfig
+from ralph.pipeline import runner as runner_module
 from ralph.pipeline.conflict_resolution import ResolutionTerminationReason
 from ralph.pipeline.conflict_resolution import driver as driver_module
 from ralph.pipeline.conflict_resolution.chain_candidates import session_ledger
@@ -1336,7 +1337,6 @@ def _step_ordinary(
     controller: object,
 ) -> object:
     from ralph.config.enums import Verbosity
-    from ralph.pipeline import runner as runner_module
 
     return runner_module.run_pipeline_step(
         state=state,

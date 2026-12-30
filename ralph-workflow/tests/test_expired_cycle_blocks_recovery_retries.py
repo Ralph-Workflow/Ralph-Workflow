@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
+from ralph.pipeline import runner as runner_module
 from ralph.pipeline.cycle_timing import RoutingTiming
 from ralph.pipeline.events import PhaseFailureEvent, PipelineEvent
 from ralph.pipeline.reducer import reduce as reducer_reduce
@@ -72,8 +73,6 @@ def test_repeated_failures_cannot_outlast_the_deadline() -> None:
 
 
 def test_a_crash_in_a_spent_cycle_is_redirected_not_retried() -> None:
-    from ralph.pipeline import runner as runner_module
-
     recovered, _effects = runner_module._reduce_runtime_recovery(
         _developing(_SPENT),
         _bundle().pipeline,
@@ -88,8 +87,6 @@ def test_a_crash_in_a_spent_cycle_is_redirected_not_retried() -> None:
 
 
 def test_a_crash_inside_the_budget_still_recovers_normally() -> None:
-    from ralph.pipeline import runner as runner_module
-
     recovered, _effects = runner_module._reduce_runtime_recovery(
         _developing(1000.0),
         _bundle().pipeline,

@@ -4,6 +4,8 @@ import ast
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.pipeline import runner as runner_module
+
 if TYPE_CHECKING:
     import pytest
 
@@ -83,7 +85,6 @@ def test_apply_step_integration_outcome_surfaces_waiting_display_state(
 ) -> None:
     from types import SimpleNamespace
 
-    from ralph.pipeline import runner as runner_module
     from ralph.pipeline.rebase_state import RebaseState
     from ralph.pipeline.state import PipelineState
     from ralph.policy.loader import load_policy
