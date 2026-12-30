@@ -22,6 +22,14 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_plan_includes_capability_profile_for_openai_codex_transport": (
+        "Codex 0.180.0 was given images through an MCP server and described their pixels, "
+        "so Ralph withholds them only from a Codex older than 0.152.0 or of unknown version"
+    ),
+}
+
+
 @pytest.fixture
 def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     home = tmp_path / "home"
@@ -109,7 +117,7 @@ class TestSessionMcpPlanCapabilityProfile:
         assert plan.capability_profile.identity.provider == "openai"
         assert plan.capability_profile.identity.transport == "codex"
         image_delivery = plan.capability_profile.verdict_for(MODALITY_IMAGE).delivery
-        assert image_delivery == DeliveryMode.RESOURCE_REFERENCE_REPLAY
+        assert image_delivery == DeliveryMode.INLINE_IMAGE
         pdf_delivery = plan.capability_profile.verdict_for(MODALITY_PDF).delivery
         assert pdf_delivery == DeliveryMode.UNSUPPORTED
 

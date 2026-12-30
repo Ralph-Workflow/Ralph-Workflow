@@ -47,17 +47,13 @@ _PROVIDER_UNSUPPORTED_REASON: dict[str, str] = {
 }
 
 
-_INLINE_IMAGE_ROUNDTRIP_UNSAFE_TRANSPORTS: frozenset[str] = frozenset({"codex"})
+_CHAIN_DECIDING_TRANSPORTS: frozenset[str] = frozenset({"codex"})
 
 _INLINE_IMAGE_HANDLE_ONLY_PROVIDERS: frozenset[str] = frozenset({"ccs"})
 
 
-def transport_inline_image_roundtrip_unsafe(transport: str | None) -> bool:
-    return (transport or "").strip().lower() in _INLINE_IMAGE_ROUNDTRIP_UNSAFE_TRANSPORTS
-
-
-def inline_image_roundtrip_unsafe(identity: MultimodalModelIdentity) -> bool:
-    return transport_inline_image_roundtrip_unsafe(identity.transport)
+def transport_decides_chain(transport: str | None) -> bool:
+    return (transport or "").strip().lower() in _CHAIN_DECIDING_TRANSPORTS
 
 
 def inline_image_requires_text_handle(identity: MultimodalModelIdentity) -> bool:
@@ -142,7 +138,7 @@ def select_session_transport(transports: Sequence[str]) -> str | None:
     if not transports:
         return None
     for transport in transports:
-        if transport_inline_image_roundtrip_unsafe(transport):
+        if transport_decides_chain(transport):
             return transport
     first = transports[0]
     return first if all(t == first for t in transports) else None
@@ -155,7 +151,7 @@ def session_transport_is_ambiguous(transports: Sequence[str]) -> bool:
     if len(transports) < _MIN_TRANSPORTS_TO_DISAGREE:
         return False
     for transport in transports:
-        if transport_inline_image_roundtrip_unsafe(transport):
+        if transport_decides_chain(transport):
             return False
     first = transports[0]
     return any(transport != first for transport in transports)
@@ -223,18 +219,6 @@ def _delivery_for_provider(
         )
 
     if modality == "image":
-        if inline_image_roundtrip_unsafe(identity):
-            return CapabilityVerdict(
-                modality=modality,
-                delivery=DeliveryMode.RESOURCE_REFERENCE_REPLAY,
-                provider=identity.provider,
-                model_id=identity.model_id,
-                reason=(
-                    f"transport '{identity.transport}' cannot round-trip an inline "
-                    "image block into its provider API request; delivering as "
-                    "resource_reference_replay instead"
-                ),
-            )
         return CapabilityVerdict(
             modality=modality,
             delivery=DeliveryMode.INLINE_IMAGE,
@@ -268,12 +252,7 @@ def _delivery_for_provider(
             reason=f"{base_reason} (modality: {modality})",
         )
 
-    typed_blocks = (
-        {}
-        if inline_image_roundtrip_unsafe(identity)
-        else _TYPED_BLOCK_SUPPORT.get(provider_lower, {})
-    )
-    block_type: str | None = typed_blocks.get(modality)
+    block_type: str | None = _TYPED_BLOCK_SUPPORT.get(provider_lower, {}).get(modality)
     delivery = DeliveryMode.TYPED_BLOCK if block_type else DeliveryMode.RESOURCE_REFERENCE_REPLAY
     reason = (
         f"'{modality}' delivered as typed block '{block_type}' for provider '{identity.provider}'"
@@ -404,7 +383,6 @@ __all__ = [
     "get_delivery_mode",
     "identity_on_transport",
     "inline_image_requires_text_handle",
-    "inline_image_roundtrip_unsafe",
     "payload_block_type",
     "payload_delivery",
     "payload_identity",
@@ -416,5 +394,5 @@ __all__ = [
     "resolve_capability_profile",
     "select_session_transport",
     "session_transport_is_ambiguous",
-    "transport_inline_image_roundtrip_unsafe",
+    "transport_decides_chain",
 ]

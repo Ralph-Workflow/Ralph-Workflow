@@ -9,7 +9,6 @@ from ralph.mcp.multimodal.capabilities import (
     MultimodalModelIdentity,
     delivery_demand,
     get_delivery_mode,
-    transport_inline_image_roundtrip_unsafe,
 )
 from ralph.mcp.session_plan import resolve_model_identity
 
@@ -24,6 +23,14 @@ _PROVIDERS = (
     "a-provider-ralph-has-never-heard-of",
 )
 _TRANSPORTS = tuple(transport.value for transport in AgentTransport)
+
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_round_trip_unsafe_transport_never_gets_a_typed_block": (
+        "Codex 0.180.0 was given images through an MCP server and described their pixels, "
+        "so Ralph withholds them only from a Codex older than 0.152.0 or of unknown version"
+    ),
+}
 
 
 def test_a_stated_transport_can_only_restrict_delivery() -> None:
@@ -69,8 +76,6 @@ def test_the_bound_costs_nothing_ralph_resolves_for_itself() -> None:
                 MultimodalModelIdentity(provider=resolved.provider, model_id=resolved.model_id),
                 modality,
             )
-            if transport_inline_image_roundtrip_unsafe(transport.value):
-                continue
             assert bounded.delivery == unbounded.delivery, (
                 f"{transport.value}/{modality}: bound changed a resolved identity"
             )
@@ -114,19 +119,12 @@ def test_each_fixed_provider_entry_is_load_bearing_somewhere() -> None:
     )
 
 
-def test_a_round_trip_unsafe_transport_never_gets_a_typed_block() -> None:
-    unsafe = [t for t in _TRANSPORTS if transport_inline_image_roundtrip_unsafe(t)]
-    assert unsafe, "no transport is marked round-trip-unsafe"
-    for transport in unsafe:
-        for provider in _PROVIDERS:
-            for modality in SUPPORTED_MODALITIES:
-                verdict = get_delivery_mode(
-                    MultimodalModelIdentity(provider=provider, transport=transport),
-                    modality,
-                )
-                assert verdict.delivery is not DeliveryMode.TYPED_BLOCK, (
-                    f"{provider}/{modality} on {transport}"
-                )
-                assert verdict.delivery is not DeliveryMode.INLINE_IMAGE, (
-                    f"{provider}/{modality} on {transport}"
-                )
+def test_codex_gets_images_inline_and_never_a_typed_block() -> None:
+    for provider in _PROVIDERS:
+        codex = MultimodalModelIdentity(provider=provider, transport="codex")
+        assert get_delivery_mode(codex, "image").delivery is DeliveryMode.INLINE_IMAGE, provider
+        for modality in SUPPORTED_MODALITIES - {"image"}:
+            assert get_delivery_mode(codex, modality).delivery in {
+                DeliveryMode.RESOURCE_REFERENCE_REPLAY,
+                DeliveryMode.UNSUPPORTED,
+            }, f"{provider}/{modality}"

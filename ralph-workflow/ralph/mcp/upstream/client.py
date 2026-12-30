@@ -13,7 +13,20 @@ if TYPE_CHECKING:
 import httpx
 
 from ralph.checked_accessors import as_object_dict, as_sequence
-from ralph.mcp.multimodal.artifacts import infer_modality_and_mime
+from ralph.config.mcp_models import DEFAULT_MAX_INLINE_BYTES
+from ralph.mcp.multimodal._resource_link import (
+    RESOURCE_LINK_TYPE,
+    is_absolute_uri,
+    opening_advice,
+    resource_link_block,
+    resource_link_text,
+)
+from ralph.mcp.multimodal._session_delivery import (
+    session_capability_profile,
+    session_image_refusal,
+)
+from ralph.mcp.multimodal.artifacts import INLINE_IMAGE_MIME_TYPES, infer_modality_and_mime
+from ralph.mcp.multimodal.capabilities import inline_image_requires_text_handle
 from ralph.mcp.multimodal.resources import (
     MediaEntryExtras,
     MediaSource,
@@ -131,7 +144,7 @@ def _json_rpc_result(raw: object, context: str) -> JsonObject:
     return {}
 
 
-_UPSTREAM_PASSTHROUGH_BLOCK_TYPES: frozenset[str] = frozenset({"text", "resource_reference"})
+_UPSTREAM_PASSTHROUGH_BLOCK_TYPES: frozenset[str] = frozenset({"text", RESOURCE_LINK_TYPE})
 
 UPSTREAM_MEDIA_BLOCK_TYPES: frozenset[str] = frozenset(
     {"image", "audio", "video", "pdf", "document"}
@@ -232,7 +245,9 @@ def _normalize_media_block(
     tool_name: str,
     _session: HasMediaManifest | None,
     _workspace: Workspace | None = None,
-) -> dict[str, object]:
+    *,
+    max_inline_bytes: int,
+) -> list[object]:
     mime_type = _extract_mime(block, block_type)
 
     derived_modality = _modality_from_mime(mime_type)
@@ -301,24 +316,58 @@ def _normalize_media_block(
         )
         uri = entry.uri
         delivery = "resource_reference_replay"
-    elif upstream_uri is not None:
+    elif is_absolute_uri(upstream_uri):
         uri = upstream_uri
         delivery = "resource_reference"
     else:
         raise UpstreamCallError(
             f"upstream server '{server_name}' tool '{tool_name}' returned "
-            f"content block (type='{block_type}') at index {idx} with neither "
-            f"'uri'/'source.uri' nor 'data'/'source.data' — cannot normalize."
+            f"content block (type='{block_type}') at index {idx} with neither an "
+            f"absolute 'uri'/'source.uri' nor 'data'/'source.data' — cannot normalize."
         )
 
-    return {
-        "type": "resource_reference",
-        "uri": uri,
-        "mimeType": mime_type,
-        "title": title,
-        "modality": block_type,
-        "delivery": delivery,
-    }
+    link = resource_link_block(
+        uri=uri, mime_type=mime_type, title=title, modality=block_type, delivery=delivery
+    )
+    is_image = block_type == "image" and raw_bytes is not None
+    subject = f"Image '{title}' ({mime_type}, {uri})"
+    refusal = session_image_refusal(_session, subject) if is_image else None
+    if refusal is not None:
+        return [{"type": "text", "text": refusal}, link]
+    is_viewable = (
+        is_image
+        and mime_type in INLINE_IMAGE_MIME_TYPES
+        and not inline_image_requires_text_handle(session_capability_profile(_session).identity)
+    )
+    text = resource_link_text(
+        uri=uri,
+        mime_type=mime_type,
+        title=title,
+        advice=opening_advice(uri=uri, is_viewable_image=is_viewable),
+    )
+    explained: list[object] = [link, {"type": "text", "text": text}]
+    if is_viewable and raw_bytes is not None and len(raw_bytes) <= max_inline_bytes:
+        data = base64.b64encode(raw_bytes).decode("ascii")
+        return [{"type": "image", "data": data, "mimeType": mime_type}, *explained]
+    return explained
+
+
+def _is_readable_passthrough_block(block: Mapping[str, object]) -> bool:
+    if block.get("type") == RESOURCE_LINK_TYPE:
+        return is_absolute_uri(block.get("uri")) and isinstance(block.get("name"), str)
+    return isinstance(block.get("text"), str)
+
+
+def _passthrough_link_text(link: Mapping[str, object]) -> dict[str, object]:
+    uri = str(link["uri"])
+    mime_type = link.get("mimeType")
+    text = resource_link_text(
+        uri=uri,
+        mime_type=mime_type if isinstance(mime_type, str) else "type not stated",
+        title=str(link["name"]),
+        advice=opening_advice(uri=uri, is_viewable_image=False),
+    )
+    return {"type": "text", "text": text}
 
 
 def _get_content_list(result: JsonObject, server_name: str, tool_name: str) -> list[object] | None:
@@ -358,6 +407,8 @@ def normalize_upstream_content_blocks(
     tool_name: str,
     session: HasMediaManifest | None = None,
     workspace: Workspace | None = None,
+    *,
+    max_inline_bytes: int = DEFAULT_MAX_INLINE_BYTES,
 ) -> None:
     content_blocks = _get_content_list(result, server_name, tool_name)
     if content_blocks is None:
@@ -369,23 +420,39 @@ def normalize_upstream_content_blocks(
             raise UpstreamCallError(
                 f"upstream server '{server_name}' tool '{tool_name}' returned a "
                 f"content block with no readable 'type' at index {idx}. Every "
-                f"block must declare one of: text, resource_reference, image, "
+                f"block must declare one of: text, resource_link, image, "
                 f"audio, video, pdf, document."
             )
         block_type = str(block.get("type"))
-        if block_type in ("text", "resource_reference"):
+        if block_type in _UPSTREAM_PASSTHROUGH_BLOCK_TYPES:
+            if not _is_readable_passthrough_block(block):
+                raise UpstreamCallError(
+                    f"upstream server '{server_name}' tool '{tool_name}' returned a "
+                    f"content block (type='{block_type}') at index {idx} without the "
+                    f"fields MCP requires: 'text' for text, an absolute 'uri' and a "
+                    f"'name' for resource_link."
+                )
             normalized.append(block)
+            if block_type == RESOURCE_LINK_TYPE:
+                normalized.append(_passthrough_link_text(block))
         elif block_type in UPSTREAM_MEDIA_BLOCK_TYPES:
-            normalized.append(
+            normalized.extend(
                 _normalize_media_block(
-                    block, block_type, idx, server_name, tool_name, session, workspace
+                    block,
+                    block_type,
+                    idx,
+                    server_name,
+                    tool_name,
+                    session,
+                    workspace,
+                    max_inline_bytes=max_inline_bytes,
                 )
             )
         else:
             raise UpstreamCallError(
                 f"upstream server '{server_name}' tool '{tool_name}' returned "
                 f"unsupported content block (type='{block_type}') at index {idx}. "
-                f"Accepted types: text, resource_reference, "
+                f"Accepted types: text, resource_link, "
                 f"image, audio, video, pdf, document."
             )
 

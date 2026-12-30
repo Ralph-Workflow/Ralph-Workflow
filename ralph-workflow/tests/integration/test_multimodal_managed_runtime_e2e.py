@@ -130,6 +130,19 @@ _MULTIMODAL_CAPS = {
 _TEXT_ONLY_CAPS = _MULTIMODAL_CAPS - {"media.read"}
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "managed runtime block counts": (
+        "OpenCode drops resource_link blocks, so a text block after each link now says "
+        "what the file is and how to open it; the block list is asserted in full"
+    ),
+    "test_claude_docx_round_trip_preserves_typed_document_or_replay_delivery": (
+        "resource_reference and the bare media names are not MCP content types, so "
+        "every client rejected the whole result; the MCP specification defines "
+        "resource_link for a handle, with extra data under _meta"
+    ),
+}
+
+
 def _build_server(
     workspace_path: Path,
     *,
@@ -251,9 +264,7 @@ def test_screenshot_png_round_trip_preserves_inline_or_replay_delivery(
     assert len(content) == 1
     block = content[0]
     block_type = block.get("type")
-    assert block_type in {"image", "resource_reference"}, (
-        f"Expected inline image or resource_reference, got type={block_type!r}"
-    )
+    assert block_type == "image", f"Expected inline image, got type={block_type!r}"
 
 
 @pytest.mark.integration
@@ -270,11 +281,9 @@ def test_pdf_resource_reference_is_retrievable_via_resources_read(
 
     assert result.get("isError") is not True, f"read_media returned error: {result}"
     content = result.get("content", [])
-    assert len(content) == 1
+    assert [block["type"] for block in content] == ["resource_link", "text"]
     block = content[0]
-    assert block.get("type") == "resource_reference", (
-        f"Expected resource_reference block, got: {block}"
-    )
+    assert block.get("type") == "resource_link", f"Expected resource_reference block, got: {block}"
     uri = str(block.get("uri", ""))
     assert uri.startswith("ralph://media/"), f"Expected ralph://media/ URI, got: {uri!r}"
 
@@ -342,17 +351,19 @@ def test_upstream_mixed_modalities_are_normalized_without_silent_loss() -> None:
     result = registry.call_tool("ralph_upstream__mix_server__mix", {}, session=_FakeSession())
 
     content = result.get("content", [])
-    assert len(content) == 3, f"Expected 3 blocks, got {len(content)}: {content}"
-    text_blocks = [b for b in content if b.get("type") == "text"]
-    rr_blocks = [b for b in content if b.get("type") == "resource_reference"]
+    types = [block["type"] for block in content]
+    assert types == ["text", "image", "resource_link", "text", "resource_link", "text"], content
+    assert content[1]["data"] == "aGVsbG8="
+    text_blocks = [b for b in content if b == {"type": "text", "text": "header"}]
+    rr_blocks = [b for b in content if b.get("type") == "resource_link"]
     assert len(text_blocks) == 1, f"Expected 1 text block, got: {text_blocks}"
     assert len(rr_blocks) == 2, f"Expected 2 resource_reference blocks, got: {rr_blocks}"
-    modalities = {b.get("modality") for b in rr_blocks}
+    modalities = {b["_meta"]["modality"] for b in rr_blocks}
     assert modalities == {"image", "audio"}, (
         f"Expected image and audio modalities, got: {modalities}"
     )
     for rr in rr_blocks:
-        assert rr.get("delivery") == "resource_reference_replay", (
+        assert rr["_meta"]["delivery"] == "resource_reference_replay", (
             f"Embedded upstream blocks must use resource_reference_replay delivery, "
             f"got: {rr.get('delivery')!r} for block: {rr}"
         )
@@ -392,10 +403,10 @@ def test_upstream_uri_backed_block_uses_resource_reference_delivery() -> None:
     result = registry.call_tool("ralph_upstream__pdf_server__pdf_tool", {}, session=_FakeSession())
 
     content = result.get("content", [])
-    assert len(content) == 1
+    assert [block["type"] for block in content] == ["resource_link", "text"]
     block = content[0]
-    assert block.get("type") == "resource_reference"
-    assert block.get("delivery") == "resource_reference", (
+    assert block.get("type") == "resource_link"
+    assert block["_meta"]["delivery"] == "resource_reference", (
         f"URI-backed upstream blocks must use 'resource_reference' delivery, "
         f"got: {block.get('delivery')!r}"
     )
@@ -500,13 +511,11 @@ def test_gemini_audio_delivers_typed_audio_block(tmp_path: Path) -> None:
         f"read_media should not be an error for Gemini audio, got: {result}"
     )
     content = result.get("content", [])
-    assert len(content) == 1
+    assert [block["type"] for block in content] == ["resource_link", "text"]
     block = content[0]
     block_type = block.get("type")
-    assert block_type in {"audio", "resource_reference"}, (
-        f"Expected AudioContent (type='audio') or resource_reference for Gemini audio, "
-        f"got type={block_type!r}"
-    )
+    assert block_type == "resource_link", f"Expected resource_link, got type={block_type!r}"
+    assert block["_meta"] == {"modality": "audio", "delivery": "typed_block"}
 
 
 @pytest.mark.integration
@@ -523,13 +532,11 @@ def test_gemini_video_delivers_typed_video_block(tmp_path: Path) -> None:
         f"read_media should not be an error for Gemini video, got: {result}"
     )
     content = result.get("content", [])
-    assert len(content) == 1
+    assert [block["type"] for block in content] == ["resource_link", "text"]
     block = content[0]
     block_type = block.get("type")
-    assert block_type in {"video", "resource_reference"}, (
-        f"Expected VideoContent (type='video') or resource_reference for Gemini video, "
-        f"got type={block_type!r}"
-    )
+    assert block_type == "resource_link", f"Expected resource_link, got type={block_type!r}"
+    assert block["_meta"] == {"modality": "video", "delivery": "typed_block"}
 
 
 def test_gemini_audio_capability_verdict_is_typed_block() -> None:
@@ -629,19 +636,15 @@ def test_claude_docx_round_trip_preserves_typed_document_or_replay_delivery(
         f"read_media must not return an error for Claude DOCX, got: {result}"
     )
     content = result.get("content", [])
-    assert len(content) == 1, f"Expected exactly 1 content block, got: {content}"
+    assert [block["type"] for block in content] == ["resource_link", "text"], content
     block = content[0]
     block_type = block.get("type")
-    assert block_type in {"document", "resource_reference"}, (
-        f"DOCX must be delivered as typed 'document' block or resource_reference, "
-        f"got type={block_type!r}. Text flattening is not acceptable."
+    assert block_type == "resource_link", (
+        f"DOCX must be delivered as a resource_link, got type={block_type!r}. "
+        "Text flattening is not acceptable."
     )
-    if block_type == "document":
-        assert block.get("delivery") == "typed_block", (
-            f"document block must have delivery='typed_block', got: {block.get('delivery')!r}"
-        )
-    elif block_type == "resource_reference":
-        uri = str(block.get("uri", ""))
-        assert uri.startswith("ralph://media/"), (
-            f"resource_reference must use ralph://media/ handle, got: {uri!r}"
-        )
+    assert block["_meta"] == {"modality": "document", "delivery": "typed_block"}
+    uri = str(block.get("uri", ""))
+    assert uri.startswith("ralph://media/"), (
+        f"resource_link must use ralph://media/ handle, got: {uri!r}"
+    )

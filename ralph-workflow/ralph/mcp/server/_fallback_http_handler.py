@@ -183,6 +183,7 @@ class _FallbackHttpHandler(BaseHTTPRequestHandler):
             method=method_value if isinstance(method_value, str) else "",
             params=params_param,
             msg_id=data_obj.get("id"),
+            user_agent=self.headers.get("User-Agent"),
         )
         return data_obj, request, None
 

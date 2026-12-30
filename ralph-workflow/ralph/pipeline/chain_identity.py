@@ -6,7 +6,7 @@ from ralph.agents.registry import AgentRegistry
 from ralph.mcp.multimodal.capabilities import (
     select_session_transport,
     session_transport_is_ambiguous,
-    transport_inline_image_roundtrip_unsafe,
+    transport_decides_chain,
 )
 
 if TYPE_CHECKING:
@@ -25,7 +25,7 @@ def phase_session_identity(
         return chain_transport or first_agent_transport, None
     if chain_transport is None:
         return first_agent_transport, first_agent_model_flag
-    if chain_transport is not first_agent_transport or transport_inline_image_roundtrip_unsafe(
+    if chain_transport is not first_agent_transport or transport_decides_chain(
         chain_transport.value
     ):
         return chain_transport, None

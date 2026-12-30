@@ -4,7 +4,7 @@ from pydantic import ConfigDict, Field
 
 from ralph.pydantic_compat import RalphBaseModel
 
-from ._media_config import MediaConfig
+from ._media_config import DEFAULT_MAX_INLINE_BYTES, MediaConfig
 from ._web_search_backend_spec import WebSearchBackendSpec
 from .mcp_server_spec import McpServerSpec
 from .web_search_config import WebSearchConfig
@@ -21,6 +21,7 @@ class McpConfig(RalphBaseModel):
 
 
 __all__ = [
+    "DEFAULT_MAX_INLINE_BYTES",
     "McpConfig",
     "McpServerSpec",
     "MediaConfig",

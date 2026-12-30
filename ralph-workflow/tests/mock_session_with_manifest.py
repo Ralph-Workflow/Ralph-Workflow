@@ -22,6 +22,7 @@ class MockSessionWithManifest:
     model_identity: MultimodalModelIdentity = field(default=UNKNOWN_IDENTITY)
     capability_profile: ResolvedCapabilityProfile | None = None
     delegated_model_identity: MultimodalModelIdentity | None = None
+    codex_client_version: str | None = None
     delegated_capability_profile: ResolvedCapabilityProfile | None = None
 
     @property

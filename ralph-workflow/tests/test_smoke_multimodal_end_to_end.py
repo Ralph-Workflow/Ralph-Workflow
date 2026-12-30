@@ -55,11 +55,13 @@ _TRANSPORT_IDS: tuple[str, ...] = tuple(t[0] for t in _TRANSPORTS)
 
 _IGNORE_RESPONSE_TRANSPORTS: tuple[str, ...] = ("agy", "claude", "cursor")
 
-_INLINE_IMAGE_RESTRICTED_TRANSPORTS: tuple[str, ...] = ("codex",)
 
-_WIRE_POSITIVE_TRANSPORT_IDS: tuple[str, ...] = tuple(
-    t for t in _TRANSPORT_IDS if t not in _INLINE_IMAGE_RESTRICTED_TRANSPORTS
-)
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_restricted_transport_cannot_grade_wire": (
+        "Codex 0.180.0 was given images through an MCP server and described their "
+        "pixels, so it is graded in the positive run with every other transport"
+    ),
+}
 
 
 def test_smoke_transport_table_covers_every_non_generic_transport() -> None:
@@ -262,7 +264,7 @@ def _end_to_end_test_for_harness(
 
 @pytest.mark.parametrize(
     "transport",
-    _WIRE_POSITIVE_TRANSPORT_IDS,
+    _TRANSPORT_IDS,
 )
 def test_positive_multimodal_run_grades_wire(
     transport: str,
@@ -303,28 +305,6 @@ def test_cursor_smoke_accepts_operator_login_without_api_key(
 
     assert result.multimodal_tool_used is not None
     assert result.multimodal_tool_used.provenance is result.multimodal_tool_used.provenance.WIRE
-
-
-@pytest.mark.parametrize(
-    "transport",
-    _INLINE_IMAGE_RESTRICTED_TRANSPORTS,
-)
-def test_restricted_transport_cannot_grade_wire(
-    transport: str,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    result = _end_to_end_test_for_harness(
-        tmp_path, transport, positive=True, monkeypatch=monkeypatch
-    )
-
-    assert result.multimodal_tool_used is not None
-    provenance = result.multimodal_tool_used.provenance
-    assert provenance is not provenance.WIRE, (
-        f"transport {transport!r} is denied inline image delivery, so it "
-        f"cannot grade WIRE; got {provenance.name!r}"
-    )
-    assert "resource_reference_replay" in result.multimodal_tool_used.detail
 
 
 @pytest.mark.parametrize(

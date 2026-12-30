@@ -3,12 +3,24 @@ from __future__ import annotations
 import io
 import json
 from email.message import Message
+from typing import TYPE_CHECKING
 
+import pytest
+
+from ralph.mcp.multimodal.capabilities import MultimodalModelIdentity
 from ralph.mcp.server._fallback_http_handler import _FallbackHttpHandler
 from ralph.mcp.server._fallback_http_server import _FallbackHttpServer
 from ralph.mcp.server._json_rpc_response import JsonRpcResponse
 from ralph.mcp.server._runtime_constants import DEFAULT_MOUNT_PATH
 from ralph.mcp.server._server_state import ServerState
+from tests._support.typed_accessors import must_dict_list, must_mapping
+from tests.integration._multimodal_e2e_fixtures import (
+    build_multimodal_harness,
+    install_media_backend,
+)
+
+if TYPE_CHECKING:
+    from ralph.mcp.server.runtime import McpServer
 
 
 class _ExplodingSessionIdSession:
@@ -44,7 +56,7 @@ class _Mcp:
 
 
 class _Server(_FallbackHttpServer):
-    def __init__(self, mcp: _Mcp) -> None:
+    def __init__(self, mcp: _Mcp | McpServer) -> None:
         self.mcp_server = mcp
         self.state: object = ServerState.RUNNING
 
@@ -55,12 +67,20 @@ class _Server(_FallbackHttpServer):
         pass
 
 
-def _post(server: _Server, body: dict[str, object], *, declared_length: int | None = None) -> str:
+def _post(
+    server: _Server,
+    body: dict[str, object],
+    *,
+    declared_length: int | None = None,
+    user_agent: str | None = None,
+) -> str:
     payload = json.dumps(body).encode("utf-8")
     headers = Message()
     headers["Content-Length"] = str(
         declared_length if declared_length is not None else len(payload)
     )
+    if user_agent is not None:
+        headers["User-Agent"] = user_agent
     wfile = io.BytesIO()
 
     handler = object.__new__(_FallbackHttpHandler)
@@ -146,3 +166,42 @@ def test_unexpected_transport_error_still_emits_traceback(capsys) -> None:
         server.handle_error((object(), ("127.0.0.1", 12345)), ("127.0.0.1", 12345))
 
     assert "unexpected handler failure" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("user_agent", "handshake", "expected"),
+    [
+        ("codex-mcp-client/0.180.0", None, "image"),
+        ("codex-mcp-client/0.147.0", None, "text"),
+        ("curl/8.0", None, "text"),
+        (None, None, "text"),
+        ("codex-mcp-client/0.180.0", "", "image"),
+        ("codex-mcp-client/0.180.0", "0.147.0", "text"),
+    ],
+)
+def test_a_replacement_server_learns_the_codex_version_from_the_tool_call(
+    monkeypatch: pytest.MonkeyPatch, user_agent: str | None, handshake: str | None, expected: str
+) -> None:
+    mcp_server, _workspace, backend, session = build_multimodal_harness()
+    server = _Server(mcp_server)
+    install_media_backend(monkeypatch, backend)
+    session.model_identity = MultimodalModelIdentity("unknown", transport="codex")
+    session.stored_capability_profile = None
+    if handshake is not None:
+        client = {"clientInfo": {"name": "codex-mcp-client", "version": handshake}}
+        _post(server, {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": client})
+
+    raw = _post(
+        server,
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "read_media", "arguments": {"path": "screenshot.png"}},
+        },
+        user_agent=user_agent,
+    )
+
+    reply = must_mapping(json.loads(raw.partition("data: ")[2]))
+    blocks = must_dict_list(must_mapping(reply["result"])["content"])
+    assert [block["type"] for block in blocks] == [expected]

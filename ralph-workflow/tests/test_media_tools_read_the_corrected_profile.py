@@ -29,9 +29,18 @@ _PNG_BYTES = (
 _CODEX = MultimodalModelIdentity(provider="openai", model_id="gpt-5", transport="codex")
 
 
-def test_a_stale_stored_profile_cannot_reopen_the_inline_path(tmp_path: Path) -> None:
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_stale_stored_profile_cannot_reopen_the_inline_path": (
+        "Codex 0.180.0 was given images through an MCP server and described their pixels, "
+        "so Ralph withholds them only from a Codex older than 0.152.0 or of unknown version"
+    ),
+}
+
+
+def test_a_stored_profile_without_the_cli_still_gives_codex_its_image(tmp_path: Path) -> None:
     (tmp_path / "tiny.png").write_bytes(_PNG_BYTES)
     session = MockSessionWithManifest(_MEDIA_READ_CAPABILITY, model_identity=_CODEX)
+    session.codex_client_version = "0.180.0"
     session.capability_profile = ResolvedCapabilityProfile(
         identity=MultimodalModelIdentity(provider="openai", model_id="gpt-5", transport=None),
         verdicts={
@@ -48,7 +57,7 @@ def test_a_stale_stored_profile_cannot_reopen_the_inline_path(tmp_path: Path) ->
     result = handle_read_media(session, FsWorkspace(tmp_path), {"path": "tiny.png"})
 
     assert result.is_error is False
-    assert not [b for b in result.content if isinstance(b, ImageContent)], result.content
+    assert [b for b in result.content if isinstance(b, ImageContent)], result.content
 
 
 def test_a_capable_caller_still_gets_its_inline_image(tmp_path: Path) -> None:

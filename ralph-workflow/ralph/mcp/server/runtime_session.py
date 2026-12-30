@@ -25,7 +25,7 @@ from ralph.mcp.multimodal.capabilities import (
     payload_transport,
     profile_from_payload,
     resolve_capability_profile,
-    transport_inline_image_roundtrip_unsafe,
+    transport_decides_chain,
 )
 from ralph.mcp.multimodal.resources import MediaManifest
 from ralph.mcp.protocol.env import (
@@ -53,7 +53,7 @@ def reconcile_declared_transport(declared: str | None, persisted: object) -> str
     stated = payload_transport(persisted)
     declared_clean = payload_transport(declared)
     for candidate in (declared_clean, stated):
-        if candidate is not None and transport_inline_image_roundtrip_unsafe(candidate):
+        if candidate is not None and transport_decides_chain(candidate):
             return candidate
     return declared_clean or stated
 
@@ -106,6 +106,7 @@ class FileBackedSession:
         self._cache_key: tuple[int, int] | None = None
         self._cached_payload: dict[str, object] | None = None
         self.tool_output_sink_entry: ToolOutputSinkEntry | None = None
+        self.codex_client_version: str | None = None
         self.explore_index: object | None = self._lazy_build_explore_index()
         self._exec_resource_resolver: ExecResourceResolverLike | None = exec_resource_resolver
         if exec_spill_roots is not None:

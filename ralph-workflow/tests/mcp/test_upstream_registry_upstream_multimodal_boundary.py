@@ -15,6 +15,18 @@ from ralph.mcp.upstream.config import UpstreamMcpServer
 from ralph.mcp.upstream.models import UpstreamCallError
 from ralph.mcp.upstream.registry import UpstreamRegistry
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "TestUpstreamMultimodalBoundary block counts": (
+        "OpenCode drops resource_link blocks, so a text block after each link now says "
+        "what the file is and how to open it; the block list is asserted in full"
+    ),
+    "TestUpstreamMultimodalBoundary": (
+        "resource_reference and the bare media names are not MCP content types, so "
+        "every client rejected the whole result; the MCP specification defines "
+        "resource_link for a handle, with extra data under _meta"
+    ),
+}
+
 
 @pytest.fixture(autouse=True)
 def _reset_loguru() -> Iterator[None]:
@@ -79,10 +91,10 @@ class TestUpstreamMultimodalBoundary:
         )
 
         content = result.get("content", [])
-        assert len(content) == 2
-        assert content[0].get("type") == "text"
-        assert content[1].get("type") == "resource_reference"
-        assert str(content[1].get("uri", "")).startswith("ralph://media/")
+        types = [block["type"] for block in content]
+        assert types == ["text", "image", "resource_link", "text"]
+        assert content[1]["data"] == "SGVsbG8gV29ybGQ="
+        assert str(content[2].get("uri", "")).startswith("ralph://media/")
 
     def test_upstream_video_content_block_normalized_to_resource_reference(self) -> None:
         server = UpstreamMcpServer(name="media_server", transport="http", url="http://unused")
@@ -115,10 +127,10 @@ class TestUpstreamMultimodalBoundary:
         )
 
         content = result.get("content", [])
-        assert len(content) == 1
+        assert [block["type"] for block in content] == ["resource_link", "text"]
         block = content[0]
-        assert block.get("type") == "resource_reference"
-        assert block.get("modality") == "video"
+        assert block.get("type") == "resource_link"
+        assert block["_meta"]["modality"] == "video"
         assert block.get("mimeType") == "video/mp4"
         assert str(block.get("uri", "")).startswith("ralph://media/")
 
@@ -153,10 +165,10 @@ class TestUpstreamMultimodalBoundary:
         )
 
         content = result.get("content", [])
-        assert len(content) == 1
+        assert [block["type"] for block in content] == ["resource_link", "text"]
         block = content[0]
-        assert block.get("type") == "resource_reference"
-        assert block.get("modality") == "audio"
+        assert block.get("type") == "resource_link"
+        assert block["_meta"]["modality"] == "audio"
         assert block.get("mimeType") == "audio/mpeg"
 
     def test_upstream_pdf_content_block_normalized_to_resource_reference(self) -> None:
@@ -190,10 +202,10 @@ class TestUpstreamMultimodalBoundary:
         )
 
         content = result.get("content", [])
-        assert len(content) == 1
+        assert [block["type"] for block in content] == ["resource_link", "text"]
         block = content[0]
-        assert block.get("type") == "resource_reference"
-        assert block.get("modality") == "pdf"
+        assert block.get("type") == "resource_link"
+        assert block["_meta"]["modality"] == "pdf"
         assert block.get("mimeType") == "application/pdf"
 
     def test_upstream_document_content_block_normalized_to_resource_reference(self) -> None:
@@ -230,10 +242,10 @@ class TestUpstreamMultimodalBoundary:
         )
 
         content = result.get("content", [])
-        assert len(content) == 1
+        assert [block["type"] for block in content] == ["resource_link", "text"]
         block = content[0]
-        assert block.get("type") == "resource_reference"
-        assert block.get("modality") == "document"
+        assert block.get("type") == "resource_link"
+        assert block["_meta"]["modality"] == "document"
 
     def test_upstream_uri_backed_image_preserves_upstream_uri(self) -> None:
         server = UpstreamMcpServer(name="uri_server", transport="http", url="http://unused")
@@ -262,9 +274,9 @@ class TestUpstreamMultimodalBoundary:
         result = registry.call_tool("ralph_upstream__uri_server__screenshot", {})
 
         content = result.get("content", [])
-        assert len(content) == 1
+        assert [block["type"] for block in content] == ["resource_link", "text"]
         block = content[0]
-        assert block.get("type") == "resource_reference"
+        assert block.get("type") == "resource_link"
         assert block.get("uri") == upstream_uri
 
     def test_upstream_embedded_image_stored_in_session_manifest(self) -> None:
@@ -297,9 +309,9 @@ class TestUpstreamMultimodalBoundary:
         result = registry.call_tool("ralph_upstream__img_server__screenshot", {}, session=session)
 
         content = result.get("content", [])
-        assert len(content) == 1
-        block = content[0]
-        assert block.get("type") == "resource_reference"
+        assert [block["type"] for block in content] == ["image", "resource_link", "text"]
+        block = content[1]
+        assert block.get("type") == "resource_link"
         uri = str(block.get("uri", ""))
         assert uri.startswith("ralph://media/")
 
@@ -407,11 +419,11 @@ class TestUpstreamMultimodalBoundary:
         result = registry.call_tool("ralph_upstream__mix_server__mix", {}, session=_FakeSession())
 
         content = result.get("content", [])
-        assert len(content) == 3
-        assert content[0].get("type") == "text"
-        rr_blocks = [b for b in content if b.get("type") == "resource_reference"]
+        types = [block["type"] for block in content]
+        assert types == ["text", "image", "resource_link", "text", "resource_link", "text"]
+        rr_blocks = [b for b in content if b.get("type") == "resource_link"]
         assert len(rr_blocks) == 2
-        modalities = {b.get("modality") for b in rr_blocks}
+        modalities = {b["_meta"]["modality"] for b in rr_blocks}
         assert modalities == {"image", "audio"}
 
     def test_upstream_embedded_image_in_content_list_normalized(self) -> None:
@@ -450,11 +462,11 @@ class TestUpstreamMultimodalBoundary:
         )
 
         content = result.get("content", [])
-        assert len(content) == 2
-        assert content[0].get("type") == "text"
+        types = [block["type"] for block in content]
+        assert types == ["text", "image", "resource_link", "text"]
         assert content[0].get("text") == "Here is your result"
-        assert content[1].get("type") == "resource_reference"
-        assert str(content[1].get("uri", "")).startswith("ralph://media/")
+        assert content[1]["data"] == "SGVsbG8gV29ybGQ="
+        assert str(content[2].get("uri", "")).startswith("ralph://media/")
 
     def test_upstream_text_only_content_passthrough_works(self) -> None:
         server = UpstreamMcpServer(name="text_server", transport="http", url="http://unused")
@@ -561,9 +573,7 @@ class TestUpstreamMultimodalBoundary:
             if isinstance(b, dict) and b.get("type") == "text"
         ]
         assert not any("SGVsbG8gV29ybGQ=" in tv for tv in text_values)
-        rr_blocks = [
-            b for b in content if isinstance(b, dict) and b.get("type") == "resource_reference"
-        ]
+        rr_blocks = [b for b in content if isinstance(b, dict) and b.get("type") == "resource_link"]
         assert len(rr_blocks) == 1
         assert str(rr_blocks[0].get("uri", "")).startswith("ralph://media/")
 

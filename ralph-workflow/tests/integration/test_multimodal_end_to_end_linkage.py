@@ -47,6 +47,15 @@ if TYPE_CHECKING:
     from ralph.workspace.memory import MemoryWorkspace
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_ralph_multimodal_regression_default_harness_end_to_end_linkage": (
+        "resource_reference and the bare media names are not MCP content types, so "
+        "every client rejected the whole result; the MCP specification defines "
+        "resource_link for a handle, with extra data under _meta"
+    ),
+}
+
+
 def _rpc_result(
     server: McpServer,
     state_box: list[ServerState],
@@ -165,8 +174,8 @@ def _exercise_media_round_trip(
         4,
     )
     pdf_block = _first_non_warning_block(pdf_result)
-    assert pdf_block["type"] == "resource_reference"
-    assert pdf_block["delivery"] == "resource_reference_replay"
+    assert pdf_block["type"] == "resource_link"
+    assert must_mapping(pdf_block["_meta"])["delivery"] == "resource_reference_replay"
     pdf_uri = must_str(pdf_block["uri"])
     assert pdf_uri.startswith("ralph://media/")
 

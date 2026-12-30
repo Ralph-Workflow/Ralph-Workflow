@@ -11,8 +11,13 @@ from loguru import logger
 from ralph import __version__
 from ralph.checked_accessors import as_mapping, as_sequence
 from ralph.mcp.artifacts.policy_outcomes import is_policy_approved
+from ralph.mcp.multimodal._codex_images import (
+    CODEX_MCP_CLIENT_NAME,
+    UNKNOWN_CODEX_VERSION,
+    codex_version_from_user_agent,
+)
+from ralph.mcp.multimodal._session_delivery import session_image_refusal
 from ralph.mcp.multimodal.artifacts import infer_modality_and_mime
-from ralph.mcp.multimodal.capabilities import inline_image_roundtrip_unsafe
 from ralph.mcp.multimodal.resources import parse_media_uri
 from ralph.mcp.protocol.cycle_deadline_env import development_warning_is_active
 from ralph.mcp.server._activity_relay import ActivityRelayError
@@ -72,14 +77,16 @@ for _member in RalphToolName:
         )
 
 
-def _client_name_from_initialize_params(params: dict[str, object] | None) -> str | None:
+def _client_field_from_initialize_params(
+    params: dict[str, object] | None, field: str
+) -> str | None:
     if not isinstance(params, dict):
         return None
     client_info = params.get("clientInfo")
     if not isinstance(client_info, dict):
         return None
-    name = client_info.get("name")
-    return name if isinstance(name, str) else None
+    value = client_info.get(field)
+    return value if isinstance(value, str) else None
 
 
 def _as_str_object_dict(value: object) -> dict[str, object]:
@@ -185,10 +192,19 @@ class McpServer:
     def reset_session_budget(self) -> None:
         return None
 
+    def _learn_codex_version(self, user_agent: str | None) -> None:
+        if self._session.codex_client_version not in (None, UNKNOWN_CODEX_VERSION):
+            return
+        stated = codex_version_from_user_agent(user_agent)
+        if stated is not None:
+            self._session.codex_client_version = stated
+
     def handle_request(
         self, request: JsonRpcRequest, state: ServerState
     ) -> tuple[JsonRpcResponse | None, ServerState]:
         try:
+            if request.user_agent is not None:
+                self._learn_codex_version(request.user_agent)
             return self._dispatch_request(request, state)
         except (
             ToolBridgeError,
@@ -274,9 +290,13 @@ class McpServer:
             )
 
     def _handle_initialize(self, request: JsonRpcRequest) -> tuple[JsonRpcResponse, ServerState]:
-        negotiated = schema_flavor_for_client_name(
-            _client_name_from_initialize_params(request.params)
-        )
+        client_name = _client_field_from_initialize_params(request.params, "name")
+        if client_name == CODEX_MCP_CLIENT_NAME:
+            self._session.codex_client_version = (
+                _client_field_from_initialize_params(request.params, "version")
+                or UNKNOWN_CODEX_VERSION
+            )
+        negotiated = schema_flavor_for_client_name(client_name)
         if negotiated is not None:
             self._schema_flavor = negotiated
         result = {
@@ -453,12 +473,16 @@ class McpServer:
                 ServerState.RUNNING,
             )
 
-        withheld = self._withheld_media_error(entry.modality, uri)
-        raw_bytes = None if withheld is not None else entry.load_bytes()
-        if withheld is not None or raw_bytes is None:
-            error = withheld or {
+        refusal = (
+            session_image_refusal(self._session, f"Image '{entry.title}' ({uri})")
+            if entry.modality == "image"
+            else None
+        )
+        raw_bytes = None if refusal is not None else entry.load_bytes()
+        if raw_bytes is None:
+            error = {
                 "code": -32602,
-                "message": f"Resource bytes no longer available: '{uri}'",
+                "message": refusal or f"Resource bytes no longer available: '{uri}'",
             }
             return (
                 JsonRpcResponse(jsonrpc="2.0", error=error, msg_id=request.msg_id),
@@ -477,20 +501,6 @@ class McpServer:
             ),
             ServerState.RUNNING,
         )
-
-    def _withheld_media_error(self, modality: str, uri: str) -> dict[str, object] | None:
-        identity = self._session.caller_capability_profile.identity
-        if modality != "image" or not inline_image_roundtrip_unsafe(identity):
-            return None
-        return {
-            "code": -32602,
-            "message": (
-                f"Resource '{uri}' holds image bytes that cannot be delivered to "
-                f"transport '{identity.transport}': its agent CLI cannot carry an "
-                "inline image back into the model request. Use read_media with "
-                "format='metadata' for size, sha256, and pixel dimensions."
-            ),
-        }
 
     def _respond_exec_resource(
         self, uri: str, request: JsonRpcRequest

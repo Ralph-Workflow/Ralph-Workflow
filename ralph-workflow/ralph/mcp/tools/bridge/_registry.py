@@ -250,5 +250,6 @@ def build_ralph_tool_registry(
         else:
             bridge.register_spec(spec, session=session, workspace=workspace)
     if upstream_registry is not None:
+        upstream_registry.max_inline_bytes = mcp_cfg.media.max_inline_bytes
         _attach_upstream_registry(bridge, upstream_registry)
     return bridge

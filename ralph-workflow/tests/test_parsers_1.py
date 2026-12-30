@@ -1013,9 +1013,9 @@ def test_claude_parser_tool_result_with_resource_reference_emits_placeholder() -
                         "tool_use_id": "toolu_456",
                         "content": [
                             {
-                                "type": "resource_reference",
+                                "type": "resource_link",
                                 "uri": "ralph://media/abc123",
-                                "modality": "pdf",
+                                "_meta": {"modality": "pdf"},
                             },
                         ],
                     },
@@ -1077,9 +1077,9 @@ def test_claude_parser_tool_result_with_audio_resource_reference_emits_placehold
                         "tool_use_id": "toolu_audio",
                         "content": [
                             {
-                                "type": "resource_reference",
+                                "type": "resource_link",
                                 "uri": "ralph://media/audio-abc",
-                                "modality": "audio",
+                                "_meta": {"modality": "audio"},
                                 "mimeType": "audio/mpeg",
                             },
                         ],
@@ -1115,9 +1115,9 @@ def test_claude_parser_tool_result_with_video_resource_reference_emits_placehold
                         "tool_use_id": "toolu_video",
                         "content": [
                             {
-                                "type": "resource_reference",
+                                "type": "resource_link",
                                 "uri": "ralph://media/video-xyz",
-                                "modality": "video",
+                                "_meta": {"modality": "video"},
                                 "mimeType": "video/mp4",
                             },
                         ],
@@ -1146,9 +1146,9 @@ def test_opencode_parser_tool_result_with_resource_reference_emits_placeholder()
                 "tool": "read_media",
                 "result": [
                     {
-                        "type": "resource_reference",
+                        "type": "resource_link",
                         "uri": "ralph://media/aud-001",
-                        "modality": "audio",
+                        "_meta": {"modality": "audio"},
                         "mimeType": "audio/mpeg",
                     }
                 ],

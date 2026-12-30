@@ -8,17 +8,28 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_whitespace_transport_is_not_a_transport": (
+        "Codex 0.180.0 was given images through an MCP server and described their pixels, "
+        "so Ralph withholds them only from a Codex older than 0.152.0 or of unknown version"
+    ),
+    "test_a_blank_identity_transport_does_not_relax_a_restricted_profile": (
+        "Codex 0.180.0 was given images through an MCP server and described their pixels, "
+        "so Ralph withholds them only from a Codex older than 0.152.0 or of unknown version"
+    ),
+}
+
+
 def test_a_whitespace_transport_is_not_a_transport() -> None:
     from ralph.mcp.multimodal.capabilities import (
         MultimodalModelIdentity,
         identity_on_transport,
-        inline_image_roundtrip_unsafe,
     )
 
     codex = MultimodalModelIdentity(provider="openai", model_id="gpt-5", transport="codex")
 
     for blank in ("", "   ", "\t"):
-        assert inline_image_roundtrip_unsafe(identity_on_transport(codex, blank)), blank
+        assert identity_on_transport(codex, blank).transport == "codex", blank
 
 
 def test_a_transport_differing_only_in_case_keeps_its_provider() -> None:
@@ -37,7 +48,7 @@ def test_a_transport_differing_only_in_case_keeps_its_provider() -> None:
     assert result.model_id == "gpt-5.6-terra"
 
 
-def test_a_blank_identity_transport_does_not_relax_a_restricted_profile() -> None:
+def test_a_blank_identity_transport_keeps_the_profile_transport() -> None:
     from ralph.mcp.multimodal.artifacts import MODALITY_IMAGE
     from ralph.mcp.multimodal.capabilities import (
         MultimodalModelIdentity,
@@ -54,9 +65,8 @@ def test_a_blank_identity_transport_does_not_relax_a_restricted_profile() -> Non
             restricted,
             MultimodalModelIdentity(provider="unknown", model_id=None, transport=blank),
         )
-        assert rebased.verdict_for(MODALITY_IMAGE).delivery is (
-            DeliveryMode.RESOURCE_REFERENCE_REPLAY
-        ), blank
+        assert rebased.identity.transport == "codex", blank
+        assert rebased.verdict_for(MODALITY_IMAGE).delivery is DeliveryMode.INLINE_IMAGE, blank
 
 
 def test_a_profile_from_another_provider_is_re_resolved() -> None:

@@ -36,6 +36,20 @@ MEDIA_READ_CAPABILITY = "media.read"
 DEFAULT_MAX_INLINE_BYTES = 5_242_880
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_resource_reference_to_dict_shape": (
+        "resource_reference and the bare media names are not MCP content types, so "
+        "every client rejected the whole result; the MCP specification defines "
+        "resource_link for a handle, with extra data under _meta"
+    ),
+    "test_typed_block_to_dict_shapes": (
+        "resource_reference and the bare media names are not MCP content types, so "
+        "every client rejected the whole result; the MCP specification defines "
+        "resource_link for a handle, with extra data under _meta"
+    ),
+}
+
+
 def _first_non_warning_block(blocks):
     for block in blocks:
         text = getattr(block, "text", None)
@@ -130,7 +144,7 @@ class TestHandleReadMedia:
         assert result.is_error is False
         content = _first_non_warning_block(result.content)
         assert isinstance(content, ResourceReferenceContent)
-        assert content.type == "resource_reference"
+        assert content.type == "resource_link"
         assert content.modality == "pdf"
         assert content.mime_type == "application/pdf"
         assert content.title == "report.pdf"
@@ -213,12 +227,12 @@ class TestHandleReadMedia:
             modality="pdf",
         )
         d = ref.to_dict()
-        assert d["type"] == "resource_reference"
+        assert d["type"] == "resource_link"
+        assert d["name"] == "report.pdf"
         assert d["uri"] == "ralph://media/test-id"
         assert d["mimeType"] == "application/pdf"
         assert d["title"] == "report.pdf"
-        assert d["modality"] == "pdf"
-        assert d["delivery"] == "resource_reference"
+        assert d["_meta"] == {"modality": "pdf", "delivery": "resource_reference"}
 
     def test_resource_reference_persists_to_session_index(self, tmp_path: Path) -> None:
         pdf_bytes = b"%PDF-1.4 fake pdf content"
@@ -417,7 +431,7 @@ class TestHandleReadMedia:
         assert result.is_error is False
         content = result.content[0]
         assert isinstance(content, PdfContent)
-        assert content.type == "pdf"
+        assert content.modality == "pdf"
         assert content.delivery == "typed_block"
         assert content.uri.startswith("ralph://media/")
         assert content.mime_type == "application/pdf"
@@ -439,7 +453,7 @@ class TestHandleReadMedia:
         assert result.is_error is False
         content = result.content[0]
         assert isinstance(content, AudioContent)
-        assert content.type == "audio"
+        assert content.modality == "audio"
         assert content.delivery == "typed_block"
 
     def test_gemini_video_returns_typed_video_block(self, tmp_path: Path) -> None:
@@ -458,7 +472,7 @@ class TestHandleReadMedia:
         assert result.is_error is False
         content = result.content[0]
         assert isinstance(content, VideoContent)
-        assert content.type == "video"
+        assert content.modality == "video"
         assert content.delivery == "typed_block"
 
     def test_claude_document_returns_typed_document_block(self, tmp_path: Path) -> None:
@@ -477,7 +491,7 @@ class TestHandleReadMedia:
         assert result.is_error is False
         content = result.content[0]
         assert isinstance(content, DocumentContent)
-        assert content.type == "document"
+        assert content.modality == "document"
         assert content.delivery == "typed_block"
 
     def test_replay_handle_precedence_before_filesystem_lookup(self) -> None:
@@ -633,9 +647,12 @@ class TestHandleReadMedia:
         audio = AudioContent(uri="ralph://media/a", mime_type="audio/mpeg", title="c.mp3")
         video = VideoContent(uri="ralph://media/v", mime_type="video/mp4", title="v.mp4")
 
-        assert pdf.to_dict()["type"] == "pdf"
         assert pdf.to_dict()["mimeType"] == "application/pdf"
-        assert pdf.to_dict()["delivery"] == "typed_block"
-        assert doc.to_dict()["type"] == "document"
-        assert audio.to_dict()["type"] == "audio"
-        assert video.to_dict()["type"] == "video"
+        for block, modality in (
+            (pdf, "pdf"),
+            (doc, "document"),
+            (audio, "audio"),
+            (video, "video"),
+        ):
+            assert block.to_dict()["type"] == "resource_link"
+            assert block.to_dict()["_meta"] == {"modality": modality, "delivery": "typed_block"}

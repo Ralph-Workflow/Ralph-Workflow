@@ -5,7 +5,10 @@ import json
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
+from ralph.checked_accessors import as_object_dict
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
+from ralph.mcp.multimodal._resource_link import RESOURCE_LINK_TYPE
+from ralph.mcp.multimodal._session_delivery import session_capability_profile
 from ralph.mcp.multimodal.artifacts import infer_modality_and_mime
 from ralph.mcp.multimodal.resources import (
     MediaSource,
@@ -29,7 +32,6 @@ from ralph.mcp.tools.workspace._media_io import (
 )
 from ralph.mcp.tools.workspace._media_session import (
     _get_media_manifest,
-    _get_session_capability_profile,
     _workspace_artifact_loader,
 )
 from ralph.mcp.tools.workspace._utils import (
@@ -198,7 +200,6 @@ def _build_workspace_media_metadata(
     from ralph.mcp.multimodal.capabilities import (
         DeliveryMode,
         inline_image_requires_text_handle,
-        inline_image_roundtrip_unsafe,
     )
     from ralph.mcp.multimodal.resources import (
         MediaEntryExtras,
@@ -246,7 +247,7 @@ def _build_workspace_media_metadata(
             is_error=True,
         )
     modality, mime_type = inferred
-    profile = _get_session_capability_profile(session)
+    profile = session_capability_profile(session)
     verdict = profile.verdict_for(modality)
     abs_path = workspace.absolute_path(normalized or path)
     from pathlib import Path
@@ -261,8 +262,7 @@ def _build_workspace_media_metadata(
     title = PurePosixPath(path).name
     resource_handle: str | None = None
     if (
-        verdict.delivery == DeliveryMode.RESOURCE_REFERENCE_REPLAY
-        and (modality != "image" or inline_image_roundtrip_unsafe(profile.identity))
+        verdict.delivery == DeliveryMode.RESOURCE_REFERENCE_REPLAY and modality != "image"
     ) or inline_image_requires_text_handle(profile.identity):
         manifest = _get_media_manifest(session)
         if manifest is not None:
@@ -354,9 +354,7 @@ def handle_read_image(
     return _handle_workspace_media(session, workspace, path, max_inline_bytes)
 
 
-def _extract_resource_reference_replay_blocks(
-    result: object,
-) -> list[dict[str, str]]:
+def _linked_media_blocks(result: object, delivery: str) -> list[dict[str, str]]:
     if not isinstance(result, dict):
         return []
     raw_content: object = result.get("content")
@@ -366,33 +364,15 @@ def _extract_resource_reference_replay_blocks(
     for item in raw_content:
         if not isinstance(item, dict):
             continue
-        block: dict[str, str] = {k: str(v) for k, v in item.items() if isinstance(v, str)}
-        if (
-            block.get("type") == "resource_reference"
-            and block.get("delivery") == "resource_reference_replay"
-        ):
-            blocks.append(block)
-    return blocks
-
-
-def _extract_resource_reference_blocks(
-    result: object,
-) -> list[dict[str, str]]:
-    if not isinstance(result, dict):
-        return []
-    raw_content: object = result.get("content")
-    if not isinstance(raw_content, list):
-        return []
-    blocks: list[dict[str, str]] = []
-    for item in raw_content:
-        if not isinstance(item, dict):
+        block = as_object_dict(item)
+        meta = block.get("_meta")
+        if block.get("type") != RESOURCE_LINK_TYPE or not isinstance(meta, dict):
             continue
-        block: dict[str, str] = {k: str(v) for k, v in item.items() if isinstance(v, str)}
-        if (
-            block.get("type") == "resource_reference"
-            and block.get("delivery") == "resource_reference"
-        ):
-            blocks.append(block)
+        labels = as_object_dict(meta)
+        if labels.get("delivery") != delivery:
+            continue
+        fields = {**block, "modality": labels.get("modality")}
+        blocks.append({k: v for k, v in fields.items() if isinstance(v, str)})
     return blocks
 
 
@@ -401,14 +381,14 @@ def persist_upstream_media_artifacts(
     session: object,
     workspace: Workspace,
 ) -> None:
-    replay_blocks = _extract_resource_reference_replay_blocks(result)
-    uri_blocks = _extract_resource_reference_blocks(result)
+    replay_blocks = _linked_media_blocks(result, "resource_reference_replay")
+    uri_blocks = _linked_media_blocks(result, "resource_reference")
 
     if not replay_blocks and not uri_blocks:
         return
 
     manifest = _get_media_manifest(session)
-    profile = _get_session_capability_profile(session)
+    profile = session_capability_profile(session)
 
     if replay_blocks and manifest is not None:
         for block in replay_blocks:

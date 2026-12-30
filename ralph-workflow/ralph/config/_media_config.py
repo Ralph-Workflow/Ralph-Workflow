@@ -6,7 +6,7 @@ from pydantic import ConfigDict, Field, field_validator
 
 from ralph.pydantic_compat import RalphBaseModel
 
-_DEFAULT_MAX_INLINE_BYTES = 5_242_880
+DEFAULT_MAX_INLINE_BYTES = 5_242_880
 
 _MEDIA_LOGGER = logging.getLogger("ralph.config.media")
 
@@ -21,7 +21,7 @@ class MediaConfig(RalphBaseModel):
     model_config = ConfigDict(frozen=True)
 
     enabled: bool = True
-    max_inline_bytes: int = Field(default=_DEFAULT_MAX_INLINE_BYTES, gt=0)
+    max_inline_bytes: int = Field(default=DEFAULT_MAX_INLINE_BYTES, gt=0)
 
     @field_validator("enabled", mode="after")
     @classmethod
@@ -32,4 +32,4 @@ class MediaConfig(RalphBaseModel):
         return bool(value)
 
 
-__all__ = ["MediaConfig"]
+__all__ = ["DEFAULT_MAX_INLINE_BYTES", "MediaConfig"]

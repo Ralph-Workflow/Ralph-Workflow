@@ -258,13 +258,13 @@ def web_media_specs(mcp_config: McpConfig) -> list[ToolSpec]:
                     "Optional param: format ('inline'|'metadata', default 'inline'). "
                     "``format='inline'`` returns the same block the legacy tool "
                     "returns: image content block for supported inline images; "
-                    "resource_reference block for PDFs, audio, video, documents, "
-                    "or oversized images. ``format='metadata'`` returns a bounded "
+                    "text naming the handle and how to open it, plus a resource_link "
+                    "block, for PDFs, audio, video, documents, or oversized images. ``format='metadata'`` returns a bounded "
                     "JSON envelope (mime_type, size_bytes, sha256, modality, "
                     "resource_handle) and does NOT echo inline media bytes; the "
                     "artifact is retrievable via ``resources/read`` on the returned "
                     "handle. "
-                    'Example: {"path": "docs/report.pdf"} returns a resource_reference '
+                    'Example: {"path": "docs/report.pdf"} returns a resource_link '
                     "block; ``format='metadata'`` returns bounded metadata only."
                 ),
                 input_schema={

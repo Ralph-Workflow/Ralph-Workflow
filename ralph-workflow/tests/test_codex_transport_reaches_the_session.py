@@ -6,12 +6,11 @@ from pathlib import Path
 import pytest
 
 from ralph.config.enums import AgentTransport
-from ralph.mcp.multimodal.artifacts import MODALITY_IMAGE, ResourceReferenceContent
+from ralph.mcp.multimodal.artifacts import MODALITY_IMAGE
 from ralph.mcp.multimodal.capabilities import (
     UNKNOWN_IDENTITY,
     DeliveryMode,
     MultimodalModelIdentity,
-    inline_image_roundtrip_unsafe,
 )
 from ralph.mcp.tools.coordination import ImageContent
 from ralph.mcp.tools.workspace._media_handlers import (
@@ -41,6 +40,18 @@ _CODEX_IDENTITY = MultimodalModelIdentity(
     model_id="gpt-5.6-terra",
     transport="codex",
 )
+
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_replayed_pdf_is_never_wrapped_in_an_image_block": (
+        "OpenCode drops resource_link blocks, so a text block after each link now says "
+        "what the file is and how to open it; the block list is asserted in full"
+    ),
+    "codex image delivery": (
+        "Codex 0.180.0 was given images through an MCP server and described their pixels, "
+        "so Ralph withholds them only from a Codex older than 0.152.0 or of unknown version"
+    ),
+}
 
 
 def _write_png(tmp_path: Path, name: str = "tiny.png") -> Path:
@@ -84,10 +95,9 @@ def test_flagless_codex_plan_still_carries_the_transport(tmp_path: Path) -> None
     )
 
     assert plan.model_identity.transport == "codex"
-    assert inline_image_roundtrip_unsafe(plan.model_identity)
 
 
-def test_flagless_codex_plan_withholds_inline_image_delivery(tmp_path: Path) -> None:
+def test_flagless_codex_plan_delivers_images_inline(tmp_path: Path) -> None:
     from ralph.mcp.session_plan import build_session_mcp_plan
 
     plan = build_session_mcp_plan(
@@ -99,7 +109,7 @@ def test_flagless_codex_plan_withholds_inline_image_delivery(tmp_path: Path) -> 
 
     assert plan.capability_profile is not None
     verdict = plan.capability_profile.verdict_for(MODALITY_IMAGE)
-    assert verdict.delivery is DeliveryMode.RESOURCE_REFERENCE_REPLAY
+    assert verdict.delivery is DeliveryMode.INLINE_IMAGE
 
 
 def test_flagless_non_codex_plan_keeps_unknown_provider(tmp_path: Path) -> None:
@@ -114,7 +124,6 @@ def test_flagless_non_codex_plan_keeps_unknown_provider(tmp_path: Path) -> None:
 
     assert plan.model_identity.provider == "unknown"
     assert plan.model_identity.transport == "claude"
-    assert not inline_image_roundtrip_unsafe(plan.model_identity)
 
 
 def test_transport_only_identity_survives_the_session_handshake() -> None:
@@ -135,38 +144,6 @@ def test_transport_only_identity_survives_the_session_handshake() -> None:
     payload = _json.loads(session_payload_json(_Session()))
 
     assert payload.get("model_identity", {}).get("transport") == "codex"
-
-
-def test_codex_replay_ignores_a_stale_inline_image_verdict(tmp_path: Path) -> None:
-    from ralph.mcp.multimodal.capabilities import (
-        CapabilityVerdict,
-        ResolvedCapabilityProfile,
-    )
-
-    _write_png(tmp_path)
-    session = _codex_session()
-    stale_profile = ResolvedCapabilityProfile(
-        identity=_CODEX_IDENTITY,
-        verdicts={
-            MODALITY_IMAGE: CapabilityVerdict(
-                modality=MODALITY_IMAGE,
-                delivery=DeliveryMode.INLINE_IMAGE,
-                provider=_CODEX_IDENTITY.provider,
-                model_id=_CODEX_IDENTITY.model_id,
-                reason="stored by a pre-fix Ralph Workflow session",
-            )
-        },
-    )
-    _set_profile(session, stale_profile)
-    workspace = FsWorkspace(tmp_path)
-
-    first = handle_read_media(session, workspace, {"path": "tiny.png"})
-    handles = [block.uri for block in first.content if isinstance(block, ResourceReferenceContent)]
-    assert handles, f"expected a replay handle, got {first.content}"
-
-    replayed = handle_read_media(session, workspace, {"path": handles[0]})
-
-    assert not any(isinstance(block, ImageContent) for block in replayed.content)
 
 
 def test_codex_pdf_delivery_gets_no_spurious_degradation_warning(
@@ -200,7 +177,6 @@ def test_codex_pdf_delivery_gets_no_spurious_degradation_warning(
 def test_capability_helpers_are_exported() -> None:
     from ralph.mcp.multimodal import capabilities
 
-    assert "inline_image_roundtrip_unsafe" in capabilities.__all__
     assert "inline_image_requires_text_handle" in capabilities.__all__
 
 
@@ -219,7 +195,6 @@ def test_injected_identity_gets_the_transport_backfilled(tmp_path: Path) -> None
     )
 
     assert plan.model_identity.transport == "codex"
-    assert inline_image_roundtrip_unsafe(plan.model_identity)
 
 
 def test_the_launched_transport_outranks_a_stale_injected_one(tmp_path: Path) -> None:
@@ -306,69 +281,9 @@ def test_prebuilt_capability_plan_keeps_the_agent_identity(tmp_path: Path) -> No
     session = captured["session"]
 
     assert session.model_identity.transport == "codex"
-    assert inline_image_roundtrip_unsafe(session.model_identity)
 
 
-def test_codex_metadata_handle_survives_a_stale_inline_verdict(tmp_path: Path) -> None:
-    from ralph.mcp.multimodal.capabilities import (
-        CapabilityVerdict,
-        ResolvedCapabilityProfile,
-    )
-
-    _write_png(tmp_path)
-    session = _codex_session()
-    _set_profile(
-        session,
-        ResolvedCapabilityProfile(
-            identity=_CODEX_IDENTITY,
-            verdicts={
-                MODALITY_IMAGE: CapabilityVerdict(
-                    modality=MODALITY_IMAGE,
-                    delivery=DeliveryMode.INLINE_IMAGE,
-                    provider=_CODEX_IDENTITY.provider,
-                    model_id=_CODEX_IDENTITY.model_id,
-                    reason="stored by a pre-guard session",
-                )
-            },
-        ),
-    )
-
-    result = handle_read_media(
-        session, FsWorkspace(tmp_path), {"path": "tiny.png", "format": "metadata"}
-    )
-    envelope = json.loads(result.content[0].text)
-
-    assert envelope["resource_handle"] is not None
-    assert envelope["inline_only"] is False
-
-
-def test_serialised_profile_does_not_carry_a_stale_inline_verdict() -> None:
-    from ralph.mcp.multimodal.capabilities import (
-        CapabilityVerdict,
-        ResolvedCapabilityProfile,
-    )
-
-    profile = ResolvedCapabilityProfile(
-        identity=_CODEX_IDENTITY,
-        verdicts={
-            MODALITY_IMAGE: CapabilityVerdict(
-                modality=MODALITY_IMAGE,
-                delivery=DeliveryMode.INLINE_IMAGE,
-                provider=_CODEX_IDENTITY.provider,
-                model_id=_CODEX_IDENTITY.model_id,
-                reason="stored by a pre-guard session",
-            )
-        },
-    )
-
-    payload = profile.to_payload()
-    verdicts = payload["verdicts"]
-    assert isinstance(verdicts, dict)
-
-    assert verdicts[MODALITY_IMAGE]["delivery"] == DeliveryMode.RESOURCE_REFERENCE_REPLAY.value
-
-
-def test_a_restricted_launched_transport_overrides_an_injected_one(
+def test_a_launched_codex_overrides_an_injected_transport(
     tmp_path: Path,
 ) -> None:
     from ralph.mcp.multimodal.capabilities import MultimodalModelIdentity
@@ -387,7 +302,6 @@ def test_a_restricted_launched_transport_overrides_an_injected_one(
     )
 
     assert plan.model_identity.transport == "codex"
-    assert inline_image_roundtrip_unsafe(plan.model_identity)
 
 
 def test_session_transport_selection_prefers_the_restricted_candidate() -> None:
@@ -418,7 +332,6 @@ def test_standalone_server_can_declare_the_agent_cli_it_serves() -> None:
     identity = standalone_session_identity("codex")
 
     assert identity.transport == "codex"
-    assert inline_image_roundtrip_unsafe(identity)
 
 
 def test_standalone_server_without_a_declared_cli_stays_permissive() -> None:
@@ -426,7 +339,7 @@ def test_standalone_server_without_a_declared_cli_stays_permissive() -> None:
 
     assert parse_args([]).agent_transport is None
 
-    assert not inline_image_roundtrip_unsafe(standalone_session_identity(None))
+    assert standalone_session_identity(None).transport is None
 
 
 def test_upstream_block_without_a_readable_type_is_rejected() -> None:
@@ -481,10 +394,9 @@ def test_declared_cli_reaches_a_file_backed_session(
 
     assert session is not None
     assert session.caller_model_identity.transport == "codex"
-    assert inline_image_roundtrip_unsafe(session.caller_model_identity)
     assert session.caller_capability_profile.identity.transport == "codex"
     assert session.caller_capability_profile.verdict_for(MODALITY_IMAGE).delivery is (
-        DeliveryMode.RESOURCE_REFERENCE_REPLAY
+        DeliveryMode.INLINE_IMAGE
     )
 
 
@@ -589,7 +501,7 @@ def test_declared_cli_reaches_a_json_env_session(
     assert session is not None
     assert session.caller_capability_profile.identity.transport == "codex"
     assert session.caller_capability_profile.verdict_for(MODALITY_IMAGE).delivery is (
-        DeliveryMode.RESOURCE_REFERENCE_REPLAY
+        DeliveryMode.INLINE_IMAGE
     )
 
 
@@ -608,13 +520,12 @@ def test_a_delegate_inherits_the_sessions_transport() -> None:
         provider="claude", model_id="claude-opus-5"
     )
 
-    assert inline_image_roundtrip_unsafe(session.caller_model_identity)
     assert session.caller_capability_profile.verdict_for(MODALITY_IMAGE).delivery is (
-        DeliveryMode.RESOURCE_REFERENCE_REPLAY
+        DeliveryMode.INLINE_IMAGE
     )
 
 
-def test_a_delegate_cannot_declare_the_guard_away() -> None:
+def test_a_delegate_cannot_declare_another_cli() -> None:
     from ralph.mcp.multimodal.capabilities import MultimodalModelIdentity
     from ralph.mcp.protocol.session import AgentSession
 
@@ -630,9 +541,8 @@ def test_a_delegate_cannot_declare_the_guard_away() -> None:
     )
 
     assert session.caller_model_identity.transport == "codex"
-    assert inline_image_roundtrip_unsafe(session.caller_model_identity)
     assert session.caller_capability_profile.verdict_for(MODALITY_IMAGE).delivery is (
-        DeliveryMode.RESOURCE_REFERENCE_REPLAY
+        DeliveryMode.INLINE_IMAGE
     )
 
 
@@ -669,13 +579,15 @@ def test_a_replayed_pdf_is_never_wrapped_in_an_image_block(tmp_path: Path) -> No
     first = handle_read_media(session, workspace, {"path": "doc.pdf"})
 
     assert not any(isinstance(b, ImageContent) for b in first.content), first.content
-    typed = [b for b in first.content if getattr(b, "type", None) == "pdf"]
+    typed = [b for b in first.content if getattr(b, "modality", None) == "pdf"]
     assert typed, first.content
 
     replayed = handle_read_media(session, workspace, {"path": typed[0].uri})
 
     assert not any(isinstance(b, ImageContent) for b in replayed.content), replayed.content
-    assert [getattr(b, "type", None) for b in replayed.content] == ["pdf"], replayed.content
+    assert [getattr(b, "modality", None) for b in replayed.content] == ["pdf", None], (
+        replayed.content
+    )
 
 
 def test_the_child_payload_records_the_verdicts_the_runtime_acts_on(
@@ -707,6 +619,4 @@ def test_the_child_payload_records_the_verdicts_the_runtime_acts_on(
     profile = payload["capability_profile"]
 
     assert profile["transport"] == "codex"
-    assert profile["verdicts"][MODALITY_IMAGE]["delivery"] == (
-        DeliveryMode.RESOURCE_REFERENCE_REPLAY.value
-    )
+    assert profile["verdicts"][MODALITY_IMAGE]["delivery"] == DeliveryMode.INLINE_IMAGE.value

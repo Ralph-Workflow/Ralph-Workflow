@@ -16,6 +16,11 @@ DELETED_TEST_MODULES: dict[str, str] = {
         "the test encoded an editorial prose judgment as a machine constant; the "
         "structural policy audits and human review remain the safeguards"
     ),
+    "ralph-workflow/tests/integration/test_resources_read_withholds_restricted_media.py": (
+        "Codex 0.180.0 receives images through MCP, so resources/read no longer withholds "
+        "them; what Codex can read is pinned by "
+        "tests/integration/test_resources_read_serves_codex.py"
+    ),
     "ralph-workflow/tests/test_audit_public_docstrings.py": (
         "the audit_public_docstrings module and its verify step were deleted; "
         "the absolute comment gate covers the docstring floor"

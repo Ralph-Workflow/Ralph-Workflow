@@ -9,3 +9,4 @@ class JsonRpcRequest:
     method: str
     params: dict[str, object] | None = None
     msg_id: object = None
+    user_agent: str | None = None

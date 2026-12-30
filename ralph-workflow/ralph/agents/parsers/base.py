@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+from ralph.mcp.multimodal._resource_link import RESOURCE_LINK_TYPE
+
 from ._event_classification import (
     LIFECYCLE_EVENT_TYPES,
     LIFECYCLE_KINDS,
@@ -36,9 +38,10 @@ def _multimodal_block_summary(block: dict[str, object]) -> str | None:
             or "image"
         )
         return f"[image: {mime}]"
-    if block_type == "resource_reference":
+    if block_type == RESOURCE_LINK_TYPE:
         uri = block.get("uri", "")
-        modality = block.get("modality", "media")
+        meta = block.get("_meta")
+        modality = meta.get("modality", "media") if isinstance(meta, dict) else "media"
         return f"[{modality}: {uri}]"
     return None
 

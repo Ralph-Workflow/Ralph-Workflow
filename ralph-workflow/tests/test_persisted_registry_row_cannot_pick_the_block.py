@@ -20,6 +20,19 @@ _CLAUDE = MultimodalModelIdentity(
 )
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "registry row block counts": (
+        "OpenCode drops resource_link blocks, so a text block after each link now says "
+        "what the file is and how to open it; the block list is asserted in full"
+    ),
+    "test_a_registry_row_naming_the_wrong_block_type_is_overruled": (
+        "resource_reference and the bare media names are not MCP content types, so "
+        "every client rejected the whole result; the MCP specification defines "
+        "resource_link for a handle, with extra data under _meta"
+    ),
+}
+
+
 def _persist_row(root: Path, *, block_type: str) -> str:
     artifact_id = str(uuid.uuid4())
     source = root / "doc.pdf"
@@ -48,9 +61,9 @@ def _persist_row(root: Path, *, block_type: str) -> str:
     return f"ralph://media/{artifact_id}"
 
 
-def _block_types(result: object) -> list[str | None]:
+def _modalities(result: object) -> list[str | None]:
     content = getattr(result, "content", [])
-    return [getattr(block, "type", None) for block in content]
+    return [getattr(block, "modality", None) for block in content]
 
 
 def test_a_registry_row_naming_the_wrong_block_type_is_overruled(tmp_path: Path) -> None:
@@ -60,8 +73,8 @@ def test_a_registry_row_naming_the_wrong_block_type_is_overruled(tmp_path: Path)
     result = handle_read_media(session, FsWorkspace(tmp_path), {"path": uri})
 
     assert result.is_error is False, result.content
-    assert "video" not in _block_types(result), result.content
-    assert _block_types(result) == ["pdf"], result.content
+    assert "video" not in _modalities(result), result.content
+    assert _modalities(result) == ["pdf", None], result.content
 
 
 def test_a_registry_row_that_agrees_still_replays_normally(tmp_path: Path) -> None:
@@ -71,4 +84,4 @@ def test_a_registry_row_that_agrees_still_replays_normally(tmp_path: Path) -> No
     result = handle_read_media(session, FsWorkspace(tmp_path), {"path": uri})
 
     assert result.is_error is False, result.content
-    assert _block_types(result) == ["pdf"], result.content
+    assert _modalities(result) == ["pdf", None], result.content

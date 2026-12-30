@@ -30,6 +30,14 @@ _STALE_FLAGS = [
 ]
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_mcp_servers_doc_describes_upstream_normalization_policy": (
+        "the documented block type was resource_reference, which is not an MCP content "
+        "type; the wire and the docs now say resource_link"
+    ),
+}
+
+
 def test_readme_does_not_hard_code_stale_cov_report_flags() -> None:
     readme = README_PATH.read_text(encoding="utf-8")
     found = [flag for flag in _STALE_FLAGS if flag in readme]
@@ -205,7 +213,7 @@ def test_mcp_servers_doc_describes_upstream_normalization_policy() -> None:
     )
     content = primary.read_text(encoding="utf-8")
     assert "normalizes it to a" in content
-    assert "resource_reference" in content
+    assert "resource_link" in content
     assert "URI-backed" in content
     assert "Embedded-data" in content
 
@@ -234,7 +242,7 @@ def test_contributing_describes_read_media_as_primary_multimodal_tool() -> None:
     assert "read_media" in content
     assert "compatibility" in content
     assert "rejects it with a clear error" not in content
-    assert "resource_reference" in content
+    assert "resource_link" in content
 
 
 def test_contributing_does_not_claim_upstream_mcp_untracked() -> None:
@@ -302,7 +310,7 @@ def test_architecture_md_describes_read_media_as_primary_tool() -> None:
     assert "compatibility" in content
     assert "Upstream Multimodal Rejection Policy" not in content
     assert "text-only passthrough" not in content
-    assert "resource_reference" in content
+    assert "resource_link" in content
     assert "Normalization" in content or "normalization" in content
 
 

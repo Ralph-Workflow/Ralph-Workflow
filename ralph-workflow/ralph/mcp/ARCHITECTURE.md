@@ -358,10 +358,10 @@ MCP `initialize` does not define image, media, or multimodal negotiation keys. R
 
 ### Upstream Multimodal Normalization Policy
 
-When an upstream MCP server returns a content block with `type != "text"`, Ralph normalizes it to a `resource_reference` rather than rejecting or silently dropping it:
+When an upstream MCP server returns a content block with `type != "text"`, Ralph normalizes it to a `resource_link` rather than rejecting or silently dropping it:
 
-- **URI-backed content**: the external URI is preserved as-is in a `resource_reference` block
-- **Embedded-data content**: the bytes are stored in the session `MediaManifest` and a `resource_reference` block with a `ralph://media/...` URI is returned, making it retrievable via `resources/read`
+- **URI-backed content**: the external URI is preserved as-is in a `resource_link` block
+- **Embedded-data content**: the bytes are stored in the session `MediaManifest` and a `resource_link` block with a `ralph://media/...` URI is returned, making it retrievable via `resources/read`. A text block after each link names the file, its type and its handle and says how to open it, and an embedded image that the client can show is also returned as an `image` block.
 
 This policy:
 - Preserves multimodal meaning across upstream tool boundaries
@@ -585,7 +585,7 @@ upstream/ (Ralph as client)
 
 During the multimodal MCP implementation, the following previously-dormant MCP paths were evaluated:
 
-- **Upstream multimodal content handling** — Previously would have silently stringified non-text blocks. Now normalized to `resource_reference` artifacts (embedded-data content stored in the session manifest; URI-backed content preserved as external reference) rather than rejected or dropped.
+- **Upstream multimodal content handling** — Previously would have silently stringified non-text blocks. Now normalized to `resource_link` blocks (embedded-data content stored in the session manifest; URI-backed content preserved as external reference) rather than rejected or dropped.
 - **MediaRead capability** — Was defined but not wired to any tool. Now integrated with `read_media` and `read_image` registration plus the session capability check.
 - **Client capability extraction** — Removed because MCP `initialize` does not negotiate multimodal support. Tool visibility now derives from `[media] enabled` and the session's `media.read` grant.
 

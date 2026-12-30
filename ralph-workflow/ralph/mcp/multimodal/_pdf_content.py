@@ -2,20 +2,23 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ralph.mcp.multimodal._resource_link import RESOURCE_LINK_TYPE, resource_link_block
+
 
 @dataclass(frozen=True)
 class PdfContent:
     uri: str
     mime_type: str
     title: str
-    type: str = "pdf"
+    modality: str = "pdf"
+    type: str = RESOURCE_LINK_TYPE
     delivery: str = "typed_block"
 
     def to_dict(self) -> dict[str, object]:
-        return {
-            "type": self.type,
-            "uri": self.uri,
-            "mimeType": self.mime_type,
-            "title": self.title,
-            "delivery": self.delivery,
-        }
+        return resource_link_block(
+            uri=self.uri,
+            mime_type=self.mime_type,
+            title=self.title,
+            modality=self.modality,
+            delivery=self.delivery,
+        )

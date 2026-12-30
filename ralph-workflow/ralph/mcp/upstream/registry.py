@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Literal
 
 from loguru import logger
 
+from ralph.config.mcp_models import DEFAULT_MAX_INLINE_BYTES
 from ralph.mcp.protocol._object_dict import as_object_dict
 from ralph.mcp.protocol._startup_timeouts import mcp_discovery_budget_from_env
 from ralph.mcp.tools.names import proxied_mcp_tool_name
@@ -282,6 +283,8 @@ _PROBE_RESULT_EXCEPTIONS = (
 
 
 class UpstreamRegistry:
+    max_inline_bytes: int = DEFAULT_MAX_INLINE_BYTES
+
     def __init__(
         self,
         proxied_tools: list[ProxiedTool],
@@ -469,7 +472,12 @@ class UpstreamRegistry:
             blocks: list[object] = list(raw_result)
             wrapper: JsonObject = {"content": blocks}
             normalize_upstream_content_blocks(
-                wrapper, proxied.server_name, proxied.tool.name, session, workspace
+                wrapper,
+                proxied.server_name,
+                proxied.tool.name,
+                session,
+                workspace,
+                max_inline_bytes=self.max_inline_bytes,
             )
             normalised: object = wrapper["content"]
             return normalised
@@ -477,7 +485,12 @@ class UpstreamRegistry:
             tuple_blocks: list[object] = list(raw_result)
             tuple_wrapper: JsonObject = {"content": tuple_blocks}
             normalize_upstream_content_blocks(
-                tuple_wrapper, proxied.server_name, proxied.tool.name, session, workspace
+                tuple_wrapper,
+                proxied.server_name,
+                proxied.tool.name,
+                session,
+                workspace,
+                max_inline_bytes=self.max_inline_bytes,
             )
             tuple_normalised: object = tuple_wrapper["content"]
             return tuple_normalised
@@ -490,10 +503,20 @@ class UpstreamRegistry:
         nested: object = result.get("result")
         if isinstance(nested, dict):
             normalize_upstream_content_blocks(
-                nested, proxied.server_name, proxied.tool.name, session, workspace
+                nested,
+                proxied.server_name,
+                proxied.tool.name,
+                session,
+                workspace,
+                max_inline_bytes=self.max_inline_bytes,
             )
         normalize_upstream_content_blocks(
-            result, proxied.server_name, proxied.tool.name, session, workspace
+            result,
+            proxied.server_name,
+            proxied.tool.name,
+            session,
+            workspace,
+            max_inline_bytes=self.max_inline_bytes,
         )
         return result
 

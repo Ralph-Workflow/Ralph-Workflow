@@ -49,6 +49,19 @@ _REQUIRED_CAPABILITIES = {
 }
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "TestMultimodalToolRoundtrip block counts": (
+        "OpenCode drops resource_link blocks, so a text block after each link now says "
+        "what the file is and how to open it; the block list is asserted in full"
+    ),
+    "TestMultimodalToolRoundtrip": (
+        "resource_reference and the bare media names are not MCP content types, so "
+        "every client rejected the whole result; the MCP specification defines "
+        "resource_link for a handle, with extra data under _meta"
+    ),
+}
+
+
 def _build_server(
     workspace_path: Path,
     *,
@@ -227,15 +240,15 @@ class TestMultimodalToolRoundtrip:
 
         assert result.get("isError") is not True, f"read_media returned error: {result}"
         content = result.get("content", [])
-        assert len(content) == 1
+        assert [block["type"] for block in content] == ["resource_link", "text"]
         block = content[0]
-        assert block.get("type") == "resource_reference", (
-            f"Expected resource_reference block, got type={block.get('type')!r}"
+        assert block.get("type") == "resource_link", (
+            f"Expected resource_link block, got type={block.get('type')!r}"
         )
         uri = str(block.get("uri", ""))
         assert uri.startswith("ralph://media/"), f"Expected ralph://media/ URI, got: {uri!r}"
         assert block.get("mimeType") == "application/pdf"
-        assert block.get("modality") == "pdf"
+        assert block["_meta"]["modality"] == "pdf"
 
         list_req = JsonRpcRequest(jsonrpc="2.0", method="resources/list", params={}, msg_id=20)
         list_resp, _ = server.handle_request(list_req, state)
@@ -274,12 +287,12 @@ class TestMultimodalToolRoundtrip:
 
         assert result.get("isError") is not True, f"read_media returned error: {result}"
         content = result.get("content", [])
-        assert len(content) == 1
+        assert [block["type"] for block in content] == ["resource_link", "text"]
         block = content[0]
-        assert block.get("type") == "resource_reference", (
+        assert block.get("type") == "resource_link", (
             f"Expected resource_reference for audio, got type={block.get('type')!r}"
         )
-        assert block.get("modality") == "audio", (
+        assert block["_meta"]["modality"] == "audio", (
             f"Expected audio modality, got: {block.get('modality')!r}"
         )
         uri = str(block.get("uri", ""))
@@ -317,12 +330,12 @@ class TestMultimodalToolRoundtrip:
 
         assert result.get("isError") is not True, f"read_media returned error: {result}"
         content = result.get("content", [])
-        assert len(content) == 1
+        assert [block["type"] for block in content] == ["resource_link", "text"]
         block = content[0]
-        assert block.get("type") == "resource_reference", (
+        assert block.get("type") == "resource_link", (
             f"Expected resource_reference for video, got type={block.get('type')!r}"
         )
-        assert block.get("modality") == "video", (
+        assert block["_meta"]["modality"] == "video", (
             f"Expected video modality, got: {block.get('modality')!r}"
         )
         uri = str(block.get("uri", ""))

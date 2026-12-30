@@ -11,7 +11,6 @@ from ralph.mcp.multimodal.capabilities import (
     DeliveryMode,
     MultimodalModelIdentity,
     get_delivery_mode,
-    inline_image_roundtrip_unsafe,
 )
 from ralph.mcp.session_plan import resolve_model_identity
 from ralph.mcp.tools.coordination import ImageContent
@@ -45,6 +44,14 @@ _CODEX_IDENTITY = MultimodalModelIdentity(
 )
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "codex image delivery": (
+        "Codex 0.180.0 was given images through an MCP server and described their pixels, "
+        "so Ralph withholds them only from a Codex older than 0.152.0 or of unknown version"
+    ),
+}
+
+
 def _write_png(tmp_path: Path, name: str = "tiny.png") -> Path:
     file_path = tmp_path / name
     file_path.write_bytes(_PNG_BYTES)
@@ -59,30 +66,19 @@ def _codex_session() -> MockSessionWithManifest:
     return MockSessionWithManifest(
         MEDIA_READ_CAPABILITY,
         model_identity=_CODEX_IDENTITY,
+        codex_client_version="0.180.0",
     )
 
 
-def test_codex_transport_is_flagged_inline_image_roundtrip_unsafe() -> None:
-    assert inline_image_roundtrip_unsafe(_CODEX_IDENTITY)
-
-
-def test_codex_transport_image_verdict_is_not_inline_image() -> None:
+def test_codex_transport_image_verdict_is_inline_image() -> None:
     verdict = get_delivery_mode(_CODEX_IDENTITY, MODALITY_IMAGE)
 
-    assert verdict.delivery is DeliveryMode.RESOURCE_REFERENCE_REPLAY
-    assert verdict.delivery is not DeliveryMode.INLINE_IMAGE
-
-
-def test_codex_transport_image_verdict_reason_names_the_transport() -> None:
-    verdict = get_delivery_mode(_CODEX_IDENTITY, MODALITY_IMAGE)
-
-    assert "codex" in verdict.reason.lower()
+    assert verdict.delivery is DeliveryMode.INLINE_IMAGE
 
 
 def test_openai_provider_without_codex_transport_still_gets_inline_image() -> None:
     identity = MultimodalModelIdentity(provider="openai", model_id="gpt-5.6-terra")
 
-    assert not inline_image_roundtrip_unsafe(identity)
     assert get_delivery_mode(identity, MODALITY_IMAGE).delivery is DeliveryMode.INLINE_IMAGE
 
 
@@ -93,18 +89,17 @@ def test_claude_transport_still_gets_inline_image() -> None:
         transport="claude",
     )
 
-    assert not inline_image_roundtrip_unsafe(identity)
     assert get_delivery_mode(identity, MODALITY_IMAGE).delivery is DeliveryMode.INLINE_IMAGE
 
 
-def test_resolved_codex_identity_is_roundtrip_unsafe() -> None:
+def test_a_resolved_codex_identity_gets_images_inline() -> None:
     identity = resolve_model_identity(AgentTransport.CODEX, "gpt-5.6-terra")
 
     assert identity.transport == "codex"
-    assert inline_image_roundtrip_unsafe(identity)
+    assert get_delivery_mode(identity, MODALITY_IMAGE).delivery is DeliveryMode.INLINE_IMAGE
 
 
-def test_read_media_on_codex_returns_no_inline_image_block(tmp_path: Path) -> None:
+def test_read_media_on_codex_returns_the_image(tmp_path: Path) -> None:
     _write_png(tmp_path)
 
     result = handle_read_media(
@@ -114,10 +109,10 @@ def test_read_media_on_codex_returns_no_inline_image_block(tmp_path: Path) -> No
     )
 
     assert result.is_error is False
-    assert not any(isinstance(block, ImageContent) for block in result.content)
+    assert [type(block) for block in result.content] == [ImageContent]
 
 
-def test_read_image_on_codex_returns_no_inline_image_block(tmp_path: Path) -> None:
+def test_read_image_on_codex_returns_the_image(tmp_path: Path) -> None:
     _write_png(tmp_path)
 
     result = handle_read_image(
@@ -127,42 +122,10 @@ def test_read_image_on_codex_returns_no_inline_image_block(tmp_path: Path) -> No
     )
 
     assert result.is_error is False
-    assert not any(isinstance(block, ImageContent) for block in result.content)
+    assert [type(block) for block in result.content] == [ImageContent]
 
 
-def test_read_media_on_codex_returns_replayable_resource_reference(
-    tmp_path: Path,
-) -> None:
-    _write_png(tmp_path)
-
-    result = handle_read_media(
-        _codex_session(),
-        FsWorkspace(tmp_path),
-        {"path": "tiny.png"},
-    )
-
-    refs = [b for b in result.content if isinstance(b, ResourceReferenceContent)]
-    assert len(refs) == 1
-    assert refs[0].uri.startswith("ralph://media/")
-    assert refs[0].modality == MODALITY_IMAGE
-
-
-def test_codex_replay_of_media_uri_never_returns_inline_image(tmp_path: Path) -> None:
-    _write_png(tmp_path)
-    session = _codex_session()
-    workspace = FsWorkspace(tmp_path)
-
-    first = handle_read_media(session, workspace, {"path": "tiny.png"})
-    refs = [b for b in first.content if isinstance(b, ResourceReferenceContent)]
-    assert refs, "expected a replay handle from the first read"
-
-    replayed = handle_read_media(session, workspace, {"path": refs[0].uri})
-
-    assert replayed.is_error is False
-    assert not any(isinstance(block, ImageContent) for block in replayed.content)
-
-
-def test_codex_metadata_format_registers_a_replay_handle(tmp_path: Path) -> None:
+def test_codex_image_metadata_says_the_image_is_available_inline(tmp_path: Path) -> None:
     _write_png(tmp_path)
 
     result = handle_read_media(
@@ -174,8 +137,8 @@ def test_codex_metadata_format_registers_a_replay_handle(tmp_path: Path) -> None
     envelope = json.loads(result.content[0].text)
 
     assert envelope["media_kind"] == "image"
-    assert envelope["resource_handle"] is not None
-    assert envelope["resource_handle"].startswith("ralph://media/")
+    assert envelope["resource_handle"] is None
+    assert envelope["inline_only"] is True
 
 
 def test_non_codex_transport_still_receives_inline_image(tmp_path: Path) -> None:
@@ -198,30 +161,7 @@ def test_non_codex_transport_still_receives_inline_image(tmp_path: Path) -> None
     assert any(isinstance(block, ImageContent) for block in result.content)
 
 
-def test_codex_receives_a_warning_explaining_the_withheld_image(
-    tmp_path: Path,
-) -> None:
-    _write_png(tmp_path)
-
-    result = handle_read_media(
-        _codex_session(),
-        FsWorkspace(tmp_path),
-        {"path": "tiny.png"},
-    )
-
-    warnings = [
-        block.text
-        for block in result.content
-        if getattr(block, "type", None) == "text" and "WARNING" in getattr(block, "text", "")
-    ]
-    assert len(warnings) == 1, result.content
-    text = warnings[0].lower()
-    assert "codex" in text
-    assert "do not retry" in text
-    assert "metadata" in text
-
-
-def test_a_restricted_transport_gets_no_typed_blocks_either() -> None:
+def test_codex_gets_no_typed_blocks() -> None:
     from ralph.mcp.multimodal.artifacts import MODALITY_DOCUMENT, MODALITY_PDF
     from ralph.mcp.multimodal.capabilities import MultimodalModelIdentity, get_delivery_mode
 

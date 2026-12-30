@@ -536,8 +536,8 @@ The `read_media` tool (primary) and `read_image` tool (compatibility alias) and 
 
 When an upstream MCP server returns a non-text content block, Ralph Workflow normalizes it rather than rejecting it:
 
-- **URI-backed content**: the external URI is preserved as-is in a `resource_reference` block
-- **Embedded-data content**: the bytes are stored in the session `MediaManifest` and a `resource_reference` block with a `ralph://media/...` URI is returned
+- **URI-backed content**: the external URI is preserved as-is in a `resource_link` block
+- **Embedded-data content**: the bytes are stored in the session `MediaManifest` and a `resource_link` block with a `ralph://media/...` URI is returned. A text block after each link names the file, its type and its handle and says how to open it, and an embedded image that the client can show is also returned as an `image` block.
 
 ### Dead code policy
 

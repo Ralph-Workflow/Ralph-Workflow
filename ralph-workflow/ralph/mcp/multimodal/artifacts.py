@@ -6,6 +6,7 @@ from ralph.mcp.multimodal._audio_content import AudioContent
 from ralph.mcp.multimodal._document_content import DocumentContent
 from ralph.mcp.multimodal._image_content import ImageContent
 from ralph.mcp.multimodal._pdf_content import PdfContent
+from ralph.mcp.multimodal._resource_link import RESOURCE_LINK_TYPE, resource_link_block
 from ralph.mcp.multimodal._video_content import VideoContent
 
 MODALITY_IMAGE = "image"
@@ -76,18 +77,17 @@ class ResourceReferenceContent:
     mime_type: str
     title: str
     modality: str
-    type: str = "resource_reference"
+    type: str = RESOURCE_LINK_TYPE
     delivery: str = "resource_reference"
 
     def to_dict(self) -> dict[str, object]:
-        return {
-            "type": self.type,
-            "uri": self.uri,
-            "mimeType": self.mime_type,
-            "title": self.title,
-            "modality": self.modality,
-            "delivery": self.delivery,
-        }
+        return resource_link_block(
+            uri=self.uri,
+            mime_type=self.mime_type,
+            title=self.title,
+            modality=self.modality,
+            delivery=self.delivery,
+        )
 
 
 __all__ = [

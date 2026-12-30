@@ -26,6 +26,15 @@ _handle_workspace_media = media_blocks_module._handle_workspace_media
 _build_warning_block = media_blocks_module._build_warning_block
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_unknown_identity_for_image_emits_warning_then_resource_reference": (
+        "resource_reference and the bare media names are not MCP content types, so "
+        "every client rejected the whole result; the MCP specification defines "
+        "resource_link for a handle, with extra data under _meta"
+    ),
+}
+
+
 def _set_profile(session: object, profile) -> None:
     session.capability_profile = profile
     session.model_identity = profile.identity
@@ -124,11 +133,7 @@ def test_unknown_identity_for_image_emits_warning_then_resource_reference(
     assert "WARNING" in first_text
     assert "unknown" in first_text
     assert "pdf" in first_text
-    ref_present = any(
-        getattr(block, "type", None) == "resource_reference"
-        or "resource_reference" in str(getattr(block, "type", ""))
-        for block in result.content
-    )
+    ref_present = any(getattr(block, "type", None) == "resource_link" for block in result.content)
     assert ref_present
 
 

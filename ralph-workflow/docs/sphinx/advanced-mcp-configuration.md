@@ -157,9 +157,9 @@ Ralph Workflow's `read_media` tool (with `read_image` as a compatibility alias) 
 Ralph Workflow always registers `read_media` as the primary multimodal tool (criterion 1 -- the multimodal MCP endpoints ALWAYS stay enabled, so a supported configuration can never remove ``read_media`` or ``read_image``). It:
 
 - Returns images as inline base64 blocks for providers that support inline images
-- Returns PDFs and documents as typed blocks (e.g., `pdf` or `document` block type) for providers that support them natively (Claude, Gemini)
+- Returns PDFs and documents as typed blocks for providers that support them natively (Claude, Gemini): an MCP `resource_link` whose `_meta` names the modality and the `typed_block` delivery
 - Returns audio and video as typed blocks for providers that support them (Gemini); returns an explicit unsupported error for providers that do not (Claude, OpenAI/Codex)
-- Returns all media as replayable `resource_reference` blocks for unknown providers, stored in the session manifest and retrievable via `ralph://media/...` URIs through `resources/read`
+- Returns non-image media as a resource reference for unknown providers: an MCP `resource_link` with the `resource_reference_replay` delivery in `_meta`, stored in the session manifest and retrievable via `ralph://media/...` URIs through `resources/read`
 - Uses the session's `ResolvedCapabilityProfile` — pre-computed at session start from the provider/model identity — to select the delivery mode for each modality (inline, typed-block, resource-reference, or explicit unsupported)
 - Returns an explicit error when the modality is unsupported by the current provider/model
 
@@ -171,8 +171,10 @@ Ralph Workflow always registers `read_media` as the primary multimodal tool (cri
 |---|---|---|---|---|---|
 | Claude/Anthropic | inline | typed block | typed block | unsupported | unsupported |
 | Gemini | inline | typed block | typed block | typed block | typed block |
-| OpenAI/Codex | inline (vision models) | unsupported | unsupported | unsupported | unsupported |
-| Unknown | resource_reference_replay | resource_reference_replay | resource_reference_replay | resource_reference_replay | resource_reference_replay |
+| OpenAI/Codex | inline (Codex CLI 0.152.0 or later) | unsupported | unsupported | unsupported | unsupported |
+| Unknown | inline | resource_reference_replay | resource_reference_replay | resource_reference_replay | resource_reference_replay |
+
+The MCP server takes the Codex CLI version from the `initialize` handshake, or from the `User-Agent` header when it saw no handshake. 0.152.0 is the oldest version shown to work. For an older version, an image read answers with text that says the image is not available, names the version to upgrade to, and tells the agent not to retry. When the version is unknown, the text says that instead of advising an upgrade.
 
 This matrix is the canonical reference for which provider/modality combinations are explicitly unsupported and which fall back to a replayable resource-reference block.
 
@@ -194,9 +196,9 @@ For text-only clients, safety is enforced by delivery, not tool suppression. The
 
 ### Upstream normalization
 
-When an upstream MCP server returns a multimodal content block (`image`, `audio`, `video`, `pdf`, or `document`), Ralph Workflow **normalizes it to a `resource_reference` block** rather than rejecting or silently stringifying it.
+When an upstream MCP server returns a multimodal content block (`image`, `audio`, `video`, `pdf`, or `document`), Ralph Workflow **normalizes it to a `resource_link` block** rather than rejecting or silently stringifying it. A text block after each link names the file, its type and its handle and says how to open it. An embedded image within `max_inline_bytes` also arrives as an `image` block.
 
-- **URI-backed blocks** (blocks with a `uri` or `source.uri` field): the upstream URI is preserved in the normalized `resource_reference`. The artifact bytes are not fetched or stored by Ralph Workflow.
+- **URI-backed blocks** (blocks with a `uri` or `source.uri` field): the upstream URI is preserved in the normalized `resource_link`; it must be absolute. The artifact bytes are not fetched or stored by Ralph Workflow.
 - **Embedded-data blocks** (blocks with `data` or `source.data`): the bytes are stored in the active session manifest before a `ralph://media/...` URI is returned. The on-disk replay cache is bounded and prunes older cache files. This requires an active session; calls without a session raise an explicit error.
 
 ## Related

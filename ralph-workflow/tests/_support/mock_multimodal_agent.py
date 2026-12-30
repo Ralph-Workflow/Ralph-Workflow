@@ -551,12 +551,12 @@ def _extract_server_uri(first_response: dict[str, Any]) -> str | None:
         sys.stderr.write(f"mock_multimodal_agent: content not list, got {type(content)!r}\n")
         return None
     for block in content:
-        if isinstance(block, dict) and block.get("type") == "resource_reference":
+        if isinstance(block, dict) and block.get("type") == "resource_link":
             uri = block.get("uri")
             if isinstance(uri, str):
-                sys.stderr.write(f"mock_multimodal_agent: found resource_reference uri={uri!r}\n")
+                sys.stderr.write(f"mock_multimodal_agent: found resource_link uri={uri!r}\n")
                 return uri
-    sys.stderr.write("mock_multimodal_agent: no resource_reference uri found in content\n")
+    sys.stderr.write("mock_multimodal_agent: no resource_link uri found in content\n")
     return None
 
 

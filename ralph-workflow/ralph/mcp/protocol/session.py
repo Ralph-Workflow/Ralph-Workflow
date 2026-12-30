@@ -52,6 +52,7 @@ ToolOutputSinkEntry = tuple[int | None, "Callable[[dict[str, object]], None]"]
 
 class McpSession(Protocol):
     tool_output_sink_entry: ToolOutputSinkEntry | None
+    codex_client_version: str | None
 
     @property
     def session_id(self) -> str: ...
@@ -159,6 +160,7 @@ class AgentSession:
     delegated_agent_id: str | None = field(default=None)
     delegated_model_identity: MultimodalModelIdentity | None = field(default=None)
     delegated_capability_profile: ResolvedCapabilityProfile | None = field(default=None)
+    codex_client_version: str | None = field(default=None)
     broker_secret: str | None = field(default=None, repr=False)
     tool_output_sink_entry: ToolOutputSinkEntry | None = field(default=None, repr=False)
     explore_index: object | None = field(default=None, repr=False)

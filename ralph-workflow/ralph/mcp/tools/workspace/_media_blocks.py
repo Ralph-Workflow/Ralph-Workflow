@@ -3,10 +3,13 @@ from __future__ import annotations
 import base64
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
+from urllib.parse import quote
 
 from loguru import logger
 
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
+from ralph.mcp.multimodal._resource_link import opening_advice, resource_link_text
+from ralph.mcp.multimodal._session_delivery import session_capability_profile, session_image_refusal
 from ralph.mcp.multimodal.artifacts import (
     INLINE_IMAGE_MIME_TYPES,
     AudioContent,
@@ -20,7 +23,6 @@ from ralph.mcp.multimodal.artifacts import (
 from ralph.mcp.multimodal.capabilities import (
     DeliveryMode,
     inline_image_requires_text_handle,
-    inline_image_roundtrip_unsafe,
 )
 from ralph.mcp.multimodal.errors import MultimodalFailureKind
 from ralph.mcp.multimodal.resources import (
@@ -39,7 +41,6 @@ from ralph.mcp.tools.workspace._media_io import (
 )
 from ralph.mcp.tools.workspace._media_session import (
     _get_media_manifest,
-    _get_session_capability_profile,
     _workspace_artifact_loader,
 )
 from ralph.mcp.tools.workspace._utils import (
@@ -51,6 +52,11 @@ if TYPE_CHECKING:
     from ralph.mcp.multimodal.resources import ManifestEntry
     from ralph.mcp.tools.coordination import ContentBlock, CoordinationSessionLike
     from ralph.workspace import Workspace
+
+
+type LinkedMediaBlock = (
+    PdfContent | DocumentContent | AudioContent | VideoContent | ResourceReferenceContent
+)
 
 
 def _build_warning_block(
@@ -75,22 +81,45 @@ def _build_warning_block(
     return ToolContent.text_content(f"WARNING: {message}")
 
 
-def _build_image_withheld_block(
-    *,
-    transport: str | None,
-    title: str,
-    uri: str,
-) -> ToolContent:
-    message = (
-        f"image '{title}' was NOT delivered as pixels. The '{transport}' agent CLI "
-        "cannot carry an inline image block back into its model request, so sending "
-        "one would fail the whole turn. Re-reading the handle "
-        f"({uri}) returns this same reference, not the image -- do not retry it. "
-        "Use read_media with format='metadata' for the file's size, sha256, and "
-        "pixel dimensions, or work from the file path directly."
+def _unsupported_media_result(subject: str, verdict: CapabilityVerdict) -> ToolResult:
+    return ToolResult(
+        content=[
+            ToolContent.text_content(
+                f"{subject} is not supported by provider '{verdict.provider}' "
+                f"(model: {verdict.model_id or 'unknown'}). Reason: {verdict.reason}. "
+                "Do not retry: every read of this file or its handle gives this answer. "
+                "Use read_media with format='metadata' for its size and sha256, or run a "
+                "command that converts the file to text or to PNG images and read those."
+            )
+        ],
+        is_error=True,
     )
-    logger.info(message)
-    return ToolContent.text_content(f"WARNING: {message}")
+
+
+def _image_refusal_result(
+    session: CoordinationSessionLike, modality: str, subject: str
+) -> ToolResult | None:
+    refusal = session_image_refusal(session, subject) if modality == "image" else None
+    if refusal is None:
+        return None
+    return ToolResult(content=[ToolContent.text_content(refusal)], is_error=False)
+
+
+def _linked_blocks(
+    block: LinkedMediaBlock,
+    *,
+    advice: str,
+) -> list[ContentBlock]:
+    text = resource_link_text(
+        uri=block.uri, mime_type=block.mime_type, title=block.title, advice=advice
+    )
+    return [block, ToolContent.text_content(text)]
+
+
+def _opening_advice_for(uri: str, verdict: CapabilityVerdict, modality: str, mime_type: str) -> str:
+    return opening_advice(
+        uri=uri, is_viewable_image=_inline_image_deliverable(verdict, modality, mime_type)
+    )
 
 
 def _inline_image_deliverable(
@@ -129,7 +158,7 @@ def _make_non_inline_workspace_block(
     mime_type: str,
     modality: str,
     title: str,
-) -> tuple[ContentBlock, DeliveryMode]:
+) -> tuple[LinkedMediaBlock, DeliveryMode]:
     if verdict.delivery == DeliveryMode.TYPED_BLOCK and verdict.block_type:
         block = _make_typed_block(
             verdict.block_type,
@@ -153,8 +182,12 @@ def _replay_from_manifest_entry(
     session: CoordinationSessionLike,
     entry: ManifestEntry,
 ) -> ToolResult:
-    profile = _get_session_capability_profile(session)
+    refused = _image_refusal_result(session, entry.modality, f"Image '{entry.title}' ({entry.uri})")
+    if refused is not None:
+        return refused
+    profile = session_capability_profile(session)
     verdict = profile.verdict_for(entry.modality)
+    advice = _opening_advice_for(entry.uri, verdict, entry.modality, entry.mime_type)
     raw_bytes = entry.load_bytes()
     if _inline_image_deliverable(verdict, entry.modality, entry.mime_type):
         if raw_bytes is None:
@@ -185,18 +218,9 @@ def _replay_from_manifest_entry(
             title=entry.title,
         )
         if block is not None:
-            return ToolResult(content=[block], is_error=False)
+            return ToolResult(content=_linked_blocks(block, advice=advice), is_error=False)
     if verdict.delivery == DeliveryMode.UNSUPPORTED:
-        return ToolResult(
-            content=[
-                ToolContent.text_content(
-                    f"Modality '{entry.modality}' is not supported by provider "
-                    f"'{verdict.provider}' (model: {verdict.model_id or 'unknown'}). "
-                    f"Reason: {verdict.reason}"
-                )
-            ],
-            is_error=True,
-        )
+        return _unsupported_media_result(f"Modality '{entry.modality}'", verdict)
     ref = ResourceReferenceContent(
         uri=entry.uri,
         mime_type=entry.mime_type,
@@ -204,7 +228,7 @@ def _replay_from_manifest_entry(
         modality=entry.modality,
         delivery=DeliveryMode.RESOURCE_REFERENCE_REPLAY,
     )
-    return ToolResult(content=[ref], is_error=False)
+    return ToolResult(content=_linked_blocks(ref, advice=advice), is_error=False)
 
 
 def _replay_from_persisted_entry(
@@ -235,8 +259,12 @@ def _replay_from_persisted_entry(
             is_error=True,
         )
 
-    profile = _get_session_capability_profile(session)
+    refused = _image_refusal_result(session, modality, f"Image '{title}' ({uri})")
+    if refused is not None:
+        return refused
+    profile = session_capability_profile(session)
     verdict = profile.verdict_for(modality)
+    advice = _opening_advice_for(uri, verdict, modality, mime_type)
     if _inline_image_deliverable(verdict, modality, mime_type):
         if inline_image_requires_text_handle(profile.identity):
             return ToolResult(
@@ -251,18 +279,9 @@ def _replay_from_persisted_entry(
     if verdict.delivery == DeliveryMode.TYPED_BLOCK and verdict.block_type:
         block = _make_typed_block(verdict.block_type, uri=uri, mime_type=mime_type, title=title)
         if block is not None:
-            return ToolResult(content=[block], is_error=False)
+            return ToolResult(content=_linked_blocks(block, advice=advice), is_error=False)
     if verdict.delivery == DeliveryMode.UNSUPPORTED:
-        return ToolResult(
-            content=[
-                ToolContent.text_content(
-                    f"Modality '{modality}' is not supported by provider "
-                    f"'{verdict.provider}' (model: {verdict.model_id or 'unknown'}). "
-                    f"Reason: {verdict.reason}"
-                )
-            ],
-            is_error=True,
-        )
+        return _unsupported_media_result(f"Modality '{modality}'", verdict)
     ref = ResourceReferenceContent(
         uri=uri,
         mime_type=mime_type,
@@ -270,7 +289,7 @@ def _replay_from_persisted_entry(
         modality=modality,
         delivery=DeliveryMode.RESOURCE_REFERENCE_REPLAY,
     )
-    return ToolResult(content=[ref], is_error=False)
+    return ToolResult(content=_linked_blocks(ref, advice=advice), is_error=False)
 
 
 def _handle_replay_uri(
@@ -317,7 +336,7 @@ def _build_unsupported_fallback_ref(
     title: str,
     source_key: str,
 ) -> ResourceReferenceContent:
-    uri = f"ralph://media/degraded/{modality}/{source_key}"
+    uri = f"ralph://media/degraded/{modality}/{quote(source_key)}"
     return ResourceReferenceContent(
         uri=uri,
         mime_type=mime_type,
@@ -371,18 +390,13 @@ def _handle_workspace_media(
             is_error=True,
         )
     modality, mime_type = inferred
-    profile = _get_session_capability_profile(session)
+    refused = _image_refusal_result(session, modality, f"Image '{path}'")
+    if refused is not None:
+        return refused
+    profile = session_capability_profile(session)
     verdict = profile.verdict_for(modality)
     if verdict.delivery == DeliveryMode.UNSUPPORTED and modality != "image":
-        return ToolResult(
-            content=[
-                ToolContent.text_content(
-                    f"Media file '{path}' ({modality}, {mime_type}) is not supported "
-                    f"for provider '{verdict.provider}': {verdict.reason}"
-                )
-            ],
-            is_error=True,
-        )
+        return _unsupported_media_result(f"Media file '{path}' ({modality}, {mime_type})", verdict)
     if verdict.delivery == DeliveryMode.UNSUPPORTED:
         warning = _build_warning_block(
             provider=verdict.provider,
@@ -397,7 +411,13 @@ def _handle_workspace_media(
             title=PurePosixPath(path).name,
             source_key=normalized or path,
         )
-        return ToolResult(content=[warning, fallback], is_error=False)
+        advice = (
+            "Do not retry: nothing was stored, so this handle opens nothing. To learn its size "
+            "and sha256, use read_media with format='metadata' on the file path."
+        )
+        return ToolResult(
+            content=[warning, *_linked_blocks(fallback, advice=advice)], is_error=False
+        )
     abs_path = workspace.absolute_path(normalized or path)
     try:
         raw_bytes = DEFAULT_FILE_BACKEND.read_bytes(Path(abs_path))
@@ -412,7 +432,6 @@ def _handle_workspace_media(
         modality == "image"
         and mime_type in INLINE_IMAGE_MIME_TYPES
         and file_size <= max_inline_bytes
-        and not inline_image_roundtrip_unsafe(profile.identity)
     ):
         encoded = base64.b64encode(raw_bytes).decode("ascii")
         if not inline_image_requires_text_handle(profile.identity):
@@ -509,17 +528,8 @@ def _handle_workspace_media(
         ),
     )
     identity_unknown = not profile.identity.is_known()
-    image_withheld = modality == "image" and inline_image_roundtrip_unsafe(profile.identity)
     warning_content: list[ToolContent] = []
-    if image_withheld:
-        warning_content.append(
-            _build_image_withheld_block(
-                transport=profile.identity.transport,
-                title=title,
-                uri=entry.uri,
-            )
-        )
-    elif identity_unknown:
+    if identity_unknown:
         warning_content.append(
             _build_warning_block(
                 provider=verdict.provider,
@@ -558,6 +568,7 @@ def _handle_workspace_media(
             content=[*warning_content, ToolContent.text_content(f"Replay handle: {entry.uri}")],
             is_error=False,
         )
-    if warning_content:
-        return ToolResult(content=[*warning_content, block], is_error=False)
-    return ToolResult(content=[block], is_error=False)
+    advice = _opening_advice_for(entry.uri, verdict, modality, mime_type)
+    return ToolResult(
+        content=[*warning_content, *_linked_blocks(block, advice=advice)], is_error=False
+    )

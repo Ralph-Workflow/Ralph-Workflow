@@ -51,7 +51,7 @@ from ralph.mcp.artifacts.commit_message import (
 from ralph.mcp.multimodal.capabilities import (
     MultimodalModelIdentity,
     session_transport_is_ambiguous,
-    transport_inline_image_roundtrip_unsafe,
+    transport_decides_chain,
 )
 from ralph.mcp.server._process_secrecy import mint_and_protect_broker_secret
 from ralph.phases.required_artifacts import RequiredArtifact, build_retry_hint
@@ -1619,7 +1619,7 @@ def commit_chain_transport(chain_config: CommitChainConfig) -> AgentTransport | 
     if not transports:
         return None
     for transport in transports:
-        if transport_inline_image_roundtrip_unsafe(transport.value):
+        if transport_decides_chain(transport.value):
             return transport
     first = transports[0]
     return first if all(t is first for t in transports) else None
