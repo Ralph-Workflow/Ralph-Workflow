@@ -7,8 +7,6 @@ from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 
-from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
-from ralph.mcp.artifacts.idempotent_write import atomic_write_bytes_if_changed
 from ralph.mcp.explore._pipeline_state import (
     ReindexOptions,
     ReindexResult,
@@ -91,7 +89,7 @@ def _staged_full_reindex(
                 error_summary="swap skipped: cancellation requested",
             )
         try:
-            _swap_staged_index(
+            _publish_staged_index(
                 store,
                 staging_dir,
                 started_at=state.started_at,
@@ -121,7 +119,7 @@ def _staged_full_reindex(
             shutil.rmtree(staging_dir, ignore_errors=True)
 
 
-def _swap_staged_index(
+def _publish_staged_index(
     store: ExploreStore,
     staging_dir: Path,
     *,
@@ -129,89 +127,15 @@ def _swap_staged_index(
     deadline_ms: int,
     now_fn: Callable[[], float],
     cancel: Callable[[], bool] | None,
-    backend: FileBackend = DEFAULT_FILE_BACKEND,
 ) -> None:
-    main_db = store.db_path
-    main_wal = main_db.with_name(main_db.name + "-wal")
-    main_shm = main_db.with_name(main_db.name + "-shm")
-    staging_db = staging_dir / main_db.name
-    staging_wal = staging_db.with_name(staging_db.name + "-wal")
-    staging_shm = staging_db.with_name(staging_db.name + "-shm")
-    swap_dir = main_db.parent
-    tmp_main = swap_dir / (main_db.name + ".swap")
-    if (now_fn() - started_at) * 1000 > deadline_ms:
-        raise _ReindexTimeoutError("deadline exceeded before swap")
-    if cancel is not None and cancel():
-        raise _ReindexCancelledError("cancelled before swap")
-    try:
-        store.close()
-    except BaseException:
-        store.reopen()
-        raise
-    if (now_fn() - started_at) * 1000 > deadline_ms:
-        store.reopen()
-        raise _ReindexTimeoutError("deadline exceeded after connection close")
-    if cancel is not None and cancel():
-        store.reopen()
-        raise _ReindexCancelledError("cancelled after connection close")
-    if tmp_main.exists():
-        try:
-            tmp_main.unlink()
-        except OSError:
-            store.reopen()
-            raise
-    if (now_fn() - started_at) * 1000 > deadline_ms:
-        store.reopen()
-        raise _ReindexTimeoutError("deadline exceeded before main-DB swap")
-    if cancel is not None and cancel():
-        store.reopen()
-        raise _ReindexCancelledError("cancelled before main-DB swap")
-    try:
-        atomic_write_bytes_if_changed(
-            backend,
-            main_db,
-            staging_db.read_bytes(),
-            tmp_path=tmp_main,
-        )
-    except BaseException:
-        if tmp_main.exists():
-            with suppress(OSError):
-                tmp_main.unlink()
-        store.reopen()
-        raise
-    for src, dst in ((staging_wal, main_wal), (staging_shm, main_shm)):
-        if not src.exists():
-            continue
+    def stop_when_out_of_time() -> None:
         if (now_fn() - started_at) * 1000 > deadline_ms:
-            break
+            raise _ReindexTimeoutError("deadline exceeded before the index was published")
         if cancel is not None and cancel():
-            break
-        tmp_aux = swap_dir / (dst.name + ".swap")
-        try:
-            if tmp_aux.exists():
-                tmp_aux.unlink()
-            atomic_write_bytes_if_changed(
-                backend,
-                dst,
-                src.read_bytes(),
-                tmp_path=tmp_aux,
-            )
-        except OSError:
-            with suppress(OSError):
-                if tmp_aux.exists():
-                    tmp_aux.unlink()
-            continue
-    for aux in (main_wal, main_shm):
-        if not aux.exists():
-            continue
-        try:
-            if not aux.resolve().is_relative_to(swap_dir.resolve()):
-                continue
-        except (OSError, AttributeError):
-            continue
-        with suppress(FileNotFoundError):
-            aux.unlink()
-    store.reopen()
+            raise _ReindexCancelledError("cancelled before the index was published")
+
+    stop_when_out_of_time()
+    store.publish_from(staging_dir / store.db_path.name, while_waiting=stop_when_out_of_time)
 
 
 def _finalize(

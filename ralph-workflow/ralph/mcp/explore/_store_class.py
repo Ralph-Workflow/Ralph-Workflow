@@ -3,8 +3,8 @@ from __future__ import annotations
 import logging
 import sqlite3
 import threading
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager, suppress
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing, contextmanager, suppress
 from pathlib import Path
 
 from ralph.mcp.explore._narrowing import fetch_all_rows, fetch_one_row
@@ -31,6 +31,8 @@ from ralph.mcp.explore._store_types import (
 )
 
 logger = logging.getLogger(__name__)
+
+_PUBLISH_RETRY_SECONDS = 0.05
 
 
 class _ThreadState(threading.local):
@@ -191,6 +193,17 @@ class ExploreStore(
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._db_inode = self._current_inode()
+
+    def publish_from(self, staged_db: Path, *, while_waiting: Callable[[], None]) -> None:
+        def on_step(status: int, remaining: int, total: int) -> None:
+            del remaining, total
+            if status in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                while_waiting()
+
+        with closing(sqlite3.connect(staged_db)) as staged:
+            staged.backup(self._conn, progress=on_step, sleep=_PUBLISH_RETRY_SECONDS)
+        with suppress(sqlite3.OperationalError):
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
 
     def maybe_reopen_after_swap(self) -> bool:
         try:

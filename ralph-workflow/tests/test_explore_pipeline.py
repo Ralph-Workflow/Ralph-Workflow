@@ -409,15 +409,12 @@ def test_mode_full_swap_io_failure_preserves_committed_generation(
 
         swap_failures = {"n": 0}
 
-        def fail_atomic_publication(*args: object, **kwargs: object) -> bool:
+        def fail_atomic_publication(*args: object, **kwargs: object) -> None:
             del args, kwargs
             swap_failures["n"] += 1
-            raise OSError("simulated disk full during swap")
+            raise sqlite3.OperationalError("database or disk is full")
 
-        monkeypatch.setattr(
-            "ralph.mcp.explore._pipeline_staged.atomic_write_bytes_if_changed",
-            fail_atomic_publication,
-        )
+        monkeypatch.setattr(ExploreStore, "publish_from", fail_atomic_publication)
 
         result = reindex(
             store,
