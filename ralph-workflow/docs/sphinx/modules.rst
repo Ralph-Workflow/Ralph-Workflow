@@ -2843,6 +2843,13 @@ ralph.agents.invoke.opencode_subagent_sessions.aborted_subagents
    :members:
    :show-inheritance:
 
+ralph.agents.invoke.lost_change_rescan
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.invoke.lost_change_rescan
+   :members:
+   :show-inheritance:
+
 ralph.agents.invoke.missed_workspace_changes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

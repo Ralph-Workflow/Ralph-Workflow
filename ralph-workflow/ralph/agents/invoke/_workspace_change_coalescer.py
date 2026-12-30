@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+from ralph._typed_attrs import attr_or_none
 from ralph.agents.invoke._has_dest_path import _HasDestPath
 from ralph.agents.invoke._has_src_path import _HasSrcPath
 
@@ -34,9 +35,12 @@ class WorkspaceChangeCoalescer:
         "_deliver_access",
         "_drain_finished",
         "_draining",
+        "_is_ignored",
         "_is_within",
         "_lock",
         "_max_pending",
+        "_on_close",
+        "_on_events_lost",
         "_on_overflow",
         "_overflowed",
         "_pending",
@@ -51,11 +55,17 @@ class WorkspaceChangeCoalescer:
         *,
         max_pending: int = MAX_PENDING_CHANGES,
         deliver_access: Callable[[str], None] | None = None,
+        is_ignored: Callable[[str, bool], bool] | None = None,
+        on_events_lost: Callable[[], None] | None = None,
+        on_close: Callable[[], None] | None = None,
     ) -> None:
         self._deliver = deliver
         self._deliver_access = deliver_access
+        self._is_ignored = is_ignored
         self._is_within = is_within
         self._on_overflow = on_overflow
+        self._on_events_lost = on_events_lost
+        self._on_close = on_close
         self._max_pending = max_pending
         self._lock = threading.Lock()
         self._pending: dict[tuple[str, str | None], bool] = {}
@@ -80,11 +90,16 @@ class WorkspaceChangeCoalescer:
         dest_path = event.dest_path if isinstance(event, _HasDestPath) else None
         event_type = event.event_type if isinstance(event, _HasEventType) else None
         mutating = event_type not in ACCESS_ONLY_EVENT_TYPES
+        lost = event_type == EVENTS_LOST_EVENT_TYPE
+        if self.ignores(event):
+            return
+        if lost and self._on_events_lost is not None:
+            self._on_events_lost()
         with self._lock:
             if self._closed:
                 return
             change = (event.src_path, dest_path)
-            if event_type == EVENTS_LOST_EVENT_TYPE:
+            if lost:
                 self._overflowed = True
             elif change in self._pending or len(self._pending) < self._max_pending:
                 self._pending[change] = self._pending.get(change, False) or mutating
@@ -92,6 +107,20 @@ class WorkspaceChangeCoalescer:
                 self._overflowed = True
             if self._timer is None and not self._draining:
                 self._schedule_drain_locked()
+
+    def ignores(self, event: object) -> bool:
+        if self._is_ignored is None or not isinstance(event, _HasSrcPath):
+            return False
+        if isinstance(event, _HasEventType) and event.event_type == EVENTS_LOST_EVENT_TYPE:
+            return False
+        is_directory = attr_or_none(event, "is_directory") is True
+        if not self._is_ignored(event.src_path, is_directory):
+            return False
+        dest_path = event.dest_path if isinstance(event, _HasDestPath) else None
+        return not dest_path or self._is_ignored(dest_path, is_directory)
+
+    def report_loss(self) -> None:
+        self._on_overflow()
 
     def flush(self) -> None:
         with self._lock:
@@ -130,6 +159,8 @@ class WorkspaceChangeCoalescer:
         return self._closed
 
     def close(self) -> None:
+        if self._on_close is not None:
+            self._on_close()
         with self._lock:
             self._closed = True
             if self._timer is not None:

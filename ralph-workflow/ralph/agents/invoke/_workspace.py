@@ -28,11 +28,14 @@ from ralph.agents.invoke._workspace_seams import (
     WorkspaceWatchSeams,
     _CrossProcessWatchLockProtocol,
     _SharedWorkspaceWatch,
-    bind_observer_overflow,
+    bind_observer_queue,
     make_change_tracker,
     shared_workspace_key,
 )
-from ralph.agents.invoke.missed_workspace_changes import find_missed_changes
+from ralph.agents.invoke.missed_workspace_changes import (
+    MissedWorkspaceChanges,
+    find_missed_changes,
+)
 from ralph.agents.invoke.watchdog_observer import (
     MAX_OBSERVER_RESTARTS,
     OBSERVER_HEALTH_INTERVAL_SECONDS,
@@ -291,12 +294,19 @@ class WorkspaceMonitor:
             self._activate_live_fallback("observer_unavailable")
             return
         self._observer = observer
-        self._handler = make_change_tracker(
+        tracker = make_change_tracker(
             self._workspace,
             partial(WorkspaceMonitor._record_event_for_key, key),
             partial(WorkspaceMonitor._record_access_for_key, key),
+            ignores_directory=partial(
+                self._classifier.drops_tree,
+                workspace_root=PurePosixPath(self._workspace.absolute().as_posix()),
+            ),
+            rescan=partial(WorkspaceMonitor._find_lost_changes, key, self._workspace, self._seams),
+            seams=self._seams,
         )
-        bind_observer_overflow(observer, self._workspace)
+        self._handler = tracker
+        bind_observer_queue(observer, tracker)
 
     def _start_observer_within_budget(self, observer: _WatchObserverProtocol) -> bool:
         failure: list[BaseException] = []
@@ -813,23 +823,46 @@ class WorkspaceMonitor:
         (seams.sidecar_remover or remove_shared_awareness_sidecar)(workspace)
 
     @classmethod
-    def _record_missed_changes(
+    def _find_lost_changes(
         cls, key: str, workspace: Path, seams: WorkspaceWatchSeams, since: float
-    ) -> None:
+    ) -> bool:
+        found = cls._record_changes_since(key, workspace, seams, since)
+        if found is None:
+            return False
+        logger.debug("Found {} changed files in {}", len(found.paths), workspace)
+        return found.complete
+
+    @classmethod
+    def _record_changes_since(
+        cls, key: str, workspace: Path, seams: WorkspaceWatchSeams, since: float
+    ) -> MissedWorkspaceChanges | None:
         monitors = cls._monitors_for_key(key)
         if not monitors:
-            return
+            return None
         classifier = monitors[0]._classifier
         root = PurePosixPath(workspace.absolute().as_posix())
         missed = find_missed_changes(
             workspace.absolute(),
             since,
             ignores_tree=lambda directory: classifier.ignores_tree(directory, workspace_root=root),
+            counts=lambda path: classifier.classify(path, workspace_root=root)[1] > 0.0,
             changed_at=seams.changed_at,
             now=seams.scan_clock,
         )
-        for path in missed.paths:
-            cls._record_event_for_key(key, path)
+        still_watching = cls._monitors_for_key(key)
+        for monitor in monitors:
+            if monitor in still_watching:
+                for path in missed.paths:
+                    monitor.record_event(path)
+        return missed
+
+    @classmethod
+    def _record_missed_changes(
+        cls, key: str, workspace: Path, seams: WorkspaceWatchSeams, since: float
+    ) -> None:
+        missed = cls._record_changes_since(key, workspace, seams, since)
+        if missed is None:
+            return
         if missed.complete:
             logger.info(
                 "Workspace watcher for {} recovered {} changes made while it was down",

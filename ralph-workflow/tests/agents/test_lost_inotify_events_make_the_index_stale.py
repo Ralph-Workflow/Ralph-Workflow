@@ -44,10 +44,22 @@ class _QuietObserver:
         del timeout
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_repeated_losses_are_logged_once_until_the_next_refresh": (
+        "the line is for debugging only: nothing is left for the user to do, because real changes "
+        "are no longer pushed out by ignored files and Ralph keeps watching new directories"
+    ),
+}
+
+
 @pytest.fixture
-def warnings_logged() -> Iterator[list[str]]:
-    lines: list[str] = []
-    sink = logger.add(lambda message: lines.append(message.record["message"]), level="WARNING")
+def losses_logged() -> Iterator[list[tuple[str, str]]]:
+    lines: list[tuple[str, str]] = []
+    sink = logger.add(
+        lambda message: lines.append((message.record["level"].name, message.record["message"])),
+        level="DEBUG",
+        filter=lambda record: "file changes at once" in record["message"],
+    )
     yield lines
     logger.remove(sink)
 
@@ -94,18 +106,19 @@ def test_lost_events_are_not_counted_as_agent_activity(
 
 
 def test_repeated_losses_are_logged_once_until_the_next_refresh(
-    monitor: WorkspaceMonitor, tmp_path: Path, warnings_logged: list[str]
+    monitor: WorkspaceMonitor, tmp_path: Path, losses_logged: list[tuple[str, str]]
 ) -> None:
     lost = EventsLostEvent(str(tmp_path), is_directory=True)
     for _ in range(3):
         monitor.dispatch_event(lost)
 
-    [line] = warnings_logged
+    [(level, line)] = losses_logged
+    assert level == "DEBUG"
     assert str(tmp_path) in line
 
     awareness_for_workspace(tmp_path).set_freshness("current")
     monitor.dispatch_event(lost)
-    assert len(warnings_logged) == 2
+    assert len(losses_logged) == 2
 
 
 def test_the_library_prints_no_lines_of_its_own_about_an_overflow(

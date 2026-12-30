@@ -9,18 +9,24 @@ if TYPE_CHECKING:
 
 
 class DroppingEventQueue(Queue[object]):
-    __slots__ = ("_on_overflow",)
+    __slots__ = ("_is_ignored", "_on_overflow")
 
     def __init__(self, maxsize: int) -> None:
         super().__init__(maxsize=maxsize)
         self._on_overflow: Callable[[], None] | None = None
+        self._is_ignored: Callable[[object], bool] | None = None
 
     def set_overflow_callback(self, callback: Callable[[], None]) -> None:
         self._on_overflow = callback
 
+    def set_ignored(self, is_ignored: Callable[[object], bool]) -> None:
+        self._is_ignored = is_ignored
+
     @override
     def put(self, item: object, block: bool = True, timeout: float | None = None) -> None:
         del block, timeout
+        if self._is_ignored is not None and self._is_ignored(item):
+            return
         try:
             super().put(item, block=False)
         except Full:

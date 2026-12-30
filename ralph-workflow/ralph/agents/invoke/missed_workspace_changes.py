@@ -29,6 +29,7 @@ def find_missed_changes(
     since: float,
     *,
     ignores_tree: Callable[[str], bool],
+    counts: Callable[[str], bool] = lambda _path: True,
     changed_at: Callable[[os.DirEntry[str]], float] = path_changed_at,
     now: Callable[[], float] = time.monotonic,
 ) -> MissedWorkspaceChanges:
@@ -48,7 +49,9 @@ def find_missed_changes(
                     if entry.is_dir(follow_symlinks=False):
                         if not ignores_tree(entry.path):
                             directories.append(entry.path)
-                    elif changed_at(entry) >= since - UNDELIVERED_EVENT_SECONDS:
+                    elif changed_at(entry) >= since - UNDELIVERED_EVENT_SECONDS and counts(
+                        entry.path
+                    ):
                         changed.append(entry.path)
                 except OSError:
                     continue

@@ -230,6 +230,11 @@ class WorkspaceChangeClassifier:
             _workspace_relative_parts(posix, workspace_root), THROWAWAY_TREE_DIRS
         )
 
+    def drops_tree(self, directory: str, *, workspace_root: PurePosixPath) -> bool:
+        return self._weight(WorkspaceChangeKind.CACHE) == 0.0 and self.ignores_tree(
+            directory, workspace_root=workspace_root
+        )
+
     def _weight(self, kind: WorkspaceChangeKind) -> float:
         return self.weights.get(kind.value, 0.0)
 
