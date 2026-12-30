@@ -391,6 +391,13 @@ ralph.pydantic_compat
 .. automodule:: ralph.pydantic_compat
    :no-members:
 
+ralph.pytest_shard_roots
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pytest_shard_roots
+   :members:
+   :show-inheritance:
+
 ralph.test_suites
 ~~~~~~~~~~~~~~~~~
 
@@ -3845,6 +3852,13 @@ ralph.mcp.explore.structure
    :members:
    :show-inheritance:
 
+ralph.mcp.explore.index_guard
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.explore.index_guard
+   :members:
+   :show-inheritance:
+
 ralph.mcp.explore.handlers
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -4467,6 +4481,13 @@ ralph.process.monitor
 
 .. automodule:: ralph.process.monitor
    :no-members:
+
+ralph.process.owner_stamp
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.process.owner_stamp
+   :members:
+   :show-inheritance:
 
 ralph.process.run_processes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
