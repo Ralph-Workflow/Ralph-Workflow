@@ -16,6 +16,21 @@ if TYPE_CHECKING:
     from ralph.agents.idle_watchdog import SubagentPidRegistry
 
 
+def _as_failed_call_of_the_named_tool(part: dict[str, object]) -> dict[str, object]:
+    state = part.get("state")
+    if part.get("tool") != "invalid" or not isinstance(state, dict):
+        return part
+    arguments = state.get("input")
+    if not isinstance(arguments, dict):
+        return part
+    tool, error = arguments.get("tool"), arguments.get("error")
+    if not isinstance(tool, str) or not tool or not isinstance(error, str) or not error:
+        return part
+    failed_state: dict[str, object] = dict(state)
+    failed_state.update(status="error", error=error)
+    return {**part, "tool": tool, "state": failed_state}
+
+
 class _OpenCodeDispatch:
     def __init__(self, owner: OpenCodeParser) -> None:
         self._owner = owner
@@ -130,6 +145,7 @@ class _OpenCodeDispatch:
         part: dict[str, object],
         raw: str,
     ) -> Iterator[AgentOutputLine]:
+        part = _as_failed_call_of_the_named_tool(part)
         raw_tool_name = str(part.get("tool", obj.get("tool", "unknown")))
         canonical_tool_name = self._canonical_tool_name(raw_tool_name)
         state_obj = part.get("state")

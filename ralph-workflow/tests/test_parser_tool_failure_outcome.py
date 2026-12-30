@@ -5,6 +5,7 @@ import json
 import pytest
 
 from ralph.agents.parsers import AgentOutputLine, AgyParser, CodexParser
+from ralph.agents.parsers.opencode import OpenCodeParser
 from ralph.display.activity_model import ActivityProvider
 from ralph.display.agent_event_renderer import (
     normalize_event_from_agent_output_line,
@@ -17,6 +18,43 @@ def _rendered_result(lines: list[AgentOutputLine], provider: ActivityProvider) -
     assert len(results) == 1, lines
     event = normalize_event_from_agent_output_line(results[0], provider=provider)
     return render_event(event).plain
+
+
+@pytest.mark.parametrize(("tool", "outcome"), [("invalid", "FAIL"), ("bash", "PASS")])
+def test_opencode_argument_rejection_is_distinct_from_printing_an_error(
+    tool: str, outcome: str
+) -> None:
+    error = "Invalid input for tool ralph_exec: JSON parsing failed"
+    state = {
+        "status": "completed",
+        "input": {"tool": "ralph_exec", "error": error}
+        if tool == "invalid"
+        else {"command": "cat"},
+        "output": error,
+    }
+    frame = {"type": "tool_use", "part": {"type": "tool", "tool": tool, "state": state}}
+    lines = list(OpenCodeParser().parse(iter([json.dumps(frame)])))
+    event = normalize_event_from_agent_output_line(lines[-1], provider=ActivityProvider.OPENCODE)
+    rendered = render_event(event).plain
+    assert outcome in rendered
+    assert "JSON parsing failed" in rendered
+
+
+def test_a_call_opencode_rejected_is_named_after_the_tool_the_agent_called() -> None:
+    error = "Invalid input for tool ralph_exec: JSON parsing failed"
+    state = {
+        "status": "completed",
+        "input": {"tool": "ralph_exec", "error": error},
+        "output": f"The arguments provided to the tool are invalid: {error}",
+    }
+    part = {"type": "tool", "tool": "invalid", "callID": "call_1", "state": state}
+    lines = list(OpenCodeParser().parse(iter([json.dumps({"type": "tool_use", "part": part})])))
+
+    assert [(line.type, line.metadata["tool"]) for line in lines] == [
+        ("tool_use", "exec"),
+        ("error", "exec"),
+    ]
+    assert lines[-1].content == error
 
 
 def _codex_result(item: dict[str, object]) -> str:
