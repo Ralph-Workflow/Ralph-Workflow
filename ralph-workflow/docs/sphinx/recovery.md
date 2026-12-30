@@ -75,6 +75,10 @@ Ralph Workflow re-selects the highest-priority agent (lowest chain index) that i
 
 This guarantees that after a higher-priority agent's cooldown expires, the next invocation returns to that agent — regardless of the persisted `current_index` carried over from the prior selection. `current_index` records which agent just failed (and its used retry allowance); it is **not** a search origin.
 
+### Resuming a lead that ended without its artifact
+
+An agent that ends its turn cleanly without its required artifact is resumed once in the same session. When an opencode lead sent a tool call as text, or its subagents were aborted, the reopened prompt says so. If the resumed session ends the same way, the next attempt starts a fresh session.
+
 When the chain selection changes (the chosen index differs from the persisted `current_index`), the run loop and dispatch boundary reset `retries` to 0, clears `last_agent_session_id`, and resets the agent retry intent — a fresh dispatch of the higher-priority agent starts with no leftover retry state from the prior path.
 
 When no agent in the chain is selectable, both the normal and skip-same-agent `AGENT_FAILURE` paths wait for the earliest cooldown rather than routing to failure. The run transcript records the phase, selected agent, and the cooldown, `excluded_from_this_selection`, or lower-priority reason for every skipped agent.

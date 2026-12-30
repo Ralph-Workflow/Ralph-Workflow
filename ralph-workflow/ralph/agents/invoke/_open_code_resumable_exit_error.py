@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ralph.agents.invoke._errors import AgentInvocationError
+from ralph.agents.invoke._agent_invocation_error import AgentInvocationError
 
 
 class OpenCodeResumableExitError(AgentInvocationError):

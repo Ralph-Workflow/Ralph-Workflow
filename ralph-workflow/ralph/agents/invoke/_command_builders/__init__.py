@@ -454,7 +454,8 @@ class OpencodeCommandBuilder(ConfigurableCommandBuilder):
     ) -> list[str]:
         cmd = super().build(config, prompt_file, options=options)
         if options.session_id and config.session_flag:
-            cmd[-1] = f"{_REOPENED_SESSION_NOTE}\n\n{cmd[-1]}"
+            opening = f"{_REOPENED_SESSION_NOTE} {options.resume_note}".rstrip()
+            cmd[-1] = f"{opening}\n\n{cmd[-1]}"
         return cmd
 
 

@@ -595,6 +595,7 @@ def invoke_agent(
             options=_BuildCommandOptions(
                 model_flag=opts.model_flag,
                 session_id=opts.session_id,
+                resume_note=opts.resume_note,
                 verbose=opts.verbose,
                 mcp_endpoint=mcp_endpoint,
                 allowed_mcp_tool_names=allowed_mcp_tool_names,

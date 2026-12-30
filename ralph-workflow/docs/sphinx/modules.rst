@@ -1648,6 +1648,13 @@ ralph.pipeline.auto_integrate_transaction
    :members:
    :show-inheritance:
 
+ralph.pipeline.lead_resume_note
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.lead_resume_note
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.lease_outcome_kind
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -2735,6 +2742,13 @@ ralph.agents.invoke.idle_diagnostic
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.agents.invoke.idle_diagnostic
+   :members:
+   :show-inheritance:
+
+ralph.agents.invoke.opencode_subagent_sessions.aborted_subagents
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.invoke.opencode_subagent_sessions.aborted_subagents
    :members:
    :show-inheritance:
 

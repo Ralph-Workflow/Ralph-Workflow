@@ -73,7 +73,7 @@ from ralph.pipeline.activity_stream import stream_parsed_agent_activity
 from ralph.pipeline.agent_execution_deps import build_agent_execution_deps
 from ralph.pipeline.agent_recovery_input import AgentRecoveryInput
 from ralph.pipeline.agent_recovery_plan import AgentRecoveryPlan
-from ralph.pipeline.agent_retry_decision import resolve_retry_intent
+from ralph.pipeline.agent_retry_decision import resolve_retry_intent, session_that_ended_cleanly
 from ralph.pipeline.agent_retry_intent import (
     AGENT_NOT_FOUND_REASON,
     AgentRetryIntent,
@@ -99,6 +99,7 @@ from ralph.pipeline.integration_resolution import (
     assert_non_resolution_dispatch_allowed,
     inspect_integration_resolution,
 )
+from ralph.pipeline.lead_resume_note import note_for_ended_lead
 from ralph.pipeline.phase_rendering import VERBOSITY_RANK, verbosity_rank
 from ralph.pipeline.phase_transition import show_phase_start_with_context
 from ralph.pipeline.previous_agents import (
@@ -684,6 +685,7 @@ class _AttemptState:
     prompt_file: str
     resume_session_id: str | None
     last_agent_session_id: str | None = None
+    resume_note: str = ""
     completion_reprompt_used: bool = False
     attempts_started: int = 0
     last_observation: AgentFailureEvent | None = None
@@ -860,17 +862,24 @@ def _handle_recovery_attempt_failure(
         if attempt_finalizer is not None
         else None
     )
-    recovery_plan = build_agent_recovery_plan(
-        _build_recovery_input_for_attempt(
-            ctx=ctx,
-            exc=exc,
-            state=state,
-            session_id=session_id,
-            raw_output=raw_output,
-            rendered_output=rendered_output,
-            run_id=effective_run_id,
-        ),
-        outcome,
+    ended_session_id = session_that_ended_cleanly(exc)
+    state.resume_note = _note_for_resumed_lead(ctx, ended_session_id, raw_output)
+    resume_failed = ended_session_id is not None and ended_session_id == session_id
+    recovery_plan = (
+        None
+        if resume_failed and outcome is not None
+        else build_agent_recovery_plan(
+            _build_recovery_input_for_attempt(
+                ctx=ctx,
+                exc=exc,
+                state=state,
+                session_id=session_id,
+                raw_output=raw_output,
+                rendered_output=rendered_output,
+                run_id=effective_run_id,
+            ),
+            outcome,
+        )
     )
     controller = recovery_controller
     ledger = ctx.deps.pipeline_deps.ledger
@@ -929,7 +938,11 @@ def _handle_recovery_attempt_failure(
             resumed_session_id=session_id or state.resume_session_id,
         )
         if retry_intent is not None:
-            _set_last_captured_retry_intent(retry_intent)
+            _set_last_captured_retry_intent(
+                retry_intent.model_copy(update={"resume_note": state.resume_note})
+                if retry_intent.action == "resume"
+                else retry_intent
+            )
         else:
             _set_last_captured_retry_intent(AgentRetryIntent())
         if outcome is None:
@@ -1143,8 +1156,19 @@ def _missing_required_artifact_event(
     )
 
 
+def _note_for_resumed_lead(
+    ctx: _AgentInvocationCtx, session_id: str | None, raw_output: deque[str]
+) -> str:
+    if session_id is None or ctx.agent_config.transport != AgentTransport.OPENCODE:
+        return ""
+    return note_for_ended_lead(session_id, tuple(raw_output))
+
+
 def _resume_session_that_ended_without_its_artifact(
-    ctx: _AgentInvocationCtx, state: _AttemptState, resumed_session_id: str | None
+    ctx: _AgentInvocationCtx,
+    state: _AttemptState,
+    resumed_session_id: str | None,
+    raw_output: deque[str],
 ) -> None:
     ended_session_id = state.observed_session_id
     if (
@@ -1154,7 +1178,11 @@ def _resume_session_that_ended_without_its_artifact(
     ):
         return
     _set_last_captured_retry_intent(
-        resume_agent_retry_intent(ended_session_id, failure_reason="MissingRequiredArtifact")
+        resume_agent_retry_intent(
+            ended_session_id,
+            failure_reason="MissingRequiredArtifact",
+            resume_note=_note_for_resumed_lead(ctx, ended_session_id, raw_output),
+        )
     )
 
 
@@ -1248,6 +1276,7 @@ def _invoke_agent_with_recovery(
         resume_session_id=session_id or _initial_resume_session_id(ctx),
         last_agent_session_id=_safe_last_agent_session_id(ctx.state),
         bridge=bridge,
+        resume_note=ctx.state.agent_retry_intent.resume_note if ctx.state is not None else "",
     )
     attempt_workspace: Workspace = FsWorkspace(ctx.workspace_scope.root)
     host_logins = snapshot_host_logins()
@@ -1301,7 +1330,11 @@ def _invoke_agent_with_recovery(
                 state.observed_session_id = observed
                 capture_session_id(observed)
 
-            options = replace(options, failure_observation_sink=_observation_sink(state))
+            options = replace(
+                options,
+                failure_observation_sink=_observation_sink(state),
+                resume_note=state.resume_note if session_id else "",
+            )
             try:
                 _check_bridge_health(ctx, bridge_ctx, pipeline_deps)
                 if isinstance(bridge_ctx.bridge, RestartAwareMcpBridge):
@@ -1329,7 +1362,9 @@ def _invoke_agent_with_recovery(
                     attempt_workspace,
                 )
                 if missing_artifact is not None:
-                    _resume_session_that_ended_without_its_artifact(ctx, state, session_id)
+                    _resume_session_that_ended_without_its_artifact(
+                        ctx, state, session_id, raw_output
+                    )
                     _remember_ended_agent(
                         ctx, state, ended="it ended its session without an accepted result"
                     )

@@ -67,6 +67,7 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
         self._subagent_activity_sink = subagent_activity_sink
         self._scoped_records_seen = False
         self._working_children = WorkingChildren()
+        self._native_children: set[str] = set()
         self._open_step_messages: set[str] = set()
         self._anonymous_open_steps = 0
 
@@ -132,6 +133,7 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
 
     def record_native_child_progress(self, child_id: str) -> None:
         self._working_children.note_activity(child_id)
+        self._native_children.add(child_id)
         registry = self._registry
         if registry is None:
             return
@@ -214,6 +216,12 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
             else _os_descendant_state(handle, AgentExecutionState.ACTIVE)
         )
 
+    def _end_native_children(self, registry: ChildLivenessRegistry) -> None:
+        while self._native_children:
+            registry.record_terminal_ack(
+                self._native_children.pop(), terminal_state="ended_with_parent"
+            )
+
     def classify_exit(
         self,
         handle: LiveDescendantHandle,
@@ -221,6 +229,8 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
         liveness_probe: LivenessProbe | None = None,
     ) -> AgentExecutionState:
         registry = cast("ChildLivenessRegistry | None", getattr(self, "_registry", None))
+        if registry is not None:
+            self._end_native_children(registry)
         label_prefix = self._active_label_prefix()
         if self._scoped_records_seen:
             return _evidence_precedence(

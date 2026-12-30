@@ -137,6 +137,7 @@ class InvokeOptions:
 
     model_flag: str | None = None
     session_id: str | None = None
+    resume_note: str = ""
     verbose: bool = False
     show_progress: bool = True
     workspace_path: Path | None = None

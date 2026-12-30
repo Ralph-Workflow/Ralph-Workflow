@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 class _BuildCommandOptions:
     model_flag: str | None = None
     session_id: str | None = None
+    resume_note: str = ""
     verbose: bool = False
     mcp_endpoint: str | None = None
     allowed_mcp_tool_names: tuple[str, ...] = ()

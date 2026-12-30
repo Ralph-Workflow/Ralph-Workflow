@@ -30,6 +30,7 @@ class AgentRetryIntent(RalphBaseModel):
     session_id: str | None = None
     reset_tool_registry: bool = False
     failure_reason: str = ""
+    resume_note: str = ""
     skip_same_agent_retries: bool = False
     failed_agent_name: str | None = None
     broken_agent_reason: Literal["no_output", "prompt_echo", "no_llm_activity"] | None = None
@@ -97,9 +98,11 @@ def resume_agent_retry_intent(
     *,
     failure_reason: str = "",
     reset_tool_registry: bool = False,
+    resume_note: str = "",
 ) -> AgentRetryIntent:
     return AgentRetryIntent(
         action="resume",
+        resume_note=resume_note,
         session_id=session_id,
         reset_tool_registry=reset_tool_registry,
         failure_reason=failure_reason,

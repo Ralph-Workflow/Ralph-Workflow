@@ -3,12 +3,14 @@ from __future__ import annotations
 from ralph.agents.invoke._agent_inactivity_timeout_error import AgentInactivityTimeoutError
 from ralph.agents.invoke._broken_agent_exit_error import BrokenAgentExitError
 from ralph.agents.invoke._completion_termination import attempt_facts_for_failure
+from ralph.agents.invoke._open_code_resumable_exit_error import OpenCodeResumableExitError
 from ralph.pipeline import retryable_failure
 from ralph.pipeline.agent_retry_intent import (
     AgentRetryIntent,
     agent_retry_intent_for_failure,
     resume_agent_retry_intent,
 )
+from ralph.recovery.attempt_facts import TerminationIssuer
 from ralph.recovery.attempt_outcome import AttemptOutcome
 from ralph.recovery.attempt_outcome_kind import AttemptOutcomeKind
 from ralph.recovery.failure_classifier import FailureClassifier, _is_subscription_limit_message
@@ -65,14 +67,26 @@ def _intent_from_outcome(
             broken_agent_stderr=exc.stderr if isinstance(exc, BrokenAgentExitError) else "",
             failure=exc,
         )
+    ended_session_id = session_that_ended_cleanly(exc)
+    if ended_session_id is not None and outcome.issuer in {
+        None,
+        TerminationIssuer.POST_EXIT_WATCHDOG,
+    }:
+        return (
+            AgentRetryIntent(action="fresh", failure_reason=failure_reason)
+            if ended_session_id == resumed_session_id
+            else resume_agent_retry_intent(ended_session_id, failure_reason=failure_reason)
+        )
     if outcome.kind is AttemptOutcomeKind.RUNTIME_ENDED:
         killed_session_id = _session_safe_to_resume(exc)
-        if killed_session_id is not None and killed_session_id != resumed_session_id:
-            return resume_agent_retry_intent(killed_session_id, failure_reason=failure_reason)
-        return AgentRetryIntent(
-            failure_reason=failure_reason,
-            skip_same_agent_retries=True,
-            failed_agent_name=agent,
+        return (
+            resume_agent_retry_intent(killed_session_id, failure_reason=failure_reason)
+            if killed_session_id is not None and killed_session_id != resumed_session_id
+            else AgentRetryIntent(
+                failure_reason=failure_reason,
+                skip_same_agent_retries=True,
+                failed_agent_name=agent,
+            )
         )
     if not retryable_failure.retryable_from_outcome(outcome):
         return None
@@ -86,6 +100,12 @@ def _intent_from_outcome(
         session_id=session_id,
         reset_tool_registry=reset_tool_registry,
     )
+
+
+def session_that_ended_cleanly(exc: Exception | None) -> str | None:
+    if not isinstance(exc, OpenCodeResumableExitError) or exc.returncode != 0:
+        return None
+    return exc.resumable_session_id or None
 
 
 def _session_safe_to_resume(exc: Exception | None) -> str | None:
@@ -133,4 +153,4 @@ def _intent_from_exception(
     )
 
 
-__all__ = ("resolve_retry_intent",)
+__all__ = ("resolve_retry_intent", "session_that_ended_cleanly")
