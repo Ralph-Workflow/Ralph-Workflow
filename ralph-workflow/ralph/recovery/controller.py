@@ -590,6 +590,14 @@ def _failure_for_attempt_outcome(
     return _without_unavailability_reason(failure)
 
 
+def _watchdog_kill_is_resumable(state: PipelineState, failure: ClassifiedFailure) -> bool:
+    session_id = failure.resumable_session_id
+    if not session_id:
+        return False
+    resume_safe: object = getattr(failure.original_exception, "session_resume_safe", False)
+    return resume_safe is True and state.agent_retry_intent.session_id != session_id
+
+
 def _attempt_cooldown_reasons(
     effective_signal: TypedSignal | None,
     exc: BaseException | None,
@@ -1618,6 +1626,11 @@ class RecoveryController:
                 agent_retry_intent=cleared_agent_retry_intent(),
             )
             self._write_session_reset_hint(phase, failure)
+        elif _watchdog_kill_is_resumable(state, failure):
+            retry_in_session = True
+            new_state = new_state.copy_with(
+                last_agent_session_id=failure.resumable_session_id,
+            )
         elif retry_in_session and failure.resumable_session_id:
             new_state = new_state.copy_with(
                 last_agent_session_id=failure.resumable_session_id,
