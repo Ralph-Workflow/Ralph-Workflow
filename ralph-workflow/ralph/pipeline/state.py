@@ -274,6 +274,7 @@ class PipelineState(_FrozenPipelineStateModel):
     rollback_baseline_ref: str | None = None
     commit_review_rejections: int = 0
     rejected_work_kept: bool = False
+    uncommitted_work_kept: bool = False
     approved_tree_sha: str | None = None
     commit_approval_required: bool = False
     last_review_rejection_reason: str | None = None

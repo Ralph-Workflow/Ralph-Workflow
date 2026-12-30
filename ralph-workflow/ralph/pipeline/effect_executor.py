@@ -894,6 +894,7 @@ def _handle_recovery_attempt_failure(
             session_id=session_id,
             inactivity_error_type=AgentInactivityTimeoutError,
             exc=exc,
+            resumed_session_id=session_id or state.resume_session_id,
         )
         if retry_intent is not None:
             _set_last_captured_retry_intent(retry_intent)

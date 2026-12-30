@@ -1656,6 +1656,7 @@ def _reduce_commit_review_event(
             commit_approval_required=True,
             commit_review_rejections=0,
             rejected_work_kept=False,
+            uncommitted_work_kept=False,
         )
         if phase_def.loop_policy is not None:
             updated_state = updated_state.with_loop_iteration(

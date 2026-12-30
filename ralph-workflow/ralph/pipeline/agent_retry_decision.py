@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+from ralph.agents.invoke._agent_inactivity_timeout_error import AgentInactivityTimeoutError
 from ralph.agents.invoke._broken_agent_exit_error import BrokenAgentExitError
 from ralph.agents.invoke._completion_termination import attempt_facts_for_failure
 from ralph.pipeline import retryable_failure
-from ralph.pipeline.agent_retry_intent import AgentRetryIntent, agent_retry_intent_for_failure
+from ralph.pipeline.agent_retry_intent import (
+    AgentRetryIntent,
+    agent_retry_intent_for_failure,
+    resume_agent_retry_intent,
+)
 from ralph.recovery.attempt_outcome import AttemptOutcome
 from ralph.recovery.attempt_outcome_kind import AttemptOutcomeKind
 from ralph.recovery.failure_classifier import FailureClassifier, _is_subscription_limit_message
@@ -18,6 +23,7 @@ def resolve_retry_intent(
     session_id: str | None,
     inactivity_error_type: type[Exception],
     exc: Exception | None = None,
+    resumed_session_id: str | None = None,
 ) -> AgentRetryIntent | None:
     if isinstance(failure, AttemptOutcome):
         return _intent_from_outcome(
@@ -26,6 +32,7 @@ def resolve_retry_intent(
             phase=phase,
             agent=agent,
             session_id=session_id,
+            resumed_session_id=resumed_session_id,
         )
     return _intent_from_exception(
         failure,
@@ -43,6 +50,7 @@ def _intent_from_outcome(
     phase: str,
     agent: str | None,
     session_id: str | None,
+    resumed_session_id: str | None,
 ) -> AgentRetryIntent | None:
     failure_reason = type(exc).__name__ if exc is not None else outcome.reason
     if outcome.kind is AttemptOutcomeKind.AGENT_DEAD:
@@ -58,6 +66,9 @@ def _intent_from_outcome(
             failure=exc,
         )
     if outcome.kind is AttemptOutcomeKind.RUNTIME_ENDED:
+        killed_session_id = _session_safe_to_resume(exc)
+        if killed_session_id is not None and killed_session_id != resumed_session_id:
+            return resume_agent_retry_intent(killed_session_id, failure_reason=failure_reason)
         return AgentRetryIntent(
             failure_reason=failure_reason,
             skip_same_agent_retries=True,
@@ -75,6 +86,12 @@ def _intent_from_outcome(
         session_id=session_id,
         reset_tool_registry=reset_tool_registry,
     )
+
+
+def _session_safe_to_resume(exc: Exception | None) -> str | None:
+    if not isinstance(exc, AgentInactivityTimeoutError) or exc.session_resume_safe is not True:
+        return None
+    return exc.resumable_session_id or None
 
 
 def _intent_from_exception(

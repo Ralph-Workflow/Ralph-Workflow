@@ -2503,7 +2503,7 @@ def _route_planning_commit(
                 state, ctx.workspace_scope.root, ctx.policy_bundle.pipeline
             )
         return state
-    if state.rejected_work_kept:
+    if state.rejected_work_kept or state.uncommitted_work_kept:
         return state
     kind_str = state.rebase.last_planning_obstruction
     if kind_str:
@@ -2549,6 +2549,9 @@ def _route_planning_commit(
     return routed
 
 
+route_planning_commit = _route_planning_commit
+
+
 def commit_route_was_rejected(previous: PipelineState, result: PipelineState) -> bool:
     if not result.rollback_ref:
         return result.commit_review_rejections > previous.commit_review_rejections
@@ -2558,6 +2561,26 @@ def commit_route_was_rejected(previous: PipelineState, result: PipelineState) ->
         and bool(result.rollback_ref)
         and result.rollback_ref != previous.rollback_ref
     )
+
+
+def _settle_work_left_by_commit(
+    state: PipelineState,
+    ctx: LoopContext,
+    resume: str,
+    *,
+    backend: FileBackend,
+) -> PipelineState:
+    if _planning_sync_gap(ctx) is not None:
+        return _wait_for_integration_retry(state, ctx, backend=backend)
+    logger.warning(
+        "The commit before '{}' left uncommitted work behind; keeping it in the working tree "
+        "and continuing, because the branch is already in sync and another commit pass would "
+        "repeat the same result",
+        resume,
+    )
+    state = state.copy_with(uncommitted_work_kept=True)
+    _save_recovered_rebase_checkpoint(state, ctx)
+    return state
 
 
 def _resume_planning_after_commit(
@@ -2594,8 +2617,11 @@ def _resume_planning_after_commit(
     )
     _save_recovered_rebase_checkpoint(state, ctx)
     if has_uncommitted_changes(ctx.workspace_scope.root):
-        state = _wait_for_integration_retry(state, ctx, backend=backend)
+        return _settle_work_left_by_commit(state, ctx, resume, backend=backend)
     return state
+
+
+resume_planning_after_commit = _resume_planning_after_commit
 
 
 def _execute_owner_ladder_rung(

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from git import Repo
 from rich.console import Console
 
 from ralph.config.enums import Verbosity
@@ -13,7 +14,7 @@ from ralph.display.context import make_display_context
 from ralph.pipeline import effect_router, runner
 from ralph.pipeline.checkpoint import load as ckpt_load
 from ralph.pipeline.checkpoint import save as ckpt_save
-from ralph.pipeline.effects import CommitEffect, Effect, InvokeAgentEffect
+from ralph.pipeline.effects import CommitEffect, Effect, EmptyCommitEffect, InvokeAgentEffect
 from ralph.pipeline.events import AnalysisDecisionEvent, PipelineEvent
 from ralph.pipeline.state import PipelineState
 from ralph.policy.loader import load_policy
@@ -38,6 +39,14 @@ if TYPE_CHECKING:
     from ralph.policy.models import PolicyBundle
     from ralph.workspace.memory import MemoryWorkspace
     from tests.integration._mock_agent_invoker import MockAgentInvoker
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "_run_pipeline": (
+        "the mocked commit reported success without committing, so the pre-planning commit "
+        "route repeated until the hang cap; the mock now commits and mirrors the real "
+        "empty-commit events, and every assertion is unchanged"
+    ),
+}
 
 DEFAULT_POLICY_DIR = Path(__file__).parent.parent.parent / "ralph" / "policy" / "defaults"
 DEVELOPMENT_CYCLES_TWO = 2
@@ -104,10 +113,19 @@ def _run_pipeline(
         _config: UnifiedConfig,
         _workspace_scope: WorkspaceScope,
     ) -> PipelineEvent:
+        if isinstance(effect, EmptyCommitEffect):
+            return (
+                PipelineEvent.AGENT_SUCCESS
+                if effect.phase_role == "commit_review"
+                else PipelineEvent.COMMIT_SUCCESS
+            )
         if isinstance(effect, InvokeAgentEffect):
+            if str(effect.phase).endswith("_commit"):
+                _commit_everything(tmp_path)
             mock_agent_invoker.invoke(effect.agent_name, effect.phase)
             return PipelineEvent.AGENT_SUCCESS
         if isinstance(effect, CommitEffect):
+            _commit_everything(tmp_path)
             commit_event_for = getattr(mock_agent_invoker, "commit_event_for", None)
             last_phase = getattr(mock_agent_invoker, "last_phase", None)
             if (
@@ -154,6 +172,12 @@ def _run_pipeline(
         counter_overrides=counter_overrides,
     )
     return result, saved_states
+
+
+def _commit_everything(root: Path) -> None:
+    with Repo(root) as repo:
+        repo.git.add(all=True)
+        repo.index.commit("mock commit")
 
 
 def _state_with_phase(saved_states: list[PipelineState], phase: str) -> PipelineState:
