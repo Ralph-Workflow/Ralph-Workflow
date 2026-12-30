@@ -808,7 +808,7 @@ def test_liveness_kill_no_progress_reaps_worker_and_descendant(tmp_path: Path) -
         drive_real_sleep_s=0.04,
         refresh_wait=True,
         timeout_ms=3_600_000,
-        max_runtime_ms=3_600_000,
+        max_runtime_ms=None,
         spin=True,
     )
 

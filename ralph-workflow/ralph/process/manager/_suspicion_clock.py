@@ -15,11 +15,11 @@ class SuspicionClock:
         self._threshold_s = float(threshold)
         self._streak_s = 0.0
 
-    def step(self, *, strongest_rule: str, dt: float) -> bool:
+    def step(self, *, strongest_rule: str, dt: float, limit_s: float = float("inf")) -> bool:
         if dt < 0.0:
             raise ValueError(f"dt must be non-negative; got {dt!r}")
         if strongest_rule in _SUSPICIOUS_RULES:
-            self._streak_s += dt
+            self._streak_s = min(limit_s, self._streak_s + dt)
         else:
             self._streak_s = 0.0
         return self._streak_s >= self._threshold_s

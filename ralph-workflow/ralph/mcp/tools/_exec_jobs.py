@@ -351,7 +351,7 @@ def _idle_unpolled_limit_s(job: _ActiveJob) -> float:
     return td.EXEC_JOB_ABANDON_S if job.max_runtime_ms is None else td.EXEC_JOB_UNPOLLED_MAX_S
 
 
-def _stall_pressure_limit_s(job: _ActiveJob, now: float) -> float:
+def _chargeable_idle_s(job: _ActiveJob, now: float) -> float:
     if job.max_runtime_ms is None:
         return float("inf")
     return max(0.0, now - job.last_wait_time - td.EXEC_JOB_ABANDON_S)
@@ -361,6 +361,16 @@ def _is_abandoned(job: _ActiveJob, now: float) -> bool:
     if job.idle_unpolled_s >= _idle_unpolled_limit_s(job):
         return True
     return job.max_runtime_ms is None and now - job.last_wait_time >= td.EXEC_JOB_UNPOLLED_MAX_S
+
+
+def _idle_stop_cause(job: _ActiveJob, now: float) -> KillCause | None:
+    if _is_abandoned(job, now):
+        return "abandoned"
+    if job.stall_integrator.should_kill(job.timeout_ms / 1000.0):
+        return "stalled"
+    if job.suspicion_clock.streak_s >= td.EXEC_NO_PROGRESS_WINDOW_S:
+        return "no_progress"
+    return None
 
 
 def _unpolled_limit_text(job: _ActiveJob) -> str:
@@ -617,9 +627,9 @@ class ExecJobRegistry:
                 )
         self._settle_job(job, job.returncode, cause)
 
-    def _stop_unless_polled(self, job: _ActiveJob, polled_at: float) -> None:
-        logger.info("Exec job %s is stopped as abandoned unless it is polled now", job.job_id)
-        self._kill_job(job, cause="abandoned", unless_polled_since=polled_at)
+    def _stop_unless_polled(self, job: _ActiveJob, cause: KillCause, polled_at: float) -> None:
+        logger.info("Exec job %s is stopped as %s unless it is polled now", job.job_id, cause)
+        self._kill_job(job, cause=cause, unless_polled_since=polled_at)
 
     def _mark_finished(self, job: _ActiveJob, returncode: int) -> None:
         with self._lock:
@@ -667,11 +677,14 @@ class ExecJobRegistry:
         stall_window_s = job.timeout_ms / 1000.0
         observed_dt = step_dt if window.measures_activity else 0.0
         looks_stuck = raw_verdict.score < job.liveness_config.stall_theta
+        idle_limit_s = _chargeable_idle_s(job, now)
         new_pressure = job.stall_integrator.step(
-            raw_verdict.score, observed_dt, limit_s=_stall_pressure_limit_s(job, now)
+            raw_verdict.score, observed_dt, limit_s=idle_limit_s
         )
 
-        job.suspicion_clock.step(strongest_rule=raw_verdict.strongest_rule, dt=observed_dt)
+        job.suspicion_clock.step(
+            strongest_rule=raw_verdict.strongest_rule, dt=observed_dt, limit_s=idle_limit_s
+        )
 
         verdict = dataclasses.replace(
             raw_verdict,
@@ -696,16 +709,9 @@ class ExecJobRegistry:
                 job.idle_unpolled_s = 0.0
             else:
                 job.idle_unpolled_s += max(0.0, observed_unpolled_s)
-        if _is_abandoned(job, now):
-            self._stop_unless_polled(job, polled_at)
-            return
-
-        if job.stall_integrator.should_kill(stall_window_s):
-            self._kill_job(job, cause="stalled", unless_polled_since=polled_at)
-            return
-
-        if job.suspicion_clock.streak_s >= td.EXEC_NO_PROGRESS_WINDOW_S:
-            self._kill_job(job, cause="no_progress")
+        idle_cause = _idle_stop_cause(job, now)
+        if idle_cause is not None:
+            self._stop_unless_polled(job, idle_cause, polled_at)
             return
 
         self._dispatch_progress_for_job(job)
@@ -830,7 +836,7 @@ class ExecJobRegistry:
                 return ending.done_event.wait(timeout=_ENDING_JOB_WAIT_S)
             if longest_idle is None:
                 return False
-            self._stop_unless_polled(longest_idle, polled_at)
+            self._stop_unless_polled(longest_idle, "abandoned", polled_at)
             return True
 
     def start(

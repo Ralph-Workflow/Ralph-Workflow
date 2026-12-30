@@ -327,3 +327,79 @@ def test_a_poll_just_before_the_stalled_stop_saves_the_job_for_a_full_window(
     assert env.registry.is_running(job_id)
     _run_unpolled(env, job_id, 10.0)
     assert not env.registry.is_running(job_id)
+
+
+def _run_waking(
+    env: _TestEnv, job_id: str, seconds: float, *, polled_every_s: float | None = None
+) -> str | None:
+    sampled = next(reversed(env.sampler_procs.values()))
+    polled_at = env.clock()
+    ends_at = env.clock() + seconds
+    while env.clock() < ends_at and env.registry.is_running(job_id):
+        env.clock.advance(5.0)
+        sampled.voluntary_ctx += 50
+        env.registry.step_job(job_id)
+        if polled_every_s is not None and env.clock() - polled_at >= polled_every_s:
+            polled_at = env.clock()
+            env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+    if env.registry.is_running(job_id):
+        return None
+    result = env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+    assert isinstance(result, JobResult)
+    return result.kill_cause
+
+
+def _start_waking_job(env: _TestEnv, declared: int | None = 3_000_000) -> str:
+    return env.registry.start(
+        ["wait-for-a-slot"], timeout_ms=60_000, max_runtime_ms=declared, capability=_CAP
+    )
+
+
+def test_a_polled_job_that_only_wakes_up_runs_until_its_own_limit() -> None:
+    env = _TestEnv()
+    job_id = _start_waking_job(env)
+
+    assert _run_waking(env, job_id, 2_900.0, polled_every_s=100.0) is None
+    assert _run_waking(env, job_id, 200.0, polled_every_s=100.0) == "hard_cap"
+
+
+def test_a_job_that_only_wakes_up_ends_once_nobody_polls_it() -> None:
+    env = _TestEnv()
+    job_id = _start_waking_job(env)
+    assert _run_waking(env, job_id, 1_000.0, polled_every_s=100.0) is None
+
+    grace_and_window_s = td.EXEC_JOB_ABANDON_S + td.EXEC_NO_PROGRESS_WINDOW_S
+    assert _run_waking(env, job_id, grace_and_window_s - 10.0) is None
+    assert _run_waking(env, job_id, 20.0) == "no_progress"
+
+
+def test_a_polled_waking_job_without_a_declared_limit_still_ends_after_the_window() -> None:
+    env = _TestEnv()
+    job_id = _start_waking_job(env, declared=None)
+
+    ended = _run_waking(env, job_id, td.EXEC_NO_PROGRESS_WINDOW_S + 50.0, polled_every_s=100.0)
+
+    assert ended == "no_progress"
+
+
+def test_a_poll_just_before_the_no_progress_stop_saves_the_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = _TestEnv()
+    job_id = _start_waking_job(env)
+    grace_and_window_s = td.EXEC_JOB_ABANDON_S + td.EXEC_NO_PROGRESS_WINDOW_S
+    assert _run_waking(env, job_id, grace_and_window_s - 5.0) is None
+
+    class _PollAfterTheSample(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            if "sample:" in record.getMessage():
+                env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+
+    log = logging.getLogger("ralph.mcp.tools._exec_jobs")
+    with monkeypatch.context() as patched:
+        patched.setattr(log, "handlers", [_PollAfterTheSample()])
+        patched.setattr(log, "disabled", False)
+        patched.setattr(log, "isEnabledFor", lambda _level: True)
+        assert _run_waking(env, job_id, 5.0) is None
+
+    assert _run_waking(env, job_id, grace_and_window_s - 10.0) is None
