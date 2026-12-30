@@ -249,9 +249,11 @@ def test_operation_landed_reports_not_landed_when_git_log_times_out(tmp_path: Pa
         resolving_rebase=True,
     )
     pids = itertools.count(1)
+    timed_out: list[tuple[str, ...]] = []
 
     def log_times_out(command: Sequence[str], opts: SpawnOptions) -> object:
-        if tuple(command[1:2]) == ("log",):
+        if "log" in command:
+            timed_out.append(tuple(command))
             return FakeTimeoutPopen(next(pids))
         return default_sync_process_factory(command, opts)
 
@@ -269,6 +271,7 @@ def test_operation_landed_reports_not_landed_when_git_log_times_out(tmp_path: Pa
     finally:
         reset_process_manager()
 
+    assert timed_out
     assert decision.landed is False
     assert decision.proof == "none"
 
