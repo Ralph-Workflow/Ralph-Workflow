@@ -99,6 +99,7 @@ _BRANCH_VALUES: dict[str, tuple[str, ...]] = {
     "SKILL_INSTALLED_TEST_DRIVEN_DEVELOPMENT": ("true",),
     "SKILL_INSTALLED_VERIFICATION_BEFORE_COMPLETION": ("true",),
     "planning_unit_split_allowed": ("true",),
+    "full_gate_forbidden": ("true",),
     "SKILLS_INLINE_CONTENT": ("Use the audit-inline skill instructions.",),
     "PARTIAL_CHILD_EDITS": ("", "`ses_child_a`, `ses_child_b`"),
     "SOFT_TRIPWIRES": (

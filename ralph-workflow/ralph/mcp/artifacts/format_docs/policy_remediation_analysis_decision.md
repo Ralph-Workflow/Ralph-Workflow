@@ -54,6 +54,14 @@ status: request_changes
   omitted for `completed`.
 - `## How To Fix` is not permitted. A working gate that exposes a product
   failure is attribution, not a policy shortfall.
+- `## Execution evidence` holds one `RALPH-EVIDENCE:` line per declared
+  command. A full gate or whole suite is never run: record `"exit_code": null`
+  with `wiring`, `guard`, `probe`, `seed_exit_code`, and `clean_exit_code`.
+  `wiring` is a repository file that contains `guard`, or
+  `external: <where>` when the command is wired outside the repository, which
+  is recorded as unverified. Add
+  `product_violation` to a proven guard rail that fails on existing product
+  code, or `missing_dependency` to a command the environment cannot run.
 
 `status` is `completed`, `request_changes`, or `failed`. `met` means no
 counterexample was found. `not evaluable` requires `failed` rather than

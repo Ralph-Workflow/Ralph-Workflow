@@ -11,13 +11,61 @@ _EVIDENCE_LINE_PREFIX: str = "RALPH-EVIDENCE:"
 _REQUIRED_OUTCOME_KEYS: frozenset[str] = frozenset(
     {"command", "exit_code", "duration_seconds", "policy_content_hash"}
 )
-_ALLOWED_OUTCOME_KEYS: frozenset[str] = _REQUIRED_OUTCOME_KEYS
+_PROOF_KEYS: frozenset[str] = frozenset(
+    {"wiring", "guard", "probe", "seed_exit_code", "clean_exit_code"}
+)
+_RESIDUAL_KEYS: frozenset[str] = frozenset({"product_violation", "missing_dependency"})
+_ALLOWED_OUTCOME_KEYS: frozenset[str] = _REQUIRED_OUTCOME_KEYS | _PROOF_KEYS | _RESIDUAL_KEYS
 _MAX_EVIDENCE_LINES: int = 64
 _MAX_COMMAND_LENGTH: int = 4096
 _MAX_HASH_LENGTH: int = 128
 _MAX_EXIT_CODE: int = 255
 
 _EVIDENCE_LINE_RE = re.compile(r"^RALPH-EVIDENCE:\s*(.*?)\s*$")
+
+
+def _exit_code(payload: dict[str, object], key: str) -> int:
+    value = payload[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise EvidenceParseError(f"RALPH-EVIDENCE payload requires integer {key}")
+    if value < 0 or value > _MAX_EXIT_CODE:
+        raise EvidenceParseError(
+            f"RALPH-EVIDENCE payload {key} {value} is outside the 0..255 range"
+        )
+    return value
+
+
+def _text(payload: dict[str, object], key: str) -> str | None:
+    if key not in payload:
+        return None
+    value = payload[key]
+    if not isinstance(value, str) or not value.strip():
+        raise EvidenceParseError(f"RALPH-EVIDENCE payload requires a non-empty string {key}")
+    if len(value) > _MAX_COMMAND_LENGTH:
+        raise EvidenceParseError(
+            f"RALPH-EVIDENCE payload {key} exceeds {_MAX_COMMAND_LENGTH} characters"
+        )
+    return value.strip()
+
+
+def _has_seed_proof(payload: dict[str, object]) -> bool:
+    given = _PROOF_KEYS & payload.keys()
+    if given and given != _PROOF_KEYS:
+        raise EvidenceParseError(
+            f"RALPH-EVIDENCE seed proof is missing: {', '.join(sorted(_PROOF_KEYS - given))}"
+        )
+    return bool(given)
+
+
+def _check_residual(payload: dict[str, object], exit_code: int | None) -> None:
+    if payload.keys() >= _RESIDUAL_KEYS:
+        raise EvidenceParseError(
+            "RALPH-EVIDENCE payload takes at most one of product_violation and missing_dependency"
+        )
+    if "missing_dependency" in payload and exit_code == 0:
+        raise EvidenceParseError(
+            "RALPH-EVIDENCE missing_dependency contradicts exit_code 0: the command ran"
+        )
 
 
 def _parse_single_line(line: str) -> CommandOutcome:
@@ -48,13 +96,13 @@ def _parse_single_line(line: str) -> CommandOutcome:
         raise EvidenceParseError(
             f"RALPH-EVIDENCE payload command exceeds {_MAX_COMMAND_LENGTH} characters"
         )
-    exit_code = typed_payload["exit_code"]
-    if isinstance(exit_code, bool) or not isinstance(exit_code, int):
-        raise EvidenceParseError("RALPH-EVIDENCE payload requires integer exit_code")
-    if exit_code < 0 or exit_code > _MAX_EXIT_CODE:
-        raise EvidenceParseError(
-            f"RALPH-EVIDENCE payload exit_code {exit_code} is outside the 0..255 range"
-        )
+    has_proof = _has_seed_proof(typed_payload)
+    exit_code = (
+        None
+        if has_proof and typed_payload["exit_code"] is None
+        else _exit_code(typed_payload, "exit_code")
+    )
+    _check_residual(typed_payload, exit_code)
     duration = typed_payload["duration_seconds"]
     if isinstance(duration, bool) or not isinstance(duration, int | float):
         raise EvidenceParseError("RALPH-EVIDENCE payload requires numeric duration_seconds")
@@ -70,12 +118,24 @@ def _parse_single_line(line: str) -> CommandOutcome:
         raise EvidenceParseError(
             f"RALPH-EVIDENCE payload policy_content_hash exceeds {_MAX_HASH_LENGTH} characters"
         )
-    return CommandOutcome(
+    outcome = CommandOutcome(
         command=command.strip(),
         exit_code=exit_code,
         duration_seconds=duration_seconds,
         policy_content_hash=content_hash.strip(),
+        wiring=_text(typed_payload, "wiring"),
+        guard=_text(typed_payload, "guard"),
+        probe=_text(typed_payload, "probe"),
+        seed_exit_code=_exit_code(typed_payload, "seed_exit_code") if has_proof else None,
+        clean_exit_code=_exit_code(typed_payload, "clean_exit_code") if has_proof else None,
+        product_violation=_text(typed_payload, "product_violation"),
+        missing_dependency=_text(typed_payload, "missing_dependency"),
     )
+    if outcome.missing_dependency is not None and has_proof and not outcome.proven_on_a_seed:
+        raise EvidenceParseError(
+            "RALPH-EVIDENCE missing_dependency hides a guard rail whose seed proof does not hold"
+        )
+    return outcome
 
 
 def parse_execution_evidence(text: str) -> tuple[CommandOutcome, ...]:

@@ -88,3 +88,14 @@ def test_analysis_prompt_keeps_declare_complete_as_the_final_action() -> None:
     assert declaration_index > prompt.rindex("## Criterion Verdicts")
     assert "as your final explicit action" in prompt[declaration_index:]
     assert prompt[declaration_index:].rstrip().endswith("final explicit action.")
+
+
+def test_analysis_prompt_judges_a_full_gate_without_ever_running_it() -> None:
+    prompt = " ".join(_prompt().split())
+
+    assert "the full gate before completion" not in prompt
+    for field in ("wiring", "guard", "probe", "seed_exit_code", "clean_exit_code"):
+        assert f'"{field}"' in prompt
+    assert '"product_violation"' in prompt
+    assert '"missing_dependency"' in prompt
+    assert "is `met` when its wiring runs the guard rails" in prompt

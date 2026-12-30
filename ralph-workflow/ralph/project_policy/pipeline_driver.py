@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Final
 from ralph.phases.required_artifacts import clear_validation_retry_hint
 from ralph.project_policy import analysis, evidence, markers, remediation, validators
 from ralph.project_policy._readiness_assessment import ReadinessAssessment
+from ralph.project_policy._wiring import wiring_problem, wiring_report
 from ralph.project_policy.models import PolicyFinding, ReadinessResult, ReadinessStatus
 from ralph.project_policy.pipeline_graph import (
     DEFAULT_ANALYSIS_CAP,
@@ -213,9 +214,14 @@ def _assess(
     implementation_verified = False
     if outcomes:
         expected_hash = _combined_policy_content_hash(workspace, stack)
-        implementation_verified = all(
-            outcome.exit_code == 0 and outcome.policy_content_hash == expected_hash
-            for outcome in outcomes
+        runnable = [outcome for outcome in outcomes if outcome.missing_dependency is None]
+        implementation_verified = (
+            bool(runnable)
+            and all(
+                outcome.verified and wiring_problem(workspace, outcome) is None
+                for outcome in runnable
+            )
+            and all(outcome.policy_content_hash == expected_hash for outcome in outcomes)
         )
     outcome_evidence_reviewed = False
     if implementation_verified:
@@ -278,6 +284,15 @@ def _finish(
     landing_refusals: Sequence[str],
 ) -> ReadinessResult:
     command_outcomes = _collect_command_outcomes(workspace)
+    residual = [text for outcome in command_outcomes if (text := outcome.residual_blocker)]
+    if residual:
+        emit(
+            "project-policy-readiness: residual blockers for development:\n"
+            + "\n".join(f"  - {text}" for text in residual)
+        )
+    unconfirmed = wiring_report(workspace, command_outcomes)
+    if unconfirmed:
+        emit(unconfirmed)
     if not blessed:
         emit(
             "project-policy-readiness: could not reach a ready policy; "

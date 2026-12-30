@@ -26,16 +26,27 @@ def _default_assessment_dict() -> dict[str, bool]:
     return _DEFAULT_ASSESSMENT.as_dict()
 
 
+def _serialize_outcome(outcome: CommandOutcome) -> dict[str, object]:
+    optional: dict[str, object] = {
+        "wiring": outcome.wiring,
+        "guard": outcome.guard,
+        "probe": outcome.probe,
+        "seed_exit_code": outcome.seed_exit_code,
+        "clean_exit_code": outcome.clean_exit_code,
+        "product_violation": outcome.product_violation,
+        "missing_dependency": outcome.missing_dependency,
+    }
+    return {
+        "command": outcome.command,
+        "exit_code": outcome.exit_code,
+        "duration_seconds": outcome.duration_seconds,
+        "policy_content_hash": outcome.policy_content_hash,
+        **{key: value for key, value in optional.items() if value is not None},
+    }
+
+
 def _serialize_outcomes(outcomes: tuple[CommandOutcome, ...]) -> list[dict[str, object]]:
-    return [
-        {
-            "command": outcome.command,
-            "exit_code": outcome.exit_code,
-            "duration_seconds": outcome.duration_seconds,
-            "policy_content_hash": outcome.policy_content_hash,
-        }
-        for outcome in outcomes
-    ]
+    return [_serialize_outcome(outcome) for outcome in outcomes]
 
 
 def _read_cache(workspace: Workspace) -> dict[str, object] | None:

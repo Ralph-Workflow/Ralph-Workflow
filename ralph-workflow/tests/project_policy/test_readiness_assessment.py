@@ -465,3 +465,200 @@ def test_pipeline_with_failing_ledger_keeps_implementation_verified_false() -> N
     assert result.assessment.implementation_verified is False
     assert result.assessment.outcome_evidence_reviewed is False
     assert result.command_outcomes[0].exit_code == 2
+
+
+def _proof_line(command: str = "make test", **fields: object) -> str:
+    payload: dict[str, object] = {
+        "command": command,
+        "exit_code": None,
+        "duration_seconds": 1.0,
+        "policy_content_hash": "h",
+        "wiring": "Makefile:3",
+        "guard": "sh tools/audit.sh",
+        "probe": "sh tools/audit.sh seeded.txt",
+        "seed_exit_code": 1,
+        "clean_exit_code": 0,
+    }
+    payload.update(fields)
+    return "RALPH-EVIDENCE: " + json.dumps(
+        {key: value for key, value in payload.items() if value != "omit"}
+    )
+
+
+_NO_PROOF: dict[str, object] = dict.fromkeys(
+    ("wiring", "guard", "probe", "seed_exit_code", "clean_exit_code"), "omit"
+)
+
+
+@pytest.mark.parametrize(
+    ("fields", "verified"),
+    [
+        ({}, True),
+        ({"seed_exit_code": 0}, False),
+        ({"seed_exit_code": 127}, False),
+        ({"seed_exit_code": 137}, False),
+        ({"clean_exit_code": 1}, False),
+        ({"exit_code": 1}, False),
+        ({"exit_code": 1, "product_violation": "app.txt:3 breaks the rule"}, True),
+        ({"seed_exit_code": 0, "product_violation": "app.txt:3 breaks the rule"}, False),
+        ({**_NO_PROOF, "exit_code": 1, "product_violation": "app.txt:3"}, False),
+        ({**_NO_PROOF, "exit_code": 0}, True),
+    ],
+)
+def test_a_guard_counts_as_verified_only_when_its_seed_proof_shows_it_works(
+    fields: dict[str, object], verified: bool
+) -> None:
+    (outcome,) = parse_execution_evidence(_proof_line(**fields))
+
+    assert outcome.verified is verified
+
+
+@pytest.mark.parametrize(
+    ("fields", "match"),
+    [
+        ({"wiring": "omit"}, "wiring"),
+        ({"probe": " "}, "probe"),
+        ({"seed_exit_code": None}, "seed_exit_code"),
+        ({"clean_exit_code": 999}, "clean_exit_code"),
+        (_NO_PROOF, "integer exit_code"),
+        ({"product_violation": ""}, "product_violation"),
+        ({"product_violation": "a", "missing_dependency": "b"}, "at most one"),
+        ({**_NO_PROOF, "exit_code": 0, "missing_dependency": "b"}, "exit_code"),
+        ({"guard": "omit"}, "guard"),
+        ({"seed_exit_code": 0, "missing_dependency": "b"}, "hides a guard rail"),
+        ({"clean_exit_code": 1, "missing_dependency": "b"}, "hides a guard rail"),
+    ],
+)
+def test_an_incomplete_guard_proof_is_rejected(fields: dict[str, object], match: str) -> None:
+    with pytest.raises(EvidenceParseError, match=match):
+        parse_execution_evidence(_proof_line(**fields))
+
+
+def _pipeline_with(*lines: dict[str, object]) -> tuple[ReadinessAssessment, list[str]]:
+    ws = MemoryWorkspace()
+    seed_complete_corpus(ws)
+    ws.write(
+        "Makefile",
+        "audit:\n\tsh  tools/audit.sh .\nlong:\n\tsh tools/long.sh \\\n\t\t--first \\\n\t\t--second\n",
+    )
+    ws.write("package.json", '{"scripts": {"lint": "linter \\"src/**\\" --strict"}}\n')
+    ws.write("ci scripts/gate.txt", "sh tools/audit.sh .\n")
+    current_hash = evidence.evidence_signature(ws, stack())
+    ledger = tuple(
+        _proof_line(command, policy_content_hash=current_hash, **fields)
+        for command, fields in zip(("make test", "make bypass-audit"), lines, strict=True)
+    )
+    agent = _Recorder(ws, decisions=["completed"], ledger=ledger, fix_on_call=None)
+    emitted: list[str] = []
+    result = pipeline_driver.run_policy_pipeline(
+        ws, stack(), [_finding()], invoke_agent=agent, emit=emitted.append
+    )
+    assert result.assessment is not None
+    return result.assessment, emitted
+
+
+def test_a_full_gate_is_verified_by_its_wiring_and_a_bounded_seed_proof() -> None:
+    assessment, _emitted = _pipeline_with({}, {})
+
+    assert assessment.implementation_verified
+    assert assessment.outcome_evidence_reviewed
+
+
+def test_product_violations_and_missing_dependencies_are_residual_blockers() -> None:
+    assessment, emitted = _pipeline_with(
+        {"exit_code": 1, "product_violation": "app.txt:3 breaks the rule"},
+        {**_NO_PROOF, "exit_code": 127, "missing_dependency": "the scanner is not installed"},
+    )
+
+    assert assessment.implementation_verified
+    assert assessment.outcome_evidence_reviewed
+    report = next(line for line in emitted if "residual blockers" in line)
+    assert "make test: product violation: app.txt:3 breaks the rule" in report
+    assert "make bypass-audit: missing dependency: the scanner is not installed" in report
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        {"seed_exit_code": 0},
+        {**_NO_PROOF, "exit_code": 1},
+        {"wiring": "missing.mk:3"},
+        {"wiring": "/etc/hostname"},
+        {"guard": "sh tools/other.sh"},
+    ],
+)
+def test_a_guard_that_does_not_work_still_fails(second: dict[str, object]) -> None:
+    assert not _pipeline_with({}, second)[0].implementation_verified
+
+
+@pytest.mark.parametrize(
+    ("wiring", "guard"),
+    [
+        ("`Makefile:3`", "`sh tools/audit.sh`"),
+        ("`Makefile` line 3", "sh tools/audit.sh"),
+        ("./Makefile", "sh tools/audit.sh"),
+        ("package.json scripts.lint", 'linter "src/**" --strict'),
+        ("package.json#scripts.lint", 'linter \\"src/**\\" --strict'),
+        ("Makefile:5", "sh tools/long.sh --first --second"),
+        ("Makefile:5", "sh tools/long.sh \\\n  --first --second"),
+        ("ci scripts/gate.txt:1", "sh tools/audit.sh"),
+    ],
+)
+def test_harmless_spellings_of_the_wiring_are_accepted(wiring: str, guard: str) -> None:
+    assessment, emitted = _pipeline_with({}, {"wiring": wiring, "guard": guard})
+
+    assert assessment.implementation_verified, emitted
+
+
+@pytest.mark.parametrize(
+    ("fields", "reason"),
+    [
+        ({"wiring": "missing.mk:3"}, "missing.mk:3 names no file in the repository"),
+        ({"wiring": "/etc/hostname"}, "/etc/hostname names no file in the repository"),
+        ({"wiring": "../Makefile:3"}, "../Makefile:3 names no file in the repository"),
+        ({"guard": "sh tools/other.sh"}, "Makefile does not contain `sh tools/other.sh`"),
+        ({"guard": "`"}, "the guard is empty"),
+    ],
+)
+def test_a_wiring_mismatch_says_why_and_shows_the_accepted_form(
+    fields: dict[str, object], reason: str
+) -> None:
+    assessment, emitted = _pipeline_with({}, fields)
+
+    assert not assessment.implementation_verified
+    report = next(line for line in emitted if reason in line)
+    assert "make bypass-audit" in report
+    assert '"wiring": "' in report
+    assert '"guard": "' in report
+
+
+def test_wiring_outside_the_repository_is_recorded_as_unverified() -> None:
+    assessment, emitted = _pipeline_with({}, {"wiring": "external: the hosted pipeline settings"})
+
+    assert not assessment.implementation_verified
+    assert not assessment.outcome_evidence_reviewed
+    report = next(line for line in emitted if "the hosted pipeline settings" in line)
+    assert "make bypass-audit" in report
+    assert "outside the repository" in report
+    assert "unverified" in report
+
+
+def test_missing_dependencies_alone_verify_nothing() -> None:
+    missing = {**_NO_PROOF, "exit_code": 127, "missing_dependency": "no runtime"}
+
+    assert not _pipeline_with(missing, missing)[0].implementation_verified
+
+
+def test_guard_proofs_survive_the_readiness_cache() -> None:
+    ws = MemoryWorkspace()
+    outcomes = parse_execution_evidence(
+        "\n".join(
+            (
+                _proof_line(exit_code=1, product_violation="app.txt:3"),
+                _proof_line(**_NO_PROOF | {"exit_code": 127, "missing_dependency": "no scanner"}),
+            )
+        )
+    )
+    cache.write_cache(ws, _stack(), ReadinessStatus.READY, command_outcomes=outcomes)
+
+    assert cache.read_cached_assessment(ws, _stack())[1] == outcomes

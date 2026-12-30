@@ -20,7 +20,7 @@ Read `docs/ralph-workflow-policy/policy-portfolio.toml` and review only its effe
 
 For each added or retained control, verify nearest-coverage search, REMOVE, MERGE, REPLACE, or KEEP disposition, protected observable risk, distinct fault sensitivity, cheapest sufficient layer, default-lane marginal cost, and review or retirement condition. Reject a default-gate addition without a budget-neutral offset, any cost laundering into another lane, and triggered, human, operational, or one-off work without an owner, trigger, lane, and inspectable evidence.
 
-Run each `RALPH-COMMAND` as a bounded probe. Inspect each resolved `RALPH-FACT:`, `RALPH-PENDING` marker, and declared script against `{{ gate_script_policy_path }}`. For `RALPH-PENDING`, verify the approved first token, date, concrete trigger, and truthful deferral instead of probing its deferred gate (approved first tokens: {{ approved_tools }}). A truthful `RALPH-PENDING` marker is compatible with `completed`. For material claims, require a predeclared public-surface expected observation, immutable subject and run, preserved artifact, validated oracle, and independent verdict. Process exit, telemetry, provenance, private-state inspection, and agent narration are not correctness proof.
+Probe each `RALPH-COMMAND` within bounds, and never run one that is the full gate or the whole suite: it is `met` when its wiring runs the guard rails it claims and one of those guard rails fails on a seeded violation and passes without it. A working guard rail that reports product violations is also `met`. A command blocked by a dependency the environment lacks is `met` when the corpus records it as a truthful dated `RALPH-PENDING` deferral, and `not met` when the corpus does not. A guard rail that cannot run for its own reasons, or that passes on its seed, is `not met`; never call it a residual blocker. Inspect each resolved `RALPH-FACT:`, `RALPH-PENDING` marker, and declared script against `{{ gate_script_policy_path }}`. For `RALPH-PENDING`, verify the approved first token, date, concrete trigger, and truthful deferral instead of probing its deferred gate (approved first tokens: {{ approved_tools }}). A truthful `RALPH-PENDING` marker is compatible with `completed`. For material claims, require a predeclared public-surface expected observation, immutable subject and run, preserved artifact, validated oracle, and independent verdict. Process exit, telemetry, provenance, private-state inspection, and agent narration are not correctness proof.
 
 Delegate independent criterion groups to concurrent read-only subagents.
 Brief each with its fixed criteria, allowed policy paths, brokered tools and
@@ -38,6 +38,7 @@ request changes.
 
 ## Criteria and verdicts
 
+{% set full_gate_forbidden = true %}
 {% include 'shared/_criterion_verification_procedure.j2' %}
 {{ render_policy_remediation_analysis_gates_cue() }}
 {{ render_policy_remediation_analysis_failures_cue() }}
@@ -53,10 +54,30 @@ gate, with:
 {{ ralph_python | default('python') }} -c "from ralph.workspace.fs import FsWorkspace; from ralph.language_detector import get_project_stack; from ralph.project_policy import evidence; ws = FsWorkspace('.'); print(evidence.evidence_signature(ws, get_project_stack(ws)))"
 ```
 
-Then run every declared `RALPH-COMMAND` and append a `## Execution evidence`
-section to the decision artifact containing ONE line per run, exactly:
+Then append a `## Execution evidence` section to the decision artifact with ONE
+line per declared `RALPH-COMMAND`. For a command you ran within bounds, exactly:
 
 `RALPH-EVIDENCE: {"command": "<command>", "exit_code": <int>, "duration_seconds": <float>, "policy_content_hash": "<the hash computed above>"}`
+
+For the full gate, a whole suite, or any command that is too long to run, record
+its wiring and a bounded seed proof instead; `exit_code` is `null` when you did
+not run the command itself:
+
+`RALPH-EVIDENCE: {"command": "<declared command>", "exit_code": null, "duration_seconds": <float of the probe>, "policy_content_hash": "<the hash computed above>", "wiring": "<repository path:line that makes the command run the guard rail>", "guard": "<the guard rail command exactly as that file spells it>", "probe": "<bounded command you ran>", "seed_exit_code": <int with the seeded violation>, "clean_exit_code": <int without it>}`
+
+A seed proof counts only when the `wiring` file exists and contains `guard`
+(backticks, escaped quotes, spacing and continued lines do not matter). When the
+command is wired outside the repository, for example in a hosted service's
+settings, write `"wiring": "external: <where it is defined>"`; it is recorded as
+unverified. The proof also needs a `seed_exit_code` that reports a violation (not
+0, a timeout, a missing command, or a signal) and a `clean_exit_code` of 0. When a proven
+guard rail also fails on existing product code, keep its real `exit_code` and add
+`"product_violation": "<what it reports and where>"` to that seed-proof line. When
+a dependency the environment lacks stops the command, record the first form with
+its real `exit_code` and add `"missing_dependency": "<what is missing>"`. A failed seed proof
+cannot be combined with `missing_dependency`. Both are
+residual blockers for development, not failures of the guard rail; use at most one
+of them per line, and never use either for a guard rail that does not work.
 
 The `policy_content_hash` MUST be the readiness-evidence signature computed
 from the tree you validated; a hash recorded against a different tree fails
@@ -65,7 +86,7 @@ closed. Omitting the section leaves the run's readiness dimensions all-false.
 ## Three-state readiness (v6)
 
 Current readiness: structure_complete={{ readiness_structure_complete | default('unknown') }}, implementation_verified={{ readiness_implementation_verified | default('unknown') }}, outcome_evidence_reviewed={{ readiness_outcome_evidence_reviewed | default('unknown') }}.
-The runtime reports THREE dimensions, not two: structure complete (the validator passes), implementation verified (declared gates ran exit 0 with the current policy-content hash), and outcome evidence reviewed (every declared gate recorded in the execution evidence ledger). A structural READY is the caching gate; structural READY is NOT semantic correctness. The execution evidence you collect certifies implementation verification and outcome review, which are surfaced in the CLI emit and status bar footer as `Policy: S*/I*/O*`.
+The runtime reports THREE dimensions, not two: structure complete (the validator passes), implementation verified (declared gates ran exit 0, or were proven by wiring and a bounded seed, with the current policy-content hash), and outcome evidence reviewed (every declared gate recorded in the execution evidence ledger). A structural READY is the caching gate; structural READY is NOT semantic correctness. The execution evidence you collect certifies implementation verification and outcome review, which are surfaced in the CLI emit and status bar footer as `Policy: S*/I*/O*`.
 
 ## Decision artifact
 
