@@ -1,0 +1,139 @@
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+from typing import Final
+
+import psutil
+
+from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
+from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.process.session_orphan_reaper import start_ticks_of
+
+__all__ = [
+    "drop_owner_record_of_a_vanished_dir",
+    "drop_owner_stamp",
+    "owner_is_alive",
+    "owner_shares_our_process_ids",
+    "parsed_owner",
+    "pid_namespace",
+    "read_owner_stamp",
+    "read_owner_start",
+    "stamp_owner",
+    "stamp_owner_namespace",
+]
+
+_OWNER_STAMP: Final[str] = ".ralph-owner"
+_OWNER_START: Final[str] = ".ralph-owner-start"
+_OWNER_NAMESPACE: Final[str] = ".ralph-owner-namespace"
+
+
+def pid_namespace() -> str | None:
+    if sys.platform != "linux":
+        return sys.platform
+    try:
+        boot = DEFAULT_FILE_BACKEND.read_text(Path("/proc/sys/kernel/random/boot_id")).strip()
+        return f"{boot} {Path('/proc/self/ns/pid').readlink()}"
+    except (OSError, UnicodeError):
+        return None
+
+
+def _own_stamp(pid: int) -> str:
+    try:
+        started = psutil.Process(pid).create_time()
+    except (psutil.Error, OSError):
+        started = 0.0
+    return f"{pid} {started:.3f}"
+
+
+def parsed_owner(stamp: str) -> tuple[int, float] | None:
+    try:
+        pid_text, started_text = stamp.split()
+        return int(pid_text), float(started_text)
+    except ValueError:
+        return None
+
+
+def owner_is_alive(owner: tuple[int, float], start_record: str | None) -> bool:
+    pid, started = owner
+    ticks = start_ticks_of(pid)
+    if ticks is not None and start_record == f"{pid} {ticks}":
+        return True
+    try:
+        return abs(psutil.Process(pid).create_time() - started) < 1.0
+    except psutil.NoSuchProcess:
+        return False
+    except (psutil.Error, OSError):
+        return True
+
+
+def _owner_stamp_outside(directory: Path) -> Path:
+    return directory.parent / f".{directory.name}{_OWNER_STAMP}"
+
+
+def _owner_start_outside(directory: Path) -> Path:
+    return directory.parent / f".{directory.name}{_OWNER_START}"
+
+
+def _owner_namespace_outside(directory: Path) -> Path:
+    return directory.parent / f".{directory.name}{_OWNER_NAMESPACE}"
+
+
+def stamp_owner_namespace(directory: Path) -> None:
+    namespace = pid_namespace()
+    if namespace is not None:
+        write_text_if_changed(DEFAULT_FILE_BACKEND, _owner_namespace_outside(directory), namespace)
+
+
+def owner_shares_our_process_ids(directory: Path) -> bool:
+    try:
+        recorded = _owner_namespace_outside(directory).read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return False
+    return recorded == pid_namespace()
+
+
+def read_owner_start(directory: Path) -> str | None:
+    try:
+        return _owner_start_outside(directory).read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+
+
+def read_owner_stamp(directory: Path) -> str | None:
+    for stamp_path in (_owner_stamp_outside(directory), directory / _OWNER_STAMP):
+        try:
+            return stamp_path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            continue
+    return None
+
+
+def stamp_owner(directory: Path) -> None:
+    pid = os.getpid()
+    ticks = start_ticks_of(pid)
+    if ticks is not None:
+        write_text_if_changed(
+            DEFAULT_FILE_BACKEND, _owner_start_outside(directory), f"{pid} {ticks}"
+        )
+    write_text_if_changed(DEFAULT_FILE_BACKEND, _owner_stamp_outside(directory), _own_stamp(pid))
+
+
+def drop_owner_stamp(directory: Path) -> None:
+    _owner_stamp_outside(directory).unlink(missing_ok=True)
+    _owner_start_outside(directory).unlink(missing_ok=True)
+    _owner_namespace_outside(directory).unlink(missing_ok=True)
+
+
+def drop_owner_record_of_a_vanished_dir(
+    entry: Path, *, prefix: str = "", name_length: int | None = None
+) -> None:
+    name = entry.name
+    suffixes = (_OWNER_STAMP, _OWNER_START, _OWNER_NAMESPACE)
+    suffix = next((end for end in suffixes if name.endswith(end)), None)
+    if suffix is None or not name.startswith(f".{prefix}"):
+        return
+    owned = entry.with_name(name[1 : -len(suffix)])
+    if name_length in (None, len(owned.name)) and not DEFAULT_FILE_BACKEND.exists(owned):
+        entry.unlink(missing_ok=True)

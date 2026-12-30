@@ -16,6 +16,7 @@ from ralph.executor.process import (
 )
 from ralph.process._spawn_env import sanitize_process_environment
 from ralph.process.run_processes import run_processes
+from ralph.pytest_shard_roots import remove_shard_roots_of_dead_runs
 from ralph.verify_budget import (
     SuiteBudgetReport,
     contended_step_timeout,
@@ -377,21 +378,27 @@ def run_verify(
         orphans = orphan_tracker() if is_tracked else nullcontext()
         step_start = time.monotonic()
         test_processes = run_processes() if is_tracked else nullcontext()
-        with orphans as orphan_reading, test_processes as started:
-            result = runner(
-                command,
-                args,
-                cwd=cwd,
-                env={
-                    "PYTHONPATH": str(cwd),
-                    "LOGURU_LEVEL": "INFO",
-                    TEST_TIMEOUT_ENV: str(DEFAULT_TEST_TIMEOUT_SECONDS),
-                    SUITE_TIMEOUT_ENV: str(DEFAULT_SUITE_TIMEOUT_SECONDS),
-                    **({} if started is None else started.env),
-                },
-                timeout=effective_timeout,
-                capture_output=False,
-            )
+        step_was_killed = True
+        try:
+            with orphans as orphan_reading, test_processes as started:
+                result = runner(
+                    command,
+                    args,
+                    cwd=cwd,
+                    env={
+                        "PYTHONPATH": str(cwd),
+                        "LOGURU_LEVEL": "INFO",
+                        TEST_TIMEOUT_ENV: str(DEFAULT_TEST_TIMEOUT_SECONDS),
+                        SUITE_TIMEOUT_ENV: str(DEFAULT_SUITE_TIMEOUT_SECONDS),
+                        **({} if started is None else started.env),
+                    },
+                    timeout=effective_timeout,
+                    capture_output=False,
+                )
+            step_was_killed = result.returncode == TIMEOUT_EXIT_CODE
+        finally:
+            if step_was_killed:
+                remove_shard_roots_of_dead_runs()
         step_elapsed = time.monotonic() - step_start
         suite_cpu_end, host_busy_end = sample_suite_resources()
 

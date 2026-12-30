@@ -10,9 +10,10 @@ from ralph.process.session_orphan_reaper import boot_ticks_now, reap_marked_proc
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from contextlib import AbstractContextManager
     from types import FrameType
 
-__all__ = ["RunProcesses", "run_processes"]
+__all__ = ["RunProcesses", "run_processes", "termination_signals_ignored"]
 
 _TERMINATION_SIGNALS: Final = (signal.SIGTERM, signal.SIGHUP)
 _MAX_PASSES: Final = 3
@@ -42,6 +43,10 @@ def _signals_handled_by(
             signal.signal(signum, original)
 
 
+def termination_signals_ignored() -> AbstractContextManager[None]:
+    return _signals_handled_by((signal.SIGINT, *_TERMINATION_SIGNALS), signal.SIG_IGN)
+
+
 class RunProcesses:
     def __init__(self) -> None:
         self._marker = f"RALPH_TEST_RUN_{uuid.uuid4().hex}"
@@ -54,7 +59,7 @@ class RunProcesses:
 
     def end(self) -> None:
         with (
-            _signals_handled_by((signal.SIGINT, *_TERMINATION_SIGNALS), signal.SIG_IGN),
+            termination_signals_ignored(),
             suppress(OSError, RuntimeError, ValueError),
         ):
             for _pass in range(_MAX_PASSES):

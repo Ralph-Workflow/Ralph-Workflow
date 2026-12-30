@@ -5,7 +5,6 @@ import dataclasses
 import multiprocessing
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,6 +26,7 @@ from ralph.process.manager import (
 )
 from ralph.process.run_processes import run_processes
 from ralph.process.unmanaged_terminate import terminate_unmanaged
+from ralph.pytest_shard_roots import owned_shard_root
 from ralph.test_suite_registry import REQUIRED_AUTO_INTEGRATE_E2E_FILES
 from ralph.verify_budget import contended_step_timeout, host_load_share
 from ralph.verify_timeout import (
@@ -1669,25 +1669,6 @@ def _select_test_files(
     return (selected_files, _VERIFICATION_MARK_EXPRESSION, required_files, required_shard_count)
 
 
-_ABANDONED_SHARD_ROOT_AGE_SECONDS: Final = 6 * 60 * 60
-
-
-def _newest_activity(root: Path) -> float:
-    return max(entry.stat().st_mtime for entry in (root, *root.iterdir()))
-
-
-def _remove_abandoned_shard_roots(parent: Path, now: float) -> None:
-    for root in parent.iterdir():
-        try:
-            abandoned = root.is_dir() and (
-                now - _newest_activity(root) > _ABANDONED_SHARD_ROOT_AGE_SECONDS
-            )
-        except FileNotFoundError:
-            continue
-        if abandoned:
-            shutil.rmtree(root, ignore_errors=True)
-
-
 def run_test_suites(
     *,
     cwd: Path,
@@ -1765,18 +1746,11 @@ def run_test_suites(
         temp_directory_prefix = "subprocess-e2e"
     else:
         temp_directory_prefix = "verification"
-    basetemp_parent = Path(tempfile.gettempdir()) / "ralph-pytest-shards"
-    basetemp_parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    _remove_abandoned_shard_roots(basetemp_parent, time.time())
     with (
-        tempfile.TemporaryDirectory(
-            prefix=f"{temp_directory_prefix}-",
-            dir=basetemp_parent,
-        ) as basetemp_root,
+        owned_shard_root(f"{temp_directory_prefix}-") as basetemp_path,
         run_processes() as started,
     ):
         env.update(started.env)
-        basetemp_path = Path(basetemp_root)
         successful_returncodes = frozenset((0, 5)) if profile is not None else frozenset((0,))
         empty_selection_returncode = 5 if profile is not None else None
         run_required_concurrently = bool(required_e2e_shards and not subprocess_e2e_only)
