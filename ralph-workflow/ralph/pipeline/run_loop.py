@@ -120,6 +120,7 @@ from ralph.pipeline.status_bar_authority import (
     status_bar_authority,
 )
 from ralph.process.manager import get_process_manager
+from ralph.prompts.partial_development_result import discard_partial_development_result
 from ralph.recovery.connectivity import ConnectivityEvent, ConnectivityMonitor, ConnectivityState
 from ralph.recovery.controller import RecoveryController
 from ralph.recovery.events import FailureEvent as _FailureEvent
@@ -130,6 +131,7 @@ from ralph.timeout_defaults import (
     AGENT_MAX_TOTAL_UNPRODUCTIVE_DEFAULT,
     WAITING_STATUS_INTERVAL_SECONDS,
 )
+from ralph.workspace import FsWorkspace
 from ralph.workspace.probe import DefaultWorkspaceChangeProbe, WorkspaceChangeProbe
 
 if TYPE_CHECKING:
@@ -1409,6 +1411,9 @@ def _resolve_initial_state(
             current_epoch = _resume_epoch(pipeline_deps)
             resumed = _initialize_resumed_timeboxes(resumed, policy_bundle.pipeline, current_epoch)
         return _with_counter_overrides(resumed, counter_overrides)
+    if workspace_root is not None:
+        with suppress(OSError):
+            discard_partial_development_result(FsWorkspace(workspace_root))
     fresh_state = _create_initial_state(
         config,
         policy_bundle,

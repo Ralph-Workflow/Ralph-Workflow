@@ -404,7 +404,10 @@ def _materialize_agent_prompt_if_needed(
         multimodal_entries=media_entries,
         agent=effect.agent_name,
         previous_agents_note=previous_agents_note(
-            workspace.root, phase=str(effect.phase), agent=effect.agent_name
+            workspace.root,
+            run=state.run_id,
+            phase=str(effect.phase),
+            agent=effect.agent_name,
         ),
     )
 

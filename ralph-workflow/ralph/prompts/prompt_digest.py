@@ -86,6 +86,13 @@ def _current_prompt_text(workspace_root: Path, backend: FileBackend) -> str | No
         return None
 
 
+def current_prompt_digest(
+    workspace_root: Path, *, backend: FileBackend = DEFAULT_FILE_BACKEND
+) -> str | None:
+    prompt_text = _current_prompt_text(workspace_root, backend)
+    return prompt_text_digest(prompt_text) if prompt_text is not None else None
+
+
 def _prompt_differs_from_record(recorded: str | None, prompt_text: str) -> bool:
     return recorded is not None and recorded != prompt_text_digest(prompt_text)
 
@@ -135,6 +142,7 @@ def reconcile_materialized_prompt(
 __all__ = [
     "PROMPT_DIGEST_FILENAME",
     "PromptCopyReconciliation",
+    "current_prompt_digest",
     "materialized_prompt_copy_path",
     "prompt_changed_since_last_materialization",
     "prompt_digest_path",

@@ -61,7 +61,7 @@ def _save(workspace: Workspace, result: PartialDevelopmentResult) -> None:
     workspace.write(PARTIAL_DEVELOPMENT_RESULT_PATH, json.dumps(fields))
 
 
-def _forget(workspace: Workspace) -> None:
+def discard_partial_development_result(workspace: Workspace) -> None:
     if workspace.exists(PARTIAL_DEVELOPMENT_RESULT_PATH):
         workspace.remove(PARTIAL_DEVELOPMENT_RESULT_PATH)
 
@@ -89,7 +89,7 @@ def remember_development_result(
         plan = _current_plan(workspace)
         _save(workspace, PartialDevelopmentResult(markdown, plan, base_commit))
     else:
-        _forget(workspace)
+        discard_partial_development_result(workspace)
 
 
 def development_result_of_the_current_plan(
@@ -103,7 +103,7 @@ def development_result_of_the_current_plan(
     if remembered is not None and remembered.plan_digest == plan:
         return remembered
     if not submitted:
-        _forget(workspace)
+        discard_partial_development_result(workspace)
     return None
 
 
@@ -117,6 +117,7 @@ __all__ = [
     "PARTIAL_DEVELOPMENT_RESULT_PATH",
     "PartialDevelopmentResult",
     "development_result_of_the_current_plan",
+    "discard_partial_development_result",
     "record_partial_development_commit",
     "remember_development_result",
 ]

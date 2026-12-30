@@ -1022,6 +1022,7 @@ def _remember_ended_agent(
             unfinished_subagents=children.unfinished if children is not None else (),
             unlisted_subagents=children is None and used_subagents,
         ),
+        run=ctx.state.run_id if ctx.state is not None else "",
     )
 
 
