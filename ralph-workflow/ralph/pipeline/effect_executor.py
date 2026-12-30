@@ -1413,7 +1413,12 @@ def _invoke_agent_with_recovery(
                     agent_label_scope=effective_run_id,
                     raw_line_sink=raw_line_sink,
                 )
-                _raise_if_transcript_ended_on_provider_failure(ctx, raw_output)
+                _raise_if_transcript_ended_on_provider_failure(
+                    ctx,
+                    raw_output,
+                    resolved_required_artifact,
+                    artifact_baseline=state.artifact_baseline,
+                )
                 missing_artifact = _missing_required_artifact_event(
                     ctx,
                     state,
@@ -2049,11 +2054,20 @@ def _consume_attempt_output(
 def _raise_if_transcript_ended_on_provider_failure(
     ctx: _AgentInvocationCtx,
     raw_output: deque[str],
+    required_artifact: RequiredArtifact | None,
+    *,
+    artifact_baseline: list[int] | None,
 ) -> None:
     from ralph.recovery.failure_classifier import terminal_transport_unavailability_reason
 
     lines = list(raw_output)
     if terminal_transport_unavailability_reason(lines) is None:
+        return
+    if (
+        required_artifact is not None
+        and required_artifact.artifact_required
+        and _has_fresh_valid_artifact(ctx, required_artifact, baseline=artifact_baseline)
+    ):
         return
     raise AgentInvocationError(
         ctx.effect.agent_name,
