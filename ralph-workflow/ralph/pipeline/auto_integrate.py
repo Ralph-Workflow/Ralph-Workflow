@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from ralph.git._lock_verdict_memo import lock_verdicts_of_one_tick
 from ralph.git.errors import GitOperationError
 from ralph.git.merge import branch_sha, is_ancestor
 from ralph.git.operations import get_head_sha
@@ -280,6 +281,7 @@ if TYPE_CHECKING:
     from ralph.workspace.scope import WorkspaceScope
 
 
+@lock_verdicts_of_one_tick()
 def auto_integrate_after_commit(
     config: UnifiedConfig,
     workspace_scope: WorkspaceScope,
@@ -445,6 +447,7 @@ def _auto_integrate_after_commit_entry(
     )
 
 
+@lock_verdicts_of_one_tick()
 def auto_integrate_on_phase_transition(
     config: UnifiedConfig,
     workspace_scope: WorkspaceScope,

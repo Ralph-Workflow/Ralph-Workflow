@@ -204,6 +204,7 @@ def _scan_lock_fd_holders(
     lock_ident: tuple[int, int] | None,
     *,
     deadline: float | None = None,
+    blockers: list[int] | None = None,
 ) -> Literal["live", "not_live", "incomplete"]:
     try:
         entries = os.scandir(proc_root)
@@ -219,6 +220,8 @@ def _scan_lock_fd_holders(
                 with os.scandir(f"{ent.path}/fd") as fds:
                     for fd in fds:
                         if _fd_path_is_lock(fd.path, lock_resolved, lock_ident):
+                            if blockers is not None:
+                                blockers.append(int(ent.name))
                             return "live"
             except OSError:
                 continue

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Final
 
 from loguru import logger
 
+from ralph.git._lock_verdict_memo import lock_verdicts_of_one_tick
 from ralph.git.branch_relation import branch_relation
 from ralph.git.rebase.rebase_continuation import rebase_in_progress
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
@@ -139,6 +140,7 @@ def _route_blocked_operation(
     )
 
 
+@lock_verdicts_of_one_tick()
 def integrate_before_planning(
     config: UnifiedConfig,
     scope: WorkspaceScope,

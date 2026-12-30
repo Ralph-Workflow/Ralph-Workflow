@@ -95,6 +95,11 @@ from ralph.git._lock_proc_inspect import (
     _rule_out_unreadable,
     _scan_lock_fd_holders,
 )
+from ralph.git._lock_verdict_memo import (
+    HeldLock,
+    held_locks_of_this_tick,
+    lock_verdicts_of_one_tick,
+)
 from ralph.git.errors import GitOperationError
 from ralph.timeout_defaults import GIT_SUBPROCESS_TIMEOUT_SECONDS, GIT_TERMINATE_GRACE_SECONDS
 
@@ -148,19 +153,18 @@ def _probe_lsof_fuser(lock: Path, timeout: float) -> Literal["live", "dead", "un
     return "unknown"
 
 
-def _lock_has_no_live_holder(
+def _probe_lock_holder(
     lock_path: Path | str,
     gitdir: Path | str,
     gitdir_common: Path | str | None = None,
     *,
-    probe_timeout_s: float = _PROBE_TIMEOUT_S,
-    proc_root: Path | None = None,
-    _proc_root: Path = Path("/proc"),
-    probe_lsof_fuser_fn: Callable[[Path, float], Literal["live", "dead", "unknown"] | bool]
-    | None = None,
-    executor: ThreadPoolExecutor | None = None,
+    probe_timeout_s: float,
+    effective_proc_root: Path,
+    probe_lsof_fuser_fn: Callable[[Path, float], Literal["live", "dead", "unknown"] | bool] | None,
+    executor: ThreadPoolExecutor | None,
+    blockers: list[int],
+    held: HeldLock | None,
 ) -> Literal["live", "dead", "unknown"]:
-    effective_proc_root = proc_root if proc_root is not None else _proc_root
     lsof_fuser = probe_lsof_fuser_fn if probe_lsof_fuser_fn is not None else _probe_lsof_fuser
 
     probe_start = time.monotonic()
@@ -192,6 +196,23 @@ def _lock_has_no_live_holder(
         except OSError:
             lock_stat = None
 
+        if (
+            held is not None
+            and lock_stat is not None
+            and _still_held(
+                held,
+                effective_proc_root,
+                lock,
+                live_cwds,
+                common_worktrees_dir,
+                gitdir_bytes,
+                gitdir_common_bytes,
+                lock_stat=lock_stat,
+                deadline=probe_start + probe_timeout_s,
+            )
+        ):
+            return held.verdict
+
         proc_status = _scan_proc(
             effective_proc_root,
             lock,
@@ -201,6 +222,7 @@ def _lock_has_no_live_holder(
             gitdir_common_bytes,
             lock_stat=lock_stat,
             deadline=probe_start + probe_timeout_s,
+            blockers=blockers,
         )
         if (
             proc_status == "dead"
@@ -220,6 +242,8 @@ def _lock_has_no_live_holder(
         ) and remaining_s > 0:
             external = _normalize_external_liveness(lsof_fuser(lock, remaining_s))
         verdict = _combine_verdicts(proc_status, external, has_proc=effective_proc_root.exists())
+        if verdict != proc_status:
+            blockers.clear()
         if verdict == "unknown" and time.monotonic() - probe_start < probe_timeout_s:
             platform_reason = (
                 "/proc scan could not rule out every process (an uninspectable "
@@ -269,6 +293,76 @@ def _lock_has_no_live_holder(
         with suppress(AttributeError):
             future.cancel()
         return "unknown"
+
+
+def _still_held(
+    held: HeldLock,
+    proc_root: Path,
+    lock: Path,
+    live_cwds: set[Path],
+    common_worktrees_dir: Path,
+    gitdir_bytes: bytes,
+    gitdir_common_bytes: bytes,
+    *,
+    lock_stat: os.stat_result,
+    deadline: float,
+) -> bool:
+    lock_resolved = str(lock.resolve())
+    return any(
+        time.monotonic() >= deadline
+        or _check_pid_liveness(
+            proc_root,
+            str(pid),
+            lock_resolved,
+            live_cwds,
+            common_worktrees_dir,
+            gitdir_bytes,
+            gitdir_common_bytes,
+            lock_stat.st_uid,
+            (lock_stat.st_dev, lock_stat.st_ino),
+            lock_stat.st_mtime,
+        )
+        == held.verdict
+        for pid in held.pids
+    )
+
+
+def _lock_has_no_live_holder(
+    lock_path: Path | str,
+    gitdir: Path | str,
+    gitdir_common: Path | str | None = None,
+    *,
+    probe_timeout_s: float = _PROBE_TIMEOUT_S,
+    proc_root: Path | None = None,
+    _proc_root: Path = Path("/proc"),
+    probe_lsof_fuser_fn: Callable[[Path, float], Literal["live", "dead", "unknown"] | bool]
+    | None = None,
+    executor: ThreadPoolExecutor | None = None,
+) -> Literal["live", "dead", "unknown"]:
+    effective_proc_root = proc_root if proc_root is not None else _proc_root
+    lock = Path(lock_path)
+    held_locks = held_locks_of_this_tick()
+    identity = _lock_identity(lock) if held_locks is not None else None
+    scope = (lock, str(gitdir), str(gitdir_common), effective_proc_root)
+    held = held_locks.get(scope) if held_locks is not None else None
+    if held is not None and held.identity != identity:
+        held = None
+    blockers: list[int] = []
+    verdict = _probe_lock_holder(
+        lock,
+        gitdir,
+        gitdir_common,
+        probe_timeout_s=probe_timeout_s,
+        effective_proc_root=effective_proc_root,
+        probe_lsof_fuser_fn=probe_lsof_fuser_fn,
+        executor=executor,
+        blockers=blockers,
+        held=held,
+    )
+    if held_locks is not None and identity is not None and verdict != "dead" and blockers:
+        pids = tuple(blockers) if verdict == "unknown" else (blockers[-1],)
+        held_locks[scope] = HeldLock(identity=identity, verdict=verdict, pids=pids)
+    return verdict
 
 
 lock_has_no_live_holder = _lock_has_no_live_holder
@@ -762,6 +856,7 @@ __all__ = [
     "git_lock_candidates",
     "is_lock_failure",
     "lock_has_no_live_holder",
+    "lock_verdicts_of_one_tick",
     "names_a_lock_file",
     "probe_executor_status",
     "probe_pool_capacity",

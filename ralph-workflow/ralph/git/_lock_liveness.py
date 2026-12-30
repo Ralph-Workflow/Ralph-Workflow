@@ -130,6 +130,7 @@ def _scan_proc(
     *,
     lock_stat: os.stat_result | None = None,
     deadline: float | None = None,
+    blockers: list[int] | None = None,
 ) -> Literal["live", "dead", "unknown"]:
     pids = _list_pids(proc_root)
     try:
@@ -146,7 +147,9 @@ def _scan_proc(
     lock_age_s = time.time() - lock_mtime if lock_mtime is not None else None
     aged_orphan = lock_age_s is not None and lock_age_s > _UNPROVABLE_LOCK_CEILING_S
 
-    fd_status = _scan_lock_fd_holders(proc_root, lock_resolved, lock_ident, deadline=deadline)
+    fd_status = _scan_lock_fd_holders(
+        proc_root, lock_resolved, lock_ident, deadline=deadline, blockers=blockers
+    )
     if fd_status == "live":
         return "live"
     if aged_orphan:
@@ -167,6 +170,8 @@ def _scan_proc(
             lock_ident,
             lock_mtime,
         )
+        if status != "dead" and blockers is not None:
+            blockers.append(pid)
         if status == "live":
             return "live"
         if status == "unknown":
