@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sys
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Protocol, cast
 
@@ -18,7 +17,7 @@ from ralph.phases.artifacts import (
     unwrap_phase_artifact_content,
 )
 from ralph.phases.required_artifacts import retry_hint_path
-from ralph.project_policy import markers
+from ralph.project_policy import evidence, markers
 from ralph.project_policy._assessment import (
     extract_evidence_section,
     parse_execution_evidence,
@@ -30,6 +29,7 @@ from ralph.project_policy.pipeline_graph import (
     PHASE_ANALYSIS,
     phase_definition,
 )
+from ralph.project_policy.starter_requirements import reworded_requirements
 from ralph.prompts.template_engine import render_template
 from ralph.prompts.template_registry import (
     load_partial_templates,
@@ -37,6 +37,7 @@ from ralph.prompts.template_registry import (
 )
 
 if TYPE_CHECKING:
+    from ralph.language_detector.models import ProjectStack
     from ralph.project_policy._command_outcome import CommandOutcome
     from ralph.project_policy._readiness_assessment import ReadinessAssessment
     from ralph.workspace.protocol import Workspace
@@ -84,6 +85,7 @@ def _render_prompt(
     workspace: Workspace,
     assessment: ReadinessAssessment | None = None,
     landing_refusals: Sequence[str] = (),
+    policy_content_hash: str = "unknown",
 ) -> str:
     if assessment is not None:
         sc = "true" if assessment.structure_complete else "false"
@@ -99,7 +101,8 @@ def _render_prompt(
         "canonical_dir": markers.CANONICAL_DIR,
         "portfolio_path": markers.PORTFOLIO_PATH,
         "gate_script_policy_path": f"{markers.CANONICAL_DIR}gate-script-policy.md",
-        "ralph_python": sys.executable,
+        "policy_content_hash": policy_content_hash,
+        "starter_requirements_block": "\n".join(reworded_requirements(workspace)),
         "artifact_type": ANALYSIS_ARTIFACT_TYPE,
         "policy_files": ", ".join(markers.CORE_POLICY_FILES),
         "approved_tools": ", ".join(sorted(markers.APPROVED_GATE_TOOLS)),
@@ -177,6 +180,7 @@ def _analysis_vocabulary() -> frozenset[str]:
 
 def run_analysis_phase(
     workspace: Workspace,
+    stack: ProjectStack,
     *,
     invoke_agent: InvokePolicyAgent,
     emit: EmitFn = _noop_emit,
@@ -186,7 +190,12 @@ def run_analysis_phase(
     clear_stale_decision(workspace)
     prompt_path = _write_prompt(
         workspace,
-        _render_prompt(workspace, assessment=assessment, landing_refusals=landing_refusals),
+        _render_prompt(
+            workspace,
+            assessment=assessment,
+            landing_refusals=landing_refusals,
+            policy_content_hash=evidence.evidence_signature(workspace, stack),
+        ),
     )
 
     success = bool(invoke_agent(phase=PHASE_ANALYSIS, prompt_path=prompt_path))

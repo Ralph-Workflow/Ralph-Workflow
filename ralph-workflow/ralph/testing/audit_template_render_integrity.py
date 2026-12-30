@@ -112,6 +112,9 @@ _BRANCH_VALUES: dict[str, tuple[str, ...]] = {
         "docs/ralph-workflow-policy/verification-policy.md: verification_budget_overage",
     ),
     "analysis_feedback_block": ("Analysis feedback block F-1.",),
+    "starter_requirements_block": (
+        '- `verification-policy.md`, "Gate leaves nothing running": "no process survives"',
+    ),
     "landing_refusals_block": ("- tools/audit.sh: contains a value shaped like a token",),
     "auto_merged_block": ("- `crates/audio/src/lib.rs`",),
     "analysis_feedback_status": ("failed",),

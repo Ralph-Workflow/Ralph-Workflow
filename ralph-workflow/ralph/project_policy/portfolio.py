@@ -299,7 +299,8 @@ def _validate_control_enforcement(
             raise _error(f"control {control_id} enforcement deterministic requires an enforcer id")
         if known_enforcers is not None and enforcer_id not in known_enforcers:
             raise _error(
-                f"control {control_id} enforcement references unknown enforcer id {enforcer_id!r}"
+                f"control {control_id} enforcement references unknown enforcer id {enforcer_id!r}; "
+                "use the value of a RALPH-COMMAND declared in a policy file"
             )
     elif enforcement.startswith("advisory:"):
         if "; review:" not in enforcement:

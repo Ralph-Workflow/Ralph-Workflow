@@ -5194,6 +5194,13 @@ ralph.project_policy.publication
    :members:
    :show-inheritance:
 
+ralph.project_policy.starter_requirements
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.starter_requirements
+   :members:
+   :show-inheritance:
+
 ralph.project_policy.round_recorder
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

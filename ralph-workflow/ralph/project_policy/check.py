@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shlex
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -12,11 +13,21 @@ from ralph.workspace.fs import FsWorkspace
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from ralph.workspace.protocol import Workspace
+
 CHECK_MODULE: Final[str] = "ralph.project_policy.check"
 
 
-def readiness_check_command() -> str:
-    return f"{sys.executable} -m {CHECK_MODULE}"
+CHECK_LAUNCHER_REL_PATH: Final[str] = ".agent/tmp/policy-check"
+READINESS_CHECK_COMMAND: Final[str] = f"sh {CHECK_LAUNCHER_REL_PATH}"
+
+
+def write_check_launcher(workspace: Workspace) -> None:
+    root = shlex.quote(workspace.absolute_path("."))
+    workspace.write(
+        CHECK_LAUNCHER_REL_PATH,
+        f"cd {root} && exec {shlex.quote(sys.executable)} -m {CHECK_MODULE}\n",
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -25,7 +36,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     workspace = FsWorkspace(Path.cwd())
     findings = validators.validate_readiness(workspace, get_project_stack(workspace))
     for finding in findings:
-        sys.stdout.write(f"{finding.requirement_id} {finding.path}: {finding.missing_evidence}\n")
+        sys.stdout.write(
+            f"{finding.requirement_id} {finding.path}: {finding.missing_evidence}; "
+            f"expected: {finding.required_outcome}\n"
+        )
     sys.stdout.write(f"{len(findings)} readiness finding(s)\n")
     return 1 if findings else 0
 

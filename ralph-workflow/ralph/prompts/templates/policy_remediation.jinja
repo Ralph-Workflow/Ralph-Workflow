@@ -99,7 +99,7 @@ Integrate one concise, short managed block between `{{ agents_block_begin }}` an
 
 ## Report
 
-Check readiness only with `{{ readiness_check_command | default('python -m ralph.project_policy.check') }}`, never another installed Ralph Workflow, whose rules differ. Finish after resolving every listed finding. Report changed files, migrations, evidence sources, probes, and residual blockers. The runtime then reruns the readiness validator; do not claim completion when a listed finding remains unresolved.
+Check readiness only with `{{ readiness_check_command | default('sh .agent/tmp/policy-check') }}`, never another installed Ralph Workflow, whose rules differ; it says what each finding expects, so never open Ralph Workflow's own installation. Finish after resolving every listed finding. Report changed files, migrations, evidence sources, probes, and residual blockers. The runtime then reruns the readiness validator; do not claim completion when a listed finding remains unresolved.
 
 ## Three-state readiness (v6)
 

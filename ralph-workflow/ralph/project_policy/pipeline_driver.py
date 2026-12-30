@@ -128,6 +128,7 @@ def run_policy_pipeline(
             )
             decision = analysis.run_analysis_phase(
                 workspace,
+                stack,
                 invoke_agent=invoke_agent,
                 emit=emit,
                 assessment=current_assessment,

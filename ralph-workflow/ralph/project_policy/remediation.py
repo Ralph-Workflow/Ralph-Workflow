@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 from ralph.project_policy import markers, preflight, validators
-from ralph.project_policy.check import readiness_check_command
+from ralph.project_policy.check import READINESS_CHECK_COMMAND, write_check_launcher
 from ralph.project_policy.pipeline_graph import PHASE_REMEDIATION
 from ralph.prompts.template_engine import render_template
 from ralph.prompts.template_registry import (
@@ -86,7 +86,7 @@ def _render_prompt(
         "canonical_dir": markers.CANONICAL_DIR,
         "gate_script_policy_path": f"{markers.CANONICAL_DIR}gate-script-policy.md",
         "approved_tools": ", ".join(sorted(markers.APPROVED_GATE_TOOLS)),
-        "readiness_check_command": readiness_check_command(),
+        "readiness_check_command": READINESS_CHECK_COMMAND,
         "applicability_overrides_path": markers.APPLICABILITY_OVERRIDES_PATH,
         "migrated_marker": markers.MIGRATED_MARKER_TEMPLATE.format(target="<canonical-filename>"),
         "agents_block_begin": markers.AGENTS_BLOCK_BEGIN,
@@ -139,6 +139,7 @@ def run_remediation_phase(
         landing_refusals=landing_refusals,
     )
     prompt_path = _write_prompt(workspace, prompt_text)
+    write_check_launcher(workspace)
     schema_lines_before = _schema_lines(workspace)
     emit(f"project-policy-readiness: invoking remediation agent ({len(findings)} open findings)")
     validated: list[list[PolicyFinding]] = []
