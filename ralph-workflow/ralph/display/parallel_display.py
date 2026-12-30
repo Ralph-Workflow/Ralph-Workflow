@@ -2350,7 +2350,7 @@ class ParallelDisplay:
             kind in (ActivityEventKind.LIFECYCLE, ActivityEventKind.UNKNOWN)
             and content is not None
             and _is_bare_lifecycle(content)
-        ):
+        ) or (kind is ActivityEventKind.LIFECYCLE and not (content or "").strip()):
             return
         if timestamp is None:
             timestamp = self._clock().isoformat()

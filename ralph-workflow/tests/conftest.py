@@ -462,6 +462,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             "agy" in item.nodeid.casefold()
             and relative_path not in _AGY_DEFAULT_TEST_PATHS
             and relative_path != "tests/recovery/test_dead_agent_pipeline_matrix.py"
+            and any(item.get_closest_marker(name) for name in ("subprocess_e2e", "live_agy"))
         ):
             item.add_marker("smoke")
 

@@ -41,20 +41,105 @@ def write_pi_mcp_extension(
         cleanup = None
 
     extension_path.parent.mkdir(parents=True, exist_ok=True)
+    worker_extension_path = extension_path.with_name("ralph_pi_worker_extension.ts")
+    write_text_if_changed(
+        DEFAULT_FILE_BACKEND,
+        worker_extension_path,
+        _WORKER_EXTENSION,
+        encoding="utf-8",
+    )
     write_text_if_changed(
         DEFAULT_FILE_BACKEND,
         extension_path,
-        _render_pi_mcp_extension(endpoint),
+        _render_pi_mcp_extension(endpoint, worker_extension_path),
         encoding="utf-8",
     )
     return extension_path, cleanup
 
 
-def _render_pi_mcp_extension(endpoint: str) -> str:
+_SESSION_GUARDS: Final = """type JsonObject = Record<string, unknown>;
+
+const MAX_REPEATED_CALL_REMINDERS = 3;
+const CALL_WRITTEN_AS_TEXT = /<\\/invoke>\\s*$/;
+const REPEAT_THE_CALL =
+  "Your last message contained a tool call written as plain text, so it was not run. " +
+  "Make that call again as a real tool call and continue the task.";
+const SHORTEST_BASH_TIMEOUT_MEANT_AS_MS = 10_000;
+
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function textFromContent(content: unknown): string {
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((item) => {
+      if (!isObject(item)) return "";
+      const text = item.text;
+      return typeof text === "string" ? text : "";
+    })
+    .filter((text) => text.length > 0)
+    .join("\\n");
+}
+
+function isCallWrittenAsText(message: unknown): boolean {
+  if (!isObject(message) || message.role !== "assistant") return false;
+  return message.stopReason === "stop" && CALL_WRITTEN_AS_TEXT.test(textFromContent(message.content));
+}
+
+function madeToolCall(message: unknown): boolean {
+  if (!isObject(message) || !Array.isArray(message.content)) return false;
+  return message.content.some((item) => isObject(item) && item.type === "toolCall");
+}
+
+function keepSessionOpenAfterCallWrittenAsText(pi: ExtensionAPI): void {
+  let reminders = 0;
+  pi.on("turn_end", (event) => {
+    if (madeToolCall(event.message)) {
+      reminders = 0;
+      return;
+    }
+    if (!isCallWrittenAsText(event.message) || reminders >= MAX_REPEATED_CALL_REMINDERS) return;
+    reminders += 1;
+    pi.sendUserMessage(REPEAT_THE_CALL, { deliverAs: "followUp" });
+  });
+}
+
+function readBashTimeoutsGivenInMilliseconds(pi: ExtensionAPI): void {
+  pi.on("tool_call", (event) => {
+    if (event.toolName !== "bash" || !isObject(event.input)) return;
+    const timeout = event.input.timeout;
+    if (typeof timeout !== "number" || timeout < SHORTEST_BASH_TIMEOUT_MEANT_AS_MS) return;
+    event.input.timeout = timeout / 1000;
+  });
+}
+
+function guardSession(pi: ExtensionAPI): void {
+  keepSessionOpenAfterCallWrittenAsText(pi);
+  readBashTimeoutsGivenInMilliseconds(pi);
+}
+"""
+
+_WORKER_EXTENSION: Final = f"""import type {{ ExtensionAPI }} from "@earendil-works/pi-coding-agent";
+
+{_SESSION_GUARDS}
+export default function (pi: ExtensionAPI) {{
+  guardSession(pi);
+}}
+"""
+
+
+def _render_pi_mcp_extension(endpoint: str, worker_extension: Path) -> str:
     endpoint_literal = json.dumps(endpoint)
-    return f"""import type {{ ExtensionAPI }} from "@earendil-works/pi-coding-agent";
+    worker_extension_literal = json.dumps(str(worker_extension))
+    return f"""import {{ createRequire }} from "node:module";
+import {{ homedir }} from "node:os";
+import {{ join }} from "node:path";
+import {{ pathToFileURL }} from "node:url";
+import type {{ ExtensionAPI }} from "@earendil-works/pi-coding-agent";
 
 const ENDPOINT = {endpoint_literal};
+const WORKER_EXTENSION = {worker_extension_literal};
 const MCP_STARTUP_TIMEOUT_MS = 10_000;
 const MCP_TOOL_CALL_DEADLINE_MS = {MCP_TOOL_CALL_DEADLINE_MS};
 const FALLBACK_SCHEMA = {{ type: "object", additionalProperties: true }};
@@ -62,38 +147,16 @@ const TERMINAL_TOOLS = new Set([
   "declare_complete",
 ]);
 
-const MAX_REPEATED_CALL_REMINDERS = 3;
-const CALL_WRITTEN_AS_TEXT = /<\\/invoke>\\s*$/;
-const REPEAT_THE_CALL =
-  "Your last message contained a tool call written as plain text, so it was not run. " +
-  "Make that call again as a real tool call and continue the task.";
-
+{_SESSION_GUARDS}
 let nextId = 1;
 let sessionId: string | undefined;
 let initialized = false;
 
-type JsonObject = Record<string, unknown>;
 type McpTool = {{
   name: string;
   description?: string;
   inputSchema?: JsonObject;
 }};
-
-function isObject(value: unknown): value is JsonObject {{
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}}
-
-function textFromContent(content: unknown): string {{
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((item) => {{
-      if (!isObject(item)) return "";
-      const text = item.text;
-      return typeof text === "string" ? text : "";
-    }})
-    .filter((text) => text.length > 0)
-    .join("\\n");
-}}
 
 function responseMatchesRequest(payload: JsonObject, requestId: number | undefined): boolean {{
   if (requestId === undefined) return true;
@@ -266,38 +329,49 @@ function piToolResult(result: unknown): JsonObject {{
   }};
 }}
 
-function isCallWrittenAsText(message: unknown): boolean {{
-  if (!isObject(message) || message.role !== "assistant") return false;
-  return message.stopReason === "stop" && CALL_WRITTEN_AS_TEXT.test(textFromContent(message.content));
-}}
-
-function madeToolCall(message: unknown): boolean {{
-  if (!isObject(message) || !Array.isArray(message.content)) return false;
-  return message.content.some((item) => isObject(item) && item.type === "toolCall");
-}}
-
-function keepSessionOpenAfterCallWrittenAsText(pi: ExtensionAPI): void {{
-  let reminders = 0;
-  pi.on("turn_end", (event) => {{
-    if (madeToolCall(event.message)) {{
-      reminders = 0;
-      return;
-    }}
-    if (!isCallWrittenAsText(event.message) || reminders >= MAX_REPEATED_CALL_REMINDERS) return;
-    reminders += 1;
-    pi.sendUserMessage(REPEAT_THE_CALL, {{ deliverAs: "followUp" }});
+async function requireGuardsInWorkers(sessionId: string): Promise<{{ dispose(): void }}> {{
+  const agentDir = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+  const packages = createRequire(join(agentDir, "npm", "package.json"));
+  const registry = packages.resolve("pi-subagents/required-child-extensions");
+  const {{ registerRequiredChildExtensions }} = await import(pathToFileURL(registry).href);
+  return registerRequiredChildExtensions({{
+    sessionId,
+    extensions: [{{ id: "ralph-session-guards", path: WORKER_EXTENSION }}],
   }});
 }}
 
+function guardWorkerSessions(pi: ExtensionAPI): void {{
+  let registration: {{ dispose(): void }} | undefined;
+  pi.on("session_start", async (_event, ctx) => {{
+    try {{
+      registration?.dispose();
+      registration = await requireGuardsInWorkers(ctx.sessionManager.getSessionId());
+    }} catch {{
+      registration = undefined;
+    }}
+  }});
+  pi.on("session_shutdown", () => {{
+    registration?.dispose();
+    registration = undefined;
+  }});
+}}
+
+function parametersPiCanExplain(schema: unknown): JsonObject {{
+  if (!isObject(schema)) return FALLBACK_SCHEMA;
+  const {{ allOf: _judgedByRalph, ...parameters }} = schema;
+  return parameters;
+}}
+
 export default async function (pi: ExtensionAPI) {{
-  keepSessionOpenAfterCallWrittenAsText(pi);
+  guardSession(pi);
+  guardWorkerSessions(pi);
   const tools = await listToolsWithTimeout();
   for (const tool of tools) {{
     pi.registerTool({{
       name: tool.name,
       label: tool.name,
       description: tool.description ?? `Ralph MCP tool ${{tool.name}}`,
-      parameters: isObject(tool.inputSchema) ? tool.inputSchema : FALLBACK_SCHEMA,
+      parameters: parametersPiCanExplain(tool.inputSchema),
       async execute(_toolCallId, params, signal) {{
         await ensureInitialized(signal);
         // Two abort sources: Pi's per-tool timeout signal + the bridge's

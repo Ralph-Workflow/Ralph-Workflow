@@ -2724,6 +2724,13 @@ ralph.agents.invoke.busy_descendants
    :members:
    :show-inheritance:
 
+ralph.agents.invoke.pi_subagent_runs
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.invoke.pi_subagent_runs
+   :members:
+   :show-inheritance:
+
 ralph.agents.invoke.completion_quiesce
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

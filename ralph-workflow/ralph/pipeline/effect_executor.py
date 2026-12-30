@@ -35,8 +35,14 @@ from ralph.agents.invoke._direct_mcp_recovery import (
 )
 from ralph.agents.invoke._open_code_resumable_exit_error import OpenCodeResumableExitError
 from ralph.agents.invoke.opencode_subagent_sessions import (
+    OpenCodeChildOutcomes,
     default_opencode_db_path,
     read_child_outcomes,
+)
+from ralph.agents.invoke.pi_subagent_runs import (
+    PiSubagentRuns,
+    default_pi_sessions_dir,
+    read_pi_subagent_runs,
 )
 from ralph.agents.registry import AgentRegistry
 from ralph.agents.timeout_clock import Clock, SystemClock
@@ -984,6 +990,17 @@ def _works_on_an_execution_phase(
     return phase_def is not None and phase_def.role == "execution"
 
 
+def _subagents_of(
+    transport: AgentTransport | None, session_id: str | None
+) -> OpenCodeChildOutcomes | PiSubagentRuns | None:
+    if session_id is None:
+        return None
+    if transport == AgentTransport.PI:
+        return read_pi_subagent_runs(default_pi_sessions_dir(), session_id)
+    db_path = default_opencode_db_path() if transport == AgentTransport.OPENCODE else None
+    return read_child_outcomes(db_path, session_id) if db_path is not None else None
+
+
 def _remember_ended_agent(
     ctx: _AgentInvocationCtx, state: _AttemptState, *, ended: str, used_subagents: bool = False
 ) -> None:
@@ -995,16 +1012,7 @@ def _remember_ended_agent(
     log = raw_log_path_for(
         root, raw_log_unit_id_for(ctx.agent_config), model=ctx.agent_config.model
     )
-    db_path = (
-        default_opencode_db_path()
-        if ctx.agent_config.transport == AgentTransport.OPENCODE
-        else None
-    )
-    children = (
-        read_child_outcomes(db_path, state.observed_session_id)
-        if db_path is not None and state.observed_session_id is not None
-        else None
-    )
+    children = _subagents_of(ctx.agent_config.transport, state.observed_session_id)
     record_ended_agent(
         root,
         str(ctx.effect.phase),
@@ -1021,6 +1029,9 @@ def _remember_ended_agent(
             failed_subagents=children.failed if children is not None else (),
             unfinished_subagents=children.unfinished if children is not None else (),
             unlisted_subagents=children is None and used_subagents,
+            subagent_reports=(
+                children.reports_dir if isinstance(children, PiSubagentRuns) else None
+            ),
         ),
         run=ctx.state.run_id if ctx.state is not None else "",
     )

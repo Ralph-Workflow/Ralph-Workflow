@@ -355,9 +355,10 @@ def test_execute_smoke_turns_stops_after_one_attempt_when_ceiling_below_wire(
         rendered_output_sink: MutableSequence[str],
         raw_line_sink: object = None,
         set_session_id_cb: object,
-        invoke_agent: object,
+        invoke_agent: object = None,
         invocation_options: object,
         raise_resumable_exit: object,
+        attempt_finalizer: object = None,
         agent_invocation_error_sink: object,
     ) -> object:
         nonlocal call_count
@@ -453,9 +454,10 @@ def test_execute_smoke_turns_reports_ceiling_early_for_single_turn_run(
         rendered_output_sink: MutableSequence[str],
         raw_line_sink: object = None,
         set_session_id_cb: object,
-        invoke_agent: object,
+        invoke_agent: object = None,
         invocation_options: object,
         raise_resumable_exit: object,
+        attempt_finalizer: object = None,
         agent_invocation_error_sink: object,
     ) -> object:
         nonlocal call_count

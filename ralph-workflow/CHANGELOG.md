@@ -124,6 +124,34 @@ tag exists yet — a link to one would be a dead link.
 ### Fixed
 
 - **HOTFIX fix(watchdog): time spent waiting for working children is no longer idle time when the wait ends** — an AGY lead that had dispatched two subagents was stopped 0.5 s after 140 s of waiting, because the whole silence then counted as idle and the subagents have no process of their own that shows they still work. The 300 s idle limit now counts only silence in which no child was seen working, and a new entry in an AGY subagent's transcript counts as work. A child that goes silent earns no extra time, and the limits for waiting (1800 s) and for the session are unchanged. Two existing tests now expect the stop one idle limit after the last sign of child work instead of within 60 s of the end of the wait; those 60 s were test tolerance, not a deliberate limit. Locked by `tests/agents/idle_watchdog/test_waiting_for_children_is_not_idle_time.py`, `tests/agents/test_busy_descendant_liveness.py` and `tests/agents/execution_state/test_working_children_by_transport.py`.
+- **fix(handoff): an agent that takes over from Pi is told about its workers.**
+  The note named the failed lead but not its subagents, although their reports
+  were still on disk. It now lists each one's outcome and where the reports are.
+  Locked by `tests/pipeline/test_a_new_agent_is_told_where_pi_worker_reports_are.py`.
+- **fix(pi): `read_file` says which arguments cannot be combined.** Pi rejected
+  such calls first, with only "must not match the schema in not". Ralph now
+  answers them itself. Locked by `tests/test_pi_shows_ralphs_own_argument_errors.py`.
+- **fix(display): the end of an agent's turn no longer prints an empty line.**
+  Every Pi turn added an `INFO` line with only the agent's name. Locked by
+  `tests/test_the_end_of_a_turn_prints_no_blank_line.py`.
+- **fix(pi): a `bash` limit given in milliseconds no longer means days.** Pi
+  counts `timeout` in seconds, so `600000` let a hung script block a worker for
+  27 minutes. Values of 10,000 and up are now read as milliseconds, for leads
+  and workers. Locked by `tests/test_pi_bash_timeouts_given_in_milliseconds.py`.
+- **fix(pi): a worker that writes its next tool call as text keeps going.** Ralph
+  already told a lead agent to repeat such a call, but a subagent just ended,
+  mid-task and without a report. Workers now load the same recovery. Locked by
+  `tests/test_a_pi_worker_also_repeats_a_call_it_wrote_as_text.py`.
+- **fix(test): fast tests are no longer hidden from `make verify` by name.** Any
+  test with `agy` in its name was tagged as smoke, so over 200 in-process tests
+  never ran in the default gate and three had gone stale unnoticed. Only AGY
+  tests that start real processes are now opt-in. Locked by
+  `tests/test_fast_tests_are_not_hidden_from_the_default_gate.py`.
+- **fix(display): activity lines describe only the current tool call.** A call
+  without a path showed the previous call's, results and Codex's empty wrapper
+  events counted as repeated calls, and each wrapper event printed a line of its
+  own, so a healthy agent looked stuck in a loop. Locked by
+  `tests/test_activity_lines_describe_only_the_current_call.py`.
 - **fix(agents): a brief rate limit no longer ends a working Pi session.** Pi
   retries a refused request itself, but Ralph stopped it at the first refusal,
   together with its running subagents. Ralph now waits for Pi to recover or

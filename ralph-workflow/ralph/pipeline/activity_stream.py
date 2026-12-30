@@ -191,14 +191,16 @@ def _record_activity_on_subscriber(
         else:
             line_text = "" if rendered is None else rendered.plain
         metadata = parsed_line.metadata
-        tool_name: str | None = None
         metadata_tool = metadata.get("tool")
-        if isinstance(metadata_tool, str) and metadata_tool.strip():
-            tool_name = metadata_tool.strip()
-        elif parsed_line.type == "tool_use":
-            stripped = parsed_line.content.strip()
-            if stripped:
-                tool_name = stripped
+        named_tool = metadata_tool.strip() if isinstance(metadata_tool, str) else ""
+        tool_name: str | None = named_tool or None
+        if parsed_line.type == "tool_use":
+            tool_name = tool_name or parsed_line.content.strip() or None
+        elif parsed_line.type == "tool_result":
+            tool_name = None
+        elif parsed_line.type == "item_tool_call":
+            tool_name = None
+            line_text = ""
         path = _format_metadata_value(metadata.get("path")) or None
         workdir = _format_metadata_value(metadata.get("workdir")) or None
         command = _format_metadata_value(metadata.get("command")) or None

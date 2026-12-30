@@ -400,14 +400,14 @@ class PipelineSubscriber:
             )
             if tool_name is not None:
                 self._activity.active_tool = tool_name
-            if path:
-                self._activity.active_path = path
-            if workdir:
-                self._activity.active_workdir = workdir
-            if command:
-                self._activity.active_command = command
-            if pattern:
-                self._activity.active_pattern = pattern
+            if path or tool_name is not None:
+                self._activity.active_path = path or None
+            if workdir or tool_name is not None:
+                self._activity.active_workdir = workdir or None
+            if command or tool_name is not None:
+                self._activity.active_command = command or None
+            if pattern or tool_name is not None:
+                self._activity.active_pattern = pattern or None
             if tool_name is not None:
                 new_identity = (
                     self._activity.active_tool,

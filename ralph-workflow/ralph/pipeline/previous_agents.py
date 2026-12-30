@@ -47,6 +47,7 @@ class EndedAgent:
     failed_subagents: tuple[str, ...] = ()
     unfinished_subagents: tuple[str, ...] = ()
     unlisted_subagents: bool = False
+    subagent_reports: str | None = None
 
 
 def how_the_attempt_ended(exc: Exception, cooldown_reason: str | None) -> str:
@@ -81,6 +82,7 @@ def _ended_agent(entry: dict[str, object]) -> EndedAgent:
         failed_subagents=tuple(as_str_list(entry["failed_subagents"])),
         unfinished_subagents=tuple(as_str_list(entry["unfinished_subagents"])),
         unlisted_subagents=as_bool(entry["unlisted_subagents"]),
+        subagent_reports=optional_str(entry.get("subagent_reports")),
     )
 
 
@@ -94,6 +96,7 @@ def _record_of(entry: EndedAgent) -> dict[str, object]:
         "failed_subagents": list(entry.failed_subagents),
         "unfinished_subagents": list(entry.unfinished_subagents),
         "unlisted_subagents": entry.unlisted_subagents,
+        "subagent_reports": entry.subagent_reports,
     }
 
 
@@ -159,6 +162,11 @@ def _agent_lines(entry: EndedAgent, *, own: bool) -> list[str]:
         )
         if names
     )
+    if entry.subagent_reports:
+        lines.append(
+            f"  - Their reports are in `{entry.subagent_reports}`: "
+            "`<id>*_output.md`, where the title gives the id."
+        )
     if entry.unlisted_subagents:
         lines.append("  - It used subagents; Ralph did not record which, or how they ended.")
     return lines

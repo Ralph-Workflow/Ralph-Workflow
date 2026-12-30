@@ -28,7 +28,7 @@ help:
 	@echo "  test-subprocess-e2e Run tests that require real subprocesses or network sockets (60s limit)"
 	@echo "  test-verification-smoke  All deterministic smoke suites in one budget-tracked invocation"
 	@echo "  test-install-make-smoke  Offline real-process make install transaction proof (wired into 'make verify')"
-	@echo "  test-live-agy    Run live AGY subprocess tests (excluded from test-subprocess-e2e; longer timeout)"
+	@echo "  test-live-agy    Run live AGY subprocess tests (excluded from test-subprocess-e2e; per-suite timeout)"
 	@echo "  test-multimodal-smoke  Drive the multimodal smoke stub across the six harness identities (smoke-marked, in \`make verify\`)"
 	@echo "  test-visual-capture   Capture, lifecycle, and MCP-visibility visual contracts"
 	@echo "  test-visual-verdict   Black-box tests for the DesignVerdict three-input boundary"
