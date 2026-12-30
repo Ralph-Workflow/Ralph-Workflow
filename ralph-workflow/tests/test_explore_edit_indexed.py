@@ -13,6 +13,7 @@ from ralph.mcp.explore.pipeline import ReindexOptions, reindex
 from ralph.mcp.explore.store import ExploreStore
 from ralph.mcp.tools.bridge._specs_file_write import file_write_specs
 from ralph.mcp.tools.workspace._write_handlers import handle_edit_file
+from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
     from ralph.mcp.tools.bridge._tool_spec import ToolSpec
@@ -176,6 +177,30 @@ def test_edit_file_target_symbol_returns_impact_preview_and_evidence_updates(
         assert apply_payload["evidence_updates"]["is_stale"] is True
     finally:
         store.close()
+
+
+def test_following_the_advice_for_a_target_that_is_not_found_applies_the_edit(
+    tmp_path: Path,
+) -> None:
+    workspace = _seed_workspace(tmp_path)
+    store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
+    try:
+        session = _FakeSession(explore_index=build_sqlite_index_handle(store))
+        params: dict[str, object] = {
+            "path": "module.py",
+            "edits": [{"oldText": "return 1", "newText": "return 3"}],
+            "target": {"symbol": "nowhere"},
+            "match_strategy": "within_target",
+        }
+        refused = handle_edit_file(session, FsWorkspace(workspace), params)
+        advice = json.loads(refused.content[0].text)["advice"]
+        dropped = advice.partition("without ")[2].partition(";")[0].split(" and ")
+        followed = {name: value for name, value in params.items() if name not in dropped}
+        handle_edit_file(session, FsWorkspace(workspace), followed)
+    finally:
+        store.close()
+
+    assert "return 3" in (workspace / "module.py").read_text(encoding="utf-8")
 
 
 def test_edit_file_legacy_oldtext_newtext_contract_still_works(tmp_path: Path) -> None:

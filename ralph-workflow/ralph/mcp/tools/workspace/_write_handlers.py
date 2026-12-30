@@ -13,6 +13,8 @@ from ralph.mcp.explore.dirty_paths import (
 )
 from ralph.mcp.explore.index_guard import index_is_built, report_index_error
 from ralph.mcp.explore.store import ExploreStore
+from ralph.mcp.tools._flag_param import flag_param
+from ralph.mcp.tools._text_param import optional_text_param
 from ralph.mcp.tools.coordination import (
     CoordinationSessionLike,
     InvalidParamsError,
@@ -163,17 +165,24 @@ def handle_edit_file(
     check_edit_area_restriction(session, normalized)
     require_capability(session, WORKSPACE_EDIT_CAPABILITY, "Workspace edit")
     edits = parse_text_edits(params)
-    dry_run = bool(params.get("dry_run", False))
-    expected_hash_raw = params.get("expected_content_hash")
-    expected_hash: str | None = (
-        str(expected_hash_raw) if isinstance(expected_hash_raw, str) else None
-    )
+    dry_run = flag_param(params, "dry_run")
+    expected_hash = optional_text_param(params, "expected_content_hash")
     target_param = params.get("target")
+    if target_param and not isinstance(target_param, dict):
+        raise InvalidParamsError('\'target\' must be an object, for example {"symbol": "name"}')
+    if isinstance(target_param, dict):
+        for selector in ("evidence_id", "span_id", "symbol", "path"):
+            optional_text_param(target_param, selector, prefix="target.")
     match_strategy = str(params.get("match_strategy", "exact"))
     if match_strategy not in MATCH_STRATEGIES:
         raise InvalidParamsError(
             f"Invalid match_strategy: {match_strategy!r}; expected "
             "'exact', 'within_target', or 'all_in_target'"
+        )
+    if match_strategy != "exact" and not target_param:
+        raise InvalidParamsError(
+            f"match_strategy {match_strategy!r} needs a 'target'. Leave match_strategy out to edit "
+            "anywhere in the file; replaceAll replaces every match."
         )
     reindex_mode = str(params.get("reindex", "auto"))
     if reindex_mode not in {"auto", "skip", "changed_blocking"}:
@@ -302,7 +311,10 @@ def handle_edit_file(
                     "status": "ambiguous_target",
                     "reason": "target_unresolved" if index_is_built(store) else INDEX_NOT_BUILT,
                     "target": target_param,
-                    "advice": "Call edit_file again without target; the edits then apply to path.",
+                    "advice": (
+                        "Call edit_file again without target and match_strategy; the edits then "
+                        "apply to path."
+                    ),
                 }
             target_span = resolved
             if (
@@ -596,7 +608,7 @@ def handle_move_file(
     check_edit_area_restriction(session, src_norm)
     check_edit_area_restriction(session, dest_norm)
     require_capability(session, WORKSPACE_EDIT_CAPABILITY, "Move file")
-    overwrite = bool(params.get("overwrite", False))
+    overwrite = flag_param(params, "overwrite")
 
     try:
         workspace.move(src_norm, dest_norm, overwrite=overwrite)
@@ -625,7 +637,7 @@ def handle_copy_file(
     dest_norm = workspace_relative_path(workspace, dest)
     check_edit_area_restriction(session, dest_norm)
     require_capability(session, WORKSPACE_EDIT_CAPABILITY, "Copy file")
-    overwrite = bool(params.get("overwrite", False))
+    overwrite = flag_param(params, "overwrite")
 
     try:
         workspace.copy(src_norm, dest_norm, overwrite=overwrite)
@@ -652,7 +664,7 @@ def handle_delete_path(
     normalized = workspace_relative_path(workspace, path)
     check_edit_area_restriction(session, normalized)
     require_capability(session, WORKSPACE_DELETE_CAPABILITY, "Delete path")
-    recursive = bool(params.get("recursive", False))
+    recursive = flag_param(params, "recursive")
 
     try:
         workspace.delete(normalized, recursive=recursive)

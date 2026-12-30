@@ -81,7 +81,8 @@ def artifact_specs() -> list[ToolSpec]:
                     f"{SUBMIT_MD_ARTIFACT_TOOL} starting from the existing draft instead of a "
                     "whole retyped document. Applies oldText/newText replacements with the same "
                     "semantics as edit_file (sequential first-occurrence replacement, "
-                    "all-or-nothing on a miss), then, whenever the edited draft passes the "
+                    'all-or-nothing on a miss; every edit needs both texts, and only newText "" '
+                    "deletes), then, whenever the edited draft passes the "
                     "submission gate, submits it canonically through the same path as "
                     f"{SUBMIT_MD_ARTIFACT_TOOL} — no separate finalize call is needed. A draft "
                     "that still has errors is kept for further repair and nothing is submitted; "

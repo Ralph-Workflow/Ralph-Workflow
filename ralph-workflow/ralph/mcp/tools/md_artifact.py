@@ -20,6 +20,7 @@ from ralph.mcp.artifacts.md_draft_io import (
     md_draft_path,
     save_md_draft,
 )
+from ralph.mcp.tools._flag_param import flag_param
 from ralph.mcp.tools._md_artifact_payload import (
     diagnostic_payload as _diagnostic_payload,
 )
@@ -29,6 +30,7 @@ from ralph.mcp.tools._md_artifact_payload import (
 from ralph.mcp.tools._md_artifact_validation_logging import (
     log_validation_rejection as _log_validation_rejection,
 )
+from ralph.mcp.tools._text_param import optional_text_param
 from ralph.mcp.tools._validation_retry_hints import (
     clear_validation_retry_hint as _clear_validation_retry_hint,
 )
@@ -157,6 +159,7 @@ def handle_edit_md_artifact(
     artifact_type = _artifact_type_param(params)
     _require_artifact_write_capability(session, artifact_type)
     edits = parse_text_edits(params)
+    expected_hash = optional_text_param(params, "expected_content_hash")
     backend = (deps or DEFAULT_ARTIFACT_HANDLER_DEPS).backend
     artifact_dir = _resolve_artifact_dir(session, workspace)
     draft = load_md_draft(artifact_dir, artifact_type, backend=backend)
@@ -165,8 +168,7 @@ def handle_edit_md_artifact(
             f"no staged draft for {artifact_type!r}; stage or submit content first"
         )
 
-    expected_hash = params.get("expected_content_hash")
-    if isinstance(expected_hash, str):
+    if expected_hash is not None:
         current_hash = sha256_text(draft)
         if current_hash != expected_hash:
             return _stale_draft_result(artifact_type, expected_hash, current_hash)
@@ -197,7 +199,7 @@ def handle_edit_md_artifact(
             f"({len(outcome.content)} > {cap}); the existing draft is unchanged"
         )
 
-    if bool(params.get("dry_run", False)):
+    if flag_param(params, "dry_run"):
         return _edit_result(
             artifact_type,
             draft,

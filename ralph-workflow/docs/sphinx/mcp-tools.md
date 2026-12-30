@@ -31,7 +31,7 @@ The table below uses a few drain groupings:
 | `directory_tree` | `workspace.read` | all | Structured JSON tree with max_depth and exclude_patterns support |
 | `search_files` | `workspace.read` | all | File search by path pattern (`*`, `?`, `**`, `[abc]`, `{a,b}`), with exclude and limit |
 | `grep_files` | `workspace.read` | all | Content search through ripgrep (regex/literal, case/whole-word, context lines, include/exclude, `include_ignored`), returned as compact text |
-| `edit_file` | `workspace.edit` | write drains | Structured edit with dry_run preview and unified diff; `replaceAll` in an edit replaces every match |
+| `edit_file` | `workspace.edit` | write drains | Structured edit with dry_run preview and unified diff; every edit needs `oldText` and `newText`, an empty `newText` deletes, `replaceAll` replaces every match |
 | `append_file` | `workspace.edit` | write drains | Append content to a file |
 | `create_directory` | `workspace.edit` | write drains | Create a directory and all parents |
 | `move_file` | `workspace.edit` | write drains | Move or rename a file/directory |
@@ -396,6 +396,8 @@ and reopen their handles lazily.
 Every Ralph Workflow tool accepts the argument names in its schema. It also accepts other spellings that can mean only one of them, such as `file_path` for `path`, `start_line` for `line_start` or `rev` for `ref` (`ralph/mcp/tools/bridge/_argument_names.py`). An argument that cannot change what the call does, such as `description` or `max_output_tokens`, is ignored, and the result says so. Any other argument is refused with the list of accepted names and one line that names the right one, and the tool does not run. Arguments of proxied upstream tools pass through unchanged.
 
 `null` counts as not given. The same argument under two names is accepted when the values are equal; paths are equal when they lead to the same place. Different values are refused with both names. A value beside `edits`, such as `replaceAll`, is the default for every edit that does not set its own, and a contradiction is refused.
+
+The tools that change files never guess what was left out. Every edit needs `oldText` and `newText`; only an explicit empty `newText` deletes, and one incomplete edit refuses the whole call, so the file stays as it was. The refusal names what is missing and which names were given, never their values, and shows an example. `overwrite`, `recursive`, `dry_run` and `replaceAll` take `true` or `false`, also as text; anything else is refused. So is an `expected_content_hash` or a `target` selector that is not text, and a `match_strategy` other than `exact` without a `target`.
 
 Some arguments say the same thing in another shape, and `ralph/mcp/tools/bridge/_argument_meanings.py` converts them:
 

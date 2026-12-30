@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 from ralph.checked_accessors import as_mapping
 from ralph.mcp.tools.bridge._argument_advice import advice_on_ignored, advice_on_refused
 from ralph.mcp.tools.bridge._argument_meanings import give_leftovers_their_meaning
+from ralph.mcp.tools.bridge._argument_missing import refuse_missing, shown_names
 from ralph.mcp.tools.bridge._argument_spelling import spelling
 from ralph.mcp.tools.bridge._argument_values import different_values, is_same_path, is_same_value
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
@@ -130,15 +131,52 @@ def with_schema_names(
     if properties is None:
         return NamedArguments(params, None)
     unknown: JsonObject = {}
+    given = _unwrapped(params)
     try:
-        named = _in_schema_terms(properties, _unwrapped(params), unknown, root)
+        named = _in_schema_terms(properties, given, unknown, root)
     except InvalidParamsError as exc:
         raise InvalidParamsError(f"{tool}: {exc}") from exc
     refused = [name for name in unknown if not _is_without_effect(tool, name, unknown[name])]
+    lists = [name for name in refused if name in properties]
+    if lists:
+        raise InvalidParamsError(f"{tool}: {shown_names(lists)} must be a single value, not list")
     if refused:
         message = _unknown_message(tool, refused, properties)
         raise InvalidParamsError(name_tools_for_connected_client(message))
+    _refuse_missing_everywhere(tool, schema, named, given)
     return NamedArguments(named, _ignored_note(tool, list(unknown)) if unknown else None)
+
+
+def _refuse_missing_everywhere(
+    tool: str, schema: JsonObject, named: JsonObject, given: JsonObject
+) -> None:
+    refuse_missing(tool, _required_by(schema), named, given)
+    properties = _mapping_at(schema, "properties") or {}
+    for name, value in given.items():
+        meant = _meant(name, properties)
+        required = _required_by(_mapping_at(properties.get(meant or ""), "items"))
+        if not required:
+            continue
+        pairs = zip(_objects_in(named.get(meant or "")), _objects_in(value), strict=False)
+        for index, (entry, original) in enumerate(pairs):
+            if entry is not None and original is not None:
+                place = f"{tool}: {meant}[{index}]"
+                refuse_missing(tool, required, entry, original, place=place)
+
+
+def _objects_in(value: object) -> list[Mapping[str, object] | None]:
+    if not isinstance(value, list):
+        return []
+    entries: list[object] = value
+    return [as_mapping(entry) if isinstance(entry, dict) else None for entry in entries]
+
+
+def _required_by(schema: object) -> list[str]:
+    required = as_mapping(schema).get("required") if isinstance(schema, Mapping) else None
+    if not isinstance(required, list):
+        return []
+    names: list[object] = required
+    return [name for name in names if isinstance(name, str)]
 
 
 def _in_schema_terms(
@@ -253,7 +291,7 @@ def _is_without_effect(tool: str, name: str, value: object) -> bool:
 def _ignored_note(tool: str, ignored: list[str]) -> str:
     return " ".join(
         (
-            f"Note: {tool} has no such argument and ignored {', '.join(ignored)}.",
+            f"Note: {tool} has no such argument and ignored {shown_names(ignored)}.",
             *advice_on_ignored(tool, ignored),
         )
     )
@@ -263,7 +301,7 @@ def _unknown_message(tool: str, unknown: list[str], properties: Mapping[str, obj
     accepted = ", ".join(_shown(name, schema) for name, schema in properties.items()) or "none"
     return " ".join(
         (
-            f"{tool} does not accept: {', '.join(unknown)}. Accepted arguments: {accepted}.",
+            f"{tool} does not accept: {shown_names(unknown)}. Accepted arguments: {accepted}.",
             *advice_on_refused(tool, unknown),
         )
     )

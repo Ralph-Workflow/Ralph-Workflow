@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from ralph._typed_attrs import read_attr, read_callable_attr
 from ralph.mcp.artifacts.policy_outcomes import is_policy_approved
+from ralph.mcp.tools._text_param import optional_text_param
 from ralph.mcp.tools.coordination import (
     CapabilityDeniedError,
     InvalidParamsError,
@@ -40,9 +41,12 @@ FULL_READ_DEFAULT_MAX_BYTES = 5_000_000
 
 
 def required_string_param(params: dict[str, object], name: str) -> str:
-    value = params.get(name)
-    if not isinstance(value, str):
-        raise InvalidParamsError(f"Missing '{name}' parameter")
+    value = optional_text_param(params, name)
+    if value is None:
+        given = ", ".join(params) or "nothing"
+        raise InvalidParamsError(
+            f'Missing \'{name}\' parameter. Given: {given}. Example: {{"{name}": "..."}}'
+        )
     return value
 
 

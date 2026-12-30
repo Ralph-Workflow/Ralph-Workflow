@@ -22,6 +22,7 @@ def file_write_specs() -> list[ToolSpec]:
                     "Structured file edit with precise text replacement, optional dry-run, "
                     "and optional indexed target/hashing/impact-preview arguments. "
                     "Required params: path (string), edits (list of {oldText, newText}). "
+                    'Every edit needs both texts; only newText "" deletes. '
                     "Optional: dry_run (bool), expected_content_hash (SHA-256 string "
                     "fail-closed when current file hash mismatches), target "
                     "({evidence_id|span_id|symbol}) to anchor an edit, match_strategy "
@@ -51,7 +52,7 @@ def file_write_specs() -> list[ToolSpec]:
                                         "description": "Replace every match, not only the first.",
                                     },
                                 },
-                                "required": ["oldText"],
+                                "required": ["oldText", "newText"],
                             },
                             "description": "List of edits to apply in order.",
                         },
