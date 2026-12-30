@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 from typing import TYPE_CHECKING, cast
 
 from ralph.display.activity_model import (
@@ -10,6 +9,7 @@ from ralph.display.activity_model import (
     make_event,
     render_event_line,
 )
+from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.ring_buffer import PARALLEL_DISPLAY_BUFFER_SIZE, RingBuffer
 
 if TYPE_CHECKING:
@@ -172,7 +172,7 @@ class ActivityRouter:
                 self._dispatch_subagent_progress(parser, out, unit_id, raw_reference)
         except (OSError, RuntimeError, ValueError, TypeError, AttributeError, KeyError) as exc:
             if self._raw_overflow_callback is not None:
-                with contextlib.suppress(Exception):
+                with LogDisplayFaults():
                     self._raw_overflow_callback(unit_id, raw_line)
             error_event = make_event(
                 provider=provider,
@@ -212,7 +212,7 @@ class ActivityRouter:
         if not captured:
             return
         if self._on_event is not None:
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 self._on_event(
                     unit_id,
                     ActivityEventKind.SUBAGENT_PROGRESS,

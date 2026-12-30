@@ -479,6 +479,32 @@ class TestPipelineRunnerLoop:
         assert "SystemExit" in recovered_state.last_error
         assert "determine blew up" in recovered_state.last_error
 
+    def test_run_says_that_the_time_limit_ended_development(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        console = Console(record=True, force_terminal=False, width=200, color_system=None)
+        display_context = make_display_context(console=console, force_width=200)
+        effects = iter([SaveCheckpointEffect(), ExitSuccessEffect()])
+        monkeypatch.setattr(
+            runner_module, "call_determine_effect_from_policy", _next_effect(effects)
+        )
+        monkeypatch.setattr(ckpt, "save", MagicMock())
+
+        run_loop_module.run(
+            MagicMock(),
+            initial_state=PipelineState(
+                phase="development",
+                dev_timebox_active=True,
+                dev_timebox_consumed_seconds=90000.0,
+            ),
+            display=ParallelDisplay(display_context),
+            display_context=display_context,
+            verbosity=Verbosity.VERBOSE,
+        )
+
+        output = console.export_text()
+        assert "exit=time limit reached, no result" in output, output
+
     def test_run_converts_system_exit_during_prepare_prompt_inline_handling_into_recovery(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

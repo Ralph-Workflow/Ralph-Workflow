@@ -6,6 +6,7 @@ import unicodedata
 from typing import cast
 
 from ralph.agents._bounded_text_buffer import DEFAULT_MAX_BUFFER_CHARS, BoundedTextBuffer
+from ralph.display._tool_correlation import SUBAGENT_LAUNCHED_KEY
 from ralph.display.vt_normalizer import normalize_vt_text
 
 from ._assistant_envelope import (
@@ -15,6 +16,7 @@ from ._assistant_envelope import (
     classify_assistant_record,
 )
 from .interactive_transcript_event import InteractiveTranscriptEvent
+from .subagent_launch import only_launches_a_subagent
 
 _SESSION_ID_PATTERNS = (
     re.compile(r"session\s+id\s*[:=]\s*([A-Za-z0-9._:-]+)", re.IGNORECASE),
@@ -361,7 +363,10 @@ class ClaudeInteractiveTranscriptParser:
             for event in self._events_from_assistant_message(obj.get("message")):
                 self._append_if_new(events, event)
         elif event_type == "user":
+            launched = only_launches_a_subagent(obj)
             for event in self._events_from_user_message(obj.get("message")):
+                if launched:
+                    event.metadata[SUBAGENT_LAUNCHED_KEY] = True
                 self._append_if_new(events, event)
         elif event_type == "error":
             error_text = _extract_error_text(obj.get("error"))

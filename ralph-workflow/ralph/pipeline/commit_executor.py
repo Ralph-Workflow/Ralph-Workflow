@@ -11,6 +11,7 @@ from loguru import logger
 from ralph.checked_accessors import as_mapping
 from ralph.config import _env
 from ralph.config.enums import Verbosity
+from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.parallel_display import (
     ParallelDisplay,
     get_display_context,
@@ -209,7 +210,7 @@ def _render_commit_message_via_display(repo_root: Path, display_context: object)
             display = None
     if display is None:
         return
-    with suppress(Exception):
+    with LogDisplayFaults():
         cast("ParallelDisplay", display).emit_commit_message(repo_root)
 
 
@@ -220,10 +221,10 @@ def _record_display_outcome(display: object | None, outcome: str, **opts: object
         if isinstance(ctx, ParallelDisplay):
             target = ctx
         elif ctx is not None:
-            with suppress(Exception):
+            with LogDisplayFaults():
                 target = resolve_active_display(None, cast("DisplayContext", ctx))
     if target is not None and hasattr(target, "record_artifact_outcome"):
-        with suppress(Exception):
+        with LogDisplayFaults():
             cast("ParallelDisplay", target).record_artifact_outcome(outcome)
 
 
@@ -387,7 +388,7 @@ def _handle_post_commit_actions(
 ) -> None:
     _prune_proposals(repo_root, opts)
 
-    with suppress(Exception):
+    with LogDisplayFaults():
         _render_commit_fn = cast(
             "_RenderCommitMessageFn",
             opts.get("render_commit_message_fn")

@@ -84,6 +84,3 @@ class _StubDisplay:
         prev_label = previous_phase.replace("_", " ").title()
         curr_label = current_phase.replace("_", " ").title()
         self._ctx.console.print(f"{prev_label} {arrow} {curr_label}{suffix}")
-        pending = getattr(self, "_pending_routing_note", None)
-        if pending is not None:
-            self._ctx.console.print(f"  routing-note: {pending}")

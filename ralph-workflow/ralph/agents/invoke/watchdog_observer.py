@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import logging
 import sys
 from collections.abc import Callable, Iterable
 from functools import lru_cache
@@ -71,6 +72,15 @@ def _load_move_safe_observer_class() -> Callable[[], ObserverProtocol] | None:
 _move_safe_observer_class = lru_cache(maxsize=1)(_load_move_safe_observer_class)
 
 
+def _is_not_an_overflow_line(record: logging.LogRecord) -> bool:
+    return not record.getMessage().startswith("Inotify queue overflowed")
+
+
+def _leave_overflow_reports_to_ralph() -> None:
+    for name in ("watchdog.observers.inotify", "watchdog.observers.inotify_c"):
+        logging.getLogger(name).addFilter(_is_not_an_overflow_line)
+
+
 def create_watchdog_observer() -> ObserverProtocol | None:
     try:
         observers_module = cast(
@@ -79,6 +89,7 @@ def create_watchdog_observer() -> ObserverProtocol | None:
     except ImportError:
         return None
     observer = (_move_safe_observer_class() or observers_module.Observer)()
+    _leave_overflow_reports_to_ralph()
     observer._event_queue = DroppingEventQueue(MAX_WATCHDOG_EVENT_QUEUE)
     return observer
 

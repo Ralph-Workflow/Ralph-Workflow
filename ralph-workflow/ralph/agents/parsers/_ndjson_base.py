@@ -5,10 +5,13 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast
 
+from ralph.display._tool_correlation import SUBAGENT_LAUNCHED_KEY
+
 from ._event_classification import is_lifecycle_event
 from ._template import ParserTemplateBase
 from .agent_output_line import AgentOutputLine, channel_for_line_type
 from .base import extract_error_message
+from .subagent_launch import only_launches_a_subagent
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -189,14 +192,14 @@ class NdjsonParserBase(ParserTemplateBase):
             yielded = lifecycle_result
         else:
             yielded = self._dispatch_json_object(obj, raw, source_timestamp)
-        if source_timestamp is None:
-            yield from yielded
-            return
+        launched = only_launches_a_subagent(obj)
         for line in yielded:
-            if isinstance(line, AgentOutputLine) and line.timestamp is None:
-                yield replace(line, timestamp=source_timestamp)
-            else:
-                yield line
+            shown = line
+            if launched and line.type == "tool_result":
+                shown = replace(line, metadata={**line.metadata, SUBAGENT_LAUNCHED_KEY: True})
+            if source_timestamp is not None and shown.timestamp is None:
+                shown = replace(shown, timestamp=source_timestamp)
+            yield shown
 
     def _flush_before_error(
         self,

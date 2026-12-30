@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-from contextlib import suppress
 from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, cast, runtime_checkable
@@ -16,6 +15,7 @@ from ralph.agents.invoke import AgentInvocationError
 from ralph.agents.invoke.raw_transcript_attempt import raw_transcript_attempt_start
 from ralph.agents.registry import AgentRegistry
 from ralph.config.enums import Verbosity
+from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.line_sanitizer import strip_terminal_control
 from ralph.display.parallel_display import (
     ParallelDisplay,
@@ -30,6 +30,7 @@ from ralph.display.raw_overflow import (
 from ralph.mcp.server.lifecycle import McpServerError
 from ralph.phases import PhaseContext, handle_phase
 from ralph.phases.required_artifacts import resolve_phase_required_artifact
+from ralph.pipeline._phase_exit import NO_ARTIFACT_VERDICT
 from ralph.pipeline.events import PhaseFailureEvent, PipelineEvent
 
 if TYPE_CHECKING:
@@ -88,18 +89,13 @@ def _emit_via_display(
     *args: object,
     **kwargs: object,
 ) -> bool:
-    try:
+    with LogDisplayFaults():
         display: ParallelDisplay = resolve_active_display(None, display_context)
-    except (TypeError, AttributeError, OSError, RuntimeError, ValueError, KeyError):
-        return False
-    method: object = getattr(display, method_name, None)
-    if not isinstance(method, _DisplayMethod):
-        return False
-    try:
-        method(*args, **kwargs)
-    except (OSError, RuntimeError, ValueError, KeyError):
-        return False
-    return True
+        method: object = getattr(display, method_name, None)
+        if isinstance(method, _DisplayMethod):
+            method(*args, **kwargs)
+            return True
+    return False
 
 
 def _phase_event_after_agent_run(
@@ -169,7 +165,7 @@ def _phase_event_after_agent_run(
         ]
     event: Event = events[0] if events else PipelineEvent.AGENT_SUCCESS
 
-    with suppress(Exception):
+    with LogDisplayFaults():
         _render_phase_artifact_handoff(
             effect.phase,
             event,
@@ -409,7 +405,7 @@ def _format_graded_phase_verdict(label: str, weakest: Provenance, detail: str) -
     if label == "PASS":
         return f"PASS — {detail}" if detail else "PASS"
     if label == "FAILED":
-        return f"FAILED (no artifact) — {detail}" if detail else "FAILED (no artifact)"
+        return f"{NO_ARTIFACT_VERDICT} — {detail}" if detail else NO_ARTIFACT_VERDICT
     base = f"DEGRADED ({weakest.name.lower().replace('_', '-')})"
     return f"{base} — {detail}" if detail else base
 
@@ -436,7 +432,7 @@ def _render_success_artifact(
 ) -> None:
     def _emit_close(produced: str) -> None:
         if verbosity != Verbosity.QUIET and hasattr(display, "record_artifact_outcome"):
-            with suppress(Exception):
+            with LogDisplayFaults():
                 cast("ParallelDisplay", display).record_artifact_outcome(produced)
 
     def _with_verdict(produced: str) -> str:
@@ -457,7 +453,7 @@ def _render_success_artifact(
 
     if artifact_type == "plan":
         _emit_via_display(display_context, "emit_plan_artifact", workspace_root)
-        with suppress(Exception):
+        with LogDisplayFaults():
             read_plan_artifact = _read_plan_artifact_func()
             plan = read_plan_artifact(workspace_root)
             _emit_close(_with_verdict(_plan_outcome(plan)))
@@ -475,11 +471,11 @@ def _render_success_artifact(
 
     if artifact_type == "issues":
         _emit_via_display(display_context, "emit_review_artifact", workspace_root)
-        with suppress(Exception):
+        with LogDisplayFaults():
             issue_count = 0
             issues_path = workspace_root / ra.artifact_path
             if issues_path.exists():
-                with suppress(Exception):
+                with LogDisplayFaults():
                     from ralph.mcp.artifacts.markdown import parse_and_validate
                     from ralph.mcp.artifacts.markdown.registry import get_spec
 
@@ -513,7 +509,7 @@ def _render_phase_failure_report(
     shared_capture: bool = False,
 ) -> None:
     effective_drain = effect.drain or effect.phase
-    with suppress(Exception):
+    with LogDisplayFaults():
         required_artifact = resolve_phase_required_artifact(
             policy_bundle.pipeline,
             policy_bundle.artifacts,

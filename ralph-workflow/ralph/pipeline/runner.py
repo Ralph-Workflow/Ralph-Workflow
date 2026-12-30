@@ -181,8 +181,6 @@ from ralph.pipeline.phase_agent_handler import (
 )
 from ralph.pipeline.phase_entry_cleaner import clear_phase_entry_drains
 from ralph.pipeline.phase_transition import (
-    PENDING_PHASE_TRANSITION_METADATA_ATTR,
-    PendingPhaseTransitionMetadata,
     clear_phase_materialization_outputs,
     emit_final_summary,
     record_phase_transition_metadata,
@@ -269,11 +267,9 @@ __all__ = [
     "MAX_METADATA_SUMMARY_LENGTH",
     "MAX_TEXT_LENGTH",
     "MAX_TOOL_RESULT_BRIEF",
-    "PENDING_PHASE_TRANSITION_METADATA_ATTR",
     "AgentRegistry",
     "DynamicBindingMcpServerFactory",
     "McpSupervisor",
-    "PendingPhaseTransitionMetadata",
     "SubprocessAgentExecutor",
     "available_width",
     "build_session_mcp_plan",

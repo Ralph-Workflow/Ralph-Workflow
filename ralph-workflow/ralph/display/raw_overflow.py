@@ -16,6 +16,7 @@ from loguru import logger
 
 from ralph._typed_attrs import read_attr
 from ralph.display._raw_log_break import RawLogBreak
+from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.raw_log_breaks import (
     HARNESS_PTY_INPUT_ECHO_LINES,
     MAX_REPORTED_BREAKS,
@@ -139,7 +140,7 @@ def reset_raw_overflow_path_state() -> None:
         stale = list(_REGISTRY.values())
         _REGISTRY.clear()
     for writer in stale:
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             writer.disable()
     with _PATH_STATE_LOCK:
         _PATH_STATE.clear()
@@ -296,9 +297,9 @@ def close_all_raw_overflow_logs() -> None:
     with _REGISTRY_LOCK:
         snapshot = list(_REGISTRY.values())
     for instance in snapshot:
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             instance.close()
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             instance.disable()
 
 

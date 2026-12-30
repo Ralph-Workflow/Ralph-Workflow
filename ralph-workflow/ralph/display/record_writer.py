@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
+from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.line_sanitizer import strip_terminal_control
 
 _DEFAULT_BUFFER_CAP: Final[int] = 512
@@ -324,7 +325,7 @@ class RenderedRecordWriter:
                 error = exc
         if error is not None:
             if self._on_error is not None:
-                with contextlib.suppress(Exception):
+                with LogDisplayFaults():
                     self._on_error(error)
             return 0
         return len(lines)

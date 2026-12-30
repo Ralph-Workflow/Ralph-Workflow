@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+SUBAGENT_LAUNCHED_KEY = "subagent_launched"
+
+
+def only_launched_a_subagent(metadata: dict[str, object]) -> bool:
+    return metadata.get(SUBAGENT_LAUNCHED_KEY) is True
+
 
 def tool_call_id(metadata: dict[str, object]) -> str | None:
     for key in ("tool_call_id", "toolCallId", "tool_use_id"):

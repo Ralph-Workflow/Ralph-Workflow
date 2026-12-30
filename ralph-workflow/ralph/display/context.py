@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import os
 import signal
 import sys
@@ -10,6 +9,7 @@ from typing import TYPE_CHECKING, Final, Literal, TextIO, cast
 
 from ralph.display._mode_adaptive_limits import _DEFAULT_LIMITS
 from ralph.display._resolved_env import _ResolvedEnv
+from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.mode import DEFAULT_MODE
 
 if TYPE_CHECKING:
@@ -82,13 +82,13 @@ def _console_has_forced_color(console: Console) -> bool:
 
 def _normalize_injected_console_color(console: Console, resolved_env: _ResolvedEnv) -> None:
     if resolved_env.no_color:
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             console.no_color = True
         return
     if _console_has_forced_color(console):
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             console.no_color = False
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             if console._color_system is None:
                 from rich.color import ColorSystem
 
@@ -173,7 +173,7 @@ def _compute_width_uncached(
 
 
 def _set_injected_console_width(console: Console, width: int) -> None:
-    with contextlib.suppress(Exception):
+    with LogDisplayFaults():
         height = cast("object", getattr(console, "_height", None))
         if not isinstance(height, int) or height <= 0:
             height = console.size.height
@@ -321,7 +321,7 @@ def make_display_context(
     resolved_env = _resolve_env(env_dict)
     resolved_background: bool | None = None
     resolved_background_hex: str | None = None
-    with contextlib.suppress(Exception):
+    with LogDisplayFaults():
         resolved_background = detect_terminal_background_is_light(env_dict)
         resolved_background_hex = detect_terminal_background_hex(env_dict)
     if console is None:

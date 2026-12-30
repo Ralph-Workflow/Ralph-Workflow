@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import os
 import re
 import selectors
@@ -9,6 +8,7 @@ import time
 from io import IOBase
 from typing import TYPE_CHECKING, Final
 
+from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.terminal_restore import (
     get_global_snapshot,
     set_global_snapshot,
@@ -114,7 +114,7 @@ def _probe(timeout: float) -> tuple[bool, str | None]:
         set_global_snapshot(original)
     except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
         if close_fd:
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 os.close(fd)
         return False, None
     parsed_color: str | None = None
@@ -127,7 +127,7 @@ def _probe(timeout: float) -> tuple[bool, str | None]:
     except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
         return True, None
     finally:
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             if (
                 parsed_color is None
                 and hasattr(termios, "tcflush")
@@ -137,7 +137,7 @@ def _probe(timeout: float) -> tuple[bool, str | None]:
             termios.tcsetattr(fd, termios.TCSADRAIN, original)
         set_global_snapshot(previous)
         if close_fd:
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 os.close(fd)
     return True, parsed_color
 

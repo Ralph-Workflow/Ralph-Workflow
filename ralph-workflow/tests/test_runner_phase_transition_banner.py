@@ -5,9 +5,15 @@ import types
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+from rich.console import Console
+
+from ralph.display.context import make_display_context
+from ralph.display.parallel_display import ParallelDisplay
 from ralph.git.commit_result import CommitCreationResult
 from ralph.pipeline import runner as runner_module
 from ralph.pipeline.effects import CommitEffect
+from ralph.pipeline.events import AnalysisDecisionEvent, PipelineEvent
 from ralph.pipeline.state import PipelineState
 from ralph.pipeline.state import PipelineState as ReviewState
 from ralph.policy.loader import load_policy
@@ -23,6 +29,23 @@ from tests._runner_phase_transition_banner_helper__stubdisplay import _StubDispl
 
 _DEFAULT_POLICY = load_policy(Path(__file__).parent.parent / "ralph" / "policy" / "defaults")
 _EXPECTED_ELAPSED_SECONDS = 12.5
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_emit_phase_transition_skipped_analysis_emits_routing_note": (
+        "the test stored the details on a stub display that accepts any attribute, while the "
+        "real display refused them; it now records them as the runner does and reads the output "
+        "of the real display"
+    ),
+    "test_emit_phase_transition_shows_skip_and_changes_for_capped_loopback": (
+        "the test stored the details on a stub display that accepts any attribute, while the "
+        "real display refused them; it now records them as the runner does and reads the output "
+        "of the real display"
+    ),
+    "test_emit_phase_transition_shows_bypass_metadata_without_fake_decision": (
+        "the test stored the details on a stub display that accepts any attribute, while the "
+        "real display refused them; it now records them as the runner does and reads the output "
+        "of the real display"
+    ),
+}
 _STUB_CONTENT_BLOCKS = 5
 _STUB_THINKING_BLOCKS = 3
 _STUB_TOOL_CALLS = 7
@@ -37,6 +60,26 @@ def _default_pipeline_policy_with_loop_counter_max(
         update={"default_max": default_max}
     )
     return _DEFAULT_POLICY.pipeline.model_copy(update={"loop_counters": loop_counters})
+
+
+def _real_display_output(
+    before: PipelineState,
+    event: PipelineEvent | AnalysisDecisionEvent,
+    after: PipelineState,
+    policy: PipelinePolicy,
+) -> str:
+    console = Console(record=True, force_terminal=False, width=200, color_system=None)
+    display = ParallelDisplay(make_display_context(console=console, env={}))
+    display.begin_phase(before.phase)
+    runner_module.record_phase_transition_metadata(display, before, event, after, policy)
+    runner_module.emit_phase_transition_if_changed(
+        display,
+        before.phase,
+        after,
+        verbosity=runner_module.Verbosity.VERBOSE,
+        pipeline_policy=policy,
+    )
+    return console.export_text()
 
 
 def test_emit_phase_transition_populates_close_banner_exit_trigger() -> None:
@@ -375,37 +418,20 @@ def test_emit_phase_transition_calls_canonical_rich_phase_change_surfaces() -> N
 
 
 def test_emit_phase_transition_skipped_analysis_emits_routing_note() -> None:
-    display = _StubDisplay()
-    state = PipelineState(
-        phase="development_final_commit_review",
-        previous_phase="development_commit",
-        budget_caps={"iteration": 1},
-        loop_iterations={"development_analysis_iteration": 5},
-    )
-
-    setattr(
-        display,
-        runner_module.PENDING_PHASE_TRANSITION_METADATA_ATTR,
-        runner_module.PendingPhaseTransitionMetadata(
-            previous_phase="development_commit",
-            current_phase="development_final_commit_review",
-            routing_note="Analysis cap reached, skipping",
+    output = _real_display_output(
+        PipelineState(
+            phase="development_commit",
+            loop_iterations={"development_analysis_iteration": 5},
         ),
-    )
-    display._pending_routing_note = "Analysis cap reached, skipping"
-
-    runner_module.emit_phase_transition_if_changed(
-        display,
-        "development_commit",
-        state,
-        verbosity=runner_module.Verbosity.VERBOSE,
-        pipeline_policy=_default_pipeline_policy_with_loop_counter_max(
-            "development_analysis_iteration", 5
+        PipelineEvent.COMMIT_SUCCESS,
+        PipelineState(
+            phase="development_final_commit_review",
+            loop_iterations={"development_analysis_iteration": 5},
         ),
+        _default_pipeline_policy_with_loop_counter_max("development_analysis_iteration", 5),
     )
 
-    output = display._ctx.console.export_text()
-    assert "skipped" in output.lower() or "cap" in output.lower(), output
+    assert "→ Development Analysis cap reached, skipping" in output
 
 
 def test_emit_phase_transition_review_issues_found_set_for_review_phase() -> None:
@@ -463,41 +489,52 @@ def test_emit_phase_transition_review_issues_found_set_for_review_phase() -> Non
 
 
 def test_emit_phase_transition_shows_skip_and_changes_for_capped_loopback() -> None:
-    display = _StubDisplay()
-    state = PipelineState(
-        phase="planning",
-        previous_phase="planning_analysis",
-        loop_iterations={"planning_analysis_iteration": 3},
+    output = _real_display_output(
+        PipelineState(phase="planning_analysis"),
+        AnalysisDecisionEvent(phase="planning_analysis", decision="request_changes"),
+        PipelineState(phase="planning", loop_iterations={"planning_analysis_iteration": 3}),
+        _default_pipeline_policy_with_loop_counter_max("planning_analysis_iteration", 3),
     )
 
-    setattr(
-        display,
-        runner_module.PENDING_PHASE_TRANSITION_METADATA_ATTR,
-        runner_module.PendingPhaseTransitionMetadata(
-            previous_phase="planning_analysis",
-            current_phase="planning",
-            transition_context={
-                "analysis_status": "final, skipping next",
-                "decision": "request changes",
-            },
+    assert "Planning Analysis → Planning  (→ request changes  final, skipping next)" in output, (
+        output
+    )
+
+
+@pytest.mark.parametrize(
+    ("before", "decision", "after", "line"),
+    [
+        (
+            "development_analysis",
+            "request_changes",
+            "development",
+            "Development Analysis → Development  (→ request changes)",
         ),
-    )
-    display._pending_routing_note = "final, skipping next"
-
-    runner_module.emit_phase_transition_if_changed(
-        display,
-        "planning_analysis",
-        state,
-        verbosity=runner_module.Verbosity.VERBOSE,
-        pipeline_policy=_default_pipeline_policy_with_loop_counter_max(
-            "planning_analysis_iteration", 3
+        (
+            "planning_analysis",
+            "completed",
+            "development",
+            "Planning Analysis → Development  (→ completed)",
         ),
+        (
+            "development_analysis",
+            "completed",
+            "development_final_commit_review",
+            "Development Analysis → Development Final Commit Review  (→ completed)",
+        ),
+    ],
+)
+def test_the_transition_after_an_analysis_shows_its_verdict(
+    before: str, decision: str, after: str, line: str
+) -> None:
+    output = _real_display_output(
+        PipelineState(phase=before),
+        AnalysisDecisionEvent(phase=before, decision=decision),
+        PipelineState(phase=after),
+        _DEFAULT_POLICY.pipeline,
     )
 
-    output = display._ctx.console.export_text()
-    arrow = display._ctx.glyph_for("arrow")
-    assert "final, skipping next" in output
-    assert f"{arrow} request changes" in output
+    assert line in output, output
 
 
 def test_emit_phase_transition_review_issues_found_none_for_non_review_phase() -> None:
@@ -525,35 +562,12 @@ def test_emit_phase_transition_review_issues_found_none_for_non_review_phase() -
 
 
 def test_emit_phase_transition_shows_bypass_metadata_without_fake_decision() -> None:
-    display = _StubDisplay()
-    state = PipelineState(
-        phase="development",
-        previous_phase="planning",
-        loop_iterations={"planning_analysis_iteration": 3},
-    )
-    setattr(
-        display,
-        runner_module.PENDING_PHASE_TRANSITION_METADATA_ATTR,
-        runner_module.PendingPhaseTransitionMetadata(
-            previous_phase="planning",
-            current_phase="development",
-            transition_context={"Planning Analysis": "cap reached, skipping"},
-            routing_note="Planning Analysis cap reached, skipping",
-        ),
-    )
-    display._pending_routing_note = "Planning Analysis cap reached, skipping"
-
-    runner_module.emit_phase_transition_if_changed(
-        display,
-        "planning",
-        state,
-        verbosity=runner_module.Verbosity.VERBOSE,
-        pipeline_policy=_default_pipeline_policy_with_loop_counter_max(
-            "planning_analysis_iteration", 3
-        ),
+    output = _real_display_output(
+        PipelineState(phase="planning", loop_iterations={"planning_analysis_iteration": 3}),
+        PipelineEvent.AGENT_SUCCESS,
+        PipelineState(phase="development", loop_iterations={"planning_analysis_iteration": 3}),
+        _default_pipeline_policy_with_loop_counter_max("planning_analysis_iteration", 3),
     )
 
-    output = display._ctx.console.export_text()
-    arrow = display._ctx.glyph_for("arrow")
-    assert "Planning Analysis cap reached, skipping" in output
-    assert f"{arrow} request changes" not in output
+    assert "→ Planning Analysis cap reached, skipping" in output
+    assert "request changes" not in output

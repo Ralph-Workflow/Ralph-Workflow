@@ -8,6 +8,8 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from loguru import logger
+
 from ralph._typed_attrs import attr_or_none
 from ralph.agents.invoke._workspace_change_coalescer import WorkspaceChangeCoalescer
 from ralph.agents.invoke.missed_workspace_changes import path_changed_at
@@ -102,19 +104,20 @@ def make_change_tracker(
         deliver=deliver,
         deliver_access=deliver_access,
         is_within=lambda path: _is_within_workspace(workspace, path),
-        on_overflow=lambda: awareness_for_workspace(workspace).set_freshness(
-            "stale", cause="workspace_event_overflow"
-        ),
+        on_overflow=partial(_note_lost_events, workspace),
     )
 
 
-def _mark_workspace_event_queue_overflow(workspace: Path) -> None:
-    awareness_for_workspace(workspace).set_freshness(
-        "stale", cause="workspace_event_queue_overflow"
-    )
+def _note_lost_events(workspace: Path) -> None:
+    if awareness_for_workspace(workspace).note_unseen_changes("workspace_events_lost"):
+        logger.warning(
+            "Too many file changes at once in {}: some were missed, so the index stays stale "
+            "until its next refresh",
+            workspace,
+        )
 
 
 def bind_observer_overflow(observer: _WatchObserverProtocol, workspace: Path) -> None:
     event_queue = attr_or_none(observer, "event_queue")
     if isinstance(event_queue, DroppingEventQueue):
-        event_queue.set_overflow_callback(partial(_mark_workspace_event_queue_overflow, workspace))
+        event_queue.set_overflow_callback(partial(_note_lost_events, workspace))

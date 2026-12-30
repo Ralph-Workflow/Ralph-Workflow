@@ -451,11 +451,12 @@ class AgyParser(NdjsonParserBase):
                     channel=frame_channel,
                 )
             output = _tool_error_message(info) if failed else info.get("output")
-            result_content = (
-                output
-                if isinstance(output, str) and output
-                else _completion_summary(content_label, step, info)
-            )
+            if isinstance(output, str) and output:
+                result_content = output
+            elif is_subagent and not failed:
+                result_content = f"{content_label} launched"
+            else:
+                result_content = _completion_summary(content_label, step, info)
             yield AgentOutputLine(
                 type="tool_result",
                 content=result_content,

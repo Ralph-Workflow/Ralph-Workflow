@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import dataclasses
 import functools
 import sys
@@ -24,6 +23,7 @@ from ralph.config.enums import Verbosity
 from ralph.display._run_start_orientation import RunStartOrientation
 from ralph.display.artifact_reader import plan_artifact_path
 from ralph.display.auto_integrate_message import OperationDisplayState
+from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.parallel_display import (
     ParallelDisplay,
     build_default_display_legacy_bridge,
@@ -101,6 +101,7 @@ from ralph.pipeline.phase_rendering import VERBOSITY_RANK, normalize_verbosity, 
 from ralph.pipeline.phase_transition import (
     build_phase_entry_model_from_state,
     emit_final_summary,
+    record_phase_exit,
 )
 from ralph.pipeline.rebase_state import (
     HISTORY_AWARE_CONFLICT_STRATEGY_INDEX,
@@ -492,7 +493,7 @@ def compose_display_stop(
         try:
             refresher_stop()
         finally:
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 display.flush_run_end_writers()
 
     return _stop_with_run_end_flush
@@ -548,7 +549,7 @@ def _emit_run_start(
 ) -> None:
     if not hasattr(ctx.active_display, "emit_run_start"):
         return
-    with suppress(Exception):
+    with LogDisplayFaults():
         _prompt_path_raw: object = getattr(ctx.effective_pipeline_subscriber, "_prompt_path", None)
         _prompt_path: str | None = cast("str | None", _prompt_path_raw)
         _dev_para = next(
@@ -783,7 +784,7 @@ def _push_status_bar_if_changed(
     last_sig: tuple[str, int | None, int | None, str | None, str | None, str | None, str | None]
     | None,
 ) -> tuple[str, int | None, int | None, str | None, str | None, str | None, str | None] | None:
-    with suppress(Exception):
+    with LogDisplayFaults():
         elapsed_seconds = (
             active_display.run_elapsed_seconds
             if isinstance(active_display, ParallelDisplay)
@@ -962,7 +963,7 @@ def _run_startup_integration(
     ) as startup_exc:
         logger.warning("startup auto-integrate failed: {}", startup_exc)
         return None
-    with suppress(Exception):
+    with LogDisplayFaults():
         if outcome is not None:
             _runner_module.log_auto_integrate_outcome(
                 ctx.active_display, outcome, root=ctx.workspace_scope.root
@@ -1652,7 +1653,7 @@ def _resolve_recovery_display_interval(config: UnifiedConfig) -> float:
 
 
 def _announce_deferred_startup_integration(ctx: LoopContext, recovered: RebaseState) -> None:
-    with suppress(Exception):
+    with LogDisplayFaults():
         emit_integration_warn_line(
             ctx.active_display,
             "startup catch-up deferred: crash recovery still owns the"
@@ -1759,7 +1760,7 @@ def _announce_conflict_resolution_entry(
     verdict: IntegrationResolutionVerdict,
 ) -> None:
     detail = "; ".join(reason for reason in verdict.reasons if isinstance(reason, str))
-    with suppress(Exception):
+    with LogDisplayFaults():
         emit_integration_warn_line(
             ctx.active_display,
             "unresolved integration detected; entering conflict resolution"
@@ -1903,7 +1904,7 @@ def _cold_capped_escalation_due(
         "re-deriving live Git state",
         target,
     )
-    with suppress(Exception):
+    with LogDisplayFaults():
         emit_integration_warn_line(
             ctx.active_display,
             "recorded conflict exhaustion reached; attempting cold-capped "
@@ -2001,7 +2002,7 @@ def _emit_resolver_cooldown_wait(
     logger.warning(
         "integration resolution: every conflict resolver is on cooldown; waiting",
     )
-    with suppress(Exception):
+    with LogDisplayFaults():
         emit_integration_warn_line(ctx.active_display, reason)
 
 
@@ -2015,7 +2016,7 @@ def _emit_work_bound_escalation(ctx: LoopContext, target: str) -> None:
         " escalating to the next resolution rung",
         target,
     )
-    with suppress(Exception):
+    with LogDisplayFaults():
         emit_integration_warn_line(
             ctx.active_display,
             "conflict resolution work bound reached its limit for this conflict;"
@@ -2390,7 +2391,7 @@ def _announce_blocked_dispatch(
 ) -> None:
     detail = "; ".join(reason for reason in verdict.reasons if isinstance(reason, str))
     executor = verdict.recovery_executor or "no recovery executor"
-    with suppress(Exception):
+    with LogDisplayFaults():
         emit_integration_warn_line(
             ctx.active_display,
             f"dispatch blocked ({verdict.status}): {detail or 'no reason recorded'}"
@@ -2449,7 +2450,7 @@ def _resolve_planning_residue_after_dispatch(
             if outcome.operation_kind is None
             else outcome.operation_kind.name.lower()
         )
-        with suppress(Exception):
+        with LogDisplayFaults():
             emit_integration_warn_line(
                 ctx.active_display,
                 f"planning residue cleanup deferred: git {label} in progress; "
@@ -2547,7 +2548,7 @@ def _route_planning_commit(
         integration_commit_resume_phase=state.phase,
         rebase=reconcile_stale_unresolved_state(state.rebase),
     )
-    with suppress(Exception):
+    with LogDisplayFaults():
         emit_integration_warn_line(
             ctx.active_display,
             f"planning found pending work; running normal {cleanup} cleanup and commit workflow",
@@ -2665,7 +2666,7 @@ def _execute_owner_ladder_rung(
         logger.warning("{}", message)
     else:
         logger.info("{}", message)
-    with suppress(Exception):
+    with LogDisplayFaults():
         emit_integration_warn_line(ctx.active_display, message)
 
 
@@ -2825,7 +2826,7 @@ def _ensure_planning_in_sync(
         def _emit_held_line(message: str) -> None:
             emit_integration_warn_line(ctx.active_display, message)
 
-        with suppress(Exception):
+        with LogDisplayFaults():
             integration_outcome_log().record(_emit_held_line, held_line)
         integrated = _run_startup_integration(ctx, state.rebase)
         if integrated is not None:
@@ -2864,7 +2865,7 @@ def _ensure_planning_in_sync(
 
     def _emit_planning_blocked(message: str) -> None:
         critical("{}", message)
-        with suppress(Exception):
+        with LogDisplayFaults():
             emit_integration_warn_line(ctx.active_display, message)
 
     integration_outcome_log().record(_emit_planning_blocked, alarm)
@@ -3092,10 +3093,10 @@ def _handoff_retained_failure(
 
             def _emit_unreadable_line(line: str) -> None:
                 logger.warning("{}", line)
-                with suppress(Exception):
+                with LogDisplayFaults():
                     emit_integration_warn_line(ctx.active_display, line)
 
-            with suppress(Exception):
+            with LogDisplayFaults():
                 integration_outcome_log().record(_emit_unreadable_line, message)
 
 
@@ -3274,10 +3275,10 @@ def _block_unresolved_integration(
 
             def _emit_record_fact_line(line: str) -> None:
                 logger.warning("{}", line)
-                with suppress(Exception):
+                with LogDisplayFaults():
                     emit_integration_warn_line(ctx.active_display, line)
 
-            with suppress(Exception):
+            with LogDisplayFaults():
                 integration_outcome_log().record(_emit_record_fact_line, message)
             state = state.copy_with(
                 rebase=state.rebase.set_operation_display_state(OperationDisplayState.WAITING)
@@ -3334,10 +3335,10 @@ def _blocking_record(ctx: LoopContext) -> tuple[IntegrationRecord | None, bool]:
 
             def _emit_busy_expired_line(line: str) -> None:
                 logger.warning("{}", line)
-                with suppress(Exception):
+                with LogDisplayFaults():
                     emit_integration_warn_line(ctx.active_display, line)
 
-            with suppress(Exception):
+            with LogDisplayFaults():
                 integration_outcome_log().record(_emit_busy_expired_line, message)
         return None, expired
     if outcome.disposition is RecordReadOutcomeDisposition.UNREADABLE:
@@ -3578,7 +3579,7 @@ def _wait_for_integration_retry(
 
     def _emit_retry_alarm(message: str) -> None:
         critical("{}", message)
-        with suppress(Exception):
+        with LogDisplayFaults():
             emit_integration_warn_line(ctx.active_display, message)
 
     integration_outcome_log().record(_emit_retry_alarm, alarm)
@@ -4068,6 +4069,7 @@ def _run_inner_loop_after_startup(
         step_result = _resume_planning_after_commit(step_result, ctx, state, backend=backend)
         if isinstance(step_result, int):
             return state, prev_phase, step_result
+        record_phase_exit(ctx.active_display, state, step_result, None, ctx.policy_bundle.pipeline)
         state = step_result
         last_status_sig = _push_status_bar_if_changed(
             ctx.active_display,
@@ -4091,7 +4093,7 @@ def _run_inner_loop_after_startup(
             pipeline_policy=ctx.policy_bundle.pipeline,
         )
         if hasattr(ctx.active_display, "begin_phase"):
-            with suppress(Exception):
+            with LogDisplayFaults():
                 cast("_PhaseAwareDisplay", ctx.active_display).begin_phase(state.phase)
     return state, prev_phase, None
 
@@ -4132,7 +4134,7 @@ def _emit_post_loop_result(
     policy_bundle: PolicyBundle,
 ) -> None:
     if not is_quiet and hasattr(active_display, "emit_run_end"):
-        with suppress(Exception):
+        with LogDisplayFaults():
             total_agent_calls = cast("int", getattr(state.metrics, "total_agent_calls", 0))
             _exit_trigger = "completed" if exit_code == 0 else "failed"
             _outer_dev = next(
@@ -4151,7 +4153,7 @@ def _emit_post_loop_result(
                 outer_dev_iteration=_outer_dev,
             )
             if exit_code == 0:
-                with suppress(Exception):
+                with LogDisplayFaults():
                     active_display.emit(
                         unit_id="run",
                         line=f"\n{RUN_COMPLETION_STAR_CTA}",
@@ -4538,7 +4540,7 @@ def _execute_with_cleanup(
         with display_scope:
             _emit_run_start(loop_ctx, state)
             if hasattr(loop_ctx.active_display, "begin_phase"):
-                with suppress(Exception):
+                with LogDisplayFaults():
                     cast("_PhaseAwareDisplay", loop_ctx.active_display).begin_phase(state.phase)
             _push_status_bar_if_changed(
                 loop_ctx.active_display,

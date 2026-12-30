@@ -2940,6 +2940,13 @@ ralph.agents.parsers.interactive_transcript_event
    :members:
    :show-inheritance:
 
+ralph.agents.parsers.subagent_launch
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.parsers.subagent_launch
+   :members:
+   :show-inheritance:
+
 ralph.agents.parsers.text_accumulator
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -4798,6 +4805,13 @@ ralph.display.excepthook
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.display.excepthook
+   :members:
+   :show-inheritance:
+
+ralph.display.fault_log
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.display.fault_log
    :members:
    :show-inheritance:
 

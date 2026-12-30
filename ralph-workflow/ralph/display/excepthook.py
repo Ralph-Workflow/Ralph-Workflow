@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-import contextlib
 import sys
 import traceback
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TextIO
+
+from ralph.display.fault_log import LogDisplayFaults
 
 if TYPE_CHECKING:
     import threading
@@ -37,7 +38,7 @@ class MainThreadExceptionBoundary:
                     self.stderr.write(strip_terminal_control(line))
             self.stderr.flush()
         finally:
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 self.restore()
 
     def handle_main_thread_exception(
@@ -46,11 +47,11 @@ class MainThreadExceptionBoundary:
         exc_value: BaseException,
         exc_traceback: TracebackType | None,
     ) -> None:
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self.write_exception(exc_type, exc_value, exc_traceback)
 
     def handle_worker_thread_exception(self, args: threading.ExceptHookArgs) -> None:
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self.write_exception(args.exc_type, args.exc_value, args.exc_traceback)
 
 
@@ -66,10 +67,10 @@ def install_sanitizing_excepthook(
         restore=restore if restore is not None else restore_terminal,
     )
     if sys_setter is not None:
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             sys_setter(boundary.handle_main_thread_exception)
     if thread_setter is not None:
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             thread_setter(boundary.handle_worker_thread_exception)
     return boundary
 

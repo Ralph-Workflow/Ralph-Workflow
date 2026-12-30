@@ -4,7 +4,7 @@ import os
 import secrets
 import shutil
 import uuid
-from contextlib import ExitStack, suppress
+from contextlib import ExitStack
 from importlib import import_module
 from inspect import signature
 from pathlib import Path
@@ -26,6 +26,7 @@ from ralph.cli.commands._run_start_setup import (
 )
 from ralph.config.loader import load_config
 from ralph.display.context import make_display_context
+from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.parallel_display import ParallelDisplay, resolve_active_display
 from ralph.mcp.protocol.env import RALPH_PARALLEL_WORKER_MANIFEST_ENV
 from ralph.mcp.server._process_secrecy import protect_broker_secret
@@ -639,10 +640,8 @@ def _run_retention_sweep_for_setup(
 
 def _emit_setup_warning(message: str) -> None:
     logger.warning(message)
-    with suppress(Exception):
-        display = resolve_active_display(None, make_display_context())
-    with suppress(Exception):
-        display.emit_warning(message)
+    with LogDisplayFaults():
+        resolve_active_display(None, make_display_context()).emit_warning(message)
 
 
 sync_shipped_skills_on_pipeline_run = _sync_shipped_skills_on_pipeline_run

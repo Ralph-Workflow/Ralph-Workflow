@@ -837,7 +837,7 @@ class WorkspaceMonitor:
                 len(missed.paths),
             )
             return
-        awareness_for_workspace(workspace).note_unseen_changes()
+        awareness_for_workspace(workspace).note_unseen_changes("missed_changes_scan_incomplete")
         logger.warning(
             "Workspace watcher for {} recovered {} changes made while it was down, but the scan "
             "reached its limit; the index stays stale until its next refresh",
@@ -874,8 +874,9 @@ class WorkspaceMonitor:
         shared = self._shared_watches.get(self._shared_key) if self._shared_key else None
         if shared is not None and observer_has_dead_thread(shared.observer):
             return live_fallback_status("watch_observer_died")
-        if shared is not None and awareness_for_workspace(self._workspace).has_unseen_changes:
-            return unseen_changes_status()
+        unseen_cause = awareness_for_workspace(self._workspace).unseen_changes_cause
+        if shared is not None and unseen_cause is not None:
+            return unseen_changes_status(unseen_cause)
         return dict(self._awareness_status)
 
     @property

@@ -17,7 +17,7 @@ class WorkspaceAwareness:
         self._mode = "watch"
         self._cause: str | None = None
         self._freshness_override: str | None = None
-        self._has_unseen_changes = False
+        self._unseen_changes_cause: str | None = None
         self._lock = threading.Lock()
 
     def record(self, absolute_path: str) -> None:
@@ -48,16 +48,18 @@ class WorkspaceAwareness:
                 self._freshness_override = None
             self._mode = "watch"
 
-    def note_unseen_changes(self) -> None:
+    def note_unseen_changes(self, cause: str) -> bool:
         with self._lock:
-            self._has_unseen_changes = True
+            is_first = self._unseen_changes_cause is None
+            self._unseen_changes_cause = cause
             self._freshness_override = "stale"
-            self._cause = "missed_changes_scan_incomplete"
+            self._cause = cause
+            return is_first
 
     @property
-    def has_unseen_changes(self) -> bool:
+    def unseen_changes_cause(self) -> str | None:
         with self._lock:
-            return self._has_unseen_changes
+            return self._unseen_changes_cause
 
     def set_freshness(self, freshness: str, *, cause: str | None = None) -> None:
         if freshness not in _FRESHNESS_STATES - {"live_fallback"}:
@@ -65,7 +67,7 @@ class WorkspaceAwareness:
         with self._lock:
             self._freshness_override = None if freshness == "current" else freshness
             if freshness == "current":
-                self._has_unseen_changes = False
+                self._unseen_changes_cause = None
             self._cause = cause
 
     def requeue(self, paths: list[str], *, cause: str) -> None:
@@ -97,7 +99,7 @@ class WorkspaceAwareness:
             return paths
 
     def _freshness_without_override(self) -> str:
-        if self._has_unseen_changes:
+        if self._unseen_changes_cause is not None:
             return "stale"
         return "pending" if self._dirty_paths else "current"
 

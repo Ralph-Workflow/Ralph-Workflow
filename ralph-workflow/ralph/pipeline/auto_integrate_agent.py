@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from ralph._typed_attrs import read_attr
+from ralph.display.fault_log import LogDisplayFaults
 
 __doc__ = "Endpoint-merge mode creates a merge commit while rebase uses git rebase --continue."
 
@@ -79,10 +80,8 @@ _WARN_CHANNEL = "auto-integrate"
 def emit_integration_warn_line(display: object, message: str) -> None:
     if not isinstance(display, _WarnLineDisplay):
         return
-    try:
-        _run_auto_integrate_operation(lambda: display.emit_warn_line("run", _WARN_CHANNEL, message))
-    except _AutoIntegrateError as failure:
-        logger.debug("auto_integrate: operator warn line failed (non-fatal): {}", failure.original)
+    with LogDisplayFaults():
+        display.emit_warn_line("run", _WARN_CHANNEL, message)
 
 
 def build_agent_conflict_resolver(

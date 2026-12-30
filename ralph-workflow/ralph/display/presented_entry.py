@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from ralph.display._channel_prefix_stripper import (
     strip_parser_channel_prefix,
 )
-from ralph.display._tool_correlation import tool_call_id
+from ralph.display._tool_correlation import only_launched_a_subagent, tool_call_id
 from ralph.display.activity_event_kind import ActivityEventKind
 from ralph.display.tool_args import friendly_tool_name
 
@@ -109,7 +109,8 @@ def _tool_result_record_body(body: str, metadata: dict[str, object], severity: s
         "tool",
     )
     tool = friendly_tool_name(raw_tool)
-    outcome = "failed" if severity == "error" else "ok"
+    launched = only_launched_a_subagent(metadata)
+    outcome = "failed" if severity == "error" else "launched" if launched else "ok"
     body = _strip_leading_tokens(body, tool, outcome)
     if tool_call_id(metadata):
         return " ".join(part for part in (outcome, body) if part)

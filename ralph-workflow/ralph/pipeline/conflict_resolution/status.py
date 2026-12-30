@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, cast
 
 from loguru import logger
 
+from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.parallel_display import phase_style_for_phase
 from ralph.display.status_bar import StatusBarModel
 from ralph.pipeline._integration_status import build_integration_status
@@ -236,7 +237,7 @@ def _display_run_started_monotonic(display: object) -> float | None:
 def emit_conflict_phase_line(
     display: object, message: str, *, channel: str = _WARN_CHANNEL
 ) -> None:
-    with contextlib.suppress(Exception):
+    with LogDisplayFaults():
         emit = cast(
             "Callable[[str, str, str], None] | None", getattr(display, "emit_warn_line", None)
         )

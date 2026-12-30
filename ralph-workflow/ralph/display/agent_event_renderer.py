@@ -17,7 +17,7 @@ from ralph.display._channel_prefix_stripper import (
     strip_parser_channel_prefix,
 )
 from ralph.display._edit_preview_render import highlight_code_spans
-from ralph.display._tool_correlation import tool_call_id
+from ralph.display._tool_correlation import only_launched_a_subagent, tool_call_id
 from ralph.display._tool_result_dedup import strip_duplicate_tool_prefix
 from ralph.display.activity_event_kind import ActivityEventKind
 from ralph.display.activity_model import make_event
@@ -297,7 +297,8 @@ def _render_tool_result_event(
     escape_body: bool = True,
 ) -> Text:
     is_error = outcome_is_failure(event.metadata)
-    state = "error" if is_error else "success"
+    launched = only_launched_a_subagent(event.metadata)
+    state = "error" if is_error else "info" if launched else "success"
     style, icon, label = _state_payload_for_context(
         state,
         terminal_bg_is_light=ctx.terminal_background_is_light if ctx is not None else None,

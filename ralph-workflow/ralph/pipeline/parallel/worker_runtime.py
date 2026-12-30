@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import uuid
-from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -13,6 +12,7 @@ from ralph.agents.registry import AgentRegistry
 from ralph.agents.system_clock import SystemClock
 from ralph.config.enums import Verbosity
 from ralph.config.loader import load_config
+from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.parallel_display import resolve_active_display
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
@@ -148,7 +148,7 @@ def _emit_deferred_integration_line(
 ) -> None:
     if display_context is None:
         return
-    with suppress(Exception):
+    with LogDisplayFaults():
         emit_integration_warn_line(
             resolve_active_display(None, display_context),
             "catch-up integration deferred: crash recovery still owns the"
@@ -177,7 +177,7 @@ def _worker_integration_resolvers(
             "integrating without in-place conflict resolution"
         )
         if display_context is not None:
-            with suppress(Exception):
+            with LogDisplayFaults():
                 emit_integration_warn_line(
                     resolve_active_display(None, display_context),
                     "conflict resolution unavailable: parallel worker has no resolution dependencies",

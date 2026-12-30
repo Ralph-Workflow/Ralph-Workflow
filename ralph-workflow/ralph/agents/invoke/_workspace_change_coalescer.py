@@ -21,6 +21,8 @@ MAX_PENDING_CHANGES = 4096
 
 CLOSE_DRAIN_WAIT_SECONDS = 5.0
 
+EVENTS_LOST_EVENT_TYPE = "events_lost"
+
 ACCESS_ONLY_EVENT_TYPES: frozenset[str] = frozenset({"opened", "closed_no_write"})
 
 
@@ -76,14 +78,15 @@ class WorkspaceChangeCoalescer:
         if not isinstance(event, _HasSrcPath):
             return
         dest_path = event.dest_path if isinstance(event, _HasDestPath) else None
-        mutating = not (
-            isinstance(event, _HasEventType) and event.event_type in ACCESS_ONLY_EVENT_TYPES
-        )
+        event_type = event.event_type if isinstance(event, _HasEventType) else None
+        mutating = event_type not in ACCESS_ONLY_EVENT_TYPES
         with self._lock:
             if self._closed:
                 return
             change = (event.src_path, dest_path)
-            if change in self._pending or len(self._pending) < self._max_pending:
+            if event_type == EVENTS_LOST_EVENT_TYPE:
+                self._overflowed = True
+            elif change in self._pending or len(self._pending) < self._max_pending:
                 self._pending[change] = self._pending.get(change, False) or mutating
             else:
                 self._overflowed = True
@@ -119,7 +122,8 @@ class WorkspaceChangeCoalescer:
             with self._lock:
                 self._draining = False
                 self._drain_finished.set()
-                if not self._closed and self._pending and self._timer is None:
+                has_news = bool(self._pending) or self._overflowed
+                if has_news and not self._closed and self._timer is None:
                     self._schedule_drain_locked()
 
     def _is_closed(self) -> bool:

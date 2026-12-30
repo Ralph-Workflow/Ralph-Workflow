@@ -757,7 +757,21 @@ without cropping a recovery-relevant value.
   :class:`~ralph.display.phase_status.PhaseIterationContext` is provided.
 - ``exit=<trigger>`` (e.g. ``exit=produced``) appears after the artifact
   summary when an ``exit_trigger`` string is supplied to ``emit_phase_close``.
-  Runner code passes ``exit_trigger="produced"`` for all artifact-success paths.
+  It says how the phase ended:
+
+  - ``produced``: the phase delivered its artifact.
+  - ``completed``: the phase did its work and has no artifact summary to show.
+  - ``no artifact``: the phase moved on, but its result was graded as missing.
+  - ``time limit reached, no result``: a cycle or development timebox ran out
+    before the phase delivered, and the work goes on to the commit.
+  - ``failed``: the agent, the phase or the commit failed.
+  - ``landed, publication gate red``: the work has landed, and the advisory
+    publication gate that ran on it is red. This is a warning, not a failure.
+  - ``skipped``: there was nothing to do, or the phase's pass limit was reached.
+  - ``recovering``: the run leaves the failed route and tries again.
+
+  The rich banner shows a check mark only for ``produced`` and ``completed``.
+  An operator stop does not close the phase; it is shown on the run-end line.
 - The trailing counter tuple always appears so every ``[phase-close]`` line
   carries phase-level activity metrics.
 

@@ -123,6 +123,18 @@ tag exists yet — a link to one would be a dead link.
 
 ### Fixed
 
+- **HOTFIX fix(workspace): lost file events make the index stale** — when Linux dropped file events because too many arrived at once, Ralph kept calling its workspace index current, and the watchdog library printed two raw lines. The index is now `stale` with the cause `workspace_events_lost` until its next refresh, and Ralph writes one line about it.
+- **HOTFIX fix(display): starting a background subagent is no longer shown as a pass** — AGY, Claude, OpenCode and Pi report a tool as done once a background subagent has started, and Ralph showed that as `PASS`, for AGY with the launch time as if it were the subagent's duration. It is now shown as `INFO … launched`; a subagent whose real result arrives is still shown as passed or failed.
+- **HOTFIX fix(display): a fault in the display leaves one line in the log** — the
+  display and its callers in the pipeline dropped every exception silently, so a
+  broken surface, such as review verdicts missing from phase transitions, could go
+  unnoticed for a long time. A display fault still never stops a run, but it is now
+  logged as a warning with the exception, the place that caught it and the line that
+  raised it, once per place and kind of exception. Handlers for specific errors that
+  have a defined fallback are unchanged. Locked by
+  `tests/display/test_display_faults_leave_one_log_line.py`.
+- **HOTFIX fix(display): the phase-transition line shows the analysis verdict again** — `Development Analysis → Development` did not say that changes were requested, because the details were set as an attribute the real display does not accept, and the error was swallowed. The tests used a stand-in display that accepted it. The details now have their own place in the display, the step from analysis to commit review shows them too, and the tests read the real display's output (`tests/test_runner_phase_transition_banner.py`).
+- **HOTFIX fix(display): the phase-close line says how the phase really ended** — a development phase that ran out of time after its agent failed was shown as `✓ Development → completed`. The line and banner now say `time limit reached, no result`, `failed`, `landed, publication gate red`, `skipped`, `recovering` or `no artifact`, without a check mark; `produced` and `completed` are kept for phases that did their work. Locked by `tests/pipeline/test_phase_close_says_how_the_phase_ended.py`.
 - **fix(test): the terminal-restore tests no longer lose their own trigger** — the test child reported that it was ready and then switched the terminal to raw mode, which discarded a trigger byte that had already arrived, so the child waited until the test timed out. The switch now keeps pending input (`tests/agents/test_terminal_state_restored_on_exit.py`).
 - **fix(gate): the publication gate's feedback says which limit struck and which steps failed** — every exit 124 was reported as a run far past its last passing time, with a hung test as the likely cause, even when no passing run was known and the project's own 120 s limit had struck. The prompt now names the limit, the elapsed time and the failed steps, and suggests a hang only against a passing time of the same command when no step failed. The start line calls 1800 s a time limit. Locked by `tests/pipeline/test_gate_feedback_says_only_what_is_known.py`.
 - **HOTFIX fix(prompts): the commit prompt no longer offers a file that is already gone** — it named `.agent/artifacts/development_result.md`, which Ralph deletes when the commit phase starts, so agents spent a call on a failed read. Only context files that exist are listed now. Locked for every phase by `tests/test_prompts_name_only_files_that_exist.py`.

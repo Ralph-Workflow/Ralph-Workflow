@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import pytest
 
 from ralph.agents.invoke._shared_awareness_publisher import ThrottledSidecarPublisher
@@ -74,6 +76,49 @@ def test_pending_changes_are_capped_and_overflow_is_reported(tmp_path: Path) -> 
 
     assert len(recorded) == 3
     assert overflows == [True]
+    coalescer.close()
+
+
+class _ManualTimer:
+    def __init__(self, started: list[Callable[[], None]], run: Callable[[], None]) -> None:
+        self._started = started
+        self._run = run
+        self.daemon = False
+
+    def start(self) -> None:
+        self._started.append(self._run)
+
+    def cancel(self) -> None:
+        return
+
+
+class _LostEvents:
+    event_type = "events_lost"
+
+    def __init__(self, src_path: str) -> None:
+        self.src_path = src_path
+
+
+def test_a_loss_that_arrives_alone_during_a_drain_is_reported_once_without_another_event(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drains: list[Callable[[], None]] = []
+    monkeypatch.setattr(threading, "Timer", lambda _delay, run: _ManualTimer(drains, run))
+    overflows: list[bool] = []
+    coalescer = WorkspaceChangeCoalescer(
+        deliver=lambda _path: coalescer.dispatch(_LostEvents(str(tmp_path))),
+        is_within=lambda _path: True,
+        on_overflow=lambda: overflows.append(True),
+    )
+    coalescer.dispatch(_Event(str(tmp_path / "app.py")))
+
+    drains.pop()()
+    assert overflows == []
+    assert len(drains) == 1
+
+    drains.pop()()
+    assert overflows == [True]
+    assert drains == []
     coalescer.close()
 
 

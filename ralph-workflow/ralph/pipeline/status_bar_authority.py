@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 from loguru import logger
 
+from ralph.display.fault_log import LogDisplayFaults
 from ralph.pipeline.status_bar_operation import OperationStatus
 
 if TYPE_CHECKING:
@@ -91,10 +92,8 @@ class StatusBarAuthority:
             )
             if update is None:
                 return
-            try:
+            with LogDisplayFaults():
                 update(model)
-            except (OSError, RuntimeError, ValueError, TypeError) as exc:
-                logger.debug("status bar render failed: {}", exc)
 
 
 _AUTHORITIES: deque[StatusBarAuthority] = deque(maxlen=8)

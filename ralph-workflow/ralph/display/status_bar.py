@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import os
 import pathlib
@@ -14,6 +13,7 @@ from rich.cells import cell_len
 from rich.text import Text
 
 from ralph._typed_attrs import read_attr
+from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.line_sanitizer import strip_terminal_control
 from ralph.display.phase_status import (
     format_analysis_cycle,
@@ -1006,7 +1006,7 @@ class StatusBar:
         return
 
     def _refresh_live_if_changed(self) -> bool:
-        with self._lock:
+        with LogDisplayFaults(), self._lock:
             live = self._live
             if live is None:
                 return False
@@ -1014,10 +1014,9 @@ class StatusBar:
             if frame == self._last_live_frame:
                 return False
             self._last_live_frame = frame
-            with contextlib.suppress(Exception):
-                live.refresh()
-                self._live_frame_rendered = True
-                return True
+            live.refresh()
+            self._live_frame_rendered = True
+            return True
         return False
 
     def _run_ticker(self, stop: threading.Event) -> None:
@@ -1050,7 +1049,7 @@ class StatusBar:
         self._started = True
         if not self._gate():
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             from rich.live import Live
 
             renderable = self._renderable()
@@ -1065,7 +1064,7 @@ class StatusBar:
             live.start()
             self._live = live
             self._last_live_frame = renderable.plain
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 live.refresh()
                 self._live_frame_rendered = True
             self._start_ticker()
@@ -1078,17 +1077,17 @@ class StatusBar:
         self._live = None
         self._last_live_frame = None
         self._stop_ticker()
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             live.stop()
         self._live_frame_rendered = False
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._fallback_cleanup()
 
     def update(self, model: StatusBarModel) -> None:
         with self._lock:
             self._model = model
         if self._live is not None:
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 self._fallback_render_once()
             return
         self._emit_durable_transition_if_changed()

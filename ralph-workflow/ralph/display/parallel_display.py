@@ -16,10 +16,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, TypeGuard, cast
 
+from ralph.display.fault_log import LogDisplayFaults
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from rich.style import Style as _RichStyle
+
+    from ralph.display._phase_transition_detail import PhaseTransitionDetail
 
 from rich.cells import cell_len
 from rich.console import Group
@@ -37,6 +41,7 @@ from ralph.display._frequency_tier import FrequencyTier
 from ralph.display._phase_close_counters import _PhaseCloseCounters
 from ralph.display._phase_close_options import PhaseCloseOptions
 from ralph.display._phase_counters import PhaseCounters as _PhaseCounters
+from ralph.display._phase_exit_word import EXIT_GLYPHS, PhaseExitWord
 from ralph.display._plain_constants import (
     _EMPTY_PLAN_SIGNATURE,
     _KIND_TO_TAG,
@@ -212,6 +217,7 @@ _MAJOR_ROLE_PAIRS: frozenset[tuple[str, str]] = frozenset(
     {
         ("execution", "analysis"),
         ("analysis", "commit"),
+        ("analysis", "commit_review"),
         ("commit", "review"),
         ("review", "analysis"),
         ("analysis", "execution"),
@@ -1174,7 +1180,7 @@ class ParallelDisplay:
             ),
         )
         if condensed_flag:
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 overflow.append(sanitized_joined)
                 self._check_overflow_size(unit_id, overflow)
         _base_tag_to_record_kind = {
@@ -1748,7 +1754,7 @@ class ParallelDisplay:
         if isinstance(payload, dict):
             path_value = payload.get("path", "")
             path = path_value if isinstance(path_value, str) else ""
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             preview_body = Padding(preview, (0, 0, 0, _INDENT_WIDTH * 2))
             if include_header:
                 self._console.print(
@@ -1869,7 +1875,7 @@ class ParallelDisplay:
         )
         if phase is not None and entry.grouping_role != "phase_header":
             entry = replace(entry, indent_level=entry.indent_level + 1)
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             writer.append(entry)
             self._last_recorded_body[unit_id] = (event_kind, body)
 
@@ -2009,7 +2015,7 @@ class ParallelDisplay:
                 active_identities=(*self._last_recorded_body, unit_id),
                 escape_body=False,
             ).plain
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 self._subscriber.record_activity(
                     unit_id=unit_id,
                     line=sub_line,
@@ -2184,7 +2190,7 @@ class ParallelDisplay:
         self._status_bar.start()
 
     def stop(self) -> None:
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._status_bar.stop()
         self.flush_blocks()
         self._flush_pending_tool_results()
@@ -2196,13 +2202,13 @@ class ParallelDisplay:
 
     def flush_run_end_writers(self) -> None:
         for writer in self._rendered_writers.values():
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 writer.flush()
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 writer.disable()
         self._rendered_writers.clear()
         for overflow in self._condensed_logs.values():
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 overflow.flush()
 
     def update_status_bar(self, model: object) -> None:
@@ -2245,7 +2251,7 @@ class ParallelDisplay:
                 return
             self._last_emitted_status_lines[effective_unit] = sanitized_line
         if unit_id is not None:
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 self._subscriber.record_activity(
                     unit_id=unit_id,
                     line=sanitized_line,
@@ -2425,11 +2431,11 @@ class ParallelDisplay:
         decision: str,
         reason: str | None = None,
     ) -> None:
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._subscriber.record_analysis(phase, decision, reason)
 
     def _emit_section_rule(self, tag: str) -> None:
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._console.print()
             rule_text = _RichText()
             rule_text.append(self._ctx.glyph_for("rule"), style="theme.banner.border")
@@ -2440,7 +2446,7 @@ class ParallelDisplay:
         if self._is_quiet:
             return
         height_constrained = self._ctx.is_height_constrained()
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             if not height_constrained:
                 self._emit_section_rule("[run-start]")
             timestamp = self._format_timestamp(self._clock())
@@ -2633,7 +2639,7 @@ class ParallelDisplay:
             return
         if self._phase_counters is not None and self._phase_counters.phase == phase:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._phase_counters = _PhaseCounters(start_time=self._monotonic(), phase=phase)
             self._last_phase_artifact_outcome = ""
             self._phase_close_emitted = False
@@ -2661,8 +2667,25 @@ class ParallelDisplay:
     def record_artifact_outcome(self, outcome: str) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._last_phase_artifact_outcome = outcome
+
+    def record_phase_exit_word(self, phase: str, word: PhaseExitWord) -> None:
+        if self._phase_counters is not None:
+            self._phase_counters.exit_words.setdefault(phase, word)
+
+    def record_phase_transition_detail(self, detail: PhaseTransitionDetail | None) -> None:
+        if self._phase_counters is not None:
+            self._phase_counters.transition_detail = detail
+
+    @property
+    def phase_transition_detail(self) -> PhaseTransitionDetail | None:
+        counters = self.last_phase_counters
+        return counters.transition_detail if counters is not None else None
+
+    def phase_exit_word(self, phase: str) -> PhaseExitWord | None:
+        counters = self.last_phase_counters
+        return counters.exit_words.get(phase) if counters is not None else None
 
     def emit_phase_close(
         self,
@@ -2676,7 +2699,7 @@ class ParallelDisplay:
     ) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[phase-close]")
             if options is None:
                 options = PhaseCloseOptions(
@@ -2780,11 +2803,11 @@ class ParallelDisplay:
     def emit_phase_close_from_exit(self, exit_model: PhaseExitModel) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._last_phase_artifact_outcome = exit_model.artifact_outcome
             self._phase_close_emitted = True
             iter_ctx = exit_model.to_iteration_context()
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_phase_header_record(
                 exit_model.phase_name,
                 "phase_close",
@@ -2867,7 +2890,7 @@ class ParallelDisplay:
     ) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[run-end]")
             self.flush_blocks()
             timestamp = self._format_timestamp(self._clock())
@@ -2927,7 +2950,7 @@ class ParallelDisplay:
         *,
         options: CompletionSummaryOptions | None = None,
     ) -> None:
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[run-completion]")
             from ralph.display.completion_summary import (
                 CompletionSummaryOptions,
@@ -3020,7 +3043,7 @@ class ParallelDisplay:
         if self._is_quiet:
             return
         self.flush_blocks()
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[phase-open]")
             c = self._console
             style = _phase_style(phase, pipeline_policy)
@@ -3032,7 +3055,7 @@ class ParallelDisplay:
             if agent_name is not None:
                 line.append(f"  agent={agent_name}", style="theme.text.muted")
             c.print(line)
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_phase_header_record(
                 phase,
                 "phase_start",
@@ -3048,7 +3071,7 @@ class ParallelDisplay:
         if self._is_quiet:
             return
         self.flush_blocks()
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[phase-open]")
             c = self._console
             style = _phase_style(entry.phase_name, pipeline_policy)
@@ -3056,7 +3079,7 @@ class ParallelDisplay:
             start_glyph = self._ctx.glyph_for("start")
             od_glyph = self._ctx.glyph_for("outer_dev")
             ia_glyph = self._ctx.glyph_for("inner_analysis")
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_phase_header_record(
                 entry.phase_name,
                 "phase_start",
@@ -3116,7 +3139,7 @@ class ParallelDisplay:
         if self._is_quiet:
             return
         self.flush_blocks()
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             c = self._console
             style = _phase_style(to_phase, pipeline_policy)
             from_label = _phase_label(from_phase)
@@ -3149,17 +3172,19 @@ class ParallelDisplay:
     ) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[phase-close]")
             c = self._console
             style = _phase_style(exit_model.phase_name, pipeline_policy)
             label = _phase_label(exit_model.phase_name)
             line = Text()
-            success_glyph = self._ctx.glyph_for("success")
+            exit_glyph = self._ctx.glyph_for(
+                EXIT_GLYPHS.get(exit_model.exit_trigger or "", "success")
+            )
             od_glyph = self._ctx.glyph_for("outer_dev")
             ia_glyph = self._ctx.glyph_for("inner_analysis")
             arrow = self._ctx.glyph_for("arrow")
-            line.append(f"{success_glyph} ", style=style)
+            line.append(f"{exit_glyph} ", style=style)
             line.append(label, style=style)
 
             if exit_model.outer_dev_iteration is not None:
@@ -3298,7 +3323,7 @@ class ParallelDisplay:
     def emit_plan_artifact(self, workspace_root: Path) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[plan]")
             markdown = self._resolve_authoritative_markdown_handoff(
                 workspace_root,
@@ -3327,7 +3352,7 @@ class ParallelDisplay:
     def emit_development_artifact(self, workspace_root: Path) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[development-result]")
             markdown = self._resolve_authoritative_markdown_handoff(
                 workspace_root,
@@ -3339,7 +3364,7 @@ class ParallelDisplay:
     def emit_review_artifact(self, workspace_root: Path) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[review]")
             markdown = self._resolve_authoritative_markdown_handoff(
                 workspace_root,
@@ -3351,7 +3376,7 @@ class ParallelDisplay:
     def emit_fix_artifact(self, workspace_root: Path) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[fix]")
             markdown = self._resolve_authoritative_markdown_handoff(
                 workspace_root,
@@ -3363,7 +3388,7 @@ class ParallelDisplay:
     def emit_analysis_decision(self, workspace_root: Path, drain: str) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             artifact_type = self._analysis_handoff_artifact_type(drain)
             if artifact_type is not None:
                 markdown = self._resolve_authoritative_markdown_handoff(
@@ -3386,7 +3411,7 @@ class ParallelDisplay:
     def emit_commit_message(self, workspace_root: Path) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             try:
                 message = read_commit_message_artifact(workspace_root)
             except (OSError, RuntimeError, ValueError, TypeError, AttributeError, KeyError):
@@ -3399,7 +3424,7 @@ class ParallelDisplay:
     def emit_missing_plan_hint(self) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             timestamp = datetime.now(UTC).isoformat()
             hint = Text(timestamp, style="theme.level.info")
             hint.append(" INFO ", style="theme.level.info")
@@ -3478,7 +3503,7 @@ class ParallelDisplay:
     def emit_first_run_panel(self, content: list[RenderableType]) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             if self._ctx.is_height_constrained():
                 self._console.rule(
                     "Ralph Workflow first-run setup",
@@ -3503,7 +3528,7 @@ class ParallelDisplay:
     ) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[welcome]")
             if self._ctx.is_height_constrained():
                 self._console.print(
@@ -3530,7 +3555,7 @@ class ParallelDisplay:
     def emit_agents_table(self, agents: Mapping[str, AgentConfig]) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[agents]")
             table = Table(
                 title="Configured Agents", show_header=True, border_style="theme.panel.border"
@@ -3548,7 +3573,7 @@ class ParallelDisplay:
     def emit_providers_table(self, providers: list[str]) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[providers]")
             table = Table(
                 title="Available Providers", show_header=True, border_style="theme.panel.border"
@@ -3565,7 +3590,7 @@ class ParallelDisplay:
     def emit_config_table(self, config: UnifiedConfig) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[config]")
             if self._ctx.is_height_constrained():
                 self._console.rule(
@@ -3601,7 +3626,7 @@ class ParallelDisplay:
     ) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[capabilities]")
             from ralph.cli._capability_summary import (
                 DOCS_MCP_NOT_INSTALLED_MESSAGE,
@@ -3676,7 +3701,7 @@ class ParallelDisplay:
         if self._last_status_message == message:
             return
         self._last_status_message = message
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[status]")
             self._console.print(
                 Text(f"INFO {strip_terminal_control(message)}", style="theme.status.info"),
@@ -3687,7 +3712,7 @@ class ParallelDisplay:
     def emit_warning(self, message: str) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[warning]")
             self._console.print(
                 Text(f"WARN {strip_terminal_control(message)}", style="theme.status.warning"),
@@ -3699,7 +3724,7 @@ class ParallelDisplay:
     def emit_skill_failure_warning(self, failures: list[str]) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[skill-failure]")
             joined = ", ".join(failures)
             self._console.print(
@@ -3714,7 +3739,7 @@ class ParallelDisplay:
     def emit_fallback_next_steps(self, next_steps: list[str]) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[next-steps]")
             for index, line in enumerate(next_steps, start=1):
                 self._console.print(
@@ -3726,13 +3751,13 @@ class ParallelDisplay:
     def emit_blank_line(self) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._console.print()
 
     def emit_info_panel(self, *, title: str, content: str) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[info]")
             if self._ctx.is_height_constrained():
                 self._console.print(
@@ -3761,7 +3786,7 @@ class ParallelDisplay:
     def emit_metrics_table(self, metrics: dict[str, int]) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[metrics]")
             table = Table(
                 title="Pipeline Metrics",
@@ -3780,7 +3805,7 @@ class ParallelDisplay:
     def emit_checkpoint_summary_table(self, options: object) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[checkpoint]")
             phase: str = getattr(options, "phase", "")
             progress: Mapping[str, tuple[int, int]] = getattr(options, "budget_progress", {})
@@ -3802,7 +3827,7 @@ class ParallelDisplay:
     def emit_diagnose_inventory_table(self, rows: Sequence[tuple[object, ...]]) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[diagnose-inventory]")
             table = Table(
                 title="Effective Session MCP Inventory",
@@ -3825,7 +3850,7 @@ class ParallelDisplay:
     def emit_diagnose_probe_table(self, rows: Sequence[tuple[object, ...]]) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[diagnose-probe]")
             table = Table(
                 title="Agent Transport Compatibility",
@@ -3849,7 +3874,7 @@ class ParallelDisplay:
     def emit_diagnose_servers_table(self, rows: Sequence[tuple[object, ...]]) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[diagnose-servers]")
             table = Table(
                 title="Custom MCP Servers",
@@ -3879,7 +3904,7 @@ class ParallelDisplay:
     ) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._emit_section_rule("[dry-run]")
             header = Text("Dry run mode", style="theme.cat.meta")
             self._console.print(header)
@@ -3904,7 +3929,7 @@ class ParallelDisplay:
     def emit_renderable(self, renderable: object) -> None:
         if self._is_quiet:
             return
-        with contextlib.suppress(Exception):
+        with LogDisplayFaults():
             self._console.print(renderable)
 
     @property
@@ -3923,7 +3948,7 @@ class ParallelDisplay:
         self._last_emitted_tool_signature.pop(unit_id, None)
         self._last_worker_states.pop(unit_id, None)
         if unit_id in self._active_block:
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 self._close_block(unit_id, self._format_timestamp(self._clock()))
         self._active_block.pop(unit_id, None)
         self._active_block_chars.pop(unit_id, None)
@@ -3936,19 +3961,19 @@ class ParallelDisplay:
         self._last_phase_per_unit.pop(unit_id, None)
         overflow = self._condensed_logs.pop(unit_id, None)
         if overflow is not None:
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 overflow.flush()
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 overflow.disable()
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 from ralph.display.raw_overflow import _forget_raw_overflow_log
 
                 _forget_raw_overflow_log(str(overflow.path.resolve(strict=False)))
         writer = self._rendered_writers.pop(unit_id, None)
         if writer is not None:
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 writer.flush()
-            with contextlib.suppress(Exception):
+            with LogDisplayFaults():
                 writer.disable()
         self._activity_router.drop_unit(unit_id)
 

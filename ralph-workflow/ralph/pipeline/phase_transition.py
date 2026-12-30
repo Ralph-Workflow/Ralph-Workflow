@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 from contextlib import suppress
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol, cast
 
-from loguru import logger
-
 from ralph.config.enums import Verbosity
+from ralph.display._phase_transition_detail import PhaseTransitionDetail
+from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.parallel_display import (
     ParallelDisplay,
     get_display_context,
@@ -15,6 +14,7 @@ from ralph.display.parallel_display import (
 from ralph.display.phase_lifecycle import ExitContext, PhaseEntryModel, PhaseExitModel
 from ralph.pipeline import progress
 from ralph.pipeline._phase_change_render_data import _PhaseChangeRenderData
+from ralph.pipeline._phase_exit import phase_exit_word, shown_exit_word
 from ralph.pipeline._phase_transition_summary import emit_final_summary as _emit_final_summary
 from ralph.pipeline.cycle_timing import cycle_timebox_status_item
 from ralph.pipeline.events import AnalysisDecisionEvent, Event, PipelineEvent
@@ -27,6 +27,7 @@ from ralph.pipeline.phase_rendering import VERBOSITY_RANK, verbosity_rank
 from ralph.prompts.debug_dump import multimodal_sidecar_path, prompt_dump_path
 
 if TYPE_CHECKING:
+    from ralph.display._phase_exit_word import PhaseExitWord
     from ralph.display.context import DisplayContext
     from ralph.display.parallel_display import ParallelDisplay
     from ralph.phases._commit_review_events import CommitReviewEvent
@@ -164,25 +165,13 @@ def _show_phase_start_with_context(
         except (OSError, RuntimeError, ValueError, KeyError):
             display_obj = None
     if display_obj is not None and hasattr(display_obj, "emit_phase_start_from_entry"):
-        with suppress(Exception):
+        with LogDisplayFaults():
             display_obj.emit_phase_start_from_entry(entry, pipeline_policy=pipeline_policy)
             return
-    with suppress(Exception):
+    with LogDisplayFaults():
         fallback = resolve_active_display(None, display_context)
         if fallback is not None and hasattr(fallback, "emit_phase_start"):
             fallback.emit_phase_start(phase, agent_name=agent_name, pipeline_policy=pipeline_policy)
-
-
-@dataclass(frozen=True)
-class _PendingPhaseTransitionMetadata:
-    previous_phase: str
-    current_phase: str
-    transition_context: dict[str, object] | None = None
-    routing_note: str | None = None
-    skipped_phases: tuple[str, ...] = ()
-
-
-_PENDING_PHASE_TRANSITION_METADATA_ATTR = "_pending_phase_transition_metadata"
 
 
 def _analysis_phase_label(phase: str) -> str:
@@ -205,36 +194,25 @@ def _bypass_transition_context(
     return {_analysis_phase_label(skip.phase): "cap reached, skipping" for skip in bypass.skipped}
 
 
-def _store_pending_phase_transition_metadata(
-    display: ParallelDisplay | None,
-    metadata: _PendingPhaseTransitionMetadata | None,
+def _store_transition_detail(
+    display: ParallelDisplay | None, detail: PhaseTransitionDetail | None
 ) -> None:
-    if display is None:
-        return
-    if metadata is None:
-        with suppress(Exception):
-            delattr(display, _PENDING_PHASE_TRANSITION_METADATA_ATTR)
-        return
-    with suppress(Exception):
-        setattr(display, _PENDING_PHASE_TRANSITION_METADATA_ATTR, metadata)
+    if display is not None and hasattr(display, "record_phase_transition_detail"):
+        display.record_phase_transition_detail(detail)
 
 
-def _consume_pending_phase_transition_metadata(
-    display: ParallelDisplay,
-    previous_phase: str,
-    current_phase: str,
-) -> _PendingPhaseTransitionMetadata | None:
-    metadata = cast(
-        "_PendingPhaseTransitionMetadata | None",
-        getattr(display, _PENDING_PHASE_TRANSITION_METADATA_ATTR, None),
+def _recorded_transition_detail(
+    display: ParallelDisplay, previous_phase: str, current_phase: str
+) -> PhaseTransitionDetail | None:
+    detail = (
+        display.phase_transition_detail if hasattr(display, "phase_transition_detail") else None
     )
-    if metadata is None:
+    if detail is None or (detail.previous_phase, detail.current_phase) != (
+        previous_phase,
+        current_phase,
+    ):
         return None
-    with suppress(Exception):
-        delattr(display, _PENDING_PHASE_TRANSITION_METADATA_ATTR)
-    if metadata.previous_phase != previous_phase or metadata.current_phase != current_phase:
-        return None
-    return metadata
+    return detail
 
 
 def _analysis_decision_transition_context(
@@ -292,6 +270,26 @@ def _bypass_resolution_for_transition(
     return None
 
 
+def record_phase_exit(
+    display: ParallelDisplay | None,
+    before: PipelineState,
+    after: PipelineState,
+    event: Event | CommitReviewEvent | None,
+    pipeline_policy: PipelinePolicy,
+) -> None:
+    if display is None or before.phase == after.phase:
+        return
+    if not hasattr(display, "record_phase_exit_word"):
+        return
+    display.record_phase_exit_word(
+        before.phase, phase_exit_word(before, after, event, pipeline_policy)
+    )
+
+
+def _recorded_exit_word(display: ParallelDisplay, phase: str) -> PhaseExitWord | None:
+    return display.phase_exit_word(phase) if hasattr(display, "phase_exit_word") else None
+
+
 def _record_phase_transition_metadata(
     display: ParallelDisplay | None,
     state: PipelineState,
@@ -299,8 +297,9 @@ def _record_phase_transition_metadata(
     next_state: PipelineState,
     pipeline_policy: PipelinePolicy,
 ) -> tuple[str, ...]:
+    record_phase_exit(display, state, next_state, event, pipeline_policy)
     if isinstance(event, AnalysisDecisionEvent):
-        metadata = _PendingPhaseTransitionMetadata(
+        metadata = PhaseTransitionDetail(
             previous_phase=state.phase,
             current_phase=next_state.phase,
             transition_context=_analysis_decision_transition_context(
@@ -309,23 +308,22 @@ def _record_phase_transition_metadata(
                 pipeline_policy,
             ),
         )
-        _store_pending_phase_transition_metadata(display, metadata)
+        _store_transition_detail(display, metadata)
         return ()
 
     bypass = _bypass_resolution_for_transition(state, event, next_state, pipeline_policy)
     if bypass is None:
-        _store_pending_phase_transition_metadata(display, None)
+        _store_transition_detail(display, None)
         return ()
 
     skipped_phases = tuple(skip.phase for skip in bypass.skipped)
-    metadata = _PendingPhaseTransitionMetadata(
+    metadata = PhaseTransitionDetail(
         previous_phase=state.phase,
         current_phase=next_state.phase,
         transition_context=_bypass_transition_context(bypass),
         routing_note="; ".join(_bypass_info_message(skip.phase) for skip in bypass.skipped),
-        skipped_phases=skipped_phases,
     )
-    _store_pending_phase_transition_metadata(display, metadata)
+    _store_transition_detail(display, metadata)
     return skipped_phases
 
 
@@ -334,7 +332,7 @@ def _phase_transition_context(
     current_phase: str,
     state: PipelineState,
     pipeline_policy: PipelinePolicy,
-    metadata: _PendingPhaseTransitionMetadata | None = None,
+    metadata: PhaseTransitionDetail | None = None,
 ) -> dict[str, object] | None:
     timebox_item = cycle_timebox_status_item(state, policy=pipeline_policy)
     if metadata is not None:
@@ -416,7 +414,7 @@ def _build_phase_change_render_data(
     entry = _build_phase_entry_model_from_state(previous_phase, state, pipeline_policy)
     prev_phase_def = pipeline_policy.phases.get(previous_phase)
     prev_phase_role: str | None = prev_phase_def.role if prev_phase_def is not None else None
-    pending_metadata = _consume_pending_phase_transition_metadata(
+    pending_metadata = _recorded_transition_detail(
         display,
         previous_phase,
         state.phase,
@@ -438,7 +436,9 @@ def _build_phase_change_render_data(
         entry,
         ExitContext(
             elapsed_seconds=elapsed,
-            exit_trigger="produced" if artifact_outcome else "completed",
+            exit_trigger=shown_exit_word(
+                _recorded_exit_word(display, previous_phase), artifact_outcome
+            ),
             content_blocks=content_blocks,
             thinking_blocks=thinking_blocks,
             tool_calls=tool_calls,
@@ -489,16 +489,16 @@ def _emit_phase_change_surfaces(
         phase_close_already_emitted_attr = False
     phase_close_already_emitted: bool = bool(phase_close_already_emitted_attr)
     if not phase_close_already_emitted and hasattr(display, "emit_phase_close_from_exit"):
-        with suppress(Exception):
+        with LogDisplayFaults():
             display.emit_phase_close_from_exit(render_data.exit_model)
     if hasattr(display, "emit_phase_close_banner"):
-        with suppress(Exception):
+        with LogDisplayFaults():
             display.emit_phase_close_banner(
                 render_data.exit_model,
                 pipeline_policy=pipeline_policy,
             )
     if hasattr(display, "emit_phase_transition"):
-        with suppress(Exception):
+        with LogDisplayFaults():
             display.emit_phase_transition(
                 render_data.previous_phase,
                 render_data.current_phase,
@@ -522,7 +522,7 @@ def _emit_phase_transition_if_changed(
 
     ctx = get_display_context(display)
 
-    try:
+    with LogDisplayFaults():
         render_data = _build_phase_change_render_data(
             display,
             previous_phase,
@@ -535,8 +535,6 @@ def _emit_phase_transition_if_changed(
             display_context=ctx,
             pipeline_policy=pipeline_policy,
         )
-    except (OSError, RuntimeError, ValueError, KeyError):
-        logger.debug("phase change emission failed", exc_info=True)
 
     return state.phase
 
@@ -544,8 +542,6 @@ def _emit_phase_transition_if_changed(
 find_commit_counter_from_phase = _find_commit_counter_from_phase
 build_phase_entry_model_from_state = _build_phase_entry_model_from_state
 show_phase_start_with_context = _show_phase_start_with_context
-PendingPhaseTransitionMetadata = _PendingPhaseTransitionMetadata
-PENDING_PHASE_TRANSITION_METADATA_ATTR = _PENDING_PHASE_TRANSITION_METADATA_ATTR
 record_phase_transition_metadata = _record_phase_transition_metadata
 skipped_exhausted_analysis_info = _skipped_exhausted_analysis_info
 clear_phase_materialization_outputs = _clear_phase_materialization_outputs
@@ -553,13 +549,12 @@ emit_final_summary = _emit_final_summary
 emit_phase_transition_if_changed = _emit_phase_transition_if_changed
 
 __all__ = [
-    "PENDING_PHASE_TRANSITION_METADATA_ATTR",
-    "PendingPhaseTransitionMetadata",
     "build_phase_entry_model_from_state",
     "clear_phase_materialization_outputs",
     "emit_final_summary",
     "emit_phase_transition_if_changed",
     "find_commit_counter_from_phase",
+    "record_phase_exit",
     "record_phase_transition_metadata",
     "show_phase_start_with_context",
     "skipped_exhausted_analysis_info",

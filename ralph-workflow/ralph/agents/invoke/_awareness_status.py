@@ -23,11 +23,11 @@ def live_fallback_status(cause: str) -> dict[str, object]:
     }
 
 
-def unseen_changes_status() -> dict[str, object]:
+def unseen_changes_status(cause: str) -> dict[str, object]:
     return {
         "mode": "watch",
         "freshness": "stale",
-        "cause": "missed_changes_scan_incomplete",
+        "cause": cause,
         "automatic_recovery": False,
         "safe_next_action": "Run a bounded refresh before relying on indexed knowledge.",
     }
