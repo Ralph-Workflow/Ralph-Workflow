@@ -1,10 +1,23 @@
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
 
 from ralph.mcp.protocol.env import MCP_OWNER_PID_ENV
 from ralph.mcp.server import lifecycle
+from ralph.mcp.server.exec_sse_streaming import set_default_exec_job_registry
 from ralph.mcp.server.runtime import exit_when_owner_exits
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+
+@pytest.fixture(autouse=True)
+def _discard_the_exec_registry_the_server_shut_down() -> Iterator[None]:
+    yield
+    set_default_exec_job_registry(None)
 
 
 def test_lifecycle_names_itself_as_the_server_owner(tmp_path: Path) -> None:

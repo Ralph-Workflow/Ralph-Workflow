@@ -15,6 +15,7 @@ from ralph.mcp.server._start_stage_tracker import (
     read_last_stage,
     stage_file_path,
 )
+from ralph.mcp.server.exec_sse_streaming import set_default_exec_job_registry
 from ralph.mcp.server.lifecycle import session_payload_json
 from ralph.mcp.server.runtime import run_standalone_server
 
@@ -22,6 +23,12 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 _loguru_records_box: list[list[str]] = [[]]
+
+
+@pytest.fixture(autouse=True)
+def _discard_the_exec_registry_the_server_shut_down() -> Iterator[None]:
+    yield
+    set_default_exec_job_registry(None)
 
 
 @pytest.fixture(autouse=True)
