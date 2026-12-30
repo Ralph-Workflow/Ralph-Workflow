@@ -156,6 +156,7 @@ from ralph.timeout_defaults import (
     BROKEN_AGENT_OUTPUT_GRACE_SECONDS,
 )
 
+from ._implicit_completion import exit_zero_needs_no_evidence
 from ._monitor_factory import _make_process_monitor
 from ._quota_detection import (
     agy_log_quota_refusal,
@@ -642,6 +643,7 @@ class ProcessLineReader:
         "_config",
         "_connectivity_state_provider",
         "_cpu_baselines",
+        "_exit_zero_needs_no_evidence",
         "_expected_session_id",
         "_handle",
         "_input_prompt",
@@ -668,6 +670,7 @@ class ProcessLineReader:
         "_raw_overflow",
         "_reader_done",
         "_reader_finished",
+        "_refusal_lock",
         "_relay_activity_sink_register",
         "_relay_health_error",
         "_remove_relay_sink",
@@ -711,6 +714,7 @@ class ProcessLineReader:
         self._connectivity_state_provider = ctx.connectivity_state_provider
         self._is_waiting_state_provider = ctx.is_waiting_state_provider
         self._completion_is_terminal = ctx.completion_is_terminal
+        self._exit_zero_needs_no_evidence = ctx.exit_zero_needs_no_evidence
         self._input_prompt = ctx.input_prompt
         self._expected_session_id = ctx.expected_session_id
         self._relay_activity_sink_register = ctx.relay_activity_sink_register
@@ -719,6 +723,7 @@ class ProcessLineReader:
         self._clock = clock
         self._workspace_path = ctx.workspace_path
         self._quota_error: QuotaExhaustedError | None = None
+        self._refusal_lock = threading.RLock()
         self._stderr_lock = threading.Lock()
         self._stderr_capture = ""
         self._stderr_capture_truncated = False
@@ -1031,7 +1036,8 @@ class ProcessLineReader:
                 evidence = provider_quota_line_evidence(line, channel=self._quota_channel_for(line))
                 if evidence is not None:
                     self._terminate_for_provider_quota(evidence.text)
-                    break
+                    if self._quota_error is not None:
+                        break
         except (UnicodeDecodeError, ValueError):
             return
         except (OSError, RuntimeError, AttributeError, TypeError):
@@ -1045,14 +1051,20 @@ class ProcessLineReader:
 
     def _finish_terminal_completion(self, *, may_wait_for_children: bool = True) -> bool:
         _raise_on_relay_health_error(self, _agent_command_name(self._config))
+        if not self._result_was_delivered():
+            return False
+        with contextlib.suppress(Exception):
+            if may_wait_for_children and self._children_still_working():
+                return False
+            self._terminate_completed_process()
+            return True
+        return False
+
+    def _result_was_delivered(self) -> bool:
         if self._completion_is_terminal is None:
             return False
         with contextlib.suppress(Exception):
-            if self._completion_is_terminal():
-                if may_wait_for_children and self._children_still_working():
-                    return False
-                self._terminate_completed_process()
-                return True
+            return self._completion_is_terminal()
         return False
 
     def _children_still_working(self) -> bool:
@@ -1103,7 +1115,7 @@ class ProcessLineReader:
         if refusal is None:
             return False
         self._terminate_for_provider_quota(refusal.detail, refusal.error_type)
-        return True
+        return self._quota_error is not None
 
     def _stop_when_provider_stays_throttled(self) -> None:
         if self._pi_retry_ladder is not None:
@@ -1199,17 +1211,20 @@ class ProcessLineReader:
     ) -> None:
         if not BROKEN_AGENT_OUTPUT_GRACE_SECONDS:
             return
-        outcome = self._attempt_supervisor().act(ProviderErrorObserved(detail))
-        if outcome is None:
-            return
-        returncode = outcome.returncode
-        self._quota_error = error_type(
-            _agent_command_name(self._config),
-            detail,
-            returncode=0 if returncode is None else returncode,
-            issuer=TerminationIssuer.QUOTA_DETECTOR.value,
-            parsed_output=[detail],
-        )
+        with self._refusal_lock:
+            if self._result_was_delivered():
+                return
+            outcome = self._attempt_supervisor().act(ProviderErrorObserved(detail))
+            if outcome is None:
+                return
+            returncode = outcome.returncode
+            self._quota_error = error_type(
+                _agent_command_name(self._config),
+                detail,
+                returncode=0 if returncode is None else returncode,
+                issuer=TerminationIssuer.QUOTA_DETECTOR.value,
+                parsed_output=[detail],
+            )
         self._lines_event.set()
 
     def _raise_if_fresh_agy_log_has_quota(self) -> None:
@@ -1219,11 +1234,34 @@ class ProcessLineReader:
 
     def _raise_if_quota_exhausted(self, watchdog: IdleWatchdog | None = None) -> None:
         self._raise_if_fresh_agy_log_has_quota()
+        self._raise_noticed_refusal(watchdog)
+
+    def _raise_noticed_refusal(self, watchdog: IdleWatchdog | None) -> None:
         if self._quota_error is not None:
             if watchdog is not None:
                 _record_watchdog_evidence(self.termination_recorder, watchdog)
             publish_attempt_facts(self._quota_error, self.termination_recorder)
             raise self._quota_error
+
+    def _clean_exit_is_enough(self, watchdog: IdleWatchdog) -> bool:
+        return self._exit_zero_needs_no_evidence and watchdog.has_any_output()
+
+    def _raise_if_output_ended_on_a_refusal(
+        self, watchdog: IdleWatchdog, stderr_reader: threading.Thread | None
+    ) -> None:
+        if self._clean_exit_is_enough(watchdog):
+            with self._refusal_lock:
+                if self._quota_error is not None and self._quota_error.returncode != 0:
+                    self._raise_noticed_refusal(watchdog)
+            return
+        self._join_stderr_reader(stderr_reader)
+        with self._refusal_lock:
+            self._raise_if_quota_exhausted(watchdog)
+
+    def _join_stderr_reader(self, stderr_reader: threading.Thread | None) -> None:
+        if stderr_reader is not None:
+            with contextlib.suppress(RuntimeError):
+                stderr_reader.join(timeout=max(self._policy.drain_window_seconds, 0.5))
 
     def _terminate_completed_process(self) -> None:
         if self._completion_is_terminal is None:
@@ -1377,9 +1415,7 @@ class ProcessLineReader:
     ) -> None:
         with contextlib.suppress(RuntimeError):
             reader.join(timeout=max(self._policy.drain_window_seconds, 0.5))
-        if stderr_reader is not None:
-            with contextlib.suppress(RuntimeError):
-                stderr_reader.join(timeout=max(self._policy.drain_window_seconds, 0.5))
+        self._join_stderr_reader(stderr_reader)
         self._publish_bounded_stderr()
         self._capture_abandoned_lines()
         _record_watchdog_evidence(self.termination_recorder, watchdog)
@@ -1481,12 +1517,13 @@ class ProcessLineReader:
             self._clock.wait_for_event(self._lines_event, self._policy.idle_poll_interval_seconds)
 
     def _finish_reader_done(
-        self, watchdog: IdleWatchdog
+        self, watchdog: IdleWatchdog, stderr_reader: threading.Thread | None = None
     ) -> tuple[list[str], _IdleStreamTimeoutError] | None:
         _raise_on_relay_health_error(self, _agent_command_name(self._config))
         self._strategy.observe_stream_end()
         if self._finish_terminal_completion(may_wait_for_children=False):
             return None
+        self._raise_if_output_ended_on_a_refusal(watchdog, stderr_reader)
         drain_deadline = (
             None
             if self._policy.profile.value == "activity_only"
@@ -1532,6 +1569,8 @@ class ProcessLineReader:
             return False
         if self._reader_finished_within_poll_interval():
             return False
+        if returncode != 0 or not self._clean_exit_is_enough(watchdog):
+            self._raise_if_quota_exhausted(watchdog)
         self._attempt_supervisor().act(PostExitHangObserved(verdict))
         return True
 
@@ -1632,7 +1671,7 @@ class ProcessLineReader:
                     continue
 
                 if is_done:
-                    result = self._finish_reader_done(watchdog)
+                    result = self._finish_reader_done(watchdog, stderr_reader)
                     if result is not None:
                         yield from self._raise_timeout_result(result)
                     break
@@ -1812,6 +1851,10 @@ def _run_subprocess_and_read_lines(
             input_prompt=ctx.input_prompt,
             relay_activity_sink_register=ctx.relay_activity_sink_register,
             relay_health_error=ctx.relay_health_error,
+            exit_zero_needs_no_evidence=exit_zero_needs_no_evidence(
+                requires_completion_evidence=ctx.requires_completion_evidence,
+                required_artifact=ctx.required_artifact,
+            ),
         )
         reader = ProcessLineReader(
             handle,

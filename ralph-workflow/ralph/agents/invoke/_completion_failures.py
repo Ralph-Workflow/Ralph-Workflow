@@ -22,6 +22,7 @@ from ralph.agents.invoke._completion_termination import (
 from ralph.agents.invoke._completion_verdicts import (
     _agy_has_terminal_completion_evidence,
     _has_verified_completion,
+    _raise_if_agy_logged_a_refusal,
     _raise_if_pi_reported_failed_exit,
 )
 from ralph.agents.invoke._errors import AgentInvocationError
@@ -173,6 +174,7 @@ def _handle_non_zero_returncode(
         parsed_output,
         include_output=True,
     )
+    _raise_if_agy_logged_a_refusal(agent_name, check_options, returncode)
     if not intentional or pi_settled_on_its_own(agent_name, bounded_output):
         _raise_if_pi_reported_failed_exit(
             handle,

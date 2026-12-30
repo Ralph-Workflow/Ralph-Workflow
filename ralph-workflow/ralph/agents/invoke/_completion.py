@@ -42,6 +42,7 @@ from ralph.agents.invoke._completion_termination import (
 )
 from ralph.agents.invoke._completion_verdicts import (
     _accepts_implicit_development_exit,
+    _raise_if_agy_logged_a_refusal,
     _raise_if_pi_reported_failed_exit,
     _raise_quota_unless_agy_completed,
     _recorded_issuer_value,
@@ -324,6 +325,8 @@ def _check_process_result(
                 agent_name
             ) or lookup_empty_output_diagnostic_factory(command_name)
             is_silent = not any(line.strip() for line in bounded_output)
+            if not is_silent:
+                _raise_if_agy_logged_a_refusal(agent_name, opts, 0)
             evidence = (
                 agy_fresh_cli_log_tail(opts.agy_cli_log_path, opts.agy_cli_log_start).splitlines()
                 if is_silent and opts.agy_cli_log_path is not None

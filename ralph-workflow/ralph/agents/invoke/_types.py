@@ -45,6 +45,7 @@ class ProcessReaderCtx:
     )
     relay_health_error: Callable[[], str | None] | None = None
     opencode_child_part_source: OpenCodeChildPartSource | None = None
+    exit_zero_needs_no_evidence: bool = False
 
 
 __all__ = [

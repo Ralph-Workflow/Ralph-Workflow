@@ -139,6 +139,7 @@ from ralph.process.pty import read_master_chunk, wait_for_master_readable
 from ralph.recovery.attempt_facts import TerminationIssuer
 from ralph.runtime_events import current_runtime_event
 
+from ._implicit_completion import exit_zero_needs_no_evidence
 from ._monitor_factory import _make_process_monitor
 from ._quota_detection import (
     agy_log_quota_refusal,
@@ -286,6 +287,12 @@ class PtyLineReader:
         self._required_artifact = cast(
             "RequiredArtifact | None",
             getattr(ctx, "required_artifact", None),
+        )
+        self._exit_zero_needs_no_evidence = exit_zero_needs_no_evidence(
+            requires_completion_evidence=cast(
+                "bool", getattr(ctx, "requires_completion_evidence", True)
+            ),
+            required_artifact=self._required_artifact,
         )
         self._completion_exit_sent = False
         self._lines_queue: BoundedLinesQueue = self._build_lines_queue()
@@ -926,14 +933,17 @@ class PtyLineReader:
 
     def _finish_terminal_completion(self) -> bool:
         _raise_on_relay_health_error(self, self._agent_name)
-        terminal = self._completion_exit_sent
-        if not terminal:
-            with contextlib.suppress(Exception):
-                terminal = self._durable_completion_is_terminal()
-        if not terminal:
+        if not self._result_was_delivered():
             return False
         self._attempt_supervisor().cleanup(ProcessTerminationIssuer.INVOKE_TEARDOWN)
         return True
+
+    def _result_was_delivered(self) -> bool:
+        if self._completion_exit_sent:
+            return True
+        with contextlib.suppress(Exception):
+            return self._durable_completion_is_terminal()
+        return False
 
     def _descendants_busy(self) -> bool:
         try:
@@ -1209,6 +1219,8 @@ class PtyLineReader:
         self._terminate_for_provider_quota(detail)
 
     def _terminate_for_provider_quota(self, detail: str) -> None:
+        if self._result_was_delivered():
+            return
         outcome = self._attempt_supervisor().act(ProviderErrorObserved(detail))
         if outcome is None:
             return
@@ -1368,6 +1380,8 @@ class PtyLineReader:
         _raise_on_relay_health_error(self, self._agent_name)
         if self._finish_terminal_completion():
             return
+        if not self._exit_zero_needs_no_evidence:
+            self._raise_if_quota_exhausted()
         drain_deadline = (
             None
             if self._policy.profile.value == "activity_only"

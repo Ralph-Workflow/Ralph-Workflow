@@ -286,6 +286,28 @@ def test_a_used_up_plan_ends_the_attempt_at_the_first_refusal(
     assert elapsed < 10.0
 
 
+def test_a_used_up_plan_after_the_result_was_delivered_does_not_discard_it() -> None:
+    handle = _Handle([_EARLIER_OUTPUT + "\n"], [_stream_error(_TOKEN_PLAN_USED_UP)])
+    clock = _ClockThatStartsOnceBothPipesAreRead(handle, stderr_starts_at=1.0)
+    lines = read_lines_from_process(
+        handle,
+        ctx=ProcessReaderCtx(
+            config=AgentConfig(cmd="opencode", transport=AgentTransport.OPENCODE),
+            policy=TimeoutPolicy(
+                idle_timeout_seconds=300.0,
+                drain_window_seconds=0.0,
+                idle_poll_interval_seconds=1.0,
+                process_monitor_enabled=False,
+            ),
+            execution_strategy=OpenCodeExecutionStrategy(),
+            completion_is_terminal=handle.stderr.opened.is_set,
+        ),
+        _clock=clock,
+    )
+
+    assert list(lines) == [_EARLIER_OUTPUT + "\n"]
+
+
 def test_children_at_work_keep_a_lead_with_a_used_up_plan_alive() -> None:
     stopped, elapsed = _read_until_stopped(
         stdout=[_EARLIER_OUTPUT],

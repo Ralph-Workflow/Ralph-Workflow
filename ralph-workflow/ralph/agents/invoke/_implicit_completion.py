@@ -14,4 +14,10 @@ def is_implicit_development_exit(required_artifact: RequiredArtifact | None) -> 
     )
 
 
-__all__ = ["is_implicit_development_exit"]
+def exit_zero_needs_no_evidence(
+    *, requires_completion_evidence: bool, required_artifact: RequiredArtifact | None
+) -> bool:
+    return not requires_completion_evidence or is_implicit_development_exit(required_artifact)
+
+
+__all__ = ["exit_zero_needs_no_evidence", "is_implicit_development_exit"]

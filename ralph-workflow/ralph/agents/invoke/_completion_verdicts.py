@@ -8,14 +8,17 @@ from ralph.agents.execution_state import AgentExecutionState
 from ralph.agents.invoke._completion_evidence import apply_sentinel_signal
 from ralph.agents.invoke._completion_options import CompletionCheckOptions, _completion_run_id
 from ralph.agents.invoke._errors import AgentInvocationError
-from ralph.agents.invoke._implicit_completion import is_implicit_development_exit
+from ralph.agents.invoke._implicit_completion import (
+    exit_zero_needs_no_evidence,
+    is_implicit_development_exit,
+)
 from ralph.agents.invoke._pi_context_exhausted_exit_error import PiContextExhaustedExitError
 from ralph.agents.invoke._pi_exit_signals import (
     has_pi_context_exhaustion_signal,
     pi_provider_failure_reason,
 )
 from ralph.agents.invoke._pi_provider_failure_exit_error import PiProviderFailureExitError
-from ralph.agents.invoke._quota_detection import raise_if_quota_exhausted
+from ralph.agents.invoke._quota_detection import agy_log_quota_refusal, raise_if_quota_exhausted
 from ralph.agents.invoke._quota_exhausted_error import QuotaExhaustedError
 from ralph.agents.invoke._session import (
     _bounded_output_lines,
@@ -135,6 +138,31 @@ def _agy_has_terminal_completion_evidence(
     return _has_verified_completion(output, opts)
 
 
+def _raise_if_agy_logged_a_refusal(
+    agent_name: str, opts: CompletionCheckOptions | None, returncode: int
+) -> None:
+    if opts is None or opts.agy_cli_log_path is None:
+        return
+    refusal = agy_log_quota_refusal((opts.agy_cli_log_path, opts.agy_cli_log_start))
+    if refusal is not None:
+        raise QuotaExhaustedError(
+            agent_name, refusal, returncode=returncode, parsed_output=[refusal]
+        )
+
+
+def _is_silent_exit_that_would_count_as_success(
+    parsed_output: list[str] | None, opts: CompletionCheckOptions | None
+) -> bool:
+    return (
+        opts is not None
+        and not any(line.strip() for line in parsed_output or [])
+        and exit_zero_needs_no_evidence(
+            requires_completion_evidence=opts.requires_completion_evidence,
+            required_artifact=opts.required_artifact,
+        )
+    )
+
+
 def _raise_quota_unless_agy_completed(
     agent_name: str,
     stderr_text: str,
@@ -148,6 +176,8 @@ def _raise_quota_unless_agy_completed(
             parsed_output,
             include_output=False,
         )
+        if _is_silent_exit_that_would_count_as_success(parsed_output, opts):
+            _raise_if_agy_logged_a_refusal(agent_name, opts, 0)
     except QuotaExhaustedError:
         bounded_output = _bounded_output_lines(
             parsed_output or [],
@@ -165,6 +195,7 @@ __all__ = [
     "_accepts_implicit_development_exit",
     "_agy_has_terminal_completion_evidence",
     "_has_verified_completion",
+    "_raise_if_agy_logged_a_refusal",
     "_raise_if_pi_reported_failed_exit",
     "_raise_if_transport_reported_error",
     "_raise_quota_unless_agy_completed",
