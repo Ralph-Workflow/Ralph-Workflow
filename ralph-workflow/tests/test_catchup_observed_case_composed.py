@@ -346,8 +346,12 @@ def _interrupt_in_stall_state(
     def _skip_cleanup(*_args: object, **_kwargs: object) -> None:
         return None
 
+    def _start_no_worker(*_args: object, **_kwargs: object) -> None:
+        return None
+
     monkeypatch.setattr(runner_module, "save_checkpoint_or_log", _skip_checkpoint)
     monkeypatch.setattr(run_loop, "_cleanup_pipeline", _skip_cleanup)
+    monkeypatch.setattr(run_loop, "start_catchup_worker_if_enabled", _start_no_worker)
     monkeypatch.setattr(runner_module, "write_start_commit_if_absent", lambda _: None)
     monkeypatch.setattr(runner_module, "validate_custom_mcp_servers", lambda _: 0)
 
