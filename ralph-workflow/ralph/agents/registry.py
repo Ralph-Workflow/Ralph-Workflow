@@ -305,7 +305,7 @@ class AgentRegistry:
             _seed_catalog_with_builtins(default_catalog())
 
         for name, agent_config in builtin_agents().items():
-            registry.register(name, agent_config)
+            registry.register(name, config.agents.get(name, agent_config))
 
         for name, agent_config in config.agents.items():
             registry.register(name, agent_config)
@@ -351,8 +351,17 @@ class AgentRegistry:
         logger.debug("Registered agent: {}", name)
         support: object = read_attr(config, "_support", None)
         if isinstance(support, AgentSupport):
-            if self._catalog is not None and self._catalog.get(support.name) is None:
-                self._catalog.add(support)
+            if self._catalog is not None:
+                current = self._catalog.get(support.name)
+                if current is None:
+                    self._catalog.add(support)
+                elif (
+                    name == support.name
+                    and current is not support
+                    and current.is_builtin
+                    and support.is_builtin
+                ):
+                    self._catalog.replace_builtin(name, support)
             return
 
         builtin = _find_builtin_support(name)

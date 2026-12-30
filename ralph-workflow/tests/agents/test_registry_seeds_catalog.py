@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 _GOLDEN_PARSERS: dict[str, object] = dict(_PARSER_REGISTRY)
 _GOLDEN_CUSTOM: dict[str, object] = dict(_CUSTOM_COMMAND_REGISTRY)
 _GOLDEN_STRATEGIES: dict[AgentTransport, object] = dict(_STRATEGY_DISPATCH)
+_GOLDEN_ENTRIES: dict[str, object] = dict(default_catalog()._entries)
+_GOLDEN_BY_COMMAND: dict[str, object] = dict(default_catalog()._by_command)
 
 
 @pytest.fixture(autouse=True)
@@ -36,7 +38,9 @@ def _reset_catalog() -> object:
     cat._state.strategies.update(_GOLDEN_STRATEGIES)
     yield
     cat._entries.clear()
+    cat._entries.update(_GOLDEN_ENTRIES)
     cat._by_command.clear()
+    cat._by_command.update(_GOLDEN_BY_COMMAND)
     cat._state.parsers.clear()
     cat._state.parsers.update(_GOLDEN_PARSERS)
     cat._state.commands.clear()
@@ -85,3 +89,11 @@ def test_registry_seeds_catalog() -> None:
     for s in supports:
         assert s.name in legacy
         assert legacy[s.name].cmd == s.cmd
+
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "_reset_catalog": (
+        "the teardown left the shared default catalog without any agent, so later tests in the"
+        " same process saw a catalog that no run ever has; it now puts the agents back"
+    ),
+}

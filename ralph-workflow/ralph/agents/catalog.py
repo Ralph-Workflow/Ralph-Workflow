@@ -279,14 +279,35 @@ class AgentCatalog:
         old_cmd_lower = existing.cmd.lower()
         new_cmd_lower = support.cmd.lower()
 
-        self._entries.pop(name_lower, None)
-        if old_cmd_lower != new_cmd_lower:
-            self._by_command.pop(old_cmd_lower, None)
-        self._state.commands.pop(old_cmd_lower, None)
-
+        seeded_parser_key = name_lower in self._state.parsers
         self._entries[name_lower] = support
+        if old_cmd_lower != new_cmd_lower:
+            self._release_command(old_cmd_lower)
+        else:
+            self._state.commands.pop(old_cmd_lower, None)
         self._by_command[new_cmd_lower] = support
         self._write_through(support, name_lower, new_cmd_lower)
+        if not seeded_parser_key:
+            self._state.parsers.pop(name_lower, None)
+        if _is_stock_support(support):
+            self._state.commands[new_cmd_lower] = support.parser_factory
+
+    def _release_command(self, cmd_lower: str) -> None:
+        self._by_command.pop(cmd_lower, None)
+        self._state.commands.pop(cmd_lower, None)
+        for remaining in self._entries.values():
+            if remaining.cmd.lower() == cmd_lower:
+                self._by_command[cmd_lower] = remaining
+                self._state.commands[cmd_lower] = (
+                    remaining.parser_factory
+                    if _is_stock_support(remaining)
+                    else _ParserRegistryEntry(
+                        remaining.parser_factory,
+                        remaining.strategy_factory,
+                        remaining.spec.transport,
+                    )
+                )
+                return
 
     def get(self, name_or_command: str) -> "AgentSupport | None":
         key = name_or_command.lower()
@@ -328,6 +349,10 @@ class AgentCatalog:
 
     def by_transport(self, transport: AgentTransport) -> tuple["AgentSupport", ...]:
         return tuple(s for s in self._entries.values() if s.spec.transport == transport)
+
+
+def _is_stock_support(support: AgentSupport) -> bool:
+    return any(support is stock for stock in _builtin_supports())
 
 
 def _seed_default_catalog(catalog: AgentCatalog) -> None:
