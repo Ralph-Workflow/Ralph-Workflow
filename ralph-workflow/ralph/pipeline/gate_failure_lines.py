@@ -38,7 +38,7 @@ TIME_BUDGET_MARKER = re.compile(
     "|".join((*(re.escape(marker) for marker in TIME_BUDGET_MARKERS), _MEASURED_OVER_LIMIT)),
     re.IGNORECASE,
 )
-_CORRECTNESS_FAILURE = re.compile(
+CORRECTNESS_FAILURE = re.compile(
     "|".join(
         (
             r"^\s*\[verify\]\s+FAILED:",
@@ -59,7 +59,7 @@ _DIGEST_LINE_CHARS: Final[int] = 400
 _DIGEST_LINE = re.compile(
     "|".join(
         (
-            _CORRECTNESS_FAILURE.pattern,
+            CORRECTNESS_FAILURE.pattern,
             TIME_BUDGET_MARKER.pattern,
             CANCELLED_MARKER.pattern,
             r"\b\w*(?:Error|Exception):",
@@ -124,13 +124,14 @@ def excerpt_of_failures(report: list[str]) -> str:
 
 def shows_correctness_failure(output: str) -> bool:
     return any(
-        _CORRECTNESS_FAILURE.search(line) and not TIME_BUDGET_MARKER.search(line)
+        CORRECTNESS_FAILURE.search(line) and not TIME_BUDGET_MARKER.search(line)
         for line in without_passing_reports(output)
     )
 
 
 __all__ = [
     "CANCELLED_MARKER",
+    "CORRECTNESS_FAILURE",
     "FAILED_STEP_MARKERS",
     "TIME_BUDGET_MARKER",
     "TIME_BUDGET_MARKERS",

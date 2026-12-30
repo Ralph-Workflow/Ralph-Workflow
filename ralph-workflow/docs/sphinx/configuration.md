@@ -485,6 +485,14 @@ made while the worktree has uncommitted changes does not run the gate. A red gat
 the development loop with the gate output as its retry feedback, through the
 analysis loopback the policy already declares, at most five times per failure.
 The feedback names the failed step, the lines around it and the output file.
+When nothing but a time limit went wrong (exit code 124, or an output that says
+that a limit was reached and shows no other failure), all such failures share
+five rounds of their own, whichever step reached the limit; only a pass starts
+that count again, not a real failure in between. The feedback then names the
+slowest steps and the rounds left. After the fifth the run moves on with a
+warning, and planning is told that the gate is too slow. Both counts restart
+when the verify command changes. A new Ralph Workflow run with the same command
+continues them, and the warning then names the earlier rounds.
 While the checked-out tree is the one the gate refused, a planning prompt says
 in a few lines that the gate is red and why.
 A project whose policy declares no resolved verify command publishes the same

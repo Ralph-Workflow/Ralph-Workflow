@@ -9,6 +9,7 @@ class PublicationGateRun:
     output: str
     timed_out: bool = False
     elapsed_seconds: float = 0.0
+    cpu_pressure_percent: float | None = None
 
 
 __all__ = ["PublicationGateRun"]

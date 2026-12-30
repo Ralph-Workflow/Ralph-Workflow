@@ -1,0 +1,190 @@
+from __future__ import annotations
+
+import heapq
+import math
+import re
+from operator import itemgetter
+from typing import TYPE_CHECKING, Final, NamedTuple
+
+from ralph.failure_digest import FAILURE_WORDS
+from ralph.pipeline.gate_failure_lines import CORRECTNESS_FAILURE, TIME_BUDGET_MARKER
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
+
+_SHOWN_SLOW_STEPS: Final[int] = 5
+_STEP_NAME_CHARS: Final[int] = 80
+_SHARE_OF_THE_LIMIT: Final[float] = 0.95
+_LONGEST_SHARE_OF_THE_LIMIT: Final[float] = 1.25
+_TIME_TO_STOP_SECONDS: Final[float] = 5.0
+_UNIT_SECONDS: Final[dict[str, float]] = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
+_DURATION = r"(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hours?)?\b"
+_LIMIT = r"(?:time ?)?(?:limit|time-?out|budget|deadline)"
+_LIMIT_REACHED: Final[tuple[re.Pattern[str], ...]] = tuple(
+    re.compile(text, re.IGNORECASE)
+    for text in (
+        rf"\bexceeded (?:its |the |a )?{_DURATION} {_LIMIT}\b",
+        rf"\bexceeded (?:its |the |a )?{_LIMIT} of {_DURATION}",
+        rf"\b{_LIMIT} of {_DURATION} (?:was |has been )?(?:exceeded|reached|hit)\b",
+        rf"\btimed out after {_DURATION}",
+    )
+)
+_EXIT_OF_A_TIME_LIMIT = re.compile(
+    r"\b(?:exit(?:ed|s)?(?: with)?(?: code| status)?|error)[ :=]+124\b", re.IGNORECASE
+)
+_STEP_RESULT = re.compile(
+    r"^\W*(?P<name>\S.*?)\s+(?P<verdict>passed|succeeded|failed) (?:in|after) "
+    rf"{_DURATION}",
+    re.IGNORECASE,
+)
+_WHOLE_RUN = (
+    r"(?:the )?(?:gate|ci|build|command|pipeline|run|verify|verification|checks?|script|job)"
+)
+_NAMES_THE_WHOLE_RUN = re.compile(rf"^{_WHOLE_RUN}$", re.IGNORECASE)
+_CLOSING_LINE = re.compile(
+    rf"^\W*(?:(?:failed|failure|error): )?{_WHOLE_RUN} "
+    r"(?:failed|exited|ended|finished)(?: with)?(?: exit)?(?: code| status)?"
+    r"(?: \d+)?(?:$|[.;:,])",
+    re.IGNORECASE,
+)
+_FAILURE_MARK = re.compile(r"^\s*[❌✗✘✖✕\u00d7]\s*\S")
+_PROGRESS_ROW = re.compile(r"^[.*sSxXFE]{3,}(?=$|\s|\[|TIMEOUT)")
+_SAYS_SOMETHING: Final[tuple[str, ...]] = (
+    *("passed", "succeeded", "fail", "error", "exception", "offense", "violation", "aborted"),
+    *("exceeded", "limit", "timed out", "timeout", "budget", "deadline", "124", "measured"),
+    *("exited", "ended", "finished"),
+    *"\u274c\u2717\u2718\u2716\u2715\u00d7",
+)
+_OTHER_FAILURE = re.compile(
+    r"\bpanic(?:ked)?\b|^\s*not ok \d|\bsegmentation fault\b|\bcore dumped\b|\bcommand not found\b"
+    r"|\bwould (?:be )?reformat(?:ted)?\b|\bundefined(?: reference|:)|\bnpm ERR!|\bdrift detected\b"
+    r"|\berror(?:\[\w+\])?:|\bfound [1-9]\d* (?:errors?|vulnerabilit(?:y|ies))\b",
+    re.IGNORECASE,
+)
+_LONGEST_LINE_CHARS: Final[int] = 1000
+_RAISED = re.compile(r"\b(?!Timeout)\w*(?:Error|Exception):")
+
+
+def _seconds(number: str, unit: str) -> float:
+    folded = unit.casefold()
+    key = "ms" if folded.startswith(("ms", "milli")) else folded[:1] or "s"
+    return float(number) * _UNIT_SECONDS[key]
+
+
+class _StepResult(NamedTuple):
+    name: str
+    failed: bool
+    seconds: float
+
+    @property
+    def is_the_whole_run(self) -> bool:
+        return _NAMES_THE_WHOLE_RUN.match(self.name) is not None
+
+
+def _step_result(line: str) -> _StepResult | None:
+    match = _STEP_RESULT.search(line)
+    if match is None:
+        return None
+    return _StepResult(
+        match.expand(r"\g<name>"),
+        match.expand(r"\g<verdict>").casefold() == "failed",
+        _seconds(match.expand(r"\3"), match.expand(r"\4")),
+    )
+
+
+def _reached_limit(line: str) -> float | None:
+    for pattern in _LIMIT_REACHED:
+        match = pattern.search(line)
+        if match is not None:
+            return _seconds(match.expand(r"\1"), match.expand(r"\2"))
+    if TIME_BUDGET_MARKER.search(line):
+        return math.inf
+    return 0.0 if _EXIT_OF_A_TIME_LIMIT.search(line) else None
+
+
+def _has_a_failed_test_in_its_progress(line: str) -> bool:
+    row = _PROGRESS_ROW.match(line)
+    return row is not None and "." in row[0] and any(mark in row[0] for mark in "FE")
+
+
+def _telling_lines(lines: Sequence[str]) -> Iterator[str]:
+    for line in lines:
+        folded = line.casefold()
+        if any(text in folded for text in _SAYS_SOMETHING) or _OTHER_FAILURE.search(line):
+            half = _LONGEST_LINE_CHARS // 2
+            yield line if len(line) <= 2 * half else f"{line[:half]} {line[-half:]}"
+
+
+def _shows_a_failed_test(line: str) -> bool:
+    if _EXIT_OF_A_TIME_LIMIT.search(line):
+        return False
+    return CORRECTNESS_FAILURE.search(line) is not None or _FAILURE_MARK.search(line) is not None
+
+
+def _ended_at(limit: float, seconds: float) -> bool:
+    if limit in (0.0, math.inf):
+        return seconds >= limit
+    longest = limit * _LONGEST_SHARE_OF_THE_LIMIT + _TIME_TO_STOP_SECONDS
+    return limit * _SHARE_OF_THE_LIMIT <= seconds <= longest
+
+
+def _more_follows_the_last_limit(lines: Sequence[str]) -> bool:
+    for line in reversed(lines):
+        if _reached_limit(line) is not None:
+            return False
+        if line.strip() and not _CLOSING_LINE.search(line):
+            return True
+    return False
+
+
+def failed_on_time_only(lines: Sequence[str], *, stopped_by_limit: bool) -> bool:
+    limit: float | None = None
+    failed_on_time = False
+    unexplained = False
+    doubtful = False
+    if any(map(_has_a_failed_test_in_its_progress, lines)):
+        return False
+    for line in _telling_lines(lines):
+        step = _step_result(line)
+        if step is not None and not step.is_the_whole_run:
+            if step.failed:
+                if limit is None or unexplained or not _ended_at(limit, step.seconds):
+                    return False
+                failed_on_time = True
+            limit, unexplained, doubtful = None, False, False
+            continue
+        if step is not None and not step.failed:
+            continue
+        if step is not None or _CLOSING_LINE.search(line):
+            if limit is None and not failed_on_time:
+                return False
+            continue
+        if _shows_a_failed_test(line):
+            return False
+        reached = _reached_limit(line)
+        if reached is not None:
+            limit = reached
+        elif _RAISED.search(line) or _OTHER_FAILURE.search(line):
+            unexplained = True
+        elif FAILURE_WORDS.finds(line):
+            unexplained = unexplained or limit is None
+            doubtful = True
+    if unexplained or (doubtful and not failed_on_time):
+        return False
+    ends_at_a_limit = limit is not None and not _more_follows_the_last_limit(lines)
+    return failed_on_time or stopped_by_limit or ends_at_a_limit
+
+
+def slowest_steps(lines: Sequence[str]) -> list[str]:
+    seconds: dict[str, float] = {}
+    for line in _telling_lines(lines):
+        step = _step_result(line)
+        if step is None or step.is_the_whole_run or not any(map(str.isalpha, step.name)):
+            continue
+        name = step.name[:_STEP_NAME_CHARS]
+        seconds[name] = max(seconds.get(name, 0.0), step.seconds)
+    slowest = heapq.nlargest(_SHOWN_SLOW_STEPS, seconds.items(), key=itemgetter(1))
+    return [f"{name} ({took:.0f} s)" for name, took in slowest]
+
+
+__all__ = ["failed_on_time_only", "slowest_steps"]

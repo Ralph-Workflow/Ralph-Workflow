@@ -1830,6 +1830,27 @@ ralph.pipeline.gate_failure_lines
    :members:
    :show-inheritance:
 
+ralph.pipeline.cpu_pressure
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.cpu_pressure
+   :members:
+   :show-inheritance:
+
+ralph.pipeline.gate_time_limit
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_time_limit
+   :members:
+   :show-inheritance:
+
+ralph.pipeline.gate_warnings
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_warnings
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_output
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
