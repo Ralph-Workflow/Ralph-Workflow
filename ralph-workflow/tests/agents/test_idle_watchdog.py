@@ -1282,6 +1282,7 @@ def _line_activity_reader(strategy: object, *, parser_key: str = "generic") -> S
         _last_activity_meaningful=[False],
         _input_prompt=None,
         _parser_key=parser_key,
+        _opencode_throttle=None,
     )
 
 
