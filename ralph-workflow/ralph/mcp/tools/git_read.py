@@ -23,6 +23,7 @@ from ralph.mcp.tools._git_cwd_validator import resolve_git_cwd
 from ralph.mcp.tools._git_diff_params import GitDiffParams
 from ralph.mcp.tools._git_execution_error import ExecutionError
 from ralph.mcp.tools._git_log_params import GitLogParams
+from ralph.mcp.tools._git_selection import GitSelection, git_ref, git_selection
 from ralph.mcp.tools._git_show_params import GitShowParams
 from ralph.mcp.tools.coordination import (
     CoordinationSessionLike,
@@ -86,6 +87,19 @@ _DIFF_EXTERNAL_HELPER_FLAGS: tuple[str, ...] = (
 )
 
 
+def _selection(workspace: object, params: Mapping[str, object], cwd: Path) -> GitSelection:
+    return git_selection(workspace, _workspace_root(workspace), cwd, params)
+
+
+def _staged_args(params: Mapping[str, object]) -> list[str]:
+    staged = params.get("staged", False)
+    if staged in (True, "true"):
+        return ["--cached"]
+    if staged in (False, None, "false"):
+        return []
+    raise InvalidParamsError(f"'staged' must be true or false, got {staged!r}")
+
+
 def _validate_diff_args(args: Sequence[str]) -> None:
     for arg in args:
         if "\x00" in arg:
@@ -118,17 +132,9 @@ def parse_git_log_params(params: Mapping[str, object]) -> GitLogParams:
 
 
 def parse_git_show_params(params: Mapping[str, object]) -> GitShowParams:
-    ref_value = params.get("ref")
-    if not isinstance(ref_value, str):
+    ref_value = git_ref(params.get("ref"))
+    if ref_value is None:
         raise InvalidParamsError("Missing 'ref' parameter")
-    if ref_value.startswith("-"):
-        raise InvalidParamsError(
-            f"read-only git_show rejects a flag-shaped ref: {ref_value!r}; pass a revision"
-        )
-    if "\x00" in ref_value:
-        raise InvalidParamsError(
-            f"read-only git_show rejects an embedded NUL in ref: {ref_value!r}"
-        )
     format_value = params.get("format", "raw")
     if format_value not in ("raw", "summary"):
         raise InvalidParamsError(
@@ -594,16 +600,20 @@ def handle_git_diff(
     resolved_cwd, is_outside, top_level = _resolve_git_cwd(workspace, params)
     warning_text = _outside_workspace_warning_text(workspace, resolved_cwd, top_level=top_level)
     parsed = parse_git_diff_params(params)
+    selection = _selection(workspace, params, resolved_cwd)
+    diff_args = [*_staged_args(params), *selection.operands(parsed.args)]
     format_value = params.get("format", "raw") if params else "raw"
     if not isinstance(format_value, str) or format_value not in {"raw", "summary"}:
         raise InvalidParamsError(f"Invalid format: {format_value!r}; expected 'raw' or 'summary'")
     if format_value == "raw":
         return _git_read_result_with_outside_warning(
-            lambda: lenient_stdout(
-                run_git_command_lenient(
-                    workspace,
-                    ["diff", *EVERY_CHANGE_ARGS, _SHOW_SUBMODULE_EDITS, *parsed.args],
-                    cwd=resolved_cwd,
+            lambda: selection.or_nothing_found(
+                lenient_stdout(
+                    run_git_command_lenient(
+                        workspace,
+                        ["diff", *EVERY_CHANGE_ARGS, _SHOW_SUBMODULE_EDITS, *diff_args],
+                        cwd=resolved_cwd,
+                    )
                 )
             ),
             is_outside=is_outside,
@@ -611,7 +621,7 @@ def handle_git_diff(
         )
     max_bytes = _strict_max_bytes_param(params)
     return _git_read_result_with_outside_warning(
-        lambda: _build_diff_summary_payload(workspace, parsed.args, max_bytes, cwd=resolved_cwd),
+        lambda: _build_diff_summary_payload(workspace, diff_args, max_bytes, cwd=resolved_cwd),
         is_outside=is_outside,
         warning_text=warning_text,
     )
@@ -791,23 +801,27 @@ def handle_git_log(
     resolved_cwd, is_outside, top_level = _resolve_git_cwd(workspace, params)
     warning_text = _outside_workspace_warning_text(workspace, resolved_cwd, top_level=top_level)
     parsed = parse_git_log_params(params)
+    selection = _selection(workspace, params, resolved_cwd)
+    log_args = ["log", f"-{parsed.count}", "--oneline", *selection.operands()]
     if parsed.format == "raw":
         return _git_read_result_with_outside_warning(
-            lambda: run_git_command(
-                workspace, ["log", f"-{parsed.count}", "--oneline"], cwd=resolved_cwd
+            lambda: selection.or_nothing_found(
+                run_git_command(workspace, log_args, cwd=resolved_cwd)
             ),
             is_outside=is_outside,
             warning_text=warning_text,
         )
     return _git_read_result_with_outside_warning(
-        lambda: _build_git_log_summary_payload(workspace, parsed.count, cwd=resolved_cwd),
+        lambda: _build_git_log_summary_payload(workspace, log_args, cwd=resolved_cwd),
         is_outside=is_outside,
         warning_text=warning_text,
     )
 
 
-def _build_git_log_summary_payload(workspace: object, count: int, cwd: Path | None = None) -> str:
-    raw = run_git_command(workspace, ["log", f"-{count}", "--oneline"], cwd=cwd)
+def _build_git_log_summary_payload(
+    workspace: object, log_args: list[str], cwd: Path | None = None
+) -> str:
+    raw = run_git_command(workspace, log_args, cwd=cwd)
     raw_bytes = raw.encode("utf-8")
     commits: list[dict[str, object]] = []
     for line in raw.splitlines():
@@ -838,10 +852,17 @@ def handle_git_show(
     resolved_cwd, is_outside, top_level = _resolve_git_cwd(workspace, params)
     warning_text = _outside_workspace_warning_text(workspace, resolved_cwd, top_level=top_level)
     parsed = parse_git_show_params(params)
+    selection = _selection(workspace, params, resolved_cwd)
+    if selection.paths and parsed.format != "raw":
+        raise InvalidParamsError("path needs format 'raw'")
     if parsed.format == "raw":
+        operands = selection.operands() if selection.paths else [parsed.git_ref]
         return _git_read_result_with_outside_warning(
-            lambda: run_git_command(
-                workspace, ["show", *EVERY_CHANGE_ARGS, parsed.git_ref], cwd=resolved_cwd
+            lambda: _shown_or_advice(
+                run_git_command(
+                    workspace, ["show", *EVERY_CHANGE_ARGS, *operands], cwd=resolved_cwd
+                ),
+                selection,
             ),
             is_outside=is_outside,
             warning_text=warning_text,
@@ -850,6 +871,15 @@ def handle_git_show(
         lambda: _build_git_show_summary_payload(workspace, parsed.git_ref, cwd=resolved_cwd),
         is_outside=is_outside,
         warning_text=warning_text,
+    )
+
+
+def _shown_or_advice(output: str, selection: GitSelection) -> str:
+    if output.strip() or not selection.paths:
+        return output
+    return (
+        f"{selection.ref} shows no change of {selection.named}. To read a file as it was then, "
+        f"use ref '{selection.ref}:PATH' without path, PATH being relative to the repository.\n"
     )
 
 

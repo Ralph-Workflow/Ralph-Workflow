@@ -85,6 +85,16 @@ def _cwd_property() -> dict[str, object]:
     }
 
 
+def _git_path_property() -> dict[str, object]:
+    return {
+        "oneOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}],
+        "description": (
+            "File or folder, or a list of them, to limit the result to. Absolute or relative to "
+            "cwd, inside a folder that list_allowed_roots names."
+        ),
+    }
+
+
 def _exec_cwd_property() -> dict[str, object]:
     return {
         "type": "string",
@@ -204,6 +214,16 @@ def git_exec_specs() -> list[ToolSpec]:
                             "minimum": 1,
                             "maximum": 50000,
                         },
+                        "ref": {
+                            "type": "string",
+                            "description": "Commit or range to compare with, such as 'HEAD~1' or 'main..HEAD'.",
+                        },
+                        "path": _git_path_property(),
+                        "staged": {
+                            "type": "boolean",
+                            "description": "Show the staged changes (default False).",
+                            "default": False,
+                        },
                         "cwd": _cwd_property(),
                     },
                 },
@@ -250,6 +270,11 @@ def git_exec_specs() -> list[ToolSpec]:
                             ),
                             "default": "raw",
                         },
+                        "ref": {
+                            "type": "string",
+                            "description": "Commit, branch or range to list (default HEAD).",
+                        },
+                        "path": _git_path_property(),
                         "cwd": _cwd_property(),
                     },
                 },
@@ -296,6 +321,7 @@ def git_exec_specs() -> list[ToolSpec]:
                             ),
                             "default": "raw",
                         },
+                        "path": _git_path_property(),
                         "cwd": _cwd_property(),
                     },
                     "required": ["ref"],

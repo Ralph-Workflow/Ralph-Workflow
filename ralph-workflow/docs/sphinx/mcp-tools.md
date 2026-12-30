@@ -31,16 +31,16 @@ The table below uses a few drain groupings:
 | `directory_tree` | `workspace.read` | all | Structured JSON tree with max_depth and exclude_patterns support |
 | `search_files` | `workspace.read` | all | True glob-pattern file search (**, *, ?, exclude, limit) |
 | `grep_files` | `workspace.read` | all | Content search through ripgrep (regex/literal, case/whole-word, context lines, include/exclude, `include_ignored`), returned as compact text |
-| `edit_file` | `workspace.edit` | write drains | Structured edit with dry_run preview and unified diff |
+| `edit_file` | `workspace.edit` | write drains | Structured edit with dry_run preview and unified diff; `replaceAll` in an edit replaces every match |
 | `append_file` | `workspace.edit` | write drains | Append content to a file |
 | `create_directory` | `workspace.edit` | write drains | Create a directory and all parents |
 | `move_file` | `workspace.edit` | write drains | Move or rename a file/directory |
 | `copy_file` | `workspace.edit` | write drains | Copy a file/directory |
 | `delete_path` | `workspace.delete` | write drains | Delete file or directory (distinct destructive capability) |
 | `git_status` | `git.status_read` | all | Current git status |
-| `git_diff` | `git.diff_read` | all | Current git diff |
-| `git_log` | `git.status_read` | all | Recent commit log |
-| `git_show` | `git.status_read` | all | Show a git object |
+| `git_diff` | `git.diff_read` | all | Current git diff, or the diff against `ref`; `staged` shows the index and `path` limits it to files or folders |
+| `git_log` | `git.status_read` | all | Recent commit log, from `ref` and for `path` when they are given |
+| `git_show` | `git.status_read` | all | Show a git object; `path` limits a commit to its change of these files |
 | `exec` | `process.exec_bounded` | write drains | Execute a bounded subprocess, from the workspace root unless `cwd` names another folder |
 | `unsafe_exec` | `process.exec_unbounded` | write drains | Execute an unrestricted shell command in the real workspace directory (use when `exec` sandbox overhead is too high) |
 | `raw_exec` | `process.exec_unbounded` | write drains | Alias for `unsafe_exec` — same handler, same permissions, unrestricted shell execution with no sandbox overhead |
@@ -389,7 +389,16 @@ and reopen their handles lazily.
 
 ### Argument names
 
-Every Ralph tool accepts the argument names in its schema. It also accepts other spellings that can mean only one of them, such as `file_path` for `path`, `start_line` for `line_start` or `rev` for `ref` (`ralph/mcp/tools/bridge/_argument_names.py`). An argument that cannot change what the call does, such as `description` or `max_output_tokens`, is ignored, and the result says so. Any other argument is refused with the list of accepted names, and the tool does not run. Arguments of proxied upstream tools pass through unchanged.
+Every Ralph tool accepts the argument names in its schema. It also accepts other spellings that can mean only one of them, such as `file_path` for `path`, `start_line` for `line_start` or `rev` for `ref` (`ralph/mcp/tools/bridge/_argument_names.py`). An argument that cannot change what the call does, such as `description` or `max_output_tokens`, is ignored, and the result says so. Any other argument is refused with the list of accepted names and one line that names the right one, and the tool does not run. Arguments of proxied upstream tools pass through unchanged.
+
+`null` counts as not given. The same argument under two names is accepted when the values are equal; paths are equal when they lead to the same place. Different values are refused with both names. A value beside `edits`, such as `replaceAll`, is the default for every edit that does not set its own, and a contradiction is refused.
+
+Some arguments say the same thing in another shape, and `ralph/mcp/tools/bridge/_argument_meanings.py` converts them:
+
+* One old and one new text beside `path` (`old_string`/`new_string`, `target`/`replacement` and similar) become the single entry of `edits`.
+* A number of lines for `read_file` (`line_count`, `num_lines`) counts from `line_start` and becomes `line_end`. With `offset`, which counts bytes, it is refused.
+* `context` for `grep_files` sets `context_before` and `context_after`.
+* `timeout` for `exec` becomes `timeout_ms` from 10000 upwards, because such a value can only be milliseconds. A smaller value is refused.
 
 ### Indexed arguments on existing tools
 

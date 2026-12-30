@@ -7,3 +7,4 @@ from dataclasses import dataclass
 class TextEdit:
     old_text: str
     new_text: str
+    replace_all: bool = False

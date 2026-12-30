@@ -28,7 +28,7 @@ def file_write_specs() -> list[ToolSpec]:
                     "('exact'|'within_target'|'all_in_target', default 'exact'), reindex "
                     "('auto'|'skip'|'changed_blocking', default 'auto'), impact_preview "
                     "(bool, default False), return_evidence_updates (bool, default False). "
-                    "Each edit replaces the first match of oldText unless target + "
+                    "Each edit replaces the first match of oldText, or every match with replaceAll, unless target + "
                     "match_strategy change the anchoring. "
                     'Example: {"path": "f.txt", "edits": [{"oldText": "foo", "newText": "bar"}]}.'
                 ),
@@ -46,6 +46,10 @@ def file_write_specs() -> list[ToolSpec]:
                                 "properties": {
                                     "oldText": {"type": "string"},
                                     "newText": {"type": "string"},
+                                    "replaceAll": {
+                                        "type": "boolean",
+                                        "description": "Replace every match, not only the first.",
+                                    },
                                 },
                                 "required": ["oldText"],
                             },

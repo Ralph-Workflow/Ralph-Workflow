@@ -42,9 +42,8 @@ def apply_text_edits(
             rejection = _check_anchor(current, edit, index, anchor, match_index)
             if rejection is not None:
                 return rejection
-        current = (
-            current[:match_index] + edit.new_text + current[match_index + len(edit.old_text) :]
-        )
+        count = -1 if edit.replace_all else 1
+        current = current.replace(edit.old_text, edit.new_text, count)
         applied.append(edit)
 
     return AppliedTextEdits(original=original, content=current, applied=tuple(applied), label=label)
@@ -63,18 +62,21 @@ def _check_anchor(
     old_length = len(edit.old_text)
     match_end = match_index + old_length
 
-    if anchor.match_strategy == "exact":
-        if match_index != anchor_start or match_end != anchor_end:
-            return _anchor_rejection("match_strategy_exact_violation", index)
-        return None
-
-    if anchor.match_strategy == "within_target":
-        if match_index < anchor_start or match_end > anchor_end:
-            return _anchor_rejection("match_strategy_within_target_violation", index)
-        return None
-
     if anchor.match_strategy == "all_in_target":
         return _check_all_in_target(current, edit, index, (anchor_start, anchor_end), match_index)
+
+    if edit.replace_all:
+        return _anchor_rejection("replace_all_needs_match_strategy_all_in_target", index)
+
+    if anchor.match_strategy == "exact" and (
+        match_index != anchor_start or match_end != anchor_end
+    ):
+        return _anchor_rejection("match_strategy_exact_violation", index)
+
+    if anchor.match_strategy == "within_target" and (
+        match_index < anchor_start or match_end > anchor_end
+    ):
+        return _anchor_rejection("match_strategy_within_target_violation", index)
 
     return None
 

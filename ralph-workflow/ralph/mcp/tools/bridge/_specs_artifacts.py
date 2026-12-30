@@ -103,6 +103,10 @@ def artifact_specs() -> list[ToolSpec]:
                                 "properties": {
                                     "oldText": {"type": "string"},
                                     "newText": {"type": "string"},
+                                    "replaceAll": {
+                                        "type": "boolean",
+                                        "description": "Replace every match, not only the first.",
+                                    },
                                 },
                                 "required": ["oldText", "newText"],
                             },

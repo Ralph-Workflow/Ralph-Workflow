@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, TypeGuard, cast
 
 from ralph._typed_attrs import attr_or_none
@@ -82,11 +83,12 @@ def _retired_replacement(name: str) -> str | None:
 
 
 class ToolBridge:
-    __slots__ = ("_session", "_tools")
+    __slots__ = ("_root", "_session", "_tools")
 
     def __init__(self, session: object | None = None) -> None:
         self._tools: dict[str, RegisteredTool] = {}
         self._session = session
+        self._root: Path | None = None
 
     def register(self, metadata: ToolMetadata, handler: RegistrationHandler) -> None:
         name = metadata.definition.name
@@ -95,6 +97,8 @@ class ToolBridge:
         self._tools[name] = RegisteredTool(metadata=metadata, handler=handler)
 
     def register_spec(self, spec: ToolSpec, *, session: object, workspace: object) -> None:
+        root = attr_or_none(workspace, "root")
+        self._root = root if isinstance(root, Path) else None
         self.register(
             spec.metadata,
             LazyToolHandler(
@@ -162,7 +166,7 @@ class ToolBridge:
         if tool.metadata.required_capability == McpCapability.UPSTREAM_TOOL_USE:
             return self._run(tool, tool_params, host_session, workspace)
         tool_params, note = with_schema_names(
-            name, tool.metadata.definition.input_schema, tool_params
+            name, tool.metadata.definition.input_schema, tool_params, self._root
         )
         result = self._run(tool, tool_params, host_session, workspace)
         if note is None or not isinstance(result, ToolResult):

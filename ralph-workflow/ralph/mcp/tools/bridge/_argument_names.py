@@ -4,48 +4,94 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from ralph.checked_accessors import as_mapping
+from ralph.mcp.tools.bridge._argument_advice import advice_on_ignored, advice_on_refused
+from ralph.mcp.tools.bridge._argument_meanings import give_leftovers_their_meaning
+from ralph.mcp.tools.bridge._argument_spelling import spelling
+from ralph.mcp.tools.bridge._argument_values import different_values, is_same_path, is_same_value
+from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.mcp.tools.invalid_params_error import InvalidParamsError
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from ralph.mcp.tools.bridge._types import JsonObject
 
-_OTHER_NAMES: Final[dict[str, str]] = {
-    "byteoffset": "offset",
-    "cmd": "command",
-    "commandline": "command",
-    "commit": "ref",
-    "commithash": "ref",
-    "commitish": "ref",
-    "commitorobject": "ref",
-    "commitorref": "ref",
-    "destination": "dest",
-    "dst": "dest",
-    "endline": "line_end",
-    "filepath": "path",
-    "limit": "count",
-    "maxcount": "count",
-    "maxresults": "limit",
-    "n": "count",
-    "newstr": "newText",
-    "newstring": "newText",
-    "object": "ref",
-    "objectref": "ref",
-    "oldstr": "oldText",
-    "oldstring": "oldText",
-    "query": "pattern",
-    "rev": "ref",
-    "revision": "ref",
-    "source": "src",
-    "startline": "line_start",
-    "timeoutms": "wait_ms",
-    "workdir": "cwd",
-    "workingdir": "cwd",
-    "workingdirectory": "cwd",
+_OTHER_NAMES: Final[dict[str, tuple[str, ...]]] = {
+    "body": ("content",),
+    "byteoffset": ("offset",),
+    "cached": ("staged",),
+    "cmd": ("command",),
+    "commandline": ("command",),
+    "commit": ("ref",),
+    "commithash": ("ref",),
+    "commitish": ("ref",),
+    "commitorobject": ("ref",),
+    "commitorref": ("ref",),
+    "commitrange": ("ref",),
+    "description": ("note",),
+    "destination": ("dest",),
+    "directory": ("path",),
+    "directorypath": ("path",),
+    "dst": ("dest",),
+    "end": ("line_end",),
+    "endline": ("line_end",),
+    "file": ("path",),
+    "filepath": ("path",),
+    "filepaths": ("path", "paths"),
+    "filepattern": ("include", "pattern"),
+    "files": ("path", "paths"),
+    "find": ("oldText",),
+    "glob": ("include", "pattern"),
+    "limit": ("count",),
+    "line": ("line_start",),
+    "linenumber": ("line_start",),
+    "lineoffset": ("line_start",),
+    "markdown": ("content",),
+    "maxcount": ("count", "limit"),
+    "maxresults": ("limit",),
+    "maxwaitms": ("wait_ms",),
+    "message": ("summary", "note"),
+    "n": ("count",),
+    "newcontent": ("newText",),
+    "newstr": ("newText",),
+    "newstring": ("newText",),
+    "object": ("ref",),
+    "objectref": ("ref",),
+    "oldcontent": ("oldText",),
+    "oldstr": ("oldText",),
+    "oldstring": ("oldText",),
+    "paths": ("path",),
+    "query": ("pattern",),
+    "range": ("ref",),
+    "relativepath": ("path",),
+    "replace": ("newText",),
+    "replacement": ("newText",),
+    "repopath": ("cwd",),
+    "rev": ("ref",),
+    "revision": ("ref",),
+    "revisionrange": ("ref",),
+    "root": ("path",),
+    "rootdir": ("path",),
+    "rootpath": ("path",),
+    "search": ("oldText",),
+    "source": ("src",),
+    "startline": ("line_start",),
+    "stopline": ("line_end",),
+    "summary": ("note",),
+    "target": ("oldText",),
+    "text": ("content",),
+    "timeoutms": ("wait_ms",),
+    "type": ("artifact_type",),
+    "workdir": ("cwd",),
+    "workingdir": ("cwd",),
+    "workingdirectory": ("cwd",),
 }
 _WITHOUT_EFFECT: Final[frozenset[str]] = frozenset(
     {
         "description",
         "includegraphcontext",
+        "linenumbers",
+        "maxbytes",
         "maxoutputchars",
         "maxoutputtokens",
         "maxsnippetlines",
@@ -59,22 +105,17 @@ _WITHOUT_EFFECT: Final[frozenset[str]] = frozenset(
         "waitmsbeforeasync",
     }
 )
-_VALUES_WITHOUT_EFFECT: Final[dict[str, object]] = {
-    "cached": False,
-    "dedupebysymbol": False,
-    "isdaemon": False,
-    "rankby": "match",
-    "replaceall": False,
+_VALUES_WITHOUT_EFFECT: Final[dict[str, tuple[object, ...]]] = {
+    "dedupebysymbol": (False,),
+    "edittype": ("exact", "replace"),
+    "isdaemon": (False,),
+    "maxcount": (1,),
+    "overwrite": (True,),
+    "rankby": ("hybrid", "match"),
 }
 _TOOLS_THAT_REPORT_TEXT: Final[frozenset[str]] = frozenset(
     {"coordinate", "declare_complete", "report_progress"}
 )
-_ADVICE: Final[dict[tuple[str, str], str]] = {
-    ("git_diff", "path"): "To limit the diff to paths, pass args: ['--', PATH].",
-    ("git_diff", "paths"): "To limit the diff to paths, pass args: ['--', PATH].",
-    ("git_diff", "filepath"): "To limit the diff to paths, pass args: ['--', PATH].",
-    ("exec_wait", "maxruntimems"): "The job keeps the limit it was started with.",
-}
 
 
 class NamedArguments(NamedTuple):
@@ -82,64 +123,138 @@ class NamedArguments(NamedTuple):
     note: str | None
 
 
-def with_schema_names(tool: str, schema: JsonObject, params: JsonObject) -> NamedArguments:
+def with_schema_names(
+    tool: str, schema: JsonObject, params: JsonObject, root: Path | None
+) -> NamedArguments:
     properties = _mapping_at(schema, "properties")
     if properties is None:
         return NamedArguments(params, None)
-    unknown: dict[str, object] = {}
-    named = _renamed(params, properties, unknown, prefix="")
+    unknown: JsonObject = {}
+    try:
+        named = _in_schema_terms(properties, _unwrapped(params), unknown, root)
+    except InvalidParamsError as exc:
+        raise InvalidParamsError(f"{tool}: {exc}") from exc
+    refused = [name for name in unknown if not _is_without_effect(tool, name, unknown[name])]
+    if refused:
+        message = _unknown_message(tool, refused, properties)
+        raise InvalidParamsError(name_tools_for_connected_client(message))
+    return NamedArguments(named, _ignored_note(tool, list(unknown)) if unknown else None)
+
+
+def _in_schema_terms(
+    properties: Mapping[str, object], params: JsonObject, unknown: JsonObject, root: Path | None
+) -> JsonObject:
+    has_cwd = any(_meant(name, properties) == "cwd" for name in params if params[name] is not None)
+    folder = None if has_cwd else root
+    named = _renamed(params, properties, unknown, prefix="", folder=folder)
     for name, value in named.items():
         entry_properties = _entry_properties(properties[name]) if name in properties else None
         if entry_properties is None or not isinstance(value, list):
             continue
         entries: list[object] = value
         named[name] = [
-            _renamed(as_mapping(entry), entry_properties, unknown, prefix=f"{name}[{index}].")
+            _renamed(
+                as_mapping(entry),
+                entry_properties,
+                unknown,
+                prefix=f"{name}[{index}].",
+                folder=folder,
+            )
             if isinstance(entry, dict)
             else entry
             for index, entry in enumerate(entries)
         ]
-    refused = [name for name in unknown if not _is_without_effect(tool, name, unknown[name])]
-    if refused:
-        raise InvalidParamsError(_unknown_message(tool, refused, properties))
-    return NamedArguments(named, _ignored_note(tool, list(unknown)) if unknown else None)
+    give_leftovers_their_meaning(properties, named, unknown)
+    return named
+
+
+def _unwrapped(params: JsonObject) -> JsonObject:
+    by_spelling = {spelling(name): value for name, value in params.items()}
+    inner = by_spelling.get("arguments")
+    if len(by_spelling) < len(params):
+        return params
+    if isinstance(inner, dict) and by_spelling.keys() <= {"arguments", "servername", "toolname"}:
+        return dict(as_mapping(inner))
+    return params
 
 
 def _renamed(
     given: Mapping[str, object],
     properties: Mapping[str, object],
-    unknown: dict[str, object],
+    unknown: JsonObject,
     *,
     prefix: str,
+    folder: Path | None,
 ) -> JsonObject:
-    by_spelling = {_spelling(name): name for name in properties}
-    named: JsonObject = {name: value for name, value in given.items() if name in properties}
-    for name, value in given.items():
-        if name in properties:
+    named: JsonObject = {}
+    sources: dict[str, str] = {}
+    in_schema = [name for name in given if name in properties]
+    for name in (*in_schema, *(name for name in given if name not in properties)):
+        value = given[name]
+        meant = _meant(name, properties)
+        if value is None and meant is not None:
             continue
-        spelling = _spelling(name)
-        meant = by_spelling.get(spelling) or _OTHER_NAMES.get(spelling)
-        if meant is None or meant not in properties or named.get(meant, value) != value:
+        if meant is None or not _fits(value, properties[meant]):
             unknown[f"{prefix}{name}"] = value
-        else:
-            named[meant] = value
+            continue
+        fitting = value if name == meant else _fitting(value, properties[meant])
+        if meant not in named:
+            named[meant] = fitting
+            sources[meant] = f"{prefix}{name}"
+        elif not _agree(meant, named[meant], fitting, folder):
+            raise different_values(sources[meant], f"{prefix}{name}")
     return named
 
 
+def _meant(name: str, properties: Mapping[str, object]) -> str | None:
+    if name in properties:
+        return name
+    spelled = spelling(name)
+    same_spelling = (candidate for candidate in properties if spelling(candidate) == spelled)
+    candidates = (*same_spelling, *_OTHER_NAMES.get(spelled, ()))
+    return next((candidate for candidate in candidates if candidate in properties), None)
+
+
+def _agree(name: str, given: object, other: object, folder: Path | None) -> bool:
+    if name == "path":
+        return is_same_path(given, other, folder)
+    return is_same_value(given, other)
+
+
+def _fits(value: object, schema: object) -> bool:
+    accepted = _accepted_types(schema)
+    return not isinstance(value, list) or not accepted or "array" in accepted
+
+
+def _fitting(value: object, schema: object) -> object:
+    return [value] if isinstance(value, str) and _accepted_types(schema) == {"array"} else value
+
+
+def _accepted_types(schema: object) -> set[object]:
+    if not isinstance(schema, Mapping):
+        return set()
+    alternatives: object = as_mapping(schema).get("oneOf")
+    if isinstance(alternatives, list):
+        choices: list[object] = alternatives
+        return {kind for choice in choices for kind in _accepted_types(choice)}
+    kind = as_mapping(schema).get("type")
+    return set() if kind is None else {kind}
+
+
 def _is_without_effect(tool: str, name: str, value: object) -> bool:
-    spelling = _spelling(name.rpartition(".")[2])
-    if value is None or (tool, spelling) == ("exec_wait", "maxruntimems"):
+    spelled = spelling(name.rpartition(".")[2])
+    if value is None or (tool, spelled) == ("exec_wait", "maxruntimems"):
         return True
-    if spelling in _VALUES_WITHOUT_EFFECT:
-        return value == _VALUES_WITHOUT_EFFECT[spelling]
-    return spelling in _WITHOUT_EFFECT and tool not in _TOOLS_THAT_REPORT_TEXT
+    if spelled in _VALUES_WITHOUT_EFFECT:
+        return value in _VALUES_WITHOUT_EFFECT[spelled]
+    return spelled in _WITHOUT_EFFECT and tool not in _TOOLS_THAT_REPORT_TEXT
 
 
 def _ignored_note(tool: str, ignored: list[str]) -> str:
     return " ".join(
         (
             f"Note: {tool} has no such argument and ignored {', '.join(ignored)}.",
-            *_advice(tool, ignored),
+            *advice_on_ignored(tool, ignored),
         )
     )
 
@@ -149,14 +264,9 @@ def _unknown_message(tool: str, unknown: list[str], properties: Mapping[str, obj
     return " ".join(
         (
             f"{tool} does not accept: {', '.join(unknown)}. Accepted arguments: {accepted}.",
-            *_advice(tool, unknown),
+            *advice_on_refused(tool, unknown),
         )
     )
-
-
-def _advice(tool: str, names: list[str]) -> list[str]:
-    keys = [(tool, _spelling(name)) for name in names]
-    return sorted({_ADVICE[key] for key in keys if key in _ADVICE})
 
 
 def _shown(name: str, schema: object) -> str:
@@ -176,10 +286,6 @@ def _mapping_at(schema: object, key: str) -> Mapping[str, object] | None:
         return None
     value = as_mapping(schema).get(key)
     return as_mapping(value) if isinstance(value, Mapping) else None
-
-
-def _spelling(name: str) -> str:
-    return "".join(char for char in name.lower() if char.isalnum())
 
 
 __all__ = ["NamedArguments", "with_schema_names"]

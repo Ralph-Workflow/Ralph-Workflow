@@ -4,6 +4,14 @@ from ralph.mcp.tools.invalid_params_error import InvalidParamsError
 from ralph.mcp.tools.text_edits._text_edit import TextEdit
 
 
+def _replace_all(index: int, value: object) -> bool:
+    if value in (True, "true"):
+        return True
+    if value in (False, "false"):
+        return False
+    raise InvalidParamsError(f"Edit {index}: 'replaceAll' must be true or false")
+
+
 def parse_text_edits(params: dict[str, object]) -> list[TextEdit]:
     edits_param = params.get("edits")
     if not isinstance(edits_param, list) or len(edits_param) == 0:
@@ -22,5 +30,7 @@ def parse_text_edits(params: dict[str, object]) -> list[TextEdit]:
             raise InvalidParamsError(f"Edit {index}: 'oldText' must be non-empty")
         if not isinstance(new_text, str):
             raise InvalidParamsError(f"Edit {index}: 'newText' must be a string")
-        parsed.append(TextEdit(old_text=old_text, new_text=new_text))
+        parsed.append(
+            TextEdit(old_text, new_text, _replace_all(index, fields.get("replaceAll", False)))
+        )
     return parsed

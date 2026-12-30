@@ -1,17 +1,13 @@
 from __future__ import annotations
 
-from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, NamedTuple
 
+from ralph.mcp.tools._allowed_paths import allowed_roots, require_inside
 from ralph.mcp.tools.invalid_params_error import InvalidParamsError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-
-@runtime_checkable
-class _HasAllowedRoots(Protocol):
-    def allowed_roots(self) -> list[str]: ...
+    from pathlib import Path
 
 
 class ExecDirectory(NamedTuple):
@@ -43,21 +39,12 @@ def exec_directory(workspace: object, root: Path, params: Mapping[str, object]) 
     if "\x00" in requested:
         raise InvalidParamsError("'cwd' must not contain an embedded NUL")
     path = (root / requested).resolve()
-    allowed = _allowed_roots(workspace, root)
-    if not any(path.is_relative_to(folder) for folder in allowed):
-        raise InvalidParamsError(
-            f"cwd '{requested}' is outside the allowed roots: {', '.join(map(str, allowed))}"
-        )
+    require_inside(allowed_roots(workspace, root), path, named=f"cwd '{requested}'")
     if not path.exists():
         raise InvalidParamsError(f"cwd '{requested}' does not exist (looked for {path})")
     if not path.is_dir():
         raise InvalidParamsError(f"cwd '{requested}' is not a directory")
     return ExecDirectory(root if path == root.resolve() else path, root)
-
-
-def _allowed_roots(workspace: object, root: Path) -> list[Path]:
-    folders = workspace.allowed_roots() if isinstance(workspace, _HasAllowedRoots) else [root]
-    return [Path(folder).resolve() for folder in folders]
 
 
 __all__ = ["ExecDirectory", "directory_label", "exec_directory"]

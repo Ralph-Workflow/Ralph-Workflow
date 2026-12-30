@@ -567,14 +567,11 @@ def _ambiguous_edits(draft: str, edits: list[TextEdit]) -> list[dict[str, int]]:
     ambiguous: list[dict[str, int]] = []
     for index, edit in enumerate(edits):
         occurrences = current.count(edit.old_text)
-        if occurrences > 1:
+        if occurrences > 1 and not edit.replace_all:
             ambiguous.append({"edit_index": index, "occurrences": occurrences})
-        match_index = current.find(edit.old_text)
-        if match_index == -1:
+        if occurrences == 0:
             return ambiguous
-        current = (
-            current[:match_index] + edit.new_text + current[match_index + len(edit.old_text) :]
-        )
+        current = current.replace(edit.old_text, edit.new_text, -1 if edit.replace_all else 1)
     return ambiguous
 
 
