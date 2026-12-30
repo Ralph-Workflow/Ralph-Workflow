@@ -91,7 +91,10 @@ class PiWorkerRuns:
         if now - active_at / _MILLISECONDS >= self._silence_limit_seconds:
             return
         if not self._registry.has_child(child_id):
-            self._registry.register_child(child_id, "", phase="running")
+            pid = status.get("pid")
+            self._registry.register_child(
+                child_id, "", pid=pid if isinstance(pid, int) else None, phase="running"
+            )
         self._registry.record_progress(child_id, phase="running")
 
 

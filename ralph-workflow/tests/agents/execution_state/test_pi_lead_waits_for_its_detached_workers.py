@@ -92,6 +92,22 @@ def test_an_ordinary_tool_result_is_never_taken_for_a_worker(tmp_path: Path) -> 
     assert state is AgentExecutionState.ACTIVE
 
 
+def test_a_working_worker_is_counted_by_its_process_id(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run-1"
+    run_dir.mkdir()
+    (run_dir / "status.json").write_text(
+        json.dumps({"state": "running", "pid": 4242, "lastActivityAt": time.time() * 1000}),
+        encoding="utf-8",
+    )
+    registry = _registry()
+    runs = PiWorkerRuns(registry)
+    runs.observe_line(_launch_line(run_dir))
+
+    runs.refresh()
+
+    assert registry.active_pids("") == {4242}
+
+
 def _silent_lead_killed_at(
     run_dir: Path, *, worker_active_until: float, worker_ends_at: float, horizon: float
 ) -> float | None:

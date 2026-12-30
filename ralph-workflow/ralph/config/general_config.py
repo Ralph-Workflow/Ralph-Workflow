@@ -175,6 +175,8 @@ class GeneralConfig(RalphBaseModel):
         description=(
             "Hard ceiling on cumulative WAITING_ON_CHILD deferral time in seconds."
             " Prevents indefinite deferral when children oscillate with active state."
+            " When agent_max_session_seconds is set, waiting backed by fresh child"
+            " progress restarts this allowance, and the session ceiling bounds the wait."
         ),
     )
     agent_idle_poll_interval_seconds: float = Field(

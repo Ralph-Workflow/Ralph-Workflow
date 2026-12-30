@@ -147,6 +147,11 @@ per-transport parametrize at
   (default 600s); the cumulative ceiling is the absolute
   backstop. Per PROMPT R3: "There must be a hard, bounded ceiling
   after which a true hang fires regardless of deferral reasons."
+  Waiting backed by `FRESH_PROGRESS` restarts this allowance only when
+  `max_session_seconds` is set, so the session ceiling is then the
+  absolute bound; with no session ceiling, all waiting is charged.
+  Pinned by
+  `tests/agents/test_waiting_on_progressing_workers_is_not_charged.py`.
 - `ralph/agents/idle_watchdog/_fire_evaluators.py:90` —
   `def evaluate_no_progress_quiet`; the dumb-kill ceiling +
   heartbeat-only fire path.

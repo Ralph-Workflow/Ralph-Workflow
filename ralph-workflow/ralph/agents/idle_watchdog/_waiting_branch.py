@@ -383,6 +383,19 @@ def _emit_subagent_progress(
     )
 
 
+def _waiting_charged_to_ceiling(
+    self: IdleWatchdog,
+    total_waiting: float,
+    corroboration: CorroborationSnapshot,
+) -> float:
+    if (
+        corroboration.alive_by == AliveBy.FRESH_PROGRESS
+        and self._config.max_session_seconds is not None
+    ):
+        self._progress_backed_waiting_seconds = total_waiting
+    return total_waiting - self._progress_backed_waiting_seconds
+
+
 def handle_waiting_branch(
     self: IdleWatchdog,
     now: float,
@@ -395,13 +408,14 @@ def handle_waiting_branch(
         waiting_started_at = now
 
     current_run_elapsed = now - waiting_started_at
-    candidate_total = self._cumulative_waiting_on_child_seconds + current_run_elapsed
+    total_waiting = self._cumulative_waiting_on_child_seconds + current_run_elapsed
 
     current_quiet_state = _classify_quiet_state(self, classify_quiet)
     if current_quiet_state != AgentExecutionState.WAITING_ON_CHILD:
         return _handle_non_waiting_branch(self, now, idle_elapsed)
 
     current_corr = self._safe_corroborate()
+    candidate_total = _waiting_charged_to_ceiling(self, total_waiting, current_corr)
     effective_ceiling = self._effective_waiting_ceiling(current_corr)
     effective_suspect, suspect_reason = self._compute_effective_suspect(
         current_corr.alive_by, candidate_total
@@ -449,7 +463,7 @@ def handle_waiting_branch(
         now=now,
         idle_elapsed=idle_elapsed,
         current_run_elapsed=current_run_elapsed,
-        candidate_total=candidate_total,
+        candidate_total=total_waiting,
         effective_ceiling=effective_ceiling,
         current_corr=current_corr,
     )

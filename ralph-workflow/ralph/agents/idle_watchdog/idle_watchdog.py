@@ -167,6 +167,7 @@ class IdleWatchdog:
     _invocation_started_at: float | None = field(default=None, init=False)
     _waiting_on_child_started_at: float | None = field(default=None, init=False)
     _cumulative_waiting_on_child_seconds: float = field(default=0.0, init=False)
+    _progress_backed_waiting_seconds: float = field(default=0.0, init=False)
     _strictly_stuck_run_started_at: float | None = field(default=None, init=False)
     _in_drain_window: bool = field(default=False, init=False)
     _drain_started_at: float | None = field(default=None, init=False)
@@ -236,6 +237,7 @@ class IdleWatchdog:
         self._process_exit_observed_at: float | None = None
         self._waiting_on_child_started_at: float | None = None
         self._cumulative_waiting_on_child_seconds = 0.0
+        self._progress_backed_waiting_seconds = 0.0
         self._in_drain_window = False
         self._drain_started_at: float | None = None
         self._last_fire_reason: WatchdogFireReason | None = None
@@ -801,12 +803,12 @@ class IdleWatchdog:
             elapsed = now - self._waiting_on_child_started_at
             current_run_elapsed = max(0.0, elapsed)
             idle_elapsed = now - self._last_activity
-            self._cumulative_waiting_on_child_seconds += current_run_elapsed
             self._emit(
                 WaitingStatusKind.EXITED,
                 current_run_seconds=current_run_elapsed,
                 idle_elapsed=idle_elapsed,
             )
+            self._cumulative_waiting_on_child_seconds += current_run_elapsed
             self._waiting_on_child_started_at = None
             self._last_waiting_status_at = None
             self._suspicion_announced_for_run = False

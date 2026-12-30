@@ -48,9 +48,10 @@ def development_wrapup_notice() -> str:
 
     remaining_minutes = max(0, int((deadline_epoch - _time.time()) // 60))
     action = (
-        "if actionable plan work remains, dispatch an **independent ready group** "
-        "(steps with no `Depends on:` path between any pair and pairwise disjoint "
-        "`Files:` lists) concurrently rather than trimming scope, then "
+        "dispatch another **independent ready group** (steps with no `Depends on:` path "
+        "between any pair and pairwise disjoint `Files:` lists) only if it can finish and be "
+        "integrated before the cut. Otherwise start nothing new: tell workers still running "
+        "to stop and report what they have, integrate and verify it, then "
     )
     return (
         "⚠️ DEVELOPMENT-TIMEBOX WARNING — The uninterrupted development phase has passed "

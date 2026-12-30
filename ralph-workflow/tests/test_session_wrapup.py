@@ -133,6 +133,9 @@ def test_development_wrapup_notice_states_remaining_minutes_when_epochs_publishe
     assert "minutes remaining" in flat
     assert "submit the development result before the cut" in flat
     assert "independent ready group" in flat
+    assert "only if it can finish and be integrated before the cut" in flat
+    assert "tell workers still running to stop and report what they have" in flat
+    assert "rather than trimming scope" not in flat
 
 
 def test_development_wrapup_notice_keeps_static_text_without_epochs(
