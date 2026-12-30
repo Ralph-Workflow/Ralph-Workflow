@@ -10,7 +10,7 @@ import pytest
 from loguru import logger
 
 from ralph.agents.invoke import AgentInvocationError, AttemptEnded
-from ralph.agents.system_clock import SystemClock
+from ralph.agents.timeout_clock import FakeClock
 from ralph.config.models import AgentConfig, UnifiedConfig
 from ralph.display.context import DisplayContext, make_display_context
 from ralph.pipeline.agent_entry_point import AgentEntryPoint
@@ -51,6 +51,10 @@ _PHASE = "development"
 _AGENT = "fake"
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "_deps": (
+        "the logged cooldown time is now what is left of the cooldown, so on the real clock it could "
+        "be a millisecond short of 60000; the runner gets a clock that stands still"
+    ),
     "test_entry_point_registry_rejects_duplicate_registration": (
         "the test registered a stub COMMIT_GENERATION runner into the process-wide registry "
         "whenever commit plumbing had not been imported yet, so later commit-plumbing tests in "
@@ -134,7 +138,7 @@ def _deps(
     invoke: Callable[..., object],
     probe_runner: Callable[[str, str], ProbeOutcome | None] = _no_probe,
 ) -> AttemptRunnerDeps:
-    return AttemptRunnerDeps(SystemClock(), invoke, probe_runner, None, None)
+    return AttemptRunnerDeps(FakeClock(start=1_000.0), invoke, probe_runner, None, None)
 
 
 def _controller(deps: AttemptRunnerDeps) -> RecoveryController:

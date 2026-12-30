@@ -1526,7 +1526,7 @@ class RecoveryController:
             phase,
             agent,
             UnavailabilityReason.UNPRODUCTIVE_LIMIT,
-            duration_ms=outcome.cooldown_ms,
+            duration_ms=max(0, status.until_ms - self._now_ms()),
             expiry_ms=status.until_ms,
             unproductive=(outcome.consecutive_unproductive, outcome.total_unproductive),
         )
@@ -1710,9 +1710,6 @@ class RecoveryController:
         outlast_attempt: bool = True,
     ) -> int:
         entry = self._unavailability_tracker.mark_unavailable(phase, agent, reason)
-        multiplier: int = pow(2, entry.attempt)
-        computed = entry.base_backoff_ms * multiplier
-        duration_ms = min(computed, entry.max_backoff_ms)
         refused_while_productive = (
             reason in PROVIDER_UNAVAILABILITY_REASONS
             and (phase, agent) in self._productive_attempts
@@ -1723,11 +1720,11 @@ class RecoveryController:
             else 0
         )
         floor_ms = max(attempt_ms, at_least_ms or 0)
-        if floor_ms > duration_ms:
+        if floor_ms > entry.unavailable_until_ms - self._now_ms():
             entry = self._unavailability_tracker.mark_unavailable(
                 phase, agent, reason, duration_ms=floor_ms
             )
-            duration_ms = entry.unavailable_until_ms - int(self._clock.monotonic() * 1000)
+        duration_ms = max(0, entry.unavailable_until_ms - self._now_ms())
         effective_reason = reason or UnavailabilityReason.DEAD_AGENT_NO_PROGRESS
         self._log_cooldown_decision(
             phase,
