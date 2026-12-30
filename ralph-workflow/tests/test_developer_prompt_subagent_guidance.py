@@ -171,6 +171,8 @@ def test_every_dispatch_states_a_worker_time_limit_from_the_remaining_session(
     assert "`timeoutMs`" in section
     assert "30 minutes" in section
     assert "before this session's cut" in section
+    assert "its own `subagent` call with an integer `timeoutMs`" in section
+    assert "entries in a `tasks` batch reject it" in section
 
 
 def test_shared_parallel_partial_keeps_sanitization_and_waves() -> None:
