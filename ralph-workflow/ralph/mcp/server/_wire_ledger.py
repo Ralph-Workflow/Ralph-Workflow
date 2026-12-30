@@ -1,22 +1,26 @@
 from __future__ import annotations
 
+import atexit
 import contextlib
 import datetime
 import fcntl
 import hashlib
 import hmac
-import itertools
 import json
+import math
 import os
 import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
+from queue import Empty, Full, Queue
 from typing import TYPE_CHECKING, Final
 
 from loguru import logger
 
+from ralph.mcp.server._runtime_hooks import register_shutdown_hook
 from ralph.mcp.server._wire_ledger_capture import WireLedgerCapture
 from ralph.mcp.server._wire_ledger_index import (
     GENESIS_HMAC,
@@ -39,6 +43,7 @@ __all__ = [
     "WireLedgerRecord",
     "append_wire_record",
     "collect_captures",
+    "finish_late_records",
     "params_digest",
     "render_capture_table_markdown",
     "verify_chain",
@@ -55,9 +60,9 @@ DEFAULT_LOCK_TIMEOUT_S: Final[float] = 1.0
 
 _LOCK_POLL_INTERVAL_S: Final[float] = 0.01
 
-_DROP_LOG_EVERY: Final[int] = 100
+_MAX_LATE_RECORDS: Final[int] = 256
 
-_dropped_frames = itertools.count(1)
+_LATE_RECORDS_EXIT_TIMEOUT_S: Final[float] = 1.0
 
 _MAX_CACHED_INDEXES = 32
 _INDEXES_LOCK = threading.Lock()
@@ -221,15 +226,72 @@ def _read_last_hmac(ledger_path: Path) -> str:
     return _GENESIS_HMAC
 
 
-def _note_dropped_frame(method: str) -> None:
-    dropped = next(_dropped_frames)
-    if dropped == 1 or dropped % _DROP_LOG_EVERY == 0:
-        logger.warning(
-            "wire ledger: lock held past the deadline, witness dropped for {} "
-            "({} dropped in this process); the chain stays intact",
-            method,
-            dropped,
-        )
+class _LateRecords:
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._pending: Queue[tuple[str, Callable[[], object]]] = Queue(maxsize=_MAX_LATE_RECORDS)
+        self._writer: threading.Thread | None = None
+        self._reported_lost = 0
+
+    def add(self, call: str, write: Callable[[], object]) -> None:
+        with self._lock:
+            try:
+                self._pending.put_nowait((call, write))
+            except Full:
+                logger.warning("wire ledger: too many late records, {!r} is not recorded", call)
+            self._ensure_writer()
+
+    def _ensure_writer(self) -> None:
+        if self._writer is not None and self._writer.is_alive():
+            return
+        writer = threading.Thread(target=self._write_all, name="wire-ledger-late", daemon=True)
+        try:
+            writer.start()
+        except RuntimeError as exc:
+            logger.warning("wire ledger: late records wait for the next one: {}", exc)
+            return
+        self._writer = writer
+
+    def _write_all(self) -> None:
+        while True:
+            with self._lock:
+                try:
+                    call, write = self._pending.get_nowait()
+                except Empty:
+                    self._writer = None
+                    return
+            try:
+                write()
+            except (WireLedgerIOError, OSError, ValueError, TypeError, RuntimeError) as exc:
+                logger.warning(
+                    "wire ledger: {!r} is not recorded: {}: {}", call, type(exc).__name__, exc
+                )
+            finally:
+                self._pending.task_done()
+
+    def finish(self, timeout_s: float) -> None:
+        with self._lock:
+            if self._pending.unfinished_tasks == self._reported_lost:
+                return
+            self._ensure_writer()
+            writer = self._writer
+        if writer is not None:
+            writer.join(timeout=timeout_s)
+        lost = self._pending.unfinished_tasks
+        if lost:
+            logger.warning("wire ledger: {} late records are lost at exit", lost)
+        self._reported_lost = lost
+
+
+_LATE_RECORDS = _LateRecords()
+
+
+def finish_late_records(timeout_s: float = _LATE_RECORDS_EXIT_TIMEOUT_S) -> None:
+    _LATE_RECORDS.finish(timeout_s)
+
+
+register_shutdown_hook(finish_late_records)
+atexit.register(finish_late_records)
 
 
 def append_wire_record(
@@ -250,6 +312,7 @@ def append_wire_record(
 ) -> WireLedgerRecord | None:
     if secret is None:
         return None
+    timestamp = clock()
     try:
         ledger_path = _ledger_path(workspace_root, secret)
         ledger_path.parent.mkdir(parents=True, exist_ok=True)
@@ -268,7 +331,28 @@ def append_wire_record(
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
-                    _note_dropped_frame(method)
+                    late_params: dict[str, object] = dict(params)
+                    call = f"{method} {tool_name or ''}".strip()
+                    logger.warning("wire ledger: lock is busy, {!r} is recorded later", call)
+                    _LATE_RECORDS.add(
+                        call,
+                        partial(
+                            append_wire_record,
+                            workspace_root,
+                            method=method,
+                            tool_name=tool_name,
+                            params=late_params,
+                            run_id=run_id,
+                            secret=secret,
+                            clock=lambda: timestamp,
+                            delivery_mode=delivery_mode,
+                            provider=provider,
+                            model_id=model_id,
+                            agent_id=agent_id,
+                            capability_profile_digest=capability_profile_digest,
+                            lock_timeout_s=math.inf,
+                        ),
+                    )
                     return None
                 time.sleep(_LOCK_POLL_INTERVAL_S)
             except OSError as e:
@@ -276,7 +360,6 @@ def append_wire_record(
                     f"wire_ledger_io_error: lock contention or lock failure: {e}"
                 ) from e
         prior_hmac = _read_last_hmac(ledger_path)
-        timestamp = clock()
         digest = _params_digest(params)
         record_hmac = _record_hmac(
             secret,

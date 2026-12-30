@@ -54,6 +54,14 @@ _FAILED_STEP_MARKERS = (
     re.compile(r"^FAILED\s+(\S+)", re.MULTILINE),
     re.compile(r"failed while running:\s*(.+?)\s*$", re.MULTILINE),
 )
+_FAILED_COMMAND_MARKERS = (
+    re.compile(r"\bscript \"([^\"\n]+)\" exited with code (?!124\b)[1-9]\d*"),
+    re.compile(
+        r"\bCommand failed with exit (?!124\b)[1-9]\d*: (.+?)(?: \(\w+\))?\s*$", re.MULTILINE
+    ),
+    re.compile(r"\*\*\* \[(?:[^\]\n]*: )?([^\]\n]+)\] Error (?!124\b)[1-9]\d*"),
+)
+_SHOWN_FAILED_STEPS: Final[int] = 10
 _CANCELLED_MARKER = re.compile(r"^\s*\[verify\]\s+CANCELLED\b", re.MULTILINE)
 TIME_BUDGET_MARKERS: Final[tuple[str, ...]] = (
     "[DEADLINE REACHED]",
@@ -120,6 +128,9 @@ class PublicationGateResult:
     invocation_error: str = ""
     failure_digest: str = ""
     pass_seconds: float = 0.0
+    pass_command: str = ""
+    elapsed_seconds: float = 0.0
+    limit_seconds: float = 0.0
 
     @property
     def failure_evidence(self) -> str:
@@ -170,26 +181,72 @@ class PublicationGateResult:
         )
 
     def feedback(self) -> str:
-        verdict = "timed out" if self.timed_out else f"failed (exit {self.exit_code})"
         summary = (
             f"Failure summary:\n{self.failure_digest}"
             if self.failure_digest
             else f"No failure lines were found in the gate output (exit {self.exit_code}); "
             "read the output tail for the cause."
         )
-        hang_hint = (
-            " A gate that runs this far past its own last passing time almost always means "
-            "a test is hung or crash-looping: find the step that never finished in the "
-            "output tail, fix it, and give the suite a runner-level timeout that kills a "
-            "hung test (testing-policy.md rule 8)."
-            if self.timed_out
-            else ""
+        steps = _failed_steps(self.failure_evidence)
+        named = f" Failed steps named in the output: {', '.join(steps)}." if steps else ""
+        task = (
+            "Fix the failures below so the gate passes."
+            if self.failure_digest or not self.timed_out
+            else "Find out from the output why the gate did not finish in time, and fix that."
         )
         return (
-            f"Publication gate `{self.command}` {verdict} on tree {self.tree_sha}; the run's "
-            f"commits already landed. Fix the failures below so the gate passes.{hang_hint}\n"
+            f"Publication gate `{self.command}` {self._verdict} on tree {self.tree_sha}; the "
+            f"run's commits already landed. {task}{named}{self._hang_hint}\n"
             f"{summary}\n\nOutput tail:\n{self.output_tail}"
         )
+
+    @property
+    def _verdict(self) -> str:
+        if not self.timed_out:
+            return f"failed (exit {self.exit_code})"
+        if self.elapsed_seconds <= 0 or self.limit_seconds <= 0:
+            return f"timed out (exit {self.exit_code})"
+        if self.elapsed_seconds >= self.limit_seconds:
+            return (
+                f"was stopped by Ralph's limit of {self.limit_seconds:.0f}s "
+                f"after {self.elapsed_seconds:.0f}s"
+            )
+        return (
+            f"ended with exit {self.exit_code} after {self.elapsed_seconds:.0f}s, the usual exit "
+            "code of a time limit set inside the command itself (Ralph's limit of "
+            f"{self.limit_seconds:.0f}s was not reached)"
+        )
+
+    @property
+    def _hang_hint(self) -> str:
+        if (
+            not self.timed_out
+            or self.pass_command != self.command
+            or not 0 < self.pass_seconds < self.elapsed_seconds
+            or _failed_steps(self.failure_evidence)
+            or _shows_correctness_failure(self.failure_evidence)
+        ):
+            return ""
+        return (
+            f" The gate's last passing run took {self.pass_seconds:.0f}s and no step is reported "
+            "as failed, so a test may be hung or crash-looping: look in the output tail for the "
+            "step that never finished, fix it, and give the suite a runner-level timeout that "
+            "kills a hung test (testing-policy.md rule 8)."
+        )
+
+
+def _failed_steps(output: str) -> list[str]:
+    report = _without_passing_reports(output)
+    found = [
+        (match.start(), match.expand(r"\1").strip())
+        for marker in (*_FAILED_STEP_MARKERS, *_FAILED_COMMAND_MARKERS)
+        for match in marker.finditer(report)
+    ]
+    steps: list[str] = []
+    for _start, step in sorted(found):
+        if step not in steps:
+            steps.append(step)
+    return steps[:_SHOWN_FAILED_STEPS]
 
 
 _PASSING_REPORT = re.compile(r"^\s*(?:PASS(?:ED)?\b|ok\b|✓|\[PASS\])", re.IGNORECASE)
@@ -419,6 +476,9 @@ def _load_record(root: Path) -> PublicationGateResult | None:
             invocation_error=invocation_error,
             failure_digest=digest,
             pass_seconds=_as_seconds(fields.get("pass_seconds", 0.0)),
+            pass_command=str(fields.get("pass_command", "")),
+            elapsed_seconds=_as_seconds(fields.get("elapsed_seconds", 0.0)),
+            limit_seconds=_as_seconds(fields.get("limit_seconds", 0.0)),
         )
     except (KeyError, TypeError, ValueError):
         return None
@@ -453,6 +513,9 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "failure_digest": result.failure_digest,
         "time_only": result.time_only,
         "pass_seconds": result.pass_seconds,
+        "pass_command": result.pass_command,
+        "elapsed_seconds": result.elapsed_seconds,
+        "limit_seconds": result.limit_seconds,
     }
 
 
@@ -550,7 +613,7 @@ def check_publication_gate(
             previous, load_share=_gate_host_load(load_share, runner)
         )
     logger.info(
-        "Running the publication gate `{}` on tree {} (stopped after {:.0f}s)",
+        "Running the publication gate `{}` on tree {} (time limit: {:.0f}s)",
         command,
         tree_sha,
         timeout_seconds,
@@ -584,13 +647,19 @@ def check_publication_gate(
         timed_out=run.timed_out,
         output_tail=run.output[-_OUTPUT_TAIL_CHARS:],
         failure_digest=_failure_digest(run.output),
+        elapsed_seconds=run.elapsed_seconds,
+        limit_seconds=timeout_seconds,
     )
+    timed_pass = result.passed and run.elapsed_seconds > 0
     result = replace(
         result,
         pass_seconds=(
             run.elapsed_seconds
-            if result.passed and run.elapsed_seconds > 0
+            if timed_pass
             else (previous.pass_seconds if previous is not None else 0.0)
+        ),
+        pass_command=(
+            command if timed_pass else (previous.pass_command if previous is not None else "")
         ),
     )
     if result.inconclusive:

@@ -149,6 +149,19 @@ def _db_sentinel_lookup(workspace: Path, run_id: str) -> tuple[bool | None, str 
     return True, stored if isinstance(stored, str) else None
 
 
+def _sentinel_file_is_newer_than_clear(workspace: Path, run_id: str) -> bool:
+    from ralph.mcp.tools.coordination import COMPLETION_SENTINEL_RELPATHFMT
+
+    try:
+        written_at = (
+            (workspace / COMPLETION_SENTINEL_RELPATHFMT.format(run_id=run_id)).stat().st_mtime
+        )
+        cleared_at = RunStateDB(workspace).completion_sentinel_cleared_at(run_id)
+    except (OSError, RuntimeError, sqlite3.Error):
+        return False
+    return cleared_at is not None and written_at > cleared_at
+
+
 def _check_legacy_file_sentinel(
     workspace: Path,
     run_id: str,
@@ -192,7 +205,7 @@ def _check_completion_sentinel(
         expected = hmac.new(sentinel_secret.encode(), run_id.encode(), hashlib.sha256).hexdigest()
         return hmac.compare_digest(db_value, expected)
 
-    if db_match is False:
+    if db_match is False and not _sentinel_file_is_newer_than_clear(workspace, run_id):
         return False
 
     return _check_legacy_file_sentinel(

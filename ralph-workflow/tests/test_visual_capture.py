@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import fcntl
 import importlib
 import inspect
 import json
+import threading
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -15,6 +17,7 @@ from ralph.mcp.server._wire_ledger import (
     WIRE_LEDGER_RELPATH,
     _ledger_path,
     verify_chain,
+    wire_evidence_for,
 )
 from ralph.mcp.tools.workspace._media_capture import (
     DEFAULT_PER_CELL_TIMEOUT_SECONDS,
@@ -229,6 +232,55 @@ def test_handle_media_capture_appends_ledger_records(tmp_path: Path) -> None:
         assert isinstance(params_blob, str)
         cell_ids_in_ledger.add(params_blob)
     assert len(cell_ids_in_ledger) == len(request.matrix)
+
+
+def test_a_capture_waits_for_a_busy_ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("ralph.mcp.server._wire_ledger.DEFAULT_LOCK_TIMEOUT_S", 0.0)
+    ledger = _ledger_path(tmp_path, _TEST_SECRET)
+    ledger.parent.mkdir(parents=True)
+    with ledger.with_name(ledger.name + ".lock").open("w", encoding="utf-8") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        release = threading.Timer(0.05, fcntl.flock, (lock.fileno(), fcntl.LOCK_UN))
+        release.start()
+        handle_media_capture(
+            tmp_path,
+            run_id="run-1",
+            capture_request=_build_request(target="dashboard"),
+            design_capture_command="bin/capture --target={target}",
+            secret=_TEST_SECRET,
+            executor=_FakeExecutor(),
+        )
+        recorded = wire_evidence_for(
+            tmp_path, "run-1", tool_name="media_capture", secret=_TEST_SECRET
+        )
+        release.join()
+
+    assert recorded is True
+
+
+def test_a_capture_with_many_cells_waits_for_the_ledger_under_one_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waits: list[float] = []
+
+    def busy_ledger(_root: Path, *, lock_timeout_s: float, **_record: object) -> None:
+        waits.append(lock_timeout_s)
+
+    monkeypatch.setattr("ralph.mcp.tools.workspace._media_capture.append_wire_record", busy_ledger)
+    request = _build_request(target="dashboard")
+    handle_media_capture(
+        tmp_path,
+        run_id="run-1",
+        capture_request=request,
+        design_capture_command="bin/capture --target={target}",
+        secret=_TEST_SECRET,
+        executor=_FakeExecutor(),
+        per_cell_timeout_seconds=3.0,
+        clock=lambda: sum(waits),
+    )
+
+    assert len(waits) == len(request.matrix) > 1
+    assert sum(waits) == pytest.approx(3.0)
 
 
 def test_handle_media_capture_records_geometry_and_sha256(tmp_path: Path) -> None:

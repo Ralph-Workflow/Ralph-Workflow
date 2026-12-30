@@ -414,6 +414,7 @@ def _render_prompt_for_phase(
             else _pending_diff(workspace_root)
         )
         optional_context_paths = _optional_commit_context_paths(
+            workspace,
             phase=phase,
             previous_phase=previous_phase,
             pipeline_policy=pipeline_policy,
@@ -1214,6 +1215,7 @@ def _resolve_partial_development_result(
 
 
 def _optional_commit_context_paths(
+    workspace: Workspace,
     *,
     phase: str,
     previous_phase: str | None,
@@ -1247,11 +1249,12 @@ def _optional_commit_context_paths(
             required_artifact is not None
             and required_artifact.artifact_type == DEVELOPMENT_RESULT_ARTIFACT_TYPE
         ):
-            return (
+            candidates = (
                 required_artifact.artifact_path,
                 PLAN_ARTIFACT_PATH,
                 ".agent/PRODUCT_CRITERIA.md",
             )
+            return tuple(path for path in candidates if workspace.exists(path))
     return ()
 
 

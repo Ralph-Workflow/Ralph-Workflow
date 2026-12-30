@@ -303,9 +303,20 @@ class RunStateDB:
             params: tuple[str, ...] = (run_id, CLEARED_SENTINEL_HMAC)
             self._conn.execute(
                 "INSERT INTO completion_sentinels (run_id, hmac) VALUES (?, ?) "
-                "ON CONFLICT(run_id) DO UPDATE SET hmac=excluded.hmac",
+                "ON CONFLICT(run_id) DO UPDATE SET "
+                "hmac=excluded.hmac, created_at=unixepoch('subsec')",
                 params,
             )
+
+    def completion_sentinel_cleared_at(self, run_id: str) -> float | None:
+        row: object = self._conn.execute(
+            "SELECT created_at FROM completion_sentinels WHERE run_id = ? AND hmac = ?",
+            (run_id, CLEARED_SENTINEL_HMAC),
+        ).fetchone()
+        if not isinstance(row, tuple):
+            return None
+        cleared_at: object = row[0]
+        return cleared_at if isinstance(cleared_at, float) else None
 
     def prune_older_than(
         self,

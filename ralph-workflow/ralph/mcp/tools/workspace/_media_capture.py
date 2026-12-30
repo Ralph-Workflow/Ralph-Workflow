@@ -3,7 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import shlex
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -212,6 +213,7 @@ def handle_media_capture(
     secret: str | None = None,
     executor: _ExecutorLike = run_process,
     per_cell_timeout_seconds: float = DEFAULT_PER_CELL_TIMEOUT_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
 ) -> MediaCaptureResult:
     if not isinstance(workspace_root, Path):
         raise TypeError("workspace_root must be a pathlib.Path")
@@ -251,6 +253,7 @@ def handle_media_capture(
         results.append(cell_result)
         pending_ledger.append(ledger_params)
 
+    ledger_deadline = clock() + per_cell_timeout_seconds
     for params in pending_ledger:
         append_wire_record(
             workspace_root,
@@ -259,6 +262,7 @@ def handle_media_capture(
             params=params,
             run_id=run_id,
             secret=secret,
+            lock_timeout_s=max(0.0, ledger_deadline - clock()),
         )
 
     return MediaCaptureResult(

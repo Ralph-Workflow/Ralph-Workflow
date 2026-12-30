@@ -11,6 +11,12 @@ from ralph.pipeline.publication_gate_run import PublicationGateRun
 if TYPE_CHECKING:
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_fast_gate_is_stopped_minutes_not_half_an_hour_after_it_hangs": (
+        "A hang is suggested only when the run outlasted a passing one, so the run has a duration."
+    ),
+}
+
 
 def _declare(root: Path) -> None:
     policy = root / "docs" / "ralph-workflow-policy" / "verification-policy.md"
@@ -44,7 +50,9 @@ def test_a_fast_gate_is_stopped_minutes_not_half_an_hour_after_it_hangs(tmp_path
     _declare(tmp_path)
     gate = _Gate(
         PublicationGateRun(exit_code=0, output="ok", elapsed_seconds=26.0),
-        PublicationGateRun(exit_code=124, output="gate test-rs took", timed_out=True),
+        PublicationGateRun(
+            exit_code=124, output="gate test-rs took", timed_out=True, elapsed_seconds=300.0
+        ),
     )
     check_publication_gate(tmp_path, "HEAD", runner=gate, tree_of=_trees("t1"))
     result = check_publication_gate(tmp_path, "HEAD", runner=gate, tree_of=_trees("t2"))

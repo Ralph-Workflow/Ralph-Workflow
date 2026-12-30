@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import importlib
+import os
 import sqlite3
 import sys
+import time
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -12,11 +14,26 @@ from ralph.agents.completion_signals import _check_completion_sentinel, _db_sent
 from ralph.agents.invoke import _clear_session_completion_sentinel
 from ralph.mcp.artifacts.canonical_submit import submit_artifact_canonical
 from ralph.mcp.artifacts.completion_receipts import artifact_receipt_present
-from ralph.mcp.artifacts.state_db import CLEARED_SENTINEL_HMAC, MISSING, RunStateDB
+from ralph.mcp.artifacts.state_db import CLEARED_SENTINEL_HMAC, DB_RELPATH, MISSING, RunStateDB
 from ralph.mcp.tools.artifact import ArtifactHandlerDeps
+from ralph.mcp.tools.coordination import handle_declare_complete
 from ralph.workspace.agent_dir_retention import _sweep_run_state_db_rows
+from tests.coordination_mock_session import MockSession
 
 pytestmark = pytest.mark.timeout_seconds(5)
+
+
+def _set_age(path: Path, *, seconds: float) -> None:
+    moment = time.time() - seconds
+    os.utime(path, (moment, moment))
+
+
+def _backdate_sentinel_row(workspace: Path, run_id: str) -> None:
+    with sqlite3.connect(workspace / DB_RELPATH) as connection:
+        connection.execute(
+            "UPDATE completion_sentinels SET created_at = 1 WHERE run_id = ?", (run_id,)
+        )
+    connection.close()
 
 
 class _RaisingCloseDB:
@@ -268,6 +285,48 @@ def test_clear_session_completion_sentinel_tombstones_on_delete_failure(
     finally:
         verify_db.close()
     assert hmac_value == CLEARED_SENTINEL_HMAC
+
+
+class _RootWorkspace:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def absolute_path(self, path: str) -> str:
+        return str(self.root / path)
+
+
+@pytest.mark.parametrize("database_opens", [True, False])
+def test_a_completion_declared_after_a_failed_clear_counts_when_only_its_file_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, database_opens: bool
+) -> None:
+    seed_db = RunStateDB(tmp_path)
+    seed_db.upsert_completion_sentinel("run-1", "earlier-session")
+    seed_db.close()
+    _backdate_sentinel_row(tmp_path, "run-1")
+    session = MockSession()
+    session.broker_secret = "broker"
+    with monkeypatch.context() as patched:
+        _patch_db_close(patched, "ralph.agents.invoke", db_factory=_DeleteRaisingDB)
+        _clear_session_completion_sentinel(tmp_path, "run-1")
+
+    def _locked(*_args: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    with monkeypatch.context() as patched:
+        if database_opens:
+            patched.setattr(RunStateDB, "upsert_completion_sentinel", _locked)
+        else:
+            _patch_db_close(patched, "ralph.mcp.tools.coordination", db_factory=_locked)
+        result = handle_declare_complete(session, _RootWorkspace(tmp_path), {"summary": "done"})
+    sentinel = tmp_path / ".agent" / "completion_seen_run-1.json"
+    _set_age(sentinel, seconds=-1)
+
+    assert result.is_error is not True
+    assert _check_completion_sentinel(tmp_path, "run-1", sentinel_secret="broker") is True
+    assert _check_completion_sentinel(tmp_path, "run-1", sentinel_secret="other") is False
+
+    _set_age(sentinel, seconds=60)
+    assert _check_completion_sentinel(tmp_path, "run-1", sentinel_secret="broker") is False
 
 
 def test_db_sentinel_lookup_treats_cleared_marker_as_absent(

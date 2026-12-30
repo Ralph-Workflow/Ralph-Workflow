@@ -130,6 +130,8 @@ def test_development_commit_prompt_links_optional_development_context(
 ) -> None:
     policy = load_policy(tmp_path / ".agent")
     workspace = MemoryWorkspace(root=str(tmp_path))
+    for path in ("artifacts/development_result.md", "artifacts/plan.md", "PRODUCT_CRITERIA.md"):
+        workspace.write(f".agent/{path}", "present")
     monkeypatch.setattr(
         materialize_module,
         "_pending_diff",

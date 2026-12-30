@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,13 @@ import pytest
 from ralph.agents import completion_signals as completion_signals_module
 from ralph.agents.completion_signals import CompletionSignals, evaluate_completion
 from ralph.mcp.artifacts.state_db import CLEARED_SENTINEL_HMAC, RunStateDB
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_check_completion_sentinel_db_tombstone_overrides_legacy_file": (
+        "the stale file now has the old timestamp a stale file has; a file written after the "
+        "clear is a completion whose database write failed, and it counts"
+    ),
+}
 
 
 def _eval(
@@ -187,6 +195,7 @@ def test_check_completion_sentinel_db_tombstone_overrides_legacy_file(
         json.dumps({"run_id": "run-1", "hmac": "stale-pre-clear-value"}),
         encoding="utf-8",
     )
+    os.utime(legacy, (1, 1))
 
     assert completion_signals_module._check_completion_sentinel(tmp_path, "run-1") is False
 
