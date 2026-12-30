@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import contextlib
+import os
 from typing import TYPE_CHECKING
 
 import ralph.timeout_defaults as td
 from ralph.process.manager import ProcessTerminationIssuer
-from ralph.process.manager._git_termination import group_pids
+from ralph.process.manager._git_termination import session_pids
 
 if TYPE_CHECKING:
     from ralph.mcp.tools._exec_jobs import KillCause, _ActiveJob
+    from ralph.process.manager import ProcessManager
     from ralph.process.manager._managed_process import ManagedProcess
 
 
@@ -24,8 +26,17 @@ def processes_left_behind(handle: ManagedProcess | None) -> int:
     if handle is None:
         return 0
     with contextlib.suppress(Exception):
-        return len([pid for pid in group_pids(handle.record.pgid) if pid != handle.pid])
+        return len([pid for pid in session_pids(handle.record.pgid) if pid != handle.pid])
     return 0
+
+
+def stop_escaped_groups(pm: ProcessManager, handle: ManagedProcess) -> None:
+    groups: set[int] = set()
+    for pid in session_pids(handle.record.pgid):
+        with contextlib.suppress(OSError):
+            groups.add(os.getpgid(pid))
+    for pgid in groups - {handle.record.pgid}:
+        pm.cleanup_orphans(pgid)
 
 
 def idle_unpolled_s(job: _ActiveJob) -> float:

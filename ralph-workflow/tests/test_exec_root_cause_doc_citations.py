@@ -120,8 +120,8 @@ REPAIRED_CITATIONS: tuple[tuple[str, int, str], ...] = (
     ("ralph/mcp/tools/exec.py", 620, "job_id = effective_registry.start("),
     ("ralph/mcp/tools/exec.py", 631, "wait_ms=EXEC_SOFT_REPLY_BUDGET_MS"),
     ("ralph/mcp/tools/exec.py", 504, "hard_timeout=EXEC_MAX_TIMEOUT_MS / 1000"),
-    ("ralph/mcp/tools/_exec_jobs.py", 269, "EXEC_JOB_CEILING_MAX_S"),
-    ("ralph/mcp/tools/_exec_jobs.py", 582, "job.ceiling_ms / 1000.0"),
+    ("ralph/mcp/tools/_exec_jobs.py", 270, "EXEC_JOB_CEILING_MAX_S"),
+    ("ralph/mcp/tools/_exec_jobs.py", 584, "job.ceiling_ms / 1000.0"),
     ("ralph/mcp/transport/pi.py", 214, "MCP_STARTUP_TIMEOUT_MS = 10_000"),
     ("ralph/mcp/server/lifecycle.py", 2311, '"ralph.mcp.server",'),
     (

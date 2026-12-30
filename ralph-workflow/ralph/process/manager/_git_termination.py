@@ -9,7 +9,7 @@ from ralph.process.manager._process_manager_runtime import load_psutil_module
 from ralph.timeout_defaults import GIT_TERMINATE_GRACE_SECONDS
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
     from ralph.process.manager._process_manager_types import _PsutilModuleLike
 
@@ -53,7 +53,7 @@ def git_aware_grace(grace_period_s: float, pids: Iterable[int]) -> float:
     return grace_period_s
 
 
-def _psutil_group_pids(pgid: int) -> list[int]:
+def _psutil_pids(id_of: Callable[[int], int], wanted: int) -> list[int]:
     module = _psutil()
     members: list[int] = []
     if module is None:
@@ -61,21 +61,26 @@ def _psutil_group_pids(pgid: int) -> list[int]:
     with suppress(Exception):
         for proc in module.process_iter(["pid"]):
             with suppress(Exception):
-                if os.getpgid(proc.pid) == pgid and proc.status() != "zombie":
+                if id_of(proc.pid) == wanted and proc.status() != "zombie":
                     members.append(proc.pid)
     return members
 
 
-def group_pids(pgid: int) -> list[int]:
+def session_pids(sid: int) -> list[int]:
+    return group_pids(sid, os.getsid)
+
+
+def group_pids(wanted: int, id_of: Callable[[int], int] | None = None) -> list[int]:
+    id_of = id_of or os.getpgid
     proc_root = Path("/proc")
     if not proc_root.is_dir():
-        return _psutil_group_pids(pgid)
+        return _psutil_pids(id_of, wanted)
     members: list[int] = []
     for entry in proc_root.iterdir():
         if not entry.name.isdigit():
             continue
         with suppress(OSError, IndexError, ValueError):
-            if os.getpgid(int(entry.name)) != pgid:
+            if id_of(int(entry.name)) != wanted:
                 continue
             fields = (entry / "stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()
             if fields[0] not in ("Z", "X"):

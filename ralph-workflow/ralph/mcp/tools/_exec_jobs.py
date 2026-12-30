@@ -34,6 +34,7 @@ from ralph.mcp.tools._exec_job_stop import (
     idle_unpolled_s,
     kill_issuer_for_cause,
     processes_left_behind,
+    stop_escaped_groups,
     was_sampled_recently,
 )
 from ralph.mcp.tools._exec_job_text import command_label, unpolled_limit_text
@@ -469,6 +470,7 @@ class ExecJobRegistry:
         if job.handle is not None:
             with contextlib.suppress(Exception):
                 self._pm.cleanup_orphans(job.handle)
+                stop_escaped_groups(self._pm, job.handle)
         deadline = time.monotonic() + self._reader_drain_timeout_s
         for reader in job.reader_threads:
             reader.join(timeout=max(0.0, deadline - time.monotonic()))
