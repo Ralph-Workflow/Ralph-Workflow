@@ -399,6 +399,7 @@ def test_dynamic_test_file_weight_overrides_map_to_existing_test_files() -> None
     assert missing == []
     assert overrides["tests/scenarios/test_run_soak_resume_recovery.py"] == 402
     assert overrides["tests/recovery/test_no_agent_runs_four_times_without_a_cooldown.py"] == 784
+    assert overrides["tests/scenarios/test_lifecycle_concurrent_worktrees.py"] == 370
 
 
 def test_static_discovery_populates_weight_cache_for_retained_files(
