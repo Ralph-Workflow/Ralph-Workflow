@@ -45,6 +45,9 @@ _LABEL_KEY = "label"
 
 
 _UNIT_ID_DELIMITER: str = " "
+_FOUND_NOTHING = re.compile(
+    r"Command: (?:(?!\sExit code: ).)*\sExit code: 1 \(no match\)\s", re.DOTALL
+)
 
 
 def _state_payload(state: str) -> tuple[str, str, str]:
@@ -297,14 +300,14 @@ def _render_tool_result_event(
     escape_body: bool = True,
 ) -> Text:
     is_error = outcome_is_failure(event.metadata)
-    launched = only_launched_a_subagent(event.metadata)
-    state = "error" if is_error else "info" if launched else "success"
+    raw_body = _normalized_event_content(event)
+    is_neutral = only_launched_a_subagent(event.metadata) or _FOUND_NOTHING.match(raw_body)
+    state = "error" if is_error else "info" if is_neutral else "success"
     style, icon, label = _state_payload_for_context(
         state,
         terminal_bg_is_light=ctx.terminal_background_is_light if ctx is not None else None,
         surface_hex=ctx.terminal_background_hex if ctx is not None else None,
     )
-    raw_body = _normalized_event_content(event)
     if not raw_body:
         result_meta = event.metadata.get("result")
         if isinstance(result_meta, dict):

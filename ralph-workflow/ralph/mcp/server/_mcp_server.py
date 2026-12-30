@@ -173,6 +173,12 @@ def decode_json_payload_from_content(content_blocks: object) -> dict[str, object
 _SLOW_PRE_DISPATCH_S: Final[float] = 5.0
 
 
+_LISTS_ACCEPTED_AS_TEXT: Final[dict[str, tuple[str, ...]]] = {
+    RalphToolName.EXEC: LIST_ARGUMENTS_ACCEPTED_AS_TEXT,
+    RalphToolName.GREP_FILES: ("path",),
+}
+
+
 class McpServer:
     def __init__(
         self,
@@ -322,9 +328,8 @@ class McpServer:
     def _advertised_input_schema(self, definition: ToolDefinition) -> dict[str, object]:
         if self._schema_flavor == FUNCTION_CALLING_SCHEMA_FLAVOR:
             schema = normalize_schema_for_function_calling(definition.input_schema)
-            if definition.name == RalphToolName.EXEC:
-                return advertise_properties_as_text(schema, LIST_ARGUMENTS_ACCEPTED_AS_TEXT)
-            return schema
+            lists = _LISTS_ACCEPTED_AS_TEXT.get(definition.name)
+            return schema if lists is None else advertise_properties_as_text(schema, lists)
         return definition.input_schema
 
     def _handle_tools_list(self, request: JsonRpcRequest) -> tuple[JsonRpcResponse, ServerState]:

@@ -3,15 +3,20 @@ from __future__ import annotations
 import subprocess
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 import ralph.mcp.tools._exec_output_spill as exec_output_spill
 from ralph.mcp.tools._exec_completed_process import _CompletedProcessAdapter
-from ralph.mcp.tools.coordination import ToolContent
+from ralph.mcp.tools.coordination import ToolContent, ToolResult
 from ralph.mcp.tools.exec import ExecRunDeps, handle_exec_command
+from ralph.mcp.tools.unsafe_exec import handle_unsafe_exec
 from tests.mock_session import MockSession
 from tests.mock_workspace_root import MockWorkspaceRoot
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _FIRST_LINE = "line-00000000"
 _LAST_LINE = "line-00074999"
@@ -185,3 +190,83 @@ def test_small_output_stays_inline_and_does_not_spill(tmp_path: Path) -> None:
     assert isinstance(content, ToolContent)
     assert "hello world" in content.text
     assert list(spill_dir.iterdir()) == []
+
+
+_LONG_COMMAND = "printf " + "x" * 400
+
+
+@pytest.mark.parametrize(
+    ("handle", "capability"),
+    [
+        (handle_exec_command, "ProcessExecBounded"),
+        (handle_unsafe_exec, "ProcessExecUnbounded"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("returncode", "start"), [(2, "Exit code: 2\nCommand: printf "), (0, "Command: printf ")]
+)
+def test_a_failed_command_with_whole_output_names_its_exit_code_before_the_command(
+    tmp_path: Path,
+    handle: Callable[..., ToolResult],
+    capability: str,
+    returncode: int,
+    start: str,
+) -> None:
+    def fake_runner(
+        _argv: list[str], _cwd: Path, _timeout: float | None
+    ) -> _CompletedProcessAdapter:
+        return _CompletedProcessAdapter(stdout=b"", stderr=b"broken\n", returncode=returncode)
+
+    result = handle(
+        MockSession({capability}),
+        MockWorkspaceRoot(tmp_path),
+        {"command": _LONG_COMMAND},
+        deps=ExecRunDeps(runner=fake_runner),
+    )
+
+    content = result.content[0]
+    assert isinstance(content, ToolContent)
+    assert content.text.startswith(start)
+    assert content.text.count(f"Exit code: {returncode}\n") == 1
+    assert "Stderr:\nbroken" in content.text
+
+
+@pytest.mark.parametrize(
+    ("handle", "capability"),
+    [
+        (handle_exec_command, "ProcessExecBounded"),
+        (handle_unsafe_exec, "ProcessExecUnbounded"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("stdout", "start"),
+    [
+        (b"", "Command: rg"),
+        (b"0\n" * exec_output_spill.INLINE_OUTPUT_LIMIT_BYTES, "Output was "),
+    ],
+    ids=["whole", "cut"],
+)
+def test_a_search_without_a_match_does_not_start_like_a_failure(
+    tmp_path: Path,
+    handle: Callable[..., ToolResult],
+    capability: str,
+    stdout: bytes,
+    start: str,
+) -> None:
+    def fake_runner(
+        _argv: list[str], _cwd: Path, _timeout: float | None
+    ) -> _CompletedProcessAdapter:
+        return _CompletedProcessAdapter(stdout=stdout, stderr=b"", returncode=1)
+
+    result = handle(
+        MockSession({capability}),
+        MockWorkspaceRoot(tmp_path),
+        {"command": "rg needle src"},
+        deps=ExecRunDeps(runner=fake_runner),
+    )
+
+    content = result.content[0]
+    assert isinstance(content, ToolContent)
+    assert content.text.startswith(start)
+    assert "Exit code: 1 (no match)\n" in content.text
+    assert not result.is_error

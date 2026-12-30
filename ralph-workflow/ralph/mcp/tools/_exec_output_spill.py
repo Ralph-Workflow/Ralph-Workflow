@@ -59,12 +59,13 @@ def format_or_spill(
     truncated: bool,
     spill_dir: Path | None,
     summary: bool = False,
+    found_nothing: bool = False,
     stdout_text: str | None = None,
     stderr_text: str | None = None,
     exec_resource_resolver: object | None = None,
 ) -> ToolResult:
     encoded_len = len(text.encode("utf-8", errors="replace"))
-    is_error = returncode != 0
+    is_error = returncode != 0 and not found_nothing
     has_split_streams = stdout_text is not None or stderr_text is not None
     stdout_value = stdout_text if stdout_text is not None else text
     stderr_value = stderr_text if stderr_text is not None else ""
@@ -85,7 +86,11 @@ def format_or_spill(
     if truncated or encoded_len > INLINE_OUTPUT_LIMIT_BYTES:
         spill_path = spill_output(text, spill_dir)
         preview = build_spill_preview(
-            text, spill_path, encoded_len, truncated=truncated, returncode=returncode
+            text,
+            spill_path,
+            encoded_len,
+            truncated=truncated,
+            returncode=returncode if is_error else 0,
         )
         if not summary:
             return ToolResult(content=[ToolContent.text_content(preview)], is_error=is_error)

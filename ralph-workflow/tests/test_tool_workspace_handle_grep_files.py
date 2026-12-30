@@ -349,7 +349,10 @@ def test_a_named_pipe_never_blocks(root: Path, engine: FindRg) -> None:
     ("params", "message"),
     [
         ({"pattern": "foo", "path": "missing"}, "'missing' does not exist"),
-        ({"pattern": "foo", "path": "src tests"}, "one existing file or directory per call"),
+        (
+            {"pattern": "foo", "path": "src tests"},
+            "one existing file or directory, or a list of them; use include",
+        ),
         ({"pattern": "foo", "context": 2}, "does not accept: context. Accepted arguments: pattern"),
         ({"pattern": "foo", "use_index": "never"}, "does not accept: use_index"),
         ({"pattern": ""}, "pattern is empty"),

@@ -4,7 +4,7 @@ import json
 from typing import TYPE_CHECKING, Final
 
 from ralph.mcp.server.exec_sse_streaming import get_current_progress_subscription
-from ralph.mcp.tools._exec_completed_process import _CompletedProcessAdapter
+from ralph.mcp.tools._exec_completed_process import _CompletedProcessAdapter, result_head
 from ralph.mcp.tools._exec_execution_error import ExecutionError
 from ralph.mcp.tools._exec_job_text import stopped_background_note
 from ralph.mcp.tools._exec_job_tools import get_exec_job_registry
@@ -21,6 +21,7 @@ from ralph.mcp.tools._exec_vcs_scanner import (
     check_version_control,
     exec_usage_hints,
     find_vcs_usage_in_scripts,
+    search_found_nothing,
 )
 from ralph.mcp.tools.coordination import (
     CapabilityDeniedError,
@@ -170,14 +171,11 @@ def handle_unsafe_exec(
 
     stdout = output.stdout.decode("utf-8", errors="replace")
     stderr = output.stderr.decode("utf-8", errors="replace")
-    ran_in = f"Directory: {directory.label}\n" if directory.label else ""
-    text = (
-        f"Command: {command}\n{ran_in}"
-        f"Exit code: {output.returncode}\n\n"
-        f"Stdout:\n{stdout}\n\n"
-        f"Stderr:\n{stderr}"
-    )
-    hints = exec_usage_hints(_shell_command_segments(command))
+    segments = _shell_command_segments(command)
+    found_nothing = search_found_nothing(segments, output.returncode, output.stderr)
+    head = result_head(command, directory.label, output.returncode, found_nothing=found_nothing)
+    text = f"{head}\n\nStdout:\n{stdout}\n\nStderr:\n{stderr}"
+    hints = exec_usage_hints(segments)
     if script_warning is not None:
         hints.insert(0, script_warning)
     if background_note is not None:
@@ -188,6 +186,7 @@ def handle_unsafe_exec(
         text,
         returncode=output.returncode,
         truncated=output.truncated,
+        found_nothing=found_nothing,
         spill_dir=resolve_spill_dir(workspace, deps),
     )
 

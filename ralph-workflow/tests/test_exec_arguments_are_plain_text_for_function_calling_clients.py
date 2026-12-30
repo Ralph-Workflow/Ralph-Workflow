@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 _LIST_ARGUMENTS = ("command", "argv", "args")
 
 
-def _exec_properties(root: Path, client_name: str) -> dict[str, dict[str, object]]:
+def _properties(root: Path, client_name: str, tool_name: str) -> dict[str, dict[str, object]]:
     session = AgentSession(
         session_id="session-1",
         run_id="run-1",
@@ -49,7 +49,7 @@ def _exec_properties(root: Path, client_name: str) -> dict[str, dict[str, object
     schema = next(
         must_mapping(tool["inputSchema"])
         for tool in response.result["tools"]
-        if tool["name"] == "exec"
+        if tool["name"] == tool_name
     )
     return {
         name: dict(must_mapping(value))
@@ -61,7 +61,7 @@ def _exec_properties(root: Path, client_name: str) -> dict[str, dict[str, object
 def test_function_calling_clients_see_exec_arguments_as_plain_strings(
     tmp_path: Path, client_name: str
 ) -> None:
-    properties = _exec_properties(tmp_path, client_name)
+    properties = _properties(tmp_path, client_name, "exec")
 
     for name in _LIST_ARGUMENTS:
         assert properties[name]["type"] == "string"
@@ -70,10 +70,21 @@ def test_function_calling_clients_see_exec_arguments_as_plain_strings(
 
 
 def test_other_clients_still_see_string_or_array(tmp_path: Path) -> None:
-    properties = _exec_properties(tmp_path, "claude-code")
+    properties = _properties(tmp_path, "claude-code", "exec")
 
     for name in _LIST_ARGUMENTS:
         assert "oneOf" in properties[name]
+
+
+@pytest.mark.parametrize("client_name", ["opencode", "kimi-code"])
+def test_function_calling_clients_see_the_places_of_a_search_as_a_plain_string(
+    tmp_path: Path, client_name: str
+) -> None:
+    path = _properties(tmp_path, client_name, "grep_files")["path"]
+
+    assert path["type"] == "string"
+    assert "items" not in path
+    assert '["' in str(path["description"])
 
 
 @pytest.mark.parametrize(

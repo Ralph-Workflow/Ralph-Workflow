@@ -89,6 +89,8 @@ Quoted arguments inside string forms are preserved, so values containing spaces 
 
 This pooling behavior is an internal optimization and concurrency contract, not a public API surface. The observable `exec` semantics stay the same: bounded subprocess execution from the workspace root with strict workspace isolation.
 
+A result with a non-zero exit code is an error, with one exception: when the whole command is one `grep`, `rg` or `git grep`, exit code 1 with nothing on stderr means that nothing matched. The result then says `Exit code: 1 (no match)` and is not an error.
+
 `cwd` names the folder the command starts in, absolute or relative to the workspace root, for `exec`, `unsafe_exec` and `raw_exec` (`ralph/mcp/tools/_exec_directory.py`). Without it the command starts in the workspace root. The folder must lie inside a folder that `list_allowed_roots` names, after symlinks and `..` are resolved. The command policy, the script check and the host gate slot use this folder. The result names it when it is not the workspace root.
 
 ### exec vs unsafe_exec / raw_exec
@@ -382,6 +384,7 @@ and reopen their handles lazily.
 `grep_files` runs [ripgrep](https://github.com/BurntSushi/ripgrep) over the files on disk and returns text: a summary line, then for each file its path and one `line:text` row per match (`line-text` for a context row). Lines over 500 characters are cut around the match, and the row says how long the line is; for a line over 64 KB it also gives the byte at which the match starts.
 
 * Files excluded by `.gitignore` are left out unless `include_ignored=true`. Version-control metadata, binary files, symlinks and files larger than `max_file_bytes` are always left out, and a search without matches says so. A large file that `path` names is searched.
+* `path` takes one file or folder or a list of them. They are searched in the given order, with one `limit` and one time limit for all; a place inside another one is reported once.
 * Path patterns (`include` and `exclude` here, `pattern` and `exclude` in `search_files`, `exclude_patterns` in `directory_tree`) support `*`, `?`, `**`, `[abc]` and `{a,b}`; a backslash takes the next character literally. A pattern without `**` applies at any depth, so `docs/*.md` also covers `x/docs/a.md`; one with `**` starts at the workspace root. A pattern that cannot work is an error that says why.
 * When more than `limit` lines match, the summary starts with `TRUNCATED` and says how to narrow the search.
 * A missing path, a path outside the allowed roots, a pattern that spans lines and an unknown argument are errors that say what to pass.

@@ -12,7 +12,7 @@ from ralph.agents.invoke.agent_temp_dir import private_agent_tmpdir
 from ralph.mcp.explore._narrowing import is_int_or_float
 from ralph.mcp.server.exec_sse_streaming import get_current_progress_subscription
 from ralph.mcp.tools._exec_child_env import exec_child_env
-from ralph.mcp.tools._exec_completed_process import _CompletedProcessAdapter
+from ralph.mcp.tools._exec_completed_process import _CompletedProcessAdapter, result_head
 from ralph.mcp.tools._exec_directory import ExecDirectory, exec_directory
 from ralph.mcp.tools._exec_execution_error import ExecutionError
 from ralph.mcp.tools._exec_heredoc import heredoc_text_segments, separate_heredoc_text
@@ -48,6 +48,7 @@ from ralph.mcp.tools._exec_vcs_scanner import (
     find_vcs_usage_in_scripts,
     mask_search_patterns,
     prepare_shell_text_for_policy,
+    search_found_nothing,
 )
 from ralph.mcp.tools.coordination import (
     CapabilityDeniedError,
@@ -573,16 +574,14 @@ def format_exec_result(
     output: _CompletedProcessAdapter,
     timeout_ms: int,
     directory: str | None = None,
+    *,
+    found_nothing: bool = False,
 ) -> str:
     stdout = output.stdout.decode("utf-8", errors="replace")
     stderr = output.stderr.decode("utf-8", errors="replace")
-    exit_code = output.returncode
     command_line = f"{command} {args!r}" if args else command
-    ran_in = f"Directory: {directory}\n" if directory else ""
-    text = (
-        f"Command: {command_line}\n{ran_in}Exit code: {exit_code}\n\n"
-        f"Stdout:\n{stdout}\n\nStderr:\n{stderr}"
-    )
+    head = result_head(command_line, directory, output.returncode, found_nothing=found_nothing)
+    text = f"{head}\n\nStdout:\n{stdout}\n\nStderr:\n{stderr}"
     if 0 < timeout_ms < _TIMEOUT_NOTE_THRESHOLD_MS:
         text = f"{text}\n\nNote: This command had a {timeout_ms}ms timeout"
     return text
@@ -703,7 +702,15 @@ def handle_exec_command(
         )
         background_note = stopped_background_note(res)
 
-    text = format_exec_result(display_cmd, display_args, output, parsed.timeout_ms, directory.label)
+    found_nothing = search_found_nothing(hint_segments, output.returncode, output.stderr)
+    text = format_exec_result(
+        display_cmd,
+        display_args,
+        output,
+        parsed.timeout_ms,
+        directory.label,
+        found_nothing=found_nothing,
+    )
     hints = exec_usage_hints(hint_segments)
     if script_warning is not None:
         hints.insert(0, script_warning)
@@ -719,6 +726,7 @@ def handle_exec_command(
         truncated=output.truncated,
         spill_dir=resolve_spill_dir(workspace, deps),
         summary=summary,
+        found_nothing=found_nothing,
         stdout_text=stdout_text,
         stderr_text=stderr_text,
         exec_resource_resolver=read_attr(session, "exec_resource_resolver", None),

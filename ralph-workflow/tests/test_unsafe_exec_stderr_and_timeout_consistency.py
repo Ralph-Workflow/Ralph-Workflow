@@ -1,10 +1,19 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from typing import TYPE_CHECKING
 
+import pytest
+
 import ralph.mcp.tools._exec_completed_process as exec_completed_process
-from ralph.mcp.tools.coordination import ToolContent
+from ralph.agents.parsers import CodexParser
+from ralph.display.activity_model import ActivityProvider
+from ralph.display.agent_event_renderer import (
+    normalize_event_from_agent_output_line,
+    render_event,
+)
+from ralph.mcp.tools.coordination import ToolContent, ToolResult
 from ralph.mcp.tools.exec import (
     PROCESS_EXEC_BOUNDED_CAPABILITY,
     ExecRunDeps,
@@ -20,6 +29,7 @@ from tests.mock_session import MockSession
 from tests.mock_workspace_root import MockWorkspaceRoot
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -156,3 +166,146 @@ def test_unsafe_exec_regression_timeout_parsing_clamps_invalid_and_oversized_val
 
         assert result.is_error is False
         assert forwarded_timeouts[-1] == expected_timeout_ms / 1000
+
+
+def _run(
+    handler: Callable[..., ToolResult],
+    root: Path,
+    command: object,
+    *,
+    code: int = 1,
+    stdout: str = "",
+    stderr: str = "",
+) -> tuple[bool, str]:
+    result = handler(
+        MockSession({"ProcessExecBounded", "ProcessExecUnbounded"}),
+        MockWorkspaceRoot(root),
+        {"command": command},
+        _result_runner(stdout=stdout.encode(), stderr=stderr.encode(), returncode=code),
+    )
+    block = result.content[0]
+    assert isinstance(block, ToolContent)
+    return result.is_error, block.text
+
+
+_HANDLERS = pytest.mark.parametrize("handler", [handle_exec_command, handle_unsafe_exec])
+
+
+@_HANDLERS
+@pytest.mark.parametrize(
+    "command",
+    [
+        "grep -n needle notes.txt",
+        "/usr/bin/egrep needle notes.txt",
+        "rg needle src 2>/dev/null",
+        "git grep -n -E 'a|b' -- file",
+        "git -C sub --no-pager grep needle",
+        "LC_ALL=C grep needle notes.txt",
+    ],
+)
+def test_a_single_search_that_ends_with_1_found_nothing(
+    handler: Callable[..., ToolResult], tmp_path: Path, command: str
+) -> None:
+    is_error, text = _run(handler, tmp_path, command)
+
+    assert not is_error
+    assert "Exit code: 1 (no match)\n" in text
+
+
+@_HANDLERS
+@pytest.mark.parametrize(
+    ("command", "code", "stderr"),
+    [
+        ("grep needle notes.txt", 2, ""),
+        ("grep needle notes.txt", 1, "grep: notes.txt: Permission denied"),
+        ("git grep needle", 128, "fatal: not a git repository"),
+        ("git diff --exit-code", 1, ""),
+        ("test -f notes.txt", 1, ""),
+        ("grep needle notes.txt | wc -l", 1, ""),
+        ("cat notes.txt | grep needle", 1, ""),
+        ("make && grep needle notes.txt", 1, ""),
+        ("grep needle notes.txt\nfalse", 1, ""),
+        ("! grep needle notes.txt", 1, ""),
+    ],
+)
+def test_every_other_exit_code_stays_a_failure(
+    handler: Callable[..., ToolResult], tmp_path: Path, command: str, code: int, stderr: str
+) -> None:
+    is_error, text = _run(handler, tmp_path, command, code=code, stderr=stderr)
+
+    assert is_error
+    assert f"Exit code: {code}\n" in text
+
+
+def test_a_search_with_a_match_is_reported_as_before(tmp_path: Path) -> None:
+    is_error, text = _run(handle_exec_command, tmp_path, "rg needle", code=0, stdout="a:needle")
+
+    assert not is_error
+    assert "Exit code: 0\n" in text
+
+
+def test_a_search_given_as_a_list_counts_as_one_command(tmp_path: Path) -> None:
+    is_error, text = _run(handle_exec_command, tmp_path, ["git", "grep", "a; b\nc"])
+
+    assert not is_error
+    assert "Exit code: 1 (no match)\n" in text
+
+
+@pytest.mark.parametrize(
+    ("command", "is_named"),
+    [
+        ("git status --short", True),
+        ("git diff HEAD", True),
+        ("git log -3", True),
+        ("git show HEAD", True),
+        ("git -C sub log && git rev-parse HEAD", True),
+        ("git grep needle", False),
+        ("git rev-parse HEAD", False),
+        ("git ls-files", False),
+        ("git merge-base --is-ancestor a b", False),
+    ],
+)
+def test_the_git_tools_are_recommended_only_for_what_they_can_do(
+    tmp_path: Path, command: str, is_named: bool
+) -> None:
+    _is_error, text = _run(handle_exec_command, tmp_path, command, code=0)
+
+    assert ("git_status, git_diff" in text) is is_named
+
+
+def _shown(text: str, *, is_error: bool) -> str:
+    item = {
+        "type": "mcp_tool_call",
+        "id": "item_1",
+        "server": "ralph",
+        "tool": "exec",
+        "arguments": {"command": "git grep needle"},
+        "result": {"content": [{"type": "text", "text": text}]},
+        "error": None,
+        "status": "failed" if is_error else "completed",
+    }
+    frame = json.dumps({"type": "item.completed", "item": item})
+    (line,) = CodexParser().parse(iter([frame]))
+    return render_event(
+        normalize_event_from_agent_output_line(line, provider=ActivityProvider.CODEX)
+    ).plain
+
+
+def test_the_display_shows_a_search_without_a_match_neutrally(tmp_path: Path) -> None:
+    is_error, text = _run(handle_exec_command, tmp_path, "git grep needle")
+    shown = _shown(text, is_error=is_error)
+
+    assert "INFO" in shown
+    assert "Exit code: 1 (no match)" in shown
+
+
+@pytest.mark.parametrize(
+    ("command", "code", "badge"), [("git grep needle", 2, "FAIL"), ("cat notes.txt", 0, "PASS")]
+)
+def test_the_display_of_other_results_is_unchanged(
+    tmp_path: Path, command: str, code: int, badge: str
+) -> None:
+    printed = "Command: rg x\nExit code: 1 (no match)\n\nStdout:\n"
+    is_error, text = _run(handle_exec_command, tmp_path, command, code=code, stdout=printed)
+
+    assert badge in _shown(text, is_error=is_error)

@@ -365,10 +365,10 @@ def git_exec_specs() -> list[ToolSpec]:
                                 "warning. For "
                                 "repository-state reads, prefer the dedicated "
                                 "git_status, git_diff, git_log, and git_show MCP "
-                                "tools. ``grep`` is never denied but the result text "
-                                "carries a hint that the MCP tool grep_files leaves "
-                                "out ignored files. (example values: "
-                                "'ls', 'grep -r foo . | wc -l', 'python -m pytest "
+                                "tools. To search file contents use grep_files, to find "
+                                "files by name search_files; in a pipe, rg is fine. "
+                                "(example values: "
+                                "'ls', 'rg -n foo src | head -n 30', 'python -m pytest "
                                 "tests/test_tool_exec.py', ['python', '-m', 'pytest'])."
                             ),
                         },

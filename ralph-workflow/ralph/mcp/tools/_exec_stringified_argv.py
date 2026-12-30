@@ -26,7 +26,7 @@ def _python_literal(value: str) -> object:
     return parsed
 
 
-def _list_written_as_text(text: str) -> list[object] | None:
+def list_written_as_text(text: str) -> list[object] | None:
     if not (text.startswith("[") and text.endswith("]")):
         return None
     for decode in (_json_value, _python_literal):
@@ -64,7 +64,7 @@ def require_strings(values: list[object], *, field_name: str, hint: str = "") ->
 
 
 def _command_tokens(text: str, field_name: str) -> list[str] | None:
-    values = _list_written_as_text(text)
+    values = list_written_as_text(text)
     if not values or (len(values) == 1 and _ONE_LINE_SHELL_TEST.match(text)):
         return None
     return require_strings(values, field_name=field_name)
@@ -73,7 +73,7 @@ def _command_tokens(text: str, field_name: str) -> list[str] | None:
 def _args_tokens(text: str) -> list[str] | None:
     literal = _json_text([text])
     hint = f' To pass this text as one literal argument, use "args": {literal}.'
-    values = _list_written_as_text(text)
+    values = list_written_as_text(text)
     if values is not None:
         return require_strings(values, field_name="args", hint=hint)
     if _QUOTED_LIST_START.match(text):

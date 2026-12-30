@@ -200,7 +200,7 @@ def file_list_specs() -> list[ToolSpec]:
                 name=GREP_FILES_TOOL,
                 description=(
                     "Search file contents with a regex or literal text. Required: pattern. "
-                    "Optional: path (one file or directory, default the whole workspace), regex, "
+                    "Optional: path (a file or directory, or a list of them; default the whole workspace), regex, "
                     "case_sensitive, "
                     "whole_word, include/exclude (globs), include_ignored, context_before, "
                     "context_after, limit, max_file_bytes. Returns text: a summary line, then per "
@@ -219,9 +219,13 @@ def file_list_specs() -> list[ToolSpec]:
                             "description": ("Search pattern (regex if regex=True, else literal)."),
                         },
                         "path": {
-                            "type": "string",
+                            "oneOf": [
+                                {"type": "string"},
+                                {"type": "array", "items": {"type": "string"}},
+                            ],
                             "description": (
-                                "One existing file or directory to search; default the whole workspace."
+                                "Existing file or directory to search, or a list of them "
+                                'such as ["src", "README.md"]; default the whole workspace.'
                             ),
                         },
                         "regex": {

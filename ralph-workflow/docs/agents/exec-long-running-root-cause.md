@@ -166,13 +166,13 @@ contract the agent does not honour:
 ## Cause 1 (CONFIRMED) — kills come from sampled liveness, not an output-only window
 
 Every normal `exec` call becomes an `ExecJobRegistry` job
-(`ralph-workflow/ralph/mcp/tools/exec.py:609-642`) and the registry
+(`ralph-workflow/ralph/mcp/tools/exec.py:608-641`) and the registry
 decides kills from sampled liveness. The output-only inactivity window
 is the timeout rule of the exec tool's **injected runner seam**
-(`ralph-workflow/ralph/mcp/tools/exec.py:593-608`): it is refreshed only
+(`ralph-workflow/ralph/mcp/tools/exec.py:592-607`): it is refreshed only
 by a chunk from the child's stdout/stderr, never by CPU work. The seam
 is entered only when a caller injects a custom runner or replaces
-`run_command` (`exec.py:572-574`), so no production `exec` call takes
+`run_command` (`exec.py:573-575`), so no production `exec` call takes
 it. The rule table for the production kills is under
 "Cause 1 — production liveness subsystem (CURRENT)" below.
 
@@ -196,7 +196,7 @@ progress is killed with cause `stalled` or `no_progress`, a job that
 outruns its ceiling is killed with cause `hard_cap`, and a call that
 outlasts the soft-reply budget returns a `JobSnapshot` carrying a
 `job_id` and the instruction "call exec_wait; do not re-run"
-(`ralph-workflow/ralph/mcp/tools/exec.py:630-655`). Poll the job with
+(`ralph-workflow/ralph/mcp/tools/exec.py:629-654`). Poll the job with
 `exec_wait` or abort it with `exec_cancel`; the rendered error names the
 action for the cause it reports
 (`ralph-workflow/ralph/mcp/tools/_exec_execution_error.py:134-160`).
@@ -209,21 +209,21 @@ is not the kill rule for any production `exec` call, short or long: the
 production path always starts a registry job and the registry decides kills
 from sampled liveness.
 
-- ralph-workflow/ralph/mcp/tools/exec.py:609-642 is the production entry
+- ralph-workflow/ralph/mcp/tools/exec.py:608-641 is the production entry
   path. It resolves the registry (`:578-585`), calls
   `effective_registry.start(...)` unconditionally (`:595-601`), and then
   `effective_registry.wait(job_id, wait_ms=EXEC_SOFT_REPLY_BUDGET_MS, ...)`
   (`:603-608`). **Every** normal `exec` therefore becomes a registry job;
   none of them fall back to the output-only window.
-- ralph-workflow/ralph/mcp/tools/exec.py:593-608 is the **injected runner
+- ralph-workflow/ralph/mcp/tools/exec.py:592-607 is the **injected runner
   seam**, not a fallback for "short" calls. It is entered only when
   `effective_deps.runner is not None` or `run_command is not
   _DEFAULT_RUN_COMMAND` (`:564-565`) — i.e. when a caller injected a custom
   runner. Only on this seam does `run_command` reach
-  `_run_subprocess` (`ralph/mcp/tools/exec.py:464`) and the
+  `_run_subprocess` (`ralph/mcp/tools/exec.py:465`) and the
   `_managed_process.py` output-only inactivity window.
 - A short in-request completion returns the legacy output shape
-  end-to-end — `exec.py:657-664` converts a terminal `JobResult` into the
+  end-to-end — `exec.py:656-663` converts a terminal `JobResult` into the
   same `_CompletedProcessAdapter` the seam produced — so the *observable*
   output contract is the same on both paths. The kill rule and the
   response shape are separate contracts.
@@ -274,7 +274,7 @@ from sampled liveness.
   `JobResult` and the legacy output shape is preserved end-to-end;
   only jobs that take longer than the soft-reply budget return a
   snapshot with a `job_id` and the "call exec_wait; do not re-run"
-  instruction (`exec.py:630-655`, `_exec_jobs.py:903-913`).
+  instruction (`exec.py:629-654`, `_exec_jobs.py:903-913`).
 
 ## Cause 2 (CONFIRMED) — single 300-second absolute cap
 
@@ -284,11 +284,11 @@ Even after the operator raises `timeout_ms`, the wall clock is capped.
   — 5 minutes. Larger values are rejected at the import-time invariant
   check below the constant.
 - On the **injected-runner seam** only,
-  `ralph-workflow/ralph/mcp/tools/exec.py:492-497` passes
+  `ralph-workflow/ralph/mcp/tools/exec.py:493-498` passes
   `hard_timeout=EXEC_MAX_TIMEOUT_MS / 1000` to
   `handle.communicate_and_cleanup`. The `inactivity` window is gated BELOW
   this; the `hard_cap` window is the outermost envelope. Note this is the
-  seam path (`exec.py:593-608` → `exec.py:464` → `exec.py:492`), not the
+  seam path (`exec.py:592-607` → `exec.py:465` → `exec.py:493`), not the
   production entry path.
 - On the **production entry path**, the wall-clock cap is the registry's
   job ceiling, not `EXEC_MAX_TIMEOUT_MS`:
@@ -314,7 +314,7 @@ Even after the operator raises `timeout_ms`, the wall clock is capped.
   `ralph/mcp/tools/_exec_job_tools.py:42-43` and `handle_exec_wait` at
   `:97`). A long call returns a `JobSnapshot` carrying a `job_id` and
   the `"instruction": "call exec_wait; do not re-run"` string
-  (`ralph/mcp/tools/exec.py:630-655`), and `handle_exec_wait` clamps its
+  (`ralph/mcp/tools/exec.py:629-654`), and `handle_exec_wait` clamps its
   `wait_ms` to `EXEC_SOFT_REPLY_BUDGET_MS`
   (`_exec_job_tools.py:109-113`). The hard-cap template points at
   `exec_wait` and `exec_cancel`.
@@ -464,7 +464,7 @@ token.
   subscription is bound afterwards by
   `ralph/mcp/tools/_exec_jobs.attach_progress_subscription`
   (`_exec_jobs.py:960-975`), which the exec handler hands the subscription
-  to at `ralph/mcp/tools/exec.py:657-664`.
+  to at `ralph/mcp/tools/exec.py:656-663`.
 - `ralph-workflow/ralph/mcp/server/exec_sse_streaming.py:167-175` wires
   both mechanisms into the streaming POST: the progress subscription at
   `:167-169` and the output-chunk sink swap at `:173-175`, published to the
@@ -782,7 +782,7 @@ stale, and the fastest drift check is a re-read of:
 - `ralph-workflow/ralph/process/manager/_managed_process.py:287` (the
   output-only `last_output_at_ref` reset) and `:344-380` (the poll
   loop that computes `inactivity_deadline` and arms the kill)
-- ralph-workflow/ralph/mcp/tools/exec.py:593-608 (the injected-runner
+- ralph-workflow/ralph/mcp/tools/exec.py:592-607 (the injected-runner
   seam) and `:572-607` (the production registry entry path) — reading
   these two ranges is how a reader tells whether the output-only window
   is still reachable for normal calls.

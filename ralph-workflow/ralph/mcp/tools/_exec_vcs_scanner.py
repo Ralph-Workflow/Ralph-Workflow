@@ -74,6 +74,8 @@ _OPERATOR_TEXT = re.compile(r"[|&;<>\n]+")
 _SUBCOMMAND = re.compile(r"[^\s;|&<>()`\"']+")
 _COMMAND_END = re.compile(r"[;)`\"']")
 _SEARCH_COMMANDS: frozenset[str] = frozenset({"rg", "grep", "egrep", "fgrep"})
+_SUBCOMMANDS_WITH_A_READ_TOOL: frozenset[str] = frozenset({"status", "diff", "log", "show"})
+_NO_MATCH_EXIT_CODE = 1
 _SEARCH_FLAGS_THAT_RUN_A_PROGRAM: tuple[str, ...] = ("--pre", "--hostname-bin")
 _SEARCH_VALUE_FLAGS: frozenset[str] = frozenset(
     {"-A", "-B", "-C", "-d", "-g", "-m", "-t", "-T", "--glob", "--iglob", "--type", "--max-count"}
@@ -314,20 +316,32 @@ def find_vcs_usage_in_scripts(
     return None
 
 
+def _git_subcommand(args: list[str]) -> str | None:
+    return _extract_git_subcommand_and_args(" ".join(args))[0]
+
+
+def search_found_nothing(
+    segments: list[tuple[str, list[str]]], returncode: int, stderr: bytes
+) -> bool:
+    if returncode != _NO_MATCH_EXIT_CODE or stderr.strip() or len(segments) != 1:
+        return False
+    head, args = segments[0]
+    program = head.rsplit("/", 1)[-1]
+    return program in _SEARCH_COMMANDS or (program == "git" and _git_subcommand(args) == "grep")
+
+
 def exec_usage_hints(segments: list[tuple[str, list[str]]]) -> list[str]:
-    saw_allowed_git = False
+    saw_git_read = False
     saw_grep = False
     for head, args in segments:
         head_key = head.strip().lower()
         head_base = head_key.rsplit("/", 1)[-1]
         if head_base == "git":
-            subcommand, _ = _extract_git_subcommand_and_args(" ".join(args))
-            if subcommand is not None and subcommand not in _GIT_BLOCKED_SUBCOMMANDS:
-                saw_allowed_git = True
+            saw_git_read = saw_git_read or _git_subcommand(args) in _SUBCOMMANDS_WITH_A_READ_TOOL
         if head_base in {"grep", "egrep", "fgrep"}:
             saw_grep = True
     hints: list[str] = []
-    if saw_allowed_git:
+    if saw_git_read:
         hints.append(
             "Note: the dedicated MCP read tools git_status, git_diff, "
             "git_log, and git_show are preferred for repository-state "
@@ -352,4 +366,5 @@ __all__ = [
     "find_vcs_usage_in_scripts",
     "mask_search_patterns",
     "prepare_shell_text_for_policy",
+    "search_found_nothing",
 ]

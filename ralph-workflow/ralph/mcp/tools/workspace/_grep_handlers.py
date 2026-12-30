@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Generator
 from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from ralph._typed_attrs import read_attr
+from ralph.checked_accessors import as_object_list
+from ralph.mcp.tools._exec_stringified_argv import list_written_as_text
 from ralph.mcp.tools.coordination import (
     CoordinationSessionLike,
     InvalidParamsError,
@@ -32,7 +35,6 @@ from ralph.mcp.tools.workspace._utils import (
     _int_param,
     reject_unknown_params,
     required_string_param,
-    search_path_param,
 )
 from ralph.workspace.fs import allowed_roots_hint
 
@@ -82,10 +84,11 @@ def handle_grep_files(
     reject_unknown_params(params, "grep_files", _GREP_PARAMS)
     query = _query_from_params(params)
     limit = _bounded_int_param(params, "limit", _GREP_DEFAULT_LIMIT, minimum=1)
-    root, target = _resolve_target(workspace, search_path_param(params))
+    root = _workspace_root(workspace)
+    targets = [_resolve_target(workspace, root, path) for path in _paths_param(params)]
     enough = threading.Event()
     outcome = _collect(
-        search_content(query, root, target, find_rg=find_rg, timeout_s=timeout_s, enough=enough),
+        _search_targets(query, root, targets, find_rg=find_rg, timeout_s=timeout_s, enough=enough),
         root,
         enough,
         limit=limit,
@@ -129,11 +132,29 @@ def _bounded_int_param(params: dict[str, object], name: str, default: int, *, mi
     return value
 
 
-def _resolve_target(workspace: Workspace, path: str) -> tuple[Path, Path]:
+def _paths_param(params: dict[str, object]) -> list[str]:
+    value = params.get("path")
+    if value is None:
+        return ["."]
+    if isinstance(value, str):
+        written = list_written_as_text(value.strip()) or []
+        listed = [path for path in written if isinstance(path, str)]
+        return listed if listed and len(listed) == len(written) else [value]
+    given = as_object_list(value) if isinstance(value, list) else []
+    paths = [path for path in given if isinstance(path, str)]
+    if not paths or len(paths) < len(given):
+        raise InvalidParamsError("'path' must be an existing file or directory, or a list of them")
+    return paths
+
+
+def _workspace_root(workspace: Workspace) -> Path:
     root = read_attr(workspace, "root", None)
     if not isinstance(root, Path):
         raise InvalidParamsError("Content search needs a workspace on disk")
-    root = root.resolve()
+    return root.resolve()
+
+
+def _resolve_target(workspace: Workspace, root: Path, path: str) -> Path:
     try:
         target = (root / path).resolve()
     except (OSError, RuntimeError, ValueError) as exc:
@@ -154,12 +175,48 @@ def _resolve_target(workspace: Workspace, path: str) -> tuple[Path, Path]:
         )
     if not target.exists():
         raise InvalidParamsError(
-            f"Path {path!r} does not exist. Pass one existing file or directory per call; "
-            "use include to select files by glob."
+            f"Path {path!r} does not exist. Pass one existing file or directory, or a list "
+            "of them; use include to select files by glob."
         )
     if not target.is_dir() and not target.is_file():
         raise InvalidParamsError(f"Path {path!r} is neither a file nor a directory")
-    return root, target
+    return target
+
+
+def _search_targets(
+    query: ContentQuery,
+    root: Path,
+    targets: list[Path],
+    *,
+    find_rg: FindRg,
+    timeout_s: float,
+    enough: threading.Event,
+) -> Generator[SearchResult]:
+    deadline = time.monotonic() + timeout_s
+    distinct = sorted(set(targets), key=targets.index)
+    for target in distinct:
+        if enough.is_set():
+            return
+        remaining_s = max(0.0, deadline - time.monotonic())
+        results = search_content(
+            query, root, target, find_rg=find_rg, timeout_s=remaining_s, enough=enough
+        )
+        inside = [other for other in distinct if other != target and other.is_relative_to(target)]
+        with closing(results):
+            yield from _outside(results, root, inside) if inside else results
+
+
+def _outside(
+    results: Generator[SearchResult], root: Path, searched_on_their_own: list[Path]
+) -> Generator[SearchResult]:
+    path: str | None = None
+    is_outside = True
+    for found in results:
+        if found.path != path:
+            path = found.path
+            is_outside = not any(map((root / path).is_relative_to, searched_on_their_own))
+        if is_outside:
+            yield found
 
 
 def _collect(
