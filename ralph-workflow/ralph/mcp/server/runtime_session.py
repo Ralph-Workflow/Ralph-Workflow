@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
     from ralph.mcp.tools._exec_resource_protocol import ExecResourceResolverLike
 
+from ralph.agents._broker_secret import parent_broker_secret
 from ralph.mcp.explore.handlers import open_explore_index
 from ralph.mcp.multimodal.capabilities import (
     UNKNOWN_IDENTITY,
@@ -384,7 +385,7 @@ def session_from_env(
     workspace_root: Path | None = None,
 ) -> McpSession | None:
     env_map = os.environ if env is None else env
-    broker_secret_value: str | None = env_map.get("RALPH_BROKER_SECRET") or None
+    broker_secret_value = parent_broker_secret(None if env is None else env.get) or None
     session_file = env_map.get(SESSION_FILE_ENV)
     if session_file:
         return FileBackedSession(

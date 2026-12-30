@@ -123,6 +123,14 @@ tag exists yet — a link to one would be a dead link.
 
 ### Fixed
 
+- **HOTFIX fix(mcp): the MCP server no longer has the broker secret in its environment** — for about
+  three seconds after each start, `/proc/<pid>/environ` showed `RALPH_BROKER_SECRET` to every process
+  of the same user. The server now reads it once from an inherited pipe, closes the pipe, and protects
+  its memory before it loads anything else. This covers first starts, restarts and handovers. A server
+  that gets no secret stops at once with a clear message, and so does a start that would use an older
+  installed version without this pipe. Limit: a program of the same user can still take the secret
+  from the server's memory or open pipe in the first moments of a start. Locked by
+  `tests/process/test_broker_secret_reaches_the_server_through_a_pipe.py`.
 - **HOTFIX fix(security): project programs that git starts can no longer read the broker secret** — `ralph run`, `ralph commit` and the smoke commands put the secret that signs completion evidence and receipts into their own environment for as long as they ran. Agents and project commands had it removed, but some git calls did not, so a git filter, an fsmonitor program or a credential helper received it. The secret now stays in Ralph's memory while the command runs, and only the MCP server gets it. Locked by `tests/process/test_broker_secret_stays_out_of_the_environment.py`.
 - **HOTFIX perf(integration): conflict recovery no longer asks Git for facts it throws away** — the questions "is a rebase paused?" and "are there conflicts?" also ran `git diff --cached --check` and `git write-tree` and ignored both results, and a debug message asked the first question once more. Each question now runs one Git command, with the same checks and the same answers as before. One side effect is gone: when the index file was missing, `git write-tree` created an empty one and the continued rebase committed an empty tree. Ralph now stops there with an error.
 - **fix(display): a failed tool call always shows why** — the pane showed `FAIL` with nothing after it when Codex reported the cause only in `error.message`. Every agent parser now shows the innermost reason without the transport wrapper texts, or says that no reason was given; a failed Codex command shows its exit code and last output line, or the error line above the stack frames that end the output. The refusal of a path outside the workspace names `list_allowed_roots` by the name the connected client uses. Locked by `tests/test_failed_calls_show_their_reason.py`.

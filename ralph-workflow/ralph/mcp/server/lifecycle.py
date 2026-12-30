@@ -2303,6 +2303,7 @@ def _spawn_mcp_process(
         executable, package_root = resolve_mcp_runtime(
             executable=Path(sys.executable), package_root=_PACKAGE_ROOT
         )
+        _require_broker_secret_pipe(env, package_root)
         env = _env_for_mcp_package_root(env, package_root)
         process = deps.spawn_process(
             [
@@ -2397,6 +2398,19 @@ def resolve_mcp_runtime(*, executable: Path, package_root: Path) -> tuple[Path, 
         current_generation,
     )
     return current_executable.resolve(), current_generation.resolve()
+
+
+def _require_broker_secret_pipe(env: dict[str, str], package_root: Path) -> None:
+    if package_root == _PACKAGE_ROOT or not env.get(BROKER_SECRET_ENV):
+        return
+    if (package_root / "ralph" / "agents" / "_broker_secret_pipe.py").is_file():
+        return
+    raise McpServerError(
+        f"The installed Ralph Workflow at {package_root} is older than this run and cannot "
+        "receive the broker secret; install the current version again or restart the run",
+        restart_count=0,
+        last_stage="broker_secret",
+    )
 
 
 def _env_for_mcp_package_root(env: dict[str, str], package_root: Path) -> dict[str, str]:

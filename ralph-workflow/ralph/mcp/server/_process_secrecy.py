@@ -198,6 +198,7 @@ def mint_and_protect_broker_secret(
 
 
 def erase_broker_secret_environment() -> None:
+    hold_broker_secret(None)
     secret = parent_broker_secret(os.getenv)
     if not secret:
         return

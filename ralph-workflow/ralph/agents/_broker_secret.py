@@ -27,7 +27,7 @@ def parent_broker_secret(
     return _held.value or ambient(_BROKER_ENV_VAR_NAME)
 
 
-def hold_broker_secret(secret: str) -> None:
+def hold_broker_secret(secret: str | None) -> None:
     _held.value = secret
 
 

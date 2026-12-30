@@ -12,6 +12,7 @@ from pathlib import Path
 from shutil import which
 from typing import TYPE_CHECKING, Final, Protocol, cast
 
+from ralph.process._broker_secret_handover import broker_secret_pipe
 from ralph.process._spawn_env import child_env_for_spawn
 from ralph.process.manager._deadline_timeout_expired import DeadlineTimeoutExpired
 from ralph.process.manager._git_termination import is_git_name
@@ -195,7 +196,8 @@ def _default_sync_process_factory(
     )
     on_linux = sys.platform.startswith("linux")
     on_main_thread = threading.current_thread() is threading.main_thread()
-    if on_linux and not on_main_thread and not opts.require_direct_parent:
+    needs_direct_parent = opts.require_direct_parent or opts.allow_broker_secret
+    if on_linux and not on_main_thread and not needs_direct_parent:
         _require_executable(command, opts, child_env)
         popen: _PopenConstructor = subprocess.Popen
         return popen(
@@ -221,21 +223,22 @@ def _default_sync_process_factory(
         death_preexec(command) if on_linux and on_main_thread and launcher is None else None
     )
     popen_ctor: _PopenConstructor = subprocess.Popen
-    return popen_ctor(
-        command
-        if launcher is None
-        else parent_death_invocation(launcher, command, parent_pid=os.getpid()),
-        cwd=opts.cwd,
-        env=child_env,
-        stdin=opts.stdin,
-        stdout=opts.stdout,
-        stderr=opts.stderr,
-        start_new_session=opts.start_new_session,
-        text=opts.text,
-        errors=opts.errors if opts.text else None,
-        pass_fds=opts.pass_fds,
-        preexec_fn=preexec_fn,
-    )
+    with broker_secret_pipe(child_env) as secret_fds:
+        return popen_ctor(
+            command
+            if launcher is None
+            else parent_death_invocation(launcher, command, parent_pid=os.getpid()),
+            cwd=opts.cwd,
+            env=child_env,
+            stdin=opts.stdin,
+            stdout=opts.stdout,
+            stderr=opts.stderr,
+            start_new_session=opts.start_new_session,
+            text=opts.text,
+            errors=opts.errors if opts.text else None,
+            pass_fds=(*opts.pass_fds, *secret_fds),
+            preexec_fn=preexec_fn,
+        )
 
 
 AGENT_STREAM_BUFFER_BYTES: Final = 32 * 1024 * 1024

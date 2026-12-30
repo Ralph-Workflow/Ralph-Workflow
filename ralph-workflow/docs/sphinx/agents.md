@@ -334,6 +334,10 @@ the sentinel and any required receipt are authenticated and cannot be forged by
 a workspace write. Processes holding that secret apply the native process
 secrecy boundary: Linux disables dumpability, macOS denies debugger
 attachment, and Windows replaces the process object's permissive access list.
+Ralph Workflow hands the secret to its MCP server through an inherited pipe that
+the server reads once and closes, so it is not in the server's environment or
+command line. This does not protect against a program of the same user that
+reads the server's memory or its open pipe in the first moments of a start.
 Once authenticated evidence exists,
 Ralph Workflow terminates the agent process and advances the pipeline even if
 the agent CLI keeps producing output or leaves its output stream open. This
