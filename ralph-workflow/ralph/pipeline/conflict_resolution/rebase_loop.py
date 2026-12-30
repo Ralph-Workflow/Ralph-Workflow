@@ -263,12 +263,13 @@ def _resolve_stops(
             stops_spent = 0
         else:
             stops_spent += 1
-        route = route_after_stop(stops_spent, not rebase_in_progress_at(root), stop_cap)
+        resolved = not rebase_in_progress_at(root)
+        route = route_after_stop(stops_spent, resolved, stop_cap)
         logger.debug(
             "conflict_resolution: stop {} stops_spent={} resolved={} route={}",
             stops_seen,
             stops_spent,
-            not rebase_in_progress_at(root),
+            resolved,
             route,
         )
         if route == TERMINAL_RESOLVED:

@@ -184,6 +184,25 @@ def test_single_stop_resolves_and_continues_once(
     assert repo.continue_calls == 1
 
 
+class _RepoCountingReadsAfterContinue(_FakeRepo):
+    reads_after_continue = 0
+
+    def in_progress(self, _root: Path) -> bool:
+        if self.continue_calls:
+            self.reads_after_continue += 1
+        return super().in_progress(_root)
+
+
+def test_a_finished_stop_reads_the_rebase_state_once_to_decide(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    repo = _RepoCountingReadsAfterContinue(stops=1)
+    _install_seams(monkeypatch, repo)
+
+    assert resolve_rebase_in_progress(tmp_path, _TARGET, _accepting_resolver([])) is True
+    assert repo.reads_after_continue == 1
+
+
 def test_resolve_rebase_in_progress_lands_after_empty_commit_skip(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

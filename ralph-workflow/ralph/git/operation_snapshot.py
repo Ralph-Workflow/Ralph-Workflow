@@ -9,6 +9,7 @@ from ralph.git import subprocess_runner
 from ralph.git._operation_state import OperationState
 from ralph.git.errors import GitOperationError
 from ralph.git.merge import (
+    UnmergedPathsObservation,
     observe_branch_sha,
     observe_unmerged_paths,
     staged_conflict_marker_paths,
@@ -20,6 +21,7 @@ __all__ = [
     "OperationState",
     "is_stop_resolved",
     "observe_operation_snapshot",
+    "observe_operation_state",
 ]
 
 _MINIMUM_REBASE_SIGNALS = 2
@@ -165,18 +167,44 @@ def _read_index_tree(root: Path, *, query_ok: bool, has_unmerged: bool) -> str |
     return result.stdout.strip() or None
 
 
+@dataclass(frozen=True, slots=True)
+class _OperationFacts:
+    unmerged: UnmergedPathsObservation
+    state: OperationState
+    merge_head: str | None
+    rebase_head: str | None
+
+
+def _observe_operation_facts(root: Path) -> _OperationFacts:
+    unmerged = observe_unmerged_paths(root)
+    try:
+        gitdir, _commondir = _resolve_gitdir_paths(root)
+    except (GitError, GitOperationError, OSError, ValueError):
+        gitdir = None
+    merge_head = _read_marker(gitdir, "MERGE_HEAD") if gitdir is not None else None
+    rebase_head = _read_marker(gitdir, "REBASE_HEAD") if gitdir is not None else None
+    state = _operation_state(
+        gitdir,
+        detached=_head_detached(gitdir) if gitdir is not None else None,
+        merge_head=merge_head,
+        rebase_head=rebase_head,
+        has_unmerged=bool(unmerged.paths),
+    )
+    return _OperationFacts(unmerged, state, merge_head, rebase_head)
+
+
+def observe_operation_state(repo_root: Path | str) -> OperationState:
+    return _observe_operation_facts(Path(repo_root)).state
+
+
 def observe_operation_snapshot(
     repo_root: Path | str,
     *,
     target: str | None = None,
 ) -> OperationSnapshot:
     root = Path(repo_root)
-    observed_unmerged = observe_unmerged_paths(root)
-    paths = tuple(sorted(set(observed_unmerged.paths)))
-    try:
-        gitdir, _commondir = _resolve_gitdir_paths(root)
-    except (GitError, GitOperationError, OSError, ValueError):
-        gitdir = None
+    facts = _observe_operation_facts(root)
+    paths = tuple(sorted(set(facts.unmerged.paths)))
     try:
         head_sha = get_head_sha(root)
     except (
@@ -190,16 +218,6 @@ def observe_operation_snapshot(
     ):
         head_sha = None
     target_tip = observe_branch_sha(root, target)[0] if target is not None else None
-    merge_head = _read_marker(gitdir, "MERGE_HEAD") if gitdir is not None else None
-    rebase_head = _read_marker(gitdir, "REBASE_HEAD") if gitdir is not None else None
-    detached = _head_detached(gitdir) if gitdir is not None else None
-    state = _operation_state(
-        gitdir,
-        detached=detached,
-        merge_head=merge_head,
-        rebase_head=rebase_head,
-        has_unmerged=bool(paths),
-    )
     try:
         marker_paths = tuple(staged_conflict_marker_paths(root))
     except (
@@ -214,15 +232,15 @@ def observe_operation_snapshot(
         marker_paths = ("<staged-marker-query-failed>",)
     return OperationSnapshot(
         unmerged_paths=paths,
-        unmerged_query_ok=observed_unmerged.query_ok,
-        operation_state=state,
+        unmerged_query_ok=facts.unmerged.query_ok,
+        operation_state=facts.state,
         head_sha=head_sha,
         target_tip=target_tip,
-        merge_head=merge_head,
-        rebase_head=rebase_head,
+        merge_head=facts.merge_head,
+        rebase_head=facts.rebase_head,
         index_tree=_read_index_tree(
             root,
-            query_ok=observed_unmerged.query_ok,
+            query_ok=facts.unmerged.query_ok,
             has_unmerged=bool(paths),
         ),
         staged_conflict_marker_paths=marker_paths,

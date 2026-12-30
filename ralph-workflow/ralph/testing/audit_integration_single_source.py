@@ -48,7 +48,9 @@ _UNMERGED_XY_CODES: frozenset[str] = frozenset({"UU", "AA", "DD", "AU", "UA", "D
 _OPERATION_OWNER = "ralph/git/operation_snapshot.py"
 _ELIGIBILITY_OWNER = "ralph/recovery/agent_failure_ledger.py"
 _LANDED_OWNER = "ralph/pipeline/_landed_predicate.py"
-_OPERATION_DEFINITIONS = frozenset({"operation_state", "observe_operation_snapshot"})
+_OPERATION_DEFINITIONS = frozenset(
+    {"operation_state", "observe_operation_snapshot", "observe_operation_state"}
+)
 _ELIGIBILITY_DEFINITIONS = frozenset({"agent_is_eligible", "is_agent_eligible"})
 _LANDED_DEFINITIONS = frozenset(
     {

@@ -12,7 +12,8 @@ from loguru import logger
 from ralph._typed_attrs import read_attr
 from ralph.git.errors import GitOperationError
 from ralph.git.hardening import PINNED_CONFIG_ARGS, scrub_git_env
-from ralph.git.operation_snapshot import OperationState, observe_operation_snapshot
+from ralph.git.merge import observe_unmerged_paths
+from ralph.git.operation_snapshot import OperationState, observe_operation_state
 from ralph.git.operations import find_repo_root
 from ralph.git.rebase._conflict_remaining_error import ConflictRemainingError
 from ralph.git.rebase._empty_replay_error import EmptyReplayError
@@ -90,15 +91,14 @@ def _repo_root_path(repo: Repo) -> Path:
 
 
 def _has_index_conflicts(repo: Repo) -> bool:
-    repo_root = _repo_root_path(repo)
-    snapshot = observe_operation_snapshot(repo_root)
-    if not snapshot.unmerged_query_ok:
+    observed = observe_unmerged_paths(_repo_root_path(repo))
+    if not observed.query_ok:
         raise RebaseContinuationError("Unable to inspect git index")
-    return bool(snapshot.unmerged_paths)
+    return bool(observed.paths)
 
 
 def rebase_in_progress_at(repo_root: Path | str) -> bool:
-    return observe_operation_snapshot(repo_root).operation_state is OperationState.REBASE_PAUSED
+    return observe_operation_state(repo_root) is OperationState.REBASE_PAUSED
 
 
 def rebase_in_progress(repo_root: Path | str | None = None) -> bool:
