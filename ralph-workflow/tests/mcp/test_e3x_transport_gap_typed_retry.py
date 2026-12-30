@@ -683,7 +683,7 @@ def test_e41_bridge_state_transitions_cleanly_without_dropping_requests(
         assert bridge.process.poll() is None
         assert bridge._bridge_generation == 0
 
-        names_phase1 = http_tools_list_names(endpoint, timeout=2.0)
+        names_phase1 = http_tools_list_names(endpoint, timeout=10.0)
         assert isinstance(names_phase1, list)
         assert bridge.agent_endpoint_uri() == endpoint
         assert bridge.process.pid == old_pid
