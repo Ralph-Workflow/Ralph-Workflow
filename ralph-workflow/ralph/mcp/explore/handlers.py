@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import sqlite3
 import threading
@@ -12,6 +13,14 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, TypeGuard
 
 from ralph._typed_attrs import attr_or_none
+from ralph.mcp.explore._schema_mismatch_error import ExploreSchemaMismatchError
+from ralph.mcp.explore.index_guard import (
+    announce_empty_index,
+    index_is_bypassed,
+    repair_index,
+    suggests_damage,
+    warn_index_unusable,
+)
 from ralph.mcp.explore.pipeline import (
     ReindexOptions,
 )
@@ -23,6 +32,8 @@ from ralph.mcp.explore.store import (
 )
 from ralph.mcp.tools.coordination import (
     InvalidParamsError,
+    ToolContent,
+    ToolResult,
 )
 
 if TYPE_CHECKING:
@@ -67,38 +78,53 @@ def _resolve_index_dir(workspace_root: Path) -> Path:
     return Path(workspace_root) / DEFAULT_INDEX_ROOT
 
 
+def open_explore_index(workspace_root: Path) -> ExploreIndex | None:
+    index_dir = _resolve_index_dir(Path(workspace_root).resolve())
+    index_file = index_dir / DEFAULT_INDEX_DB
+    try:
+        was_empty = index_file.is_file() and index_file.stat().st_size == 0
+        try:
+            handle = build_explore_index(workspace_root)
+        except (sqlite3.DatabaseError, ExploreSchemaMismatchError) as exc:
+            if not suggests_damage(exc) or not repair_index(index_dir, exc):
+                raise
+            return build_explore_index(workspace_root)
+    except (sqlite3.Error, OSError, RuntimeError, ValueError) as exc:
+        warn_index_unusable(index_dir, exc)
+        return None
+    if was_empty:
+        announce_empty_index(index_dir)
+    return handle
+
+
 def build_explore_index(workspace_root: Path) -> ExploreIndex:
     workspace_root = Path(workspace_root).resolve()
     index_root = _resolve_index_dir(workspace_root)
     store = ExploreStore(index_root)
+    try:
+        return _index_from_store(store, workspace_root, index_root)
+    except BaseException:
+        store.close()
+        raise
+
+
+def _index_from_store(store: ExploreStore, workspace_root: Path, index_root: Path) -> ExploreIndex:
     from ralph.mcp.explore.pipeline import EXTRACTOR_VERSION
     from ralph.mcp.explore.pipeline import EXTRACTOR_VERSION as STRUCTURE_EXTRACTOR_VERSION
-    from ralph.mcp.explore.store import SCHEMA_VERSION
 
     raw = store.get_setting("current_generation") or "0"
     try:
         generation = int(raw)
     except ValueError:
         generation = 0
-    persisted_schema = store.get_setting("schema_version")
     persisted_extractor = store.get_setting("extractor_version")
     persisted_structure = store.get_setting("structure_extractor_version")
-    if (
-        (persisted_schema is None and store.index_storage_bytes() > 0)
-        or (persisted_schema is not None and persisted_schema != SCHEMA_VERSION)
-        or (persisted_extractor is not None and persisted_extractor != EXTRACTOR_VERSION)
-    ):
-        try:
-            index_db = index_root / DEFAULT_INDEX_DB
-            for suffix in ("", "-wal", "-shm"):
-                target = Path(str(index_db) + suffix)
-                if target.exists():
-                    target.unlink()
-        except OSError:
-            pass
-        store = ExploreStore(index_root)
-        generation = 0
-    elif persisted_structure is not None and persisted_structure != STRUCTURE_EXTRACTOR_VERSION:
+    if persisted_extractor is not None and persisted_extractor != EXTRACTOR_VERSION:
+        raise ExploreSchemaMismatchError(
+            f"explore extractor version {persisted_extractor!r} is not the "
+            f"supported {EXTRACTOR_VERSION!r}; rebuild required"
+        )
+    if persisted_structure is not None and persisted_structure != STRUCTURE_EXTRACTOR_VERSION:
         with contextlib.suppress(sqlite3.Error, OSError, RuntimeError):
             store._conn.execute("DELETE FROM spans")
             store._conn.execute("DELETE FROM symbols")
@@ -123,8 +149,22 @@ def build_explore_index(workspace_root: Path) -> ExploreIndex:
 
 
 def _resolve_explore_index(session: object) -> ExploreIndex | None:
+    if index_is_bypassed():
+        return None
     handle = attr_or_none(session, "explore_index")
     return handle if _is_attached_index(handle) else None
+
+
+def _index_unavailable_result(alternative: str) -> ToolResult:
+    payload = {
+        "status": "index_unavailable",
+        "reason": "The search index cannot be opened in this session.",
+        "next": alternative,
+    }
+    return ToolResult(
+        content=[ToolContent.text_content(json.dumps(payload))],
+        is_error=True,
+    )
 
 
 def _is_attached_index(value: object) -> TypeGuard[ExploreIndex]:
@@ -230,12 +270,14 @@ __all__ = [
     "_arm_cancel_flag",
     "_disarm_cancel_flag",
     "_gitignore_coverage",
+    "_index_unavailable_result",
     "_int_param",
     "_new_cancel_token",
     "_resolve_explore_index",
     "_resolve_index_dir",
     "_strict_int_param",
     "build_explore_index",
+    "open_explore_index",
 ]
 
 

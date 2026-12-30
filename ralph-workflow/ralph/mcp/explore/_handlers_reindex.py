@@ -82,7 +82,11 @@ def handle_ralph_reindex(
     handle: ExploreIndex | None = handlers_module._resolve_explore_index(session)
     cold_built = False
     if handle is None:
-        handle = handlers_module.build_explore_index(workspace_root)
+        handle = handlers_module.open_explore_index(workspace_root)
+        if handle is None:
+            return handlers_module._index_unavailable_result(
+                "Do not retry; grep_files and search_files read the files directly."
+            )
         handle.cold_index_required = handle.generation == 0
         cold_built = True
         import contextlib

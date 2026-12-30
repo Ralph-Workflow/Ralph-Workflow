@@ -61,17 +61,17 @@ def file_list_specs() -> list[ToolSpec]:
                         },
                         "include_counts": {
                             "type": "boolean",
-                            "description": "Include indexed file counts by language/kind.",
+                            "description": "Include symbol counts per file; null means not known.",
                             "default": False,
                         },
                         "include_symbols": {
                             "type": "boolean",
-                            "description": "Include top-level symbols/headings per child.",
+                            "description": "Include symbols/headings per file; null means not known.",
                             "default": False,
                         },
                         "changed_only": {
                             "type": "boolean",
-                            "description": "Filter or prioritize changed/stale paths.",
+                            "description": "Keep only changed files and directories with changes.",
                             "default": False,
                         },
                         "limit_children": {
@@ -166,18 +166,19 @@ def file_list_specs() -> list[ToolSpec]:
                         "contains_symbol": {
                             "type": "string",
                             "description": (
-                                "Indexed selector: only paths defining or "
-                                "referencing the named symbol survive. Returns "
-                                "live glob results when the explore index has "
-                                "no match for the symbol."
+                                "Keep only the files that define this symbol. "
+                                "When the index cannot tell (not built, stale, "
+                                "or another language than Python or Markdown), "
+                                "the files that contain the name are returned "
+                                "and contains_symbol_note says why."
                             ),
                         },
                         "changed_only": {
                             "type": "boolean",
                             "description": (
-                                "Restrict matches to git-changed paths. Uses "
-                                "the explore index dirty-path queue when "
-                                "available and falls back to live git_status."
+                                "Restrict matches to paths that git reports as "
+                                "changed or untracked, plus paths changed "
+                                "through these tools since the last indexing."
                             ),
                             "default": False,
                         },
@@ -355,19 +356,19 @@ def file_list_specs() -> list[ToolSpec]:
                         },
                         "include_counts": {
                             "type": "boolean",
-                            "description": "Include indexed file/symbol counts per dir.",
+                            "description": "Include symbol counts per file; null means not known.",
                             "default": False,
                         },
                         "include_symbols": {
                             "type": "boolean",
-                            "description": "Include top-level symbols/headings per entry.",
+                            "description": "Include symbols/headings per file; null means not known.",
                             "default": False,
                         },
                         "changed_only": {
                             "type": "boolean",
                             "description": (
                                 "Filter the tree to subtrees that contain at least one "
-                                "dirty (mutated) descendant. ``use_index='never'`` "
+                                "changed descendant. ``use_index='never'`` "
                                 "disables the filter. ``use_index='always'`` fails "
                                 "closed with reason 'no_explore_index_handle' when no "
                                 "index is attached."

@@ -69,6 +69,7 @@ class ExploreStore(
     upsert_manifest_many = _FileRowMethods.upsert_manifest_many
     iter_files = _FileRowMethods.iter_files
     count_files = _FileRowMethods.count_files
+    file_paths = _FileRowMethods.file_paths
     count_deleted_files = _FileRowMethods.count_deleted_files
     has_deleted_files = _FileRowMethods.has_deleted_files
     delete_file_rows = _FileRowMethods.delete_file_rows
@@ -98,7 +99,11 @@ class ExploreStore(
         self._thread_state = _ThreadState()
         self._db_inode = self._current_inode()
         self._conn = self._connect()
-        self._initialize()
+        try:
+            self._initialize()
+        except BaseException:
+            self.close()
+            raise
 
     def _current_inode(self) -> int | None:
         try:

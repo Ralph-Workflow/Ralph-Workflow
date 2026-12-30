@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import sqlite3
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -10,6 +11,7 @@ from ralph.mcp.explore.dirty_paths import (
     mark_paths,
     resolve_explore_index,
 )
+from ralph.mcp.explore.index_guard import index_is_built, report_index_error
 from ralph.mcp.explore.store import ExploreStore
 from ralph.mcp.tools.coordination import (
     CoordinationSessionLike,
@@ -28,6 +30,7 @@ from ralph.mcp.tools.text_edits import (
     parse_text_edits,
     sha256_text,
 )
+from ralph.mcp.tools.workspace._index_answers import INDEX_NOT_BUILT
 from ralph.mcp.tools.workspace._utils import (
     WORKSPACE_DELETE_CAPABILITY,
     WORKSPACE_EDIT_CAPABILITY,
@@ -55,7 +58,13 @@ def _freshness_payload(
     handle = resolve_explore_index(session)
     if handle is None:
         return {}
-    return _freshness_payload_from_handle(handle, paths=paths)
+    try:
+        return _freshness_payload_from_handle(handle, paths=paths)
+    except sqlite3.Error as exc:
+        store = handle.store
+        if isinstance(store, ExploreStore):
+            report_index_error(store, exc)
+        return {}
 
 
 def _freshness_payload_from_handle(
@@ -291,8 +300,9 @@ def handle_edit_file(
             if resolved is None and target_resolution_error is None:
                 target_resolution_error = {
                     "status": "ambiguous_target",
-                    "reason": "target_unresolved",
+                    "reason": "target_unresolved" if index_is_built(store) else INDEX_NOT_BUILT,
                     "target": target_param,
+                    "advice": "Call edit_file again without target; the edits then apply to path.",
                 }
             target_span = resolved
             if (
@@ -426,12 +436,15 @@ def handle_edit_file(
                         }
                     else:
                         preview_payload["impact_preview_unavailable"] = True
-                        preview_payload["impact_preview_unavailable_reason"] = (
-                            "no_symbol_id_for_impact"
+                        unresolved_reason = (
+                            INDEX_NOT_BUILT
+                            if impact_store_obj is not None and not index_is_built(impact_store_obj)
+                            else "no_symbol_id_for_impact"
                         )
+                        preview_payload["impact_preview_unavailable_reason"] = unresolved_reason
                         preview_payload["impact_preview"] = {
                             "available": False,
-                            "reason": "no_symbol_id_for_impact",
+                            "reason": unresolved_reason,
                         }
                     if target_path is not None:
                         preview_payload["impact_preview_path"] = str(target_path)

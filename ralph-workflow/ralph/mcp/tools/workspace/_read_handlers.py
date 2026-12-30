@@ -11,9 +11,11 @@ from typing import TYPE_CHECKING, cast
 from ralph.mcp.explore._narrowing import coerce_int
 from ralph.mcp.explore.dirty_paths import (
     ExploreIndexLike,
+    ExploreStoreLike,
     _SymbolLike,
     resolve_explore_index,
 )
+from ralph.mcp.explore.index_guard import index_is_built, request_index_build
 from ralph.mcp.explore.serving import serving_metadata
 from ralph.mcp.explore.store import EvidenceRow, ExploreStore, SpanRow, SymbolRow
 from ralph.mcp.tools.coordination import (
@@ -23,6 +25,15 @@ from ralph.mcp.tools.coordination import (
     ToolError,
     ToolResult,
     require_capability,
+)
+from ralph.mcp.tools.workspace._index_answers import (
+    INDEX_NOT_BUILT,
+    changed_paths,
+    definition_search,
+    files_with_symbol,
+    missing_symbol_advice,
+    paths_with_known_symbols,
+    symbols_note,
 )
 from ralph.mcp.tools.workspace._list_ops import (
     _collect_matching_files,
@@ -39,6 +50,7 @@ from ralph.mcp.tools.workspace._utils import (
     _ReadSelector,
     _tool_json,
     join_path,
+    list_dir_entries,
     normalize_relative_path,
     reject_unknown_params,
     required_string_param,
@@ -47,6 +59,7 @@ from ralph.mcp.tools.workspace._utils import (
 from ralph.workspace.skip import RECURSIVE_SKIP_DIRECTORY_NAMES
 
 if TYPE_CHECKING:
+    from ralph.mcp.tools.workspace._changed_paths import ChangedPaths
     from ralph.workspace import Workspace
 
 
@@ -75,7 +88,10 @@ def _resolve_evidence(session: object, evidence_id: str) -> dict[str, object] | 
     if row is None:
         tombstone: sqlite3.Row | None = store.get_tombstone(evidence_id)
         if tombstone is None:
-            raise ToolError(f"unknown_evidence: {evidence_id!r} (no live row or tombstone)")
+            raise ToolError(
+                f"unknown_evidence: {evidence_id!r} (no live row or tombstone). "
+                f"{_missing_id_advice(store)}"
+            )
         return {
             "stale_evidence": True,
             "stale_reason": _tombstone_field(tombstone, "stale_reason"),
@@ -90,6 +106,21 @@ def _resolve_evidence(session: object, evidence_id: str) -> dict[str, object] | 
         "content_hash": row.content_hash,
         "generation": row.generation,
     }
+
+
+def _missing_id_advice(store: ExploreStoreLike) -> str:
+    if index_is_built(store):
+        return "Read the file with path and line_start instead."
+    request_index_build(store)
+    return (
+        "The index is being built, so ids from an earlier index are not valid. "
+        "Read the file with path and line_start instead."
+    )
+
+
+def _index_store(session: object) -> ExploreStoreLike | None:
+    handle = resolve_explore_index(session)
+    return None if handle is None else handle.store
 
 
 def _freshness_for_read(session: object) -> dict[str, object]:
@@ -553,22 +584,9 @@ def _read_via_span(
             ],
             is_error=True,
         )
-    if span_obj is _SPAN_NOT_FOUND:
-        return ToolResult(
-            content=[
-                ToolContent.text_content(
-                    _tool_json(
-                        {
-                            "status": "unknown_evidence",
-                            "span_id": span_id,
-                            "reason": "no_matching_span",
-                        }
-                    )
-                )
-            ],
-            is_error=True,
-        )
     if not isinstance(span_obj, SpanRow):
+        span_store = _index_store(session)
+        advice = None if span_store is None else _missing_id_advice(span_store)
         return ToolResult(
             content=[
                 ToolContent.text_content(
@@ -577,6 +595,7 @@ def _read_via_span(
                             "status": "unknown_evidence",
                             "span_id": span_id,
                             "reason": "no_matching_span",
+                            "advice": advice,
                         }
                     )
                 )
@@ -672,21 +691,6 @@ def _read_via_symbol(
             ],
             is_error=True,
         )
-    if sym_obj is _SYMBOL_NOT_FOUND:
-        return ToolResult(
-            content=[
-                ToolContent.text_content(
-                    _tool_json(
-                        {
-                            "status": "unknown_evidence",
-                            "symbol": symbol,
-                            "reason": "no_matching_symbol",
-                        }
-                    )
-                )
-            ],
-            is_error=True,
-        )
     if sym_obj is _SYMBOL_AMBIGUOUS:
         handle = resolve_explore_index(session)
         candidates: Sequence[_SymbolLike] = []
@@ -719,6 +723,12 @@ def _read_via_symbol(
             is_error=True,
         )
     if not isinstance(sym_obj, SymbolRow):
+        symbol_store = _index_store(session)
+        reason, advice = (
+            ("no_explore_index_handle", definition_search(symbol))
+            if symbol_store is None
+            else missing_symbol_advice(symbol_store, symbol)
+        )
         return ToolResult(
             content=[
                 ToolContent.text_content(
@@ -726,7 +736,8 @@ def _read_via_symbol(
                         {
                             "status": "unknown_evidence",
                             "symbol": symbol,
-                            "reason": "no_matching_symbol",
+                            "reason": reason,
+                            "advice": advice,
                         }
                     )
                 )
@@ -1038,7 +1049,27 @@ def handle_list_directory(
         return ToolResult(content=[ToolContent.text_content(output)], is_error=False)
 
     handle: ExploreIndexLike | None = resolve_explore_index(session)
-    raw_handle_store: object | None = None if handle is None else handle.store
+    raw_handle_store: ExploreStoreLike | None = None if handle is None else handle.store
+    if (
+        use_index == "always"
+        and raw_handle_store is not None
+        and not index_is_built(raw_handle_store)
+    ):
+        request_index_build(raw_handle_store)
+        return ToolResult(
+            content=[
+                ToolContent.text_content(
+                    _tool_json(
+                        {
+                            "status": "indexed_view_unavailable",
+                            "reason": INDEX_NOT_BUILT,
+                            "advice": "The index is being built. Call again without use_index.",
+                        }
+                    )
+                )
+            ],
+            is_error=True,
+        )
     if handle is None or raw_handle_store is None:
         if use_index == "always":
             return ToolResult(
@@ -1093,31 +1124,20 @@ def handle_list_directory(
             is_error=False,
         )
 
-    entries = list_dir_flat(workspace, path)
-    try:
-        entries_parsed: object = json.loads(entries)
-    except (ValueError, TypeError):
-        entries_parsed = []
-    entries_list: list[dict[str, object]] = (
-        [e for e in entries_parsed if isinstance(e, dict)]
-        if isinstance(entries_parsed, list)
-        else []
-    )
+    directory = normalize_relative_path(path)
+    entries_list: list[dict[str, object]] = []
+    for name in sorted(list_dir_entries(workspace, directory)):
+        entry_path = join_path(directory, name)
+        entry_type = "dir" if workspace.is_dir(entry_path) else "file"
+        entries_list.append({"type": entry_type, "name": name, "path": entry_path})
     raw_store: object | None = handle.store
-    if changed_only and raw_store is not None:
-        dirty_obj: object = getattr(raw_store, "peek_dirty_paths", lambda: [])()
-        dirty_iterable: Iterable[object] = dirty_obj if isinstance(dirty_obj, list) else []
-        dirty: set[str] = {str(p) for p in dirty_iterable if isinstance(p, str)}
-        filtered: list[dict[str, object]] = []
-        for entry in entries_list:
-            entry_path_obj: object = entry.get("path")
-            if isinstance(entry_path_obj, str) and entry_path_obj in dirty:
-                filtered.append(entry)
-        entries_list = filtered
+    if changed_only:
+        changed = changed_paths(workspace, handle.store)
+        entries_list = [entry for entry in entries_list if changed.cover(str(entry["path"]))]
+    unknown_symbols_note: str | None = None
     if raw_store is not None and (
         include_counts or include_symbols or view in {"compact", "ranked", "outline"}
     ):
-        counts_by_path: dict[str, dict[str, int]] = {}
         symbols_by_path: dict[str, list[dict[str, str]]] = {}
         sym_iter_obj: object = getattr(raw_store, "iter_symbols", lambda: [])()
         sym_iterable: Iterable[object] = sym_iter_obj if hasattr(sym_iter_obj, "__iter__") else []
@@ -1128,25 +1148,22 @@ def handle_list_directory(
             sym_path = sym_path_obj if isinstance(sym_path_obj, str) else str(sym_path_obj)
             sym_name = sym_name_obj if isinstance(sym_name_obj, str) else str(sym_name_obj)
             sym_kind = sym_kind_obj if isinstance(sym_kind_obj, str) else str(sym_kind_obj)
-            counts_by_path.setdefault(sym_path, {"symbols": 0})
-            counts_by_path[sym_path]["symbols"] += 1
-            if include_symbols or view == "outline":
-                symbols_by_path.setdefault(sym_path, []).append(
-                    {"name": sym_name, "kind": sym_kind}
-                )
+            symbols_by_path.setdefault(sym_path, []).append({"name": sym_name, "kind": sym_kind})
+        known_paths = paths_with_known_symbols(raw_handle_store)
+        shown_paths = [str(e["path"]) for e in entries_list if e.get("type") == "file"]
+        unknown_symbols_note = symbols_note(raw_handle_store, shown_paths, known_paths)
         for entry in entries_list:
-            entry_path_obj2: object = entry.get("path")
-            entry_path: str = (
-                entry_path_obj2
-                if isinstance(entry_path_obj2, str)
-                else (str(entry_path_obj2) if entry_path_obj2 is not None else "")
-            )
-            if not entry_path:
-                continue
+            entry_path = str(entry["path"])
             if include_counts or view in {"compact", "ranked"}:
-                entry["counts"] = counts_by_path.get(entry_path, {"symbols": 0})
+                entry["counts"] = {
+                    "symbols": len(symbols_by_path.get(entry_path, []))
+                    if entry_path in known_paths
+                    else None
+                }
             if include_symbols or view == "outline":
-                entry["symbols"] = symbols_by_path.get(entry_path, [])
+                entry["symbols"] = (
+                    symbols_by_path.get(entry_path, []) if entry_path in known_paths else None
+                )
     if view == "ranked":
 
         def _rank_key(e: object) -> tuple[int, str]:
@@ -1163,7 +1180,8 @@ def handle_list_directory(
             return (-symbols_count, name)
 
         entries_list = sorted(entries_list, key=_rank_key)
-    if limit_children > 0:
+    truncated = 0 < limit_children < len(entries_list)
+    if truncated:
         entries_list = entries_list[:limit_children]
     is_stale: bool = False
     if raw_store is not None:
@@ -1176,6 +1194,7 @@ def handle_list_directory(
             is_stale = bool(dirty_again_obj)
     payload: dict[str, object] = {
         "entries": entries_list,
+        "truncated": truncated,
         "view": view,
         "changed_only": changed_only,
         "include_counts": include_counts,
@@ -1184,6 +1203,8 @@ def handle_list_directory(
         "index_used": True,
         "is_stale": is_stale,
     }
+    if unknown_symbols_note is not None:
+        payload["symbols_note"] = unknown_symbols_note
     payload.update(serving_metadata(session, index_used=True, fallback_reason=None))
     return ToolResult(content=[ToolContent.text_content(_tool_json(payload))], is_error=False)
 
@@ -1289,7 +1310,27 @@ def handle_directory_tree(
         )
 
     handle = resolve_explore_index(session)
-    handle_check_store: object | None = None if handle is None else handle.store
+    handle_check_store: ExploreStoreLike | None = None if handle is None else handle.store
+    if (
+        use_index == "always"
+        and handle_check_store is not None
+        and not index_is_built(handle_check_store)
+    ):
+        request_index_build(handle_check_store)
+        return ToolResult(
+            content=[
+                ToolContent.text_content(
+                    _tool_json(
+                        {
+                            "status": "indexed_view_unavailable",
+                            "reason": INDEX_NOT_BUILT,
+                            "advice": "The index is being built. Call again without use_index.",
+                        }
+                    )
+                )
+            ],
+            is_error=True,
+        )
     if handle is None or handle_check_store is None:
         if use_index == "always":
             return ToolResult(
@@ -1335,30 +1376,7 @@ def handle_directory_tree(
     tree["path"] = path
 
     if changed_only:
-        tree_dirty_source: object | None = handle_check_store
-        co_dirty_obj: list[object] = []
-        if tree_dirty_source is not None:
-            peek_fn: object = getattr(tree_dirty_source, "peek_dirty_paths", None)
-            if callable(peek_fn):
-                peek_result: object = peek_fn()
-                if isinstance(peek_result, list):
-                    co_dirty_obj = peek_result
-        dirty_set: set[str] = {str(p) for p in co_dirty_obj if isinstance(p, str)}
-
-        def _annotate_paths(node: dict[str, object], parent_path: str) -> dict[str, object]:
-            name_obj: object = node.get("name", "")
-            name = name_obj if isinstance(name_obj, str) else str(name_obj)
-            node_path = join_path(parent_path, name) if name else parent_path
-            node["path"] = node_path
-            children_obj: object = node.get("children")
-            if isinstance(children_obj, list):
-                new_children = [
-                    _annotate_paths(child, node_path)
-                    for child in children_obj
-                    if isinstance(child, dict)
-                ]
-                node["children"] = new_children
-            return node
+        changed = changed_paths(workspace, handle.store)
 
         def _filter_dirty(
             node: dict[str, object],
@@ -1368,7 +1386,7 @@ def handle_directory_tree(
             node_path_obj: object = node.get("path", "")
             node_path = node_path_obj if isinstance(node_path_obj, str) else str(node_path_obj)
             if node_type == "file":
-                return node if node_path in dirty_set else None
+                return node if node_path in changed.paths else None
             children_obj2: object = node.get("children")
             children_list_obj2: list[object] = (
                 list(children_obj2) if isinstance(children_obj2, list) else []
@@ -1379,19 +1397,17 @@ def handle_directory_tree(
                     filtered_child = _filter_dirty(child)
                     if filtered_child is not None:
                         kept_children.append(filtered_child)
-            if not kept_children:
+            if not kept_children and not changed.cover(node_path):
                 return None
             node["children"] = kept_children
             return node
 
-        annotated = _annotate_paths(tree, path)
-        filtered_root = _filter_dirty(annotated)
+        filtered_root = _filter_dirty(tree)
         if filtered_root is None:
             tree = {"name": "", "type": "dir", "path": path, "children": []}
         else:
             tree = filtered_root
 
-    counts_by_path: dict[str, dict[str, int]] = {}
     symbols_by_path: dict[str, list[dict[str, str]]] = {}
     raw_tree_store: object | None = handle.store
     if raw_tree_store is not None:
@@ -1406,12 +1422,10 @@ def handle_directory_tree(
             sym_path = sym_path_obj if isinstance(sym_path_obj, str) else str(sym_path_obj)
             sym_name = sym_name_obj if isinstance(sym_name_obj, str) else str(sym_name_obj)
             sym_kind = sym_kind_obj if isinstance(sym_kind_obj, str) else str(sym_kind_obj)
-            counts_by_path.setdefault(sym_path, {"symbols": 0})
-            counts_by_path[sym_path]["symbols"] += 1
-            if include_symbols or view == "outline":
-                symbols_by_path.setdefault(sym_path, []).append(
-                    {"name": sym_name, "kind": sym_kind}
-                )
+            symbols_by_path.setdefault(sym_path, []).append({"name": sym_name, "kind": sym_kind})
+
+    known_paths = paths_with_known_symbols(handle_check_store)
+    shown_paths: list[str] = []
 
     def _decorate(node: dict[str, object], parent_path: str) -> dict[str, object]:
         node_path_obj: object = node.get("path")
@@ -1424,9 +1438,17 @@ def handle_directory_tree(
             node_path = join_path(parent_path, name_str) if name_str else parent_path
             node["path"] = node_path
         if include_counts or view in {"compact", "ranked"}:
-            node["counts"] = counts_by_path.get(node_path, {"symbols": 0})
+            node["counts"] = {
+                "symbols": len(symbols_by_path.get(node_path, []))
+                if node_path in known_paths
+                else None
+            }
         if include_symbols or view == "outline":
-            node["symbols"] = symbols_by_path.get(node_path, [])
+            node["symbols"] = (
+                symbols_by_path.get(node_path, []) if node_path in known_paths else None
+            )
+        if node.get("type") == "file":
+            shown_paths.append(node_path)
         children_obj: object = node.get("children")
         if isinstance(children_obj, list):
             children_list_obj: list[object] = list(children_obj)
@@ -1451,12 +1473,18 @@ def handle_directory_tree(
                     return (-symbols_count, name)
 
                 children_list.sort(key=_tree_rank_key)
-            if limit_children > 0:
+            if 0 < limit_children < len(children_list):
                 children_list = children_list[:limit_children]
+                node["truncated"] = True
             node["children"] = children_list
         return node
 
     decorated = _decorate(tree, "")
+    unknown_symbols_note = (
+        symbols_note(handle_check_store, shown_paths, known_paths)
+        if include_counts or include_symbols or view != "raw"
+        else None
+    )
     is_stale: bool = False
     if raw_tree_store is not None:
         tree_dirty_obj: object = getattr(raw_tree_store, "peek_dirty_paths", lambda: [])()
@@ -1476,6 +1504,8 @@ def handle_directory_tree(
         "index_used": True,
         "is_stale": is_stale,
     }
+    if unknown_symbols_note is not None:
+        payload["symbols_note"] = unknown_symbols_note
     payload.update(serving_metadata(session, index_used=True, fallback_reason=None))
     return ToolResult(content=[ToolContent.text_content(_tool_json(payload))], is_error=False)
 
@@ -1540,10 +1570,6 @@ def handle_search_files(
     return_evidence_ids = bool(params.get("return_evidence_ids", False))
 
     matches = _collect_matching_files(workspace, normalized, pattern, exclude=exclude)
-    truncated = len(matches) > limit
-    if truncated:
-        matches = matches[:limit]
-
     if role != "any":
         from ralph.mcp.explore.ranking import matches_role
 
@@ -1560,63 +1586,22 @@ def handle_search_files(
         _search_store = None
 
     contains_symbol_note: str | None = None
+    advice: str | None = None
     if contains_symbol is not None:
-        if _search_store is None:
-            contains_symbol_note = "no_explore_index_handle"
-        else:
-            text = str(contains_symbol)
-            symbol_files: set[str] = set()
-            if "." in text or "::" in text:
-                rows: Sequence[SymbolRow] = _search_store.find_symbols(qualified_name=text)
-            else:
-                rows = _search_store.find_symbols(name=text)
-            for row in rows:
-                if row.path:
-                    symbol_files.add(row.path)
-            if not symbol_files:
-                contains_symbol_note = "no_matching_symbol"
-            else:
-                matches = [m for m in matches if m in symbol_files]
-                contains_symbol_note = None
+        symbol_files = files_with_symbol(
+            workspace, normalized, str(contains_symbol), _search_store, matches
+        )
+        matches = [m for m in matches if m in symbol_files.paths]
+        contains_symbol_note = symbol_files.note
+        advice = symbol_files.advice
 
-    changed_only_note: str | None = None
-    is_git_changed: bool = False
+    changed: ChangedPaths | None = None
     if changed_only:
-        if _search_store is not None:
-            dirty_paths = list(_search_store.peek_dirty_paths())
-            if dirty_paths:
-                dirty_set = {str(d) for d in dirty_paths}
-                matches = [m for m in matches if m in dirty_set]
-            else:
-                matches = []
-        else:
-            try:
-                from ralph.mcp.tools.git_read import run_git_command_lenient
+        changed = changed_paths(workspace, _search_store)
+        matches = [m for m in matches if m in changed.paths]
 
-                git_result = run_git_command_lenient(workspace, ["status", "--porcelain"])
-            except (OSError, RuntimeError, ValueError, KeyError, AttributeError):
-                git_result = None
-            stdout = (
-                git_result.stdout.decode("utf-8", errors="replace")
-                if git_result is not None
-                else ""
-            )
-            returncode = git_result.returncode if git_result is not None else 1
-            changed_set: set[str] = set()
-            if returncode == 0 and isinstance(stdout, str):
-                porcelain_prefix = 3
-                for line in stdout.splitlines():
-                    if not line:
-                        continue
-                    raw = line[porcelain_prefix:] if len(line) > porcelain_prefix else ""
-                    if " -> " in raw:
-                        raw = raw.split(" -> ", 1)[1]
-                    raw = raw.strip().strip('"')
-                    if raw:
-                        changed_set.add(raw)
-            matches = [m for m in matches if m in changed_set] if changed_set else []
-            changed_only_note = "live_git_status"
-            is_git_changed = bool(changed_set)
+    truncated = len(matches) > limit
+    matches = matches[:limit]
 
     score_reasons: list[dict[str, object]] = []
     if ranked:
@@ -1628,29 +1613,21 @@ def handle_search_files(
             if (_search_store is not None and contains_symbol is not None)
             else None
         )
-        if _search_store is not None and not is_git_changed:
-            dirty_paths_for_ranking = {str(d) for d in _search_store.peek_dirty_paths()}
-            items = [
-                score_search_file(
-                    candidate_path=m,
-                    basename=basename,
-                    role_requested=role if role != "any" else None,
-                    is_git_changed=(m in dirty_paths_for_ranking),
-                    contains_symbol=contains_symbol_str,
-                )
-                for m in matches
-            ]
-        else:
-            items = [
-                score_search_file(
-                    candidate_path=m,
-                    basename=basename,
-                    role_requested=role if role != "any" else None,
-                    is_git_changed=is_git_changed,
-                    contains_symbol=contains_symbol_str,
-                )
-                for m in matches
-            ]
+        changed_for_ranking: frozenset[str] = frozenset()
+        if changed is not None:
+            changed_for_ranking = changed.paths
+        elif _search_store is not None:
+            changed_for_ranking = frozenset(_search_store.peek_dirty_paths())
+        items = [
+            score_search_file(
+                candidate_path=m,
+                basename=basename,
+                role_requested=role if role != "any" else None,
+                is_git_changed=m in changed_for_ranking,
+                contains_symbol=contains_symbol_str,
+            )
+            for m in matches
+        ]
         items = sort_ranked(items)
         matches = [item.path for item in items]
         score_reasons = [item.to_dict() for item in items]
@@ -1665,8 +1642,10 @@ def handle_search_files(
         "contains_symbol": contains_symbol,
         "contains_symbol_note": contains_symbol_note,
         "changed_only": changed_only,
-        "changed_only_note": changed_only_note,
+        "changed_only_note": None if changed is None else changed.note,
     }
+    if advice is not None:
+        output["advice"] = advice
     if score_reasons:
         output["score_reasons"] = score_reasons
     has_indexed_filter = role != "any" or contains_symbol is not None or changed_only

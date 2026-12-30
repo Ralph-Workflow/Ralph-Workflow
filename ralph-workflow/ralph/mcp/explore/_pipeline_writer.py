@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -40,6 +41,22 @@ class ReindexWriter:
         workspace_root: Path,
         options: ReindexOptions | None = None,
         cancel: Callable[[], bool] | None = None,
+    ) -> ReindexResult:
+        from ralph.mcp.explore.index_guard import report_index_error
+
+        try:
+            return cls._claim(store, workspace_root, options, cancel)
+        except sqlite3.Error as exc:
+            report_index_error(store, exc)
+            raise
+
+    @classmethod
+    def _claim(
+        cls,
+        store: ExploreStore,
+        workspace_root: Path,
+        options: ReindexOptions | None,
+        cancel: Callable[[], bool] | None,
     ) -> ReindexResult:
         from ralph.mcp.explore.pipeline import reindex
 

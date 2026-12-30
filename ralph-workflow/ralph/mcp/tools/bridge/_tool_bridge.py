@@ -1,8 +1,12 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol, TypeGuard, cast
+import sqlite3
+from typing import TYPE_CHECKING, Final, Protocol, TypeGuard, cast
 
 from ralph._typed_attrs import attr_or_none
+from ralph.mcp.explore.index_guard import index_bypassed, index_is_bypassed, report_index_error
+from ralph.mcp.explore.store import ExploreStore
+from ralph.mcp.protocol._mcp_capability import McpCapability
 from ralph.mcp.tools.bridge._lazy_tool_handler import LazyToolHandler
 from ralph.mcp.tools.bridge._registered_tool import RegisteredTool
 from ralph.mcp.tools.bridge._spec_helpers import _is_approved
@@ -23,6 +27,15 @@ if TYPE_CHECKING:
     from ralph.mcp.tools.bridge._tool_metadata import ToolMetadata
     from ralph.mcp.tools.bridge._tool_spec import ToolSpec
     from ralph.mcp.tools.bridge._types import JsonObject
+
+_INDEX_READING_CAPABILITIES: Final[frozenset[str]] = frozenset(
+    {
+        McpCapability.WORKSPACE_READ.value,
+        McpCapability.WORKSPACE_METADATA_READ.value,
+        McpCapability.GIT_STATUS_READ.value,
+        McpCapability.GIT_DIFF_READ.value,
+    }
+)
 
 _INVENTED_PREFIXES: tuple[str, ...] = ("ralph_mcp__", "mcp__ralph__", "ralph__", "ralph_", "ralph.")
 
@@ -155,8 +168,29 @@ class ToolBridge:
                 content=[ToolContent.text_content(str(exc))],
                 is_error=True,
             )
+        except sqlite3.Error as exc:
+            return self._dispatch_after_index_error(tool, host_session, workspace, tool_params, exc)
         except Exception as exc:
             raise ToolDispatchError(f"Tool '{name}' failed: {exc}") from exc
+
+    def _dispatch_after_index_error(
+        self,
+        tool: RegisteredTool,
+        host_session: object | None,
+        workspace: object | None,
+        tool_params: JsonObject,
+        error: sqlite3.Error,
+    ) -> object:
+        name = tool.metadata.definition.name
+        failure = ToolDispatchError(f"Tool '{name}' failed: {error}")
+        store = attr_or_none(attr_or_none(self._session, "explore_index"), "store")
+        if index_is_bypassed() or not isinstance(store, ExploreStore):
+            raise failure from error
+        report_index_error(store, error)
+        if tool.metadata.required_capability not in _INDEX_READING_CAPABILITIES:
+            raise failure from error
+        with index_bypassed():
+            return self.dispatch(name, tool_params, host_session=host_session, workspace=workspace)
 
     def _is_tool_allowed(self, metadata: ToolMetadata, session: object | None = None) -> bool:
         effective_session = session or self._session

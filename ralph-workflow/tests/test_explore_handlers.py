@@ -800,7 +800,7 @@ def test_ralph_graph_closes_ephemeral_store_when_no_session_handle(
             return {"status": "approved", "path": path}
 
     no_handle_session = _NoHandleSession()
-    with patch.object(handlers, "build_explore_index") as mock_build:
+    with patch.object(handlers, "open_explore_index") as mock_build:
         mock_handle = MagicMock()
         mock_handle.store.close = MagicMock()
         mock_build.return_value = mock_handle

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ralph._typed_attrs import read_attr
 from ralph.mcp.explore import graph as graph_module
@@ -16,6 +18,7 @@ from ralph.mcp.explore.handlers import (
     _new_cancel_token,
     _strict_int_param,
 )
+from ralph.mcp.explore.index_guard import index_is_built, request_index_build
 from ralph.mcp.tools.coordination import (
     CoordinationSessionLike,
     InvalidParamsError,
@@ -27,6 +30,9 @@ from ralph.mcp.tools.workspace._utils import (
     WORKSPACE_READ_CAPABILITY,
     _tool_json,
 )
+
+if TYPE_CHECKING:
+    from ralph.mcp.explore.store import ExploreStore
 
 _VALID_GRAPH_QUERY_TYPES: tuple[str, ...] = (
     "neighbors",
@@ -73,6 +79,34 @@ def _graph_edge_to_dict(edge: graph_module.GraphEdge) -> dict[str, object]:
         "reason": edge.reason,
         "evidence_id": edge.evidence_id,
     }
+
+
+def _found_links(result: graph_module.GraphResult) -> bool:
+    return bool(
+        result.edges
+        or result.paths
+        or result.impacted_files
+        or result.suggested_tests
+        or (result.query_type == "hubs" and result.nodes)
+    )
+
+
+def _graph_advice(store: ExploreStore, target: str) -> str:
+    fallback = (
+        "Use grep_files to find definitions and callers"
+        if not target
+        else f"Use grep_files with the pattern {json.dumps(target)} to find it"
+    )
+    if index_is_built(store):
+        return (
+            "Only Python and Markdown files have links in the index, so an empty result does "
+            f"not prove that there are none. {fallback}."
+        )
+    request_index_build(store)
+    return (
+        "The index is being built, so this result is empty for every target and proves nothing. "
+        f"{fallback}, or ask again later."
+    )
 
 
 def _graph_result_to_dict(result: graph_module.GraphResult) -> dict[str, object]:
@@ -177,7 +211,11 @@ def handle_ralph_graph(
             workspace_root_raw: object = workspace_root_obj or params.get("workspace_root", "")
             workspace_root_str: str = str(workspace_root_raw) if workspace_root_raw else ""
             workspace_root = Path(workspace_root_str) if workspace_root_str else Path.cwd()
-            handle = handlers_module.build_explore_index(workspace_root)
+            handle = handlers_module.open_explore_index(workspace_root)
+            if handle is None:
+                return handlers_module._index_unavailable_result(
+                    "Use grep_files and read_file to find definitions and callers."
+                )
             ephemeral_handle = handle
         result = graph_module.run_query(
             handle.store,
@@ -196,6 +234,7 @@ def handle_ralph_graph(
             deadline=deadline,
             cancel=cancel_callable,
         )
+        advice = None if _found_links(result) else _graph_advice(handle.store, target)
     finally:
         handlers_module._disarm_cancel_flag(
             _GRAPH_CANCEL_FLAGS,
@@ -206,6 +245,8 @@ def handle_ralph_graph(
             with contextlib.suppress(Exception):
                 ephemeral_handle.store.close()
     payload = _graph_result_to_dict(result)
+    if advice is not None:
+        payload["advice"] = advice
     from ralph.mcp.explore.serving import serving_metadata
 
     payload.update(

@@ -21,15 +21,15 @@ are stable identifiers; their meaning is the contract.
 
 | # | Failure | Current handling | Required auto-mode behaviour | Recovery | Reason code |
 |---|---|---|---|---|---|
-| F1 | Index directory or DB does not exist (first run, new worktree) | `_read_handlers.py` returns `indexed_selector_unavailable` for indexed selectors | Auto: live fall-through; `use_index="always"` fails closed | Build the index in the background | `no_committed_generation` |
+| F1 | Index directory or DB does not exist (first run, new worktree) | Answers that need the index say `index_not_built` and give an alternative; `search_files(contains_symbol=…)` searches the text (`ralph/mcp/tools/workspace/_index_answers.py`) | Auto: live fall-through; `use_index="always"` fails closed | Build the index in the background | `no_committed_generation` |
 | F2 | Index deleted mid-run | Reopen detects missing files; subsequent calls return cold-store | Auto: live fall-through | Rebuild in the background | `no_committed_generation` |
-| F3 | Index empty / cold build running | Cold-store guard above catches it | Auto: live fall-through | Build continues; index serves queries once it covers them | `no_committed_generation` |
-| F4 | Schema / extractor version mismatch | `build_explore_index` wipes the store when `schema_version`/`extractor_version` settings disagree | Auto: live fall-through after wipe | Discard old index and rebuild | `version_mismatch` |
-| F5 | Index corrupted / unreadable / leftover sidecars | `_initialize()` fails on bad pages; calls without a partial-path probe currently raise | Auto: live fall-through | Quarantine / discard + rebuild | `index_corrupt` |
+| F3 | Cold build running, or an empty index file | As F1 while a build runs; an existing file of zero bytes is treated like a damaged one (F5) | Auto: live fall-through | Build continues; index serves queries once it covers them | `no_committed_generation` |
+| F4 | Schema / extractor version mismatch | `open_explore_index` treats the file like a damaged one (F5) | Auto: live fall-through after wipe | Discard old index and rebuild | `version_mismatch` |
+| F5 | Index corrupted / unreadable / leftover sidecars | `ralph/mcp/explore/index_guard.py` checks the file under the recovery lock and replaces only a file that really is damaged; a damaged file found during a session is replaced the same way, and the call is answered without the index | Auto: live fall-through | Replace the index's own files and rebuild in the background | `index_corrupt` |
 | F6 | Build interrupted (crash / kill / OOM / timeout / power loss) | Writer does not serve a half-written generation (one SQLite transaction on full build, generator-bound on changed) | Auto: live fall-through; never serve a half-written generation | Next session resumes / restarts the build; no manual cleanup | `interrupted_build` |
 | F7 | Index locked / busy (another session, worktree, or process writing) | WAL + busy-timeout bound the wait; readers continue past the wait budget | Auto: live fall-through within the timeout budget | Writer finishes; readers pick up the new generation | `index_locked` |
 | F8 | Several sessions share one workspace's index at once | `ReindexWriter.claim` coalesces via a per-db-path active map; tests pin the contract | Correct results for every session; one rebuild at a time | Single-writer lock; readers pick up the new generation | (n/a — silent coalesce) |
-| F9 | Disk full / index directory unwritable (permissions, RO mount) | Writes raise OSError; current handlers don't fall back | Auto: live fall-through | Bounded exponential backoff; self-recover when writable | `index_unwritable` |
+| F9 | Disk full / index directory unwritable (permissions, RO mount) | `open_explore_index` returns no index, leaves the file alone and logs one warning; an error during a session is answered without the index, and a file write still succeeds | Auto: live fall-through | Bounded exponential backoff; self-recover when writable | `index_unwritable` |
 | F10 | Index read-only (RO mount) | Reads succeed; writes raise | Serve from index while fresh; otherwise fall through | Report the degraded state | `index_read_only` |
 | F11 | Index stale past threshold (R4) | `serving_metadata` compares the store's dirty paths and deleted-file count against `DEFAULT_STALENESS_THRESHOLD` (`ralph/mcp/explore/serving.py`) and reports `recovery_willfallback`; `ralph_graph` applies its own `freshness` policy | Auto: live fall-through | Changed-files refresh | `index_stale_scope` |
 | F12 | External edits (shell, editor, other processes) | The staleness probe compares each indexed file's persisted size/mtime against the current workspace manifest, so an externally edited file counts as a stale path (`ralph/mcp/explore/serving.py`) | Never return content no longer in the files; never miss added content | Detect + refresh | `index_stale_scope` |
@@ -49,8 +49,8 @@ substrate's `fallback_reason` field. They are stable; tool authors
 must not introduce new codes without updating this table.
 
 * `no_committed_generation` — the store exists but no `current_generation` is set yet (cold build, missing store).
-* `version_mismatch` — `schema_version`/`extractor_version`/structure-extractor version disagrees with the runtime; the old index has been wiped.
-* `index_corrupt` — the index file failed integrity check / read; the store is quarantined for a rebuild.
+* `version_mismatch` — `schema_version`/`extractor_version`/structure-extractor version disagrees with the runtime; the old index is replaced.
+* `index_corrupt` — the index file failed integrity check / read; the file is replaced and rebuilt.
 * `interrupted_build` — a build was interrupted (crash / kill / OOM / timeout / power loss); the prior committed generation is preserved.
 * `index_locked` — the index is locked by another writer; reader fell through after the timeout budget.
 * `index_unwritable` — writes raise (disk full, permissions, RO mount); reads served if fresh.

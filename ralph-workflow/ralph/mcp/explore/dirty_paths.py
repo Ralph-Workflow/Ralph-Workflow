@@ -9,6 +9,7 @@ from typing import Protocol, TypeGuard
 from ralph._typed_attrs import attr_or_none
 from ralph.mcp.explore._bounded_state import BoundedKeyValueStore
 from ralph.mcp.explore._burst_scheduler import BurstDebounceScheduler
+from ralph.mcp.explore.index_guard import index_is_bypassed, report_index_error
 from ralph.mcp.explore.store import (
     EvidenceRow,
     ExploreStore,
@@ -17,6 +18,7 @@ from ralph.mcp.explore.store import (
     SymbolRow,
     normalize_index_path,
 )
+from ralph.workspace.awareness import awareness_for_workspace
 
 
 class _SymbolLike(Protocol):
@@ -58,6 +60,8 @@ class ExploreStoreLike(Protocol):
     def count_deleted_files(self) -> int: ...
 
     def iter_files(self) -> object: ...
+
+    def file_paths(self) -> list[str]: ...
 
     def iter_symbols(self, path: str | None = None) -> object: ...
 
@@ -107,6 +111,8 @@ def _is_explore_index(value: object) -> TypeGuard[ExploreIndexLike]:
 
 
 def resolve_explore_index(session: object) -> ExploreIndexLike | None:
+    if index_is_bypassed():
+        return None
     handle = attr_or_none(session, "explore_index")
     if not _is_explore_index(handle):
         return None
@@ -131,9 +137,22 @@ def _enqueue_mark(
         is_new = key not in _PENDING_MARKS
         _PENDING_MARKS[key] = (handle, source_tool, reason)
     if is_new:
-        handle.mark_dirty([normalized], source_tool=source_tool, reason=reason)
+        try:
+            handle.mark_dirty([normalized], source_tool=source_tool, reason=reason)
+        except sqlite3.Error as exc:
+            _retain_unmarked_path(handle, normalized, exc)
     _dirty_scheduler.mark(lambda: None)
     _dirty_scheduler.fire_if_due()
+
+
+def _retain_unmarked_path(handle: ExploreIndexLike, normalized: str, exc: sqlite3.Error) -> None:
+    store = handle.store
+    if not isinstance(store, ExploreStore):
+        raise exc
+    awareness_for_workspace(store.index_dir.parent.parent).requeue(
+        [normalized], cause="dirty_mark_failed"
+    )
+    report_index_error(store, exc)
 
 
 def _drain_pending_marks() -> None:

@@ -29,6 +29,9 @@ if TYPE_CHECKING:
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_status_health_after_recovery_is_healthy": (
+        "ralph_index_status reads the generation from the store, so the test uses the index folder that recovery builds instead of setting the generation by hand"
+    ),
     "test_f1_no_committed_generation_falls_through": (
         "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
     ),
@@ -565,12 +568,10 @@ def test_status_health_during_fault_is_truthful(tmp_path: Path) -> None:
 
 def test_status_health_after_recovery_is_healthy(tmp_path: Path) -> None:
     workspace = _seed_workspace(tmp_path)
-    store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
+    store = ExploreStore(workspace / ".agent" / "ralph-explore")
     try:
         session = _attach_session(store, workspace)
-        session.explore_index.generation = 0
         handle_ralph_index_status(session, _Workspace(workspace), {})
-        session.explore_index.generation = 1
         run_pending_recovery(workspace, timeout_ms=10_000)
         status = _decode(handle_ralph_index_status(session, _Workspace(workspace), {}))
         assert status["health"] == "healthy"

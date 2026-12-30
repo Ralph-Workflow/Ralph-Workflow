@@ -36,7 +36,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
     ),
     "test_f19_resource_pressure_keeps_searches_working": (
-        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation; ralph_index_status reads the generation from the store, so the store holds it too"
     ),
     "test_f20_workspace_moved_falls_through_and_recovers": (
         "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
@@ -321,6 +321,7 @@ def test_f19_resource_pressure_keeps_searches_working() -> None:
                 message="low_memory_simulation",
                 health=HealthState.UNHEALTHY,
             )
+            store.set_setting("current_generation", "1")
             populated_handle = ExploreIndex(
                 workspace_root=workspace,
                 index_root=index_dir,

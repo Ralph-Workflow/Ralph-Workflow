@@ -191,12 +191,9 @@ def build_session_bridge(
         ),
     )
     bridge.start()
-    try:
-        from ralph.mcp.explore.handlers import build_explore_index
+    from ralph.mcp.explore.handlers import open_explore_index
 
-        explore_handle = build_explore_index(workspace_root)
-    except (OSError, RuntimeError, ValueError, KeyError):
-        explore_handle = None
+    explore_handle = open_explore_index(workspace_root)
     if explore_handle is not None:
         session.explore_index = explore_handle
         workspace.explore_index = explore_handle

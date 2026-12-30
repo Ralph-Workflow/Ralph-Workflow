@@ -6,6 +6,7 @@ import time
 from typing import TYPE_CHECKING, Final, cast
 
 from ralph.mcp.explore.handlers import ExploreIndex
+from ralph.mcp.explore.index_guard import index_is_built, index_is_bypassed
 
 if TYPE_CHECKING:
     from ralph.mcp.explore.store import ExploreStore
@@ -47,13 +48,25 @@ def serving_metadata(
             f"must be one of {sorted(CANONICAL_REASON_CODES)}"
         )
     raw_handle: object = getattr(session, "explore_index", None)
-    handle: ExploreIndex | None = raw_handle if isinstance(raw_handle, ExploreIndex) else None
+    handle: ExploreIndex | None = (
+        raw_handle if isinstance(raw_handle, ExploreIndex) and not index_is_bypassed() else None
+    )
+    if index_used and handle is not None and not _is_built(handle):
+        index_used = False
+        fallback_reason = "no_committed_generation"
     block: dict[str, object] = {
         "index_used": bool(index_used),
         "fallback_reason": fallback_reason,
     }
     block["index_staleness"] = _staleness_block(handle)
     return block
+
+
+def _is_built(handle: ExploreIndex) -> bool:
+    try:
+        return index_is_built(handle.store)
+    except (sqlite3.Error, OSError):
+        return False
 
 
 def _staleness_block(handle: ExploreIndex | None) -> dict[str, object]:

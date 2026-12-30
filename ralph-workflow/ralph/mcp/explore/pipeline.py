@@ -93,6 +93,10 @@ def reindex(
         sqlite3.Error,
         TimeoutError,
     ) as exc:
+        if isinstance(exc, sqlite3.Error):
+            from ralph.mcp.explore.index_guard import report_index_error
+
+            report_index_error(store, exc)
         return _finalize_with_recovery(
             store,
             state,

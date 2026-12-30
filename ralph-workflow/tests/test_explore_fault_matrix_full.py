@@ -12,8 +12,8 @@ import pytest
 
 from ralph.mcp.explore.handlers import (
     ExploreIndex,
-    build_explore_index,
     handle_ralph_index_status,
+    open_explore_index,
 )
 from ralph.mcp.explore.pipeline import ReindexOptions, reindex
 from ralph.mcp.explore.recovery import (
@@ -293,7 +293,8 @@ def test_f4_version_mismatch_wipes_and_rebuilds() -> None:
             drift_store.set_setting("extractor_version", "stale-extractor-id")
         finally:
             drift_store.close()
-        rebuilt = build_explore_index(workspace)
+        rebuilt = open_explore_index(workspace)
+        assert rebuilt is not None
         fault_store = rebuilt.store
         try:
             assert rebuilt.generation == 0

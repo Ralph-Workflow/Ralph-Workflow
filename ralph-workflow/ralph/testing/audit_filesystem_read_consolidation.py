@@ -81,7 +81,6 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
             "raw_path_iterdir",
         ),
         ("ralph/mcp/explore/_store_types.py", "iter_indexable_files", "raw_scandir"),
-        ("ralph/mcp/explore/handlers.py", "build_explore_index", "raw_path_exists"),
         (
             "ralph/mcp/server/_fallback_standalone_server.py",
             "_FallbackStandaloneServer._setup_handover_pause._pause_watcher",

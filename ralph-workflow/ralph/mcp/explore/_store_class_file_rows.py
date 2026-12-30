@@ -8,6 +8,7 @@ from ralph.mcp.explore._narrowing import rows_from_cursor
 from ralph.mcp.explore._store_types import (
     FileRow,
     _row_int_opt,
+    _row_str,
     _row_to_file,
 )
 
@@ -148,6 +149,10 @@ class _FileRowMethods:
         all_rows = rows_from_cursor(cur)
         for row in all_rows:
             yield _row_to_file(row)
+
+    def file_paths(self) -> list[str]:
+        cur = self._conn.execute("SELECT path FROM files WHERE is_deleted = 0")
+        return [_row_str(row, "path") for row in rows_from_cursor(cur)]
 
     def count_files(self) -> int:
         cur = self._conn.execute("SELECT COUNT(*) FROM files WHERE is_deleted = 0")

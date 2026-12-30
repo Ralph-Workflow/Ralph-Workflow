@@ -6,6 +6,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import Path
 
+from ralph.mcp.explore._schema_mismatch_error import ExploreSchemaMismatchError
 from ralph.mcp.explore._store_types import _DDL, SCHEMA_VERSION
 
 
@@ -69,7 +70,7 @@ class _InitializeMethods:
         cell_obj: object = row_obj["value"]
         on_disk = cell_obj if isinstance(cell_obj, str) else ""
         if on_disk != SCHEMA_VERSION:
-            raise RuntimeError(
+            raise ExploreSchemaMismatchError(
                 f"explore schema version {on_disk!r} is not the "
                 f"supported {SCHEMA_VERSION!r}; rebuild required"
             )

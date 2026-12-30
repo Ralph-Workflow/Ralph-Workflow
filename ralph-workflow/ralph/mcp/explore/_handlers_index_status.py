@@ -53,6 +53,7 @@ def handle_ralph_index_status(
             ],
             is_error=False,
         )
+    handle.generation = int(handle.store.get_setting("current_generation") or 0)
     cold_index_required = handle.generation == 0
     payload = _build_status_payload(
         handle,

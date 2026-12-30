@@ -71,7 +71,7 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
         ("ralph/mcp/explore/_bench_r6_metrics.py", "measure_cold_build", "raw_rmtree"),
         ("ralph/mcp/explore/_pipeline_staged.py", "_staged_full_reindex", "raw_rmtree"),
         ("ralph/mcp/explore/_store_class.py", "ExploreStore.__init__", "raw_mkdir"),
-        ("ralph/mcp/explore/handlers.py", "build_explore_index", "raw_unlink"),
+        ("ralph/mcp/explore/index_guard.py", "repair_index", "raw_unlink"),
         ("ralph/mcp/explore/recovery.py", "_write_state_file", "raw_write_text"),
         ("ralph/mcp/explore/recovery.py", "_discard_index_files", "raw_rmtree"),
         ("ralph/mcp/explore/recovery.py", "try_advisory_lock", "raw_open"),

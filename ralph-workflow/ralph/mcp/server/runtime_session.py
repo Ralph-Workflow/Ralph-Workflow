@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
     from ralph.mcp.tools._exec_resource_protocol import ExecResourceResolverLike
 
-from ralph.mcp.explore.handlers import build_explore_index
+from ralph.mcp.explore.handlers import open_explore_index
 from ralph.mcp.multimodal.capabilities import (
     UNKNOWN_IDENTITY,
     MultimodalModelIdentity,
@@ -119,11 +119,7 @@ class FileBackedSession:
             workspace_root = self._workspace_root
         except (AttributeError, RuntimeError, ValueError):
             return None
-        try:
-            handle = build_explore_index(workspace_root)
-        except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError):
-            return None
-        return handle
+        return open_explore_index(workspace_root)
 
     def current_thread_tool_output_sink(self) -> Callable[[dict[str, object]], None] | None:
         entry = self.tool_output_sink_entry
