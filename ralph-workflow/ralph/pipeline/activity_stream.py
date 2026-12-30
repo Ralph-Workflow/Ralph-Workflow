@@ -12,6 +12,7 @@ from rich.text import Text
 
 from ralph.agents.invoke import extract_transport_session_id
 from ralph.agents.parsers import AgentOutputLine, AgentParser, get_parser, resolve_parser_key
+from ralph.agents.parsers.content_channel import ContentChannel
 from ralph.config.enums import AgentTransport
 from ralph.display._tool_correlation import tool_call_id
 from ralph.display.activity_router import map_parser_type_to_kind
@@ -234,7 +235,10 @@ def _record_activity_on_subscriber(
         tool_name: str | None = named_tool or None
         if parsed_line.type == "tool_use":
             tool_name = tool_name or parsed_line.content.strip() or None
-        elif parsed_line.type in {"tool_result", "item_tool_call"}:
+        elif (
+            parsed_line.type in {"tool_result", "item_tool_call"}
+            or parsed_line.channel is ContentChannel.TOOL_RESULT
+        ):
             tool_name = None
         own_call_path = metadata.get("tool_path") if tool_call_id(metadata) else None
         path = _format_metadata_value(metadata.get("path") or own_call_path) or None

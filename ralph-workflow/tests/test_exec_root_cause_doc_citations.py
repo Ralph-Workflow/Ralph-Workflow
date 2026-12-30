@@ -103,7 +103,7 @@ FORBIDDEN_PRESENT_TENSE_CLAIMS: tuple[str, ...] = (
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
-    "test_repaired_citation_points_at_named_token": "transport/pi.py moved when Pi leads and workers started sharing their session guards; exec.py moved two lines when the exec tool started routing declared gate runs through host-wide gate slots, lifecycle.py moved when MCP start-stage cleanup was wired in, and _exec_jobs.py and exec.py moved when exec started waiting briefly for a free job slot and again when it started reporting stopped background work and when unpolled jobs that work or wait their turn stopped being abandoned after 120 s and when the idle rules moved into one place; the doc and this table cite the verified current lines",
+    "test_repaired_citation_points_at_named_token": "transport/pi.py moved when Pi leads and workers started sharing their session guards and again when it started completing worker launches; exec.py moved two lines when the exec tool started routing declared gate runs through host-wide gate slots, lifecycle.py moved when MCP start-stage cleanup was wired in, and _exec_jobs.py and exec.py moved when exec started waiting briefly for a free job slot and again when it started reporting stopped background work and when unpolled jobs that work or wait their turn stopped being abandoned after 120 s and when the idle rules moved into one place; the doc and this table cite the verified current lines",
     "test_every_backticked_citation_line_exists": "line numbers in cited document shifted following removal of comments and docstrings across python sources",
     "test_progress_token_handling_is_cited_as_current": "the citation refresh re-pointed the progress-token citations at the verified current lines of exec_sse_streaming.py",
     "test_historical_evidence_is_labelled_historical": "the historical output-only inactivity subsection was removed from the doc; the gate now forbids a (HISTORICAL) label and still requires the (CURRENT) labels the gate protects",
@@ -120,9 +120,9 @@ REPAIRED_CITATIONS: tuple[tuple[str, int, str], ...] = (
     ("ralph/mcp/tools/exec.py", 620, "job_id = effective_registry.start("),
     ("ralph/mcp/tools/exec.py", 631, "wait_ms=EXEC_SOFT_REPLY_BUDGET_MS"),
     ("ralph/mcp/tools/exec.py", 504, "hard_timeout=EXEC_MAX_TIMEOUT_MS / 1000"),
-    ("ralph/mcp/tools/_exec_jobs.py", 299, "EXEC_JOB_CEILING_MAX_S"),
-    ("ralph/mcp/tools/_exec_jobs.py", 671, "job.ceiling_ms / 1000.0"),
-    ("ralph/mcp/transport/pi.py", 143, "MCP_STARTUP_TIMEOUT_MS = 10_000"),
+    ("ralph/mcp/tools/_exec_jobs.py", 298, "EXEC_JOB_CEILING_MAX_S"),
+    ("ralph/mcp/tools/_exec_jobs.py", 670, "job.ceiling_ms / 1000.0"),
+    ("ralph/mcp/transport/pi.py", 150, "MCP_STARTUP_TIMEOUT_MS = 10_000"),
     ("ralph/mcp/server/lifecycle.py", 2311, '"ralph.mcp.server",'),
     (
         "ralph/mcp/server/_standalone_mcp_process.py",

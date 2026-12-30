@@ -133,7 +133,7 @@ def test_a_run_in_the_operators_home_never_reads_the_operators_log(
     ],
 )
 def test_nothing_from_the_log_reaches_the_pane_a_prompt_or_a_file(
-    tmp_path: Path, logged: str, cause: str, is_retried: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, logged: str, cause: str, is_retried: bool
 ) -> None:
     received = tmp_path / "received"
     agent = _agent(
@@ -141,6 +141,7 @@ def test_nothing_from_the_log_reaches_the_pane_a_prompt_or_a_file(
         f'printf "%s\\n" "{_FAKE_SECRETS}" "{logged}" >> "$HOME/{_LOG}"\n'
         f'printf "%s\\n" "$@" >> "{received}"',
     )
+    monkeypatch.setenv("PATH", f"{agent.parent}{os.pathsep}{os.environ['PATH']}")
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     prompt = workspace / "PROMPT.md"
@@ -153,7 +154,7 @@ def test_nothing_from_the_log_reaches_the_pane_a_prompt_or_a_file(
     display_context = make_display_context(
         console=Console(file=pane, force_terminal=False, width=2000), env={"CI": "1"}
     )
-    _RegistryFactory._agent_config = AgentConfig(cmd=str(agent), transport=AgentTransport.AGY)
+    _RegistryFactory._agent_config = AgentConfig(cmd=agent.name, transport=AgentTransport.AGY)
     sink = logger.add(ralph_log, level="TRACE")
     try:
         execute_agent_effect(

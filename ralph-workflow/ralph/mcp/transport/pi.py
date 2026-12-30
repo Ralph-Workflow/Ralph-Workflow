@@ -12,11 +12,18 @@ from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.timeout_defaults import EXEC_SOFT_REPLY_BUDGET_MS
 
 PI_MCP_EXTENSION_ENV = "RALPH_PI_MCP_EXTENSION"
+SESSION_LIMIT_MS_ENV: Final = "RALPH_SESSION_LIMIT_MS"
 CallableCleanup = Callable[[], None]
 
 MCP_TOOL_CALL_HEADROOM_MS: Final[int] = 30_000
 
 MCP_TOOL_CALL_DEADLINE_MS: Final[int] = EXEC_SOFT_REPLY_BUDGET_MS + MCP_TOOL_CALL_HEADROOM_MS
+
+
+def session_limit_env(max_session_seconds: float | None) -> dict[str, str]:
+    if max_session_seconds is None:
+        return {}
+    return {SESSION_LIMIT_MS_ENV: str(int(max_session_seconds * 1000))}
 
 
 def pi_mcp_extension_path(workspace_path: Path) -> Path:
@@ -146,6 +153,8 @@ const FALLBACK_SCHEMA = {{ type: "object", additionalProperties: true }};
 const TERMINAL_TOOLS = new Set([
   "declare_complete",
 ]);
+const SESSION_LIMIT_MS = Number(process.env.{SESSION_LIMIT_MS_ENV});
+const SESSION_ENDS_AT = SESSION_LIMIT_MS > 0 ? Date.now() + SESSION_LIMIT_MS : undefined;
 
 {_SESSION_GUARDS}
 let nextId = 1;
@@ -356,6 +365,27 @@ function guardWorkerSessions(pi: ExtensionAPI): void {{
   }});
 }}
 
+function limitWorkerToSession(limited: JsonObject): void {{
+  if (SESSION_ENDS_AT === undefined) return;
+  limited.timeoutMs ??= Math.max(1, SESSION_ENDS_AT - Date.now());
+}}
+
+function completeWorkerLaunches(pi: ExtensionAPI): void {{
+  pi.on("tool_call", (event) => {{
+    const call = event.input;
+    if (!isObject(call)) return;
+    if (event.toolName === "subagent" && typeof call.task === "string") {{
+      call.agent ??= "worker";
+      limitWorkerToSession(call);
+    }}
+    if (event.toolName === "subagent_resume" && typeof call.message === "string") {{
+      const options = isObject(call.options) ? call.options : {{}};
+      limitWorkerToSession(options);
+      if (Object.keys(options).length > 0) call.options = options;
+    }}
+  }});
+}}
+
 function parametersPiCanExplain(schema: unknown): JsonObject {{
   if (!isObject(schema)) return FALLBACK_SCHEMA;
   const {{ allOf: _judgedByRalph, ...parameters }} = schema;
@@ -365,6 +395,7 @@ function parametersPiCanExplain(schema: unknown): JsonObject {{
 export default async function (pi: ExtensionAPI) {{
   guardSession(pi);
   guardWorkerSessions(pi);
+  completeWorkerLaunches(pi);
   const tools = await listToolsWithTimeout();
   for (const tool of tools) {{
     pi.registerTool({{
@@ -404,6 +435,8 @@ __all__ = [
     "MCP_TOOL_CALL_DEADLINE_MS",
     "MCP_TOOL_CALL_HEADROOM_MS",
     "PI_MCP_EXTENSION_ENV",
+    "SESSION_LIMIT_MS_ENV",
     "pi_mcp_extension_path",
+    "session_limit_env",
     "write_pi_mcp_extension",
 ]

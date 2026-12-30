@@ -24,14 +24,14 @@ globalThis.fetch = (async (_url: string, init?: RequestInit): Promise<Response> 
   });
 }) as typeof fetch;
 
-const handlers = new Map<string, Function>();
+const handlers: [string, Function][] = [];
 await extensionFactory({
   registerTool() {},
-  on(event: string, handler: Function) { handlers.set(event, handler); },
+  on(event: string, handler: Function) { handlers.push([event, handler]); },
   sendUserMessage() {},
 } as any);
 const event = { type: "tool_call", toolCallId: "call-1", ...__CALL__ };
-await handlers.get("tool_call")?.(event, {});
+for (const [name, handler] of handlers) if (name === "tool_call") await handler(event, {});
 console.log(JSON.stringify(event.input));
 """
 

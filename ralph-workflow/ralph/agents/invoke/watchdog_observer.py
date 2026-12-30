@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import importlib
 import logging
-import sys
+import platform
 from collections.abc import Callable, Iterable
 from functools import lru_cache
 from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
@@ -52,7 +52,7 @@ class _MoveSafeObserverModule(Protocol):
 
 
 def _load_move_safe_observer_class() -> Callable[[], ObserverProtocol] | None:
-    if sys.platform != "linux":
+    if platform.system() != "Linux":
         return None
     try:
         module = cast(

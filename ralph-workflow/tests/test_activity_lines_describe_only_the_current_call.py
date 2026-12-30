@@ -48,8 +48,20 @@ def _wrapper(item_id: str, tool: str) -> list[str]:
     ]
 
 
+def _failed_pi_launch(call_id: str, task: str) -> list[str]:
+    call = {"toolCallId": call_id, "toolName": "subagent"}
+    refusal = {"content": [{"type": "text", "text": "refused"}]}
+    return [
+        json.dumps({"type": "tool_execution_start", **call, "args": {"task": task}}),
+        json.dumps({"type": "tool_execution_end", **call, "result": refusal, "isError": True}),
+    ]
+
+
 def _display(
-    tmp_path: Path, lines: list[str], monotonic: Callable[[], float] = time.monotonic
+    tmp_path: Path,
+    lines: list[str],
+    monotonic: Callable[[], float] = time.monotonic,
+    parser: str = "codex",
 ) -> tuple[ParallelDisplay, str]:
     shown = StringIO()
     console = Console(file=shown, force_terminal=False, color_system=None, width=2000)
@@ -57,14 +69,14 @@ def _display(
     display = ParallelDisplay(context, workspace_root=tmp_path)
     display.subscriber.notify(PipelineState(phase="development"))
     stream_parsed_agent_activity(
-        lines, "codex", "codex/gpt", display, display_context=context, monotonic=monotonic
+        lines, parser, "codex/gpt", display, display_context=context, monotonic=monotonic
     )
     display.stop()
     return display, shown.getvalue()
 
 
-def _activity(tmp_path: Path, lines: list[str]) -> list[str]:
-    _shown_by, output = _display(tmp_path, lines)
+def _activity(tmp_path: Path, lines: list[str], parser: str = "codex") -> list[str]:
+    _shown_by, output = _display(tmp_path, lines, parser=parser)
     return [line for line in output.splitlines() if "[activity]" in line]
 
 
@@ -119,3 +131,10 @@ def test_an_event_that_only_names_a_tool_does_not_replace_the_current_call(
     snapshot = display.subscriber.build_snapshot(PipelineState(phase="development"))
     assert snapshot is not None
     assert (snapshot.active_tool, snapshot.active_command) == ("run_checks", "make test")
+
+
+def test_the_failure_of_a_call_is_not_counted_as_another_call(tmp_path: Path) -> None:
+    activity = _activity(tmp_path, _failed_pi_launch("1", "build"), parser="pi")
+
+    assert any("refused" in line for line in activity)
+    assert not [line for line in activity if "(x2)" in line]

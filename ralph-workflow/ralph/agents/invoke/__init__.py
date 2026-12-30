@@ -175,7 +175,7 @@ from ralph.mcp.transport.nanocoder import (
     load_existing_nanocoder_upstream_servers,
 )
 from ralph.mcp.transport.opencode import build_opencode_provider_config
-from ralph.mcp.transport.pi import PI_MCP_EXTENSION_ENV
+from ralph.mcp.transport.pi import PI_MCP_EXTENSION_ENV, session_limit_env
 from ralph.pipeline.events.agent_failure_event import AgentFailureEvent
 from ralph.pipeline.status_bar_authority import running_agent_status
 from ralph.process.child_liveness import ChildLivenessRegistry
@@ -538,13 +538,14 @@ def _agent_runtime_env(
     agent_env: dict[str, str] | None,
     scope_env: dict[str, str],
     agent_tmp: str,
-    workspace_path: Path | None = None,
+    options: InvokeOptions,
 ) -> dict[str, str]:
     return {
         **(agent_env or {}),
         **scope_env,
         **contained_run_env(agent_tmp),
-        **scratch_env(workspace_path),
+        **scratch_env(options.workspace_path),
+        **session_limit_env(options.max_session_seconds),
     }
 
 
@@ -572,9 +573,7 @@ def invoke_agent(
     scope_env = process_scope.__enter__()
     agent_tmp_scope, agent_tmp = _enter_private_agent_tmpdir()
     try:
-        runtime_env = _agent_runtime_env(
-            runtime.agent_env, scope_env, agent_tmp, base_opts.workspace_path
-        )
+        runtime_env = _agent_runtime_env(runtime.agent_env, scope_env, agent_tmp, base_opts)
         if _agent_transport(config) == AgentTransport.CURSOR:
             cursor_config_home = Path(runtime_env["XDG_CONFIG_HOME"]) if runtime_env else None
             cursor_home = Path(runtime_env["HOME"]) if runtime_env else None
