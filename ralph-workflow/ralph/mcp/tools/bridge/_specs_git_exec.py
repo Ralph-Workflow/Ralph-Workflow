@@ -85,6 +85,16 @@ def _cwd_property() -> dict[str, object]:
     }
 
 
+def _exec_cwd_property() -> dict[str, object]:
+    return {
+        "type": "string",
+        "description": (
+            "Folder the command starts in, absolute or relative to the workspace root (the "
+            "default). It must lie inside a folder that list_allowed_roots names."
+        ),
+    }
+
+
 def git_exec_specs() -> list[ToolSpec]:
     mod: object | None = sys.modules.get("tests.test_tool_spec_capability_consistency")
     if mod is not None:
@@ -357,6 +367,7 @@ def git_exec_specs() -> list[ToolSpec]:
                                 "(example values: ['-la'], '--help', ['.', '--max-depth', '2'])."
                             ),
                         },
+                        "cwd": _exec_cwd_property(),
                         "timeout_ms": _timeout_ms_property(),
                         "max_runtime_ms": _max_runtime_ms_property(),
                         "format": {
@@ -408,6 +419,7 @@ def git_exec_specs() -> list[ToolSpec]:
                                 '(example values: "make build", "npm test && npm lint").'
                             ),
                         },
+                        "cwd": _exec_cwd_property(),
                         "timeout_ms": _timeout_ms_property(),
                         "max_runtime_ms": _max_runtime_ms_property(),
                     },
@@ -445,6 +457,7 @@ def git_exec_specs() -> list[ToolSpec]:
                                 '(example values: "make build", "npm test && npm lint").'
                             ),
                         },
+                        "cwd": _exec_cwd_property(),
                         "timeout_ms": _timeout_ms_property(),
                         "max_runtime_ms": _max_runtime_ms_property(),
                     },

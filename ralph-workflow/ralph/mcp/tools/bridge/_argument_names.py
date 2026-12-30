@@ -38,15 +38,11 @@ _OTHER_NAMES: Final[dict[str, str]] = {
     "source": "src",
     "startline": "line_start",
     "timeoutms": "wait_ms",
+    "workdir": "cwd",
+    "workingdir": "cwd",
+    "workingdirectory": "cwd",
 }
-_DIRECTORY_ADVICE: Final[str] = (
-    "Commands start in the workspace root; to run one elsewhere, begin it with 'cd DIR && '."
-)
 _ADVICE: Final[dict[tuple[str, str], str]] = {
-    ("exec", "cwd"): _DIRECTORY_ADVICE,
-    ("exec", "workdir"): _DIRECTORY_ADVICE,
-    ("exec", "workingdir"): _DIRECTORY_ADVICE,
-    ("exec", "workingdirectory"): _DIRECTORY_ADVICE,
     ("git_diff", "path"): "To limit the diff to paths, pass args: ['--', PATH].",
     ("git_diff", "paths"): "To limit the diff to paths, pass args: ['--', PATH].",
     ("git_diff", "filepath"): "To limit the diff to paths, pass args: ['--', PATH].",

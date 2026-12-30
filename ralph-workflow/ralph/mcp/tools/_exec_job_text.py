@@ -10,7 +10,7 @@ from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ralph.mcp.tools._exec_jobs import JobResult, _ActiveJob
+    from ralph.mcp.tools._exec_jobs import JobResult, JobSnapshot, _ActiveJob
 
 _COMMAND_LABEL_CHARS = 200
 
@@ -26,12 +26,16 @@ def stopped_background_note(result: JobResult) -> str | None:
     )
 
 
-def command_label(command: Sequence[str]) -> str:
+def directory_entry(job: JobResult | JobSnapshot) -> dict[str, object]:
+    return {"directory": job.directory} if job.directory else {}
+
+
+def command_label(command: Sequence[str], directory: str | None = None) -> str:
     text = command[-1] if tuple(command[-3:-1]) == ("sh", "-c") else shlex.join(command)
     label = " ".join(text.split())
     if len(label) > _COMMAND_LABEL_CHARS:
-        return f"{label[:_COMMAND_LABEL_CHARS]}…"
-    return label
+        label = f"{label[:_COMMAND_LABEL_CHARS]}…"
+    return f"{label} (in {directory})" if directory else label
 
 
 def unpolled_limit_text(job: _ActiveJob) -> str:

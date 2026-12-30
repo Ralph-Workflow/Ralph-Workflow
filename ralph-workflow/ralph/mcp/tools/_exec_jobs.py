@@ -19,6 +19,7 @@ from typing import IO, TYPE_CHECKING, Literal, TypeGuard
 import ralph.timeout_defaults as td
 from ralph.agents.invoke.agent_temp_dir import create_private_tmpdir, remove_private_tmpdir
 from ralph.mcp.tools._exec_child_env import exec_child_env
+from ralph.mcp.tools._exec_directory import directory_label
 from ralph.mcp.tools._exec_job_output import (
     _append_tail_buffer,
     _format_job_output,
@@ -35,7 +36,7 @@ from ralph.mcp.tools._exec_job_stop import (
     stop_escaped_groups,
     was_sampled_recently,
 )
-from ralph.mcp.tools._exec_job_text import command_label, unpolled_limit_text
+from ralph.mcp.tools._exec_job_text import command_label, directory_entry, unpolled_limit_text
 from ralph.mcp.tools._exec_quick_reads import is_quick_read
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.process.manager import (
@@ -109,6 +110,7 @@ class _JobSnapshot:
     verdict: LivenessVerdict | None
     instruction: str
     unpolled_limit: str = ""
+    directory: str | None = None
 
 
 @dataclass
@@ -123,6 +125,7 @@ class _JobResult:
     ceiling_ms: int | None = None
     redelivered: bool = False
     stopped_background_processes: int = 0
+    directory: str | None = None
 
 
 @dataclass
@@ -155,7 +158,7 @@ class _ActiveJob:
         "ceiling_ms",
         "clock",
         "command",
-        "cwd",
+        "directory",
         "done_event",
         "handle",
         "idle_unpolled_s",
@@ -199,7 +202,7 @@ class _ActiveJob:
         job_id: str,
         command: Sequence[str],
         capability: str,
-        cwd: str | None,
+        directory: str | None,
         timeout_ms: int,
         max_runtime_ms: int | None,
         clock: Callable[[], float],
@@ -211,7 +214,7 @@ class _ActiveJob:
         self.tmpdir: Path | None = None
         self.command = tuple(command)
         self.capability = capability
-        self.cwd = cwd
+        self.directory = directory
         self.timeout_ms = timeout_ms
         self.max_runtime_ms = max_runtime_ms
         self.clock = clock
@@ -279,6 +282,7 @@ def job_snapshot_payload(snapshot: JobSnapshot) -> dict[str, object]:
         "verdict": serialize_liveness_verdict(snapshot.verdict),
         "instruction": snapshot.instruction,
         "unpolled_limit": snapshot.unpolled_limit,
+        **directory_entry(snapshot),
     }
 
 
@@ -464,6 +468,7 @@ class ExecJobRegistry:
             cancelled=cancelled,
             ceiling_ms=job.ceiling_ms,
             stopped_background_processes=job.stopped_background_processes,
+            directory=job.directory,
         )
 
     def _publish_finished_result(self, job: _ActiveJob, result: JobResult) -> None:
@@ -687,7 +692,7 @@ class ExecJobRegistry:
         now = self._clock()
         jobs = "\n".join(
             f"- {job.job_id} (running {max(0.0, now - job.start_time):.0f}s): "
-            f"{command_label(job.command)}"
+            f"{command_label(job.command, job.directory)}"
             for job in self._running_jobs.values()
         )
         return (
@@ -751,19 +756,22 @@ class ExecJobRegistry:
         command: Sequence[str],
         *,
         cwd: str | None = None,
+        workspace_root: str | None = None,
         timeout_ms: int = td.EXEC_DEFAULT_TIMEOUT_MS,
         max_runtime_ms: int | None = None,
         capability: str,
         progress: ProgressSubscription | None = None,
         slot_wait_ms: int = 0,
     ) -> str:
+        folder = Path(cwd) if cwd else Path.cwd()
+        root = Path(workspace_root) if workspace_root else folder
         job_id = f"job_{secrets.token_urlsafe(12)}"
         create = partial(
             _ActiveJob,
             job_id=job_id,
             command=command,
             capability=capability,
-            cwd=cwd,
+            directory=directory_label(root, folder),
             timeout_ms=timeout_ms,
             max_runtime_ms=max_runtime_ms,
             clock=self._clock,
@@ -784,7 +792,7 @@ class ExecJobRegistry:
                 command,
                 SpawnOptions(
                     cwd=cwd,
-                    env=exec_child_env(Path(cwd) if cwd else Path.cwd(), active.tmpdir),
+                    env=exec_child_env(folder, active.tmpdir, root),
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
@@ -897,6 +905,7 @@ class ExecJobRegistry:
                             "call exec_wait; do not re-run"
                         ),
                         unpolled_limit=unpolled_limit_text(active),
+                        directory=active.directory,
                     )
         finally:
             with self._lock:

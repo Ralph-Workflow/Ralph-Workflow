@@ -81,6 +81,13 @@ def _received(
         ("git_log", {"n": 3}, {"count": 3}),
         ("git_log", {"limit": 3}, {"count": 3}),
         ("exec", {"cmd": "ls"}, {"command": "ls"}),
+        ("exec", {"command": "make", "workdir": "sub"}, {"command": "make", "cwd": "sub"}),
+        ("raw_exec", {"command": "make", "Cwd": "sub"}, {"command": "make", "cwd": "sub"}),
+        (
+            "unsafe_exec",
+            {"command": "make", "working_directory": "sub"},
+            {"command": "make", "cwd": "sub"},
+        ),
         ("exec", {"CommandLine": "ls"}, {"command": "ls"}),
         ("exec_wait", {"job_id": "j", "timeout_ms": 5}, {"job_id": "j", "wait_ms": 5}),
         ("grep_files", {"query": "x"}, {"pattern": "x"}),
@@ -114,7 +121,7 @@ def test_another_spelling_reaches_the_tool_under_its_own_name(
     ("tool", "params", "named"),
     [
         ("read_file", {"path": "a", "line_count": 5}, "line_count"),
-        ("exec", {"command": "make", "workdir": "sub"}, "workdir"),
+        ("exec", {"command": "make", "cwd": "a", "workdir": "b"}, "workdir"),
         ("git_diff", {"path": "a"}, "path"),
         ("git_log", {"ref": "main"}, "ref"),
         ("git_show", {"ref": "a", "rev": "b"}, "rev"),
@@ -132,11 +139,6 @@ def test_an_argument_that_means_nothing_here_is_reported(
     assert tool in str(caught.value)
     assert named in str(caught.value)
     assert "Accepted arguments" in str(caught.value)
-
-
-def test_a_directory_for_exec_gets_a_way_to_do_it(tmp_path: Path) -> None:
-    with pytest.raises(InvalidParamsError, match=r"cd DIR && "):
-        _received(tmp_path, "exec", {"command": "make", "cwd": "sub"})
 
 
 def test_the_reported_shape_of_edits_is_complete(tmp_path: Path) -> None:

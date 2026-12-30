@@ -13,7 +13,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def exec_child_env(cwd: Path, tmpdir: Path | None = None) -> dict[str, str]:
+def exec_child_env(
+    cwd: Path, tmpdir: Path | None = None, workspace_root: Path | None = None
+) -> dict[str, str]:
+    root = workspace_root or cwd
     env = scrub_activity_relay_controls(dict(os.environ))
     env.pop("RALPH_BROKER_SECRET", None)
     env.pop(TOOL_NAME_PREFIX_ENV, None)
@@ -21,8 +24,8 @@ def exec_child_env(cwd: Path, tmpdir: Path | None = None) -> dict[str, str]:
     env.pop("OLDPWD", None)
     if tmpdir is not None:
         env.update(contained_run_env(tmpdir))
-    if (cwd / ".agent").is_dir():
-        env.update(scratch_env(cwd))
+    if (root / ".agent").is_dir():
+        env.update(scratch_env(root))
     apply_safe_search_env(env)
     scrub_activity_relay_controls(env)
     return env

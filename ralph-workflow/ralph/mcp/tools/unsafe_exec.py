@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from ralph.mcp.server.exec_sse_streaming import get_current_progress_subscription
@@ -33,9 +32,9 @@ from ralph.mcp.tools.coordination import (
 )
 from ralph.mcp.tools.exec import (
     _shell_command_segments,
-    _workspace_root,
     parse_exec_max_runtime,
     parse_exec_timeout,
+    requested_directory,
     resolve_spill_dir,
     run_command,
 )
@@ -45,19 +44,20 @@ _DEFAULT_RUN_COMMAND = run_command
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
     from ralph.mcp.tools._exec_run_deps import ExecRunDeps
 
 PROCESS_EXEC_UNBOUNDED_CAPABILITY: Final = "ProcessExecUnbounded"
 
 
-def _enforce_vcs_blacklist(command: str, workspace: object) -> str | None:
+def _enforce_vcs_blacklist(command: str, directory: Path) -> str | None:
     segments = _shell_command_segments(command)
     for segment_command, segment_args in segments:
         reason = check_version_control(segment_command, segment_args)
         if reason is not None:
             raise CapabilityDeniedError(f"Command '{segment_command}': {reason}")
-    script_hit = find_vcs_usage_in_scripts(segments, _workspace_root(workspace))
+    script_hit = find_vcs_usage_in_scripts(segments, directory)
     if script_hit is None:
         return None
     script, _word = script_hit
@@ -82,13 +82,14 @@ def handle_unsafe_exec(
     if "\x00" in command:
         raise InvalidParamsError("'command' must not contain an embedded NUL")
     background_note: str | None = None
-    script_warning = _enforce_vcs_blacklist(command, workspace)
+    directory = requested_directory(workspace, params, deps)
+    script_warning = _enforce_vcs_blacklist(command, directory.path)
 
     timeout_ms = parse_exec_timeout(params)
 
     if (deps is not None and deps.runner is not None) or run_command is not _DEFAULT_RUN_COMMAND:
         try:
-            output = run_command("sh", ["-c", command], workspace, timeout_ms, deps=deps)
+            output = run_command("sh", ["-c", command], directory.path, timeout_ms, deps=deps)
         except ExecutionError as exc:
             if not exc.timed_out:
                 raise
@@ -105,16 +106,14 @@ def handle_unsafe_exec(
                 spill_dir=resolve_spill_dir(workspace, deps),
             )
         )
-        cwd_prov = (
-            deps.cwd_provider if deps is not None and deps.cwd_provider is not None else Path.cwd
-        )
-        cwd = _workspace_root(workspace, cwd_provider=cwd_prov)
+        failed = f"Failed to execute '{command}'{directory.suffix}"
         max_runtime_ms = parse_exec_max_runtime(params)
         current_sub = get_current_progress_subscription()
         try:
             job_id = effective_registry.start(
                 ["sh", "-c", command],
-                cwd=str(cwd),
+                cwd=str(directory.path),
+                workspace_root=str(directory.root),
                 timeout_ms=timeout_ms,
                 max_runtime_ms=max_runtime_ms,
                 capability=PROCESS_EXEC_UNBOUNDED_CAPABILITY,
@@ -128,9 +127,9 @@ def handle_unsafe_exec(
                 progress=current_sub,
             )
         except ExecJobError as exc:
-            raise ExecutionError(f"Failed to execute '{command}': {exc}") from exc
+            raise ExecutionError(f"{failed}: {exc}") from exc
         except Exception as exc:
-            raise ExecutionError(f"Failed to execute '{command}': {exc}") from exc
+            raise ExecutionError(f"{failed}: {exc}") from exc
 
         if isinstance(res, JobSnapshot):
             return ToolResult(
@@ -142,7 +141,7 @@ def handle_unsafe_exec(
             verdict_dict = serialize_liveness_verdict(res.verdict)
             verdict_str = json.dumps(verdict_dict) if verdict_dict is not None else None
             kill_exc = ExecutionError(
-                f"Failed to execute '{command}': job {res.job_id} terminated ({res.kill_cause})",
+                f"{failed}: job {res.job_id} terminated ({res.kill_cause})",
                 timed_out=True,
                 timeout_ms=timeout_ms,
                 timeout_cause=res.kill_cause,
@@ -171,8 +170,9 @@ def handle_unsafe_exec(
 
     stdout = output.stdout.decode("utf-8", errors="replace")
     stderr = output.stderr.decode("utf-8", errors="replace")
+    ran_in = f"Directory: {directory.label}\n" if directory.label else ""
     text = (
-        f"Command: {command}\n"
+        f"Command: {command}\n{ran_in}"
         f"Exit code: {output.returncode}\n\n"
         f"Stdout:\n{stdout}\n\n"
         f"Stderr:\n{stderr}"

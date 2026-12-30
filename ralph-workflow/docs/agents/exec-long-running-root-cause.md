@@ -166,10 +166,10 @@ contract the agent does not honour:
 ## Cause 1 (CONFIRMED) — kills come from sampled liveness, not an output-only window
 
 Every normal `exec` call becomes an `ExecJobRegistry` job
-(`ralph-workflow/ralph/mcp/tools/exec.py:590-625`) and the registry
+(`ralph-workflow/ralph/mcp/tools/exec.py:609-642`) and the registry
 decides kills from sampled liveness. The output-only inactivity window
 is the timeout rule of the exec tool's **injected runner seam**
-(`ralph-workflow/ralph/mcp/tools/exec.py:575-589`): it is refreshed only
+(`ralph-workflow/ralph/mcp/tools/exec.py:593-608`): it is refreshed only
 by a chunk from the child's stdout/stderr, never by CPU work. The seam
 is entered only when a caller injects a custom runner or replaces
 `run_command` (`exec.py:572-574`), so no production `exec` call takes
@@ -209,13 +209,13 @@ is not the kill rule for any production `exec` call, short or long: the
 production path always starts a registry job and the registry decides kills
 from sampled liveness.
 
-- ralph-workflow/ralph/mcp/tools/exec.py:590-625 is the production entry
+- ralph-workflow/ralph/mcp/tools/exec.py:609-642 is the production entry
   path. It resolves the registry (`:578-585`), calls
   `effective_registry.start(...)` unconditionally (`:595-601`), and then
   `effective_registry.wait(job_id, wait_ms=EXEC_SOFT_REPLY_BUDGET_MS, ...)`
   (`:603-608`). **Every** normal `exec` therefore becomes a registry job;
   none of them fall back to the output-only window.
-- ralph-workflow/ralph/mcp/tools/exec.py:575-589 is the **injected runner
+- ralph-workflow/ralph/mcp/tools/exec.py:593-608 is the **injected runner
   seam**, not a fallback for "short" calls. It is entered only when
   `effective_deps.runner is not None` or `run_command is not
   _DEFAULT_RUN_COMMAND` (`:564-565`) — i.e. when a caller injected a custom
@@ -288,7 +288,7 @@ Even after the operator raises `timeout_ms`, the wall clock is capped.
   `hard_timeout=EXEC_MAX_TIMEOUT_MS / 1000` to
   `handle.communicate_and_cleanup`. The `inactivity` window is gated BELOW
   this; the `hard_cap` window is the outermost envelope. Note this is the
-  seam path (`exec.py:575-589` → `exec.py:464` → `exec.py:492`), not the
+  seam path (`exec.py:593-608` → `exec.py:464` → `exec.py:492`), not the
   production entry path.
 - On the **production entry path**, the wall-clock cap is the registry's
   job ceiling, not `EXEC_MAX_TIMEOUT_MS`:
@@ -782,7 +782,7 @@ stale, and the fastest drift check is a re-read of:
 - `ralph-workflow/ralph/process/manager/_managed_process.py:287` (the
   output-only `last_output_at_ref` reset) and `:344-380` (the poll
   loop that computes `inactivity_deadline` and arms the kill)
-- ralph-workflow/ralph/mcp/tools/exec.py:575-589 (the injected-runner
+- ralph-workflow/ralph/mcp/tools/exec.py:593-608 (the injected-runner
   seam) and `:572-607` (the production registry entry path) — reading
   these two ranges is how a reader tells whether the output-only window
   is still reachable for normal calls.

@@ -13,6 +13,7 @@ from ralph.mcp.explore._narrowing import is_int_or_float
 from ralph.mcp.server.exec_sse_streaming import get_current_progress_subscription
 from ralph.mcp.tools._exec_child_env import exec_child_env
 from ralph.mcp.tools._exec_completed_process import _CompletedProcessAdapter
+from ralph.mcp.tools._exec_directory import ExecDirectory, exec_directory
 from ralph.mcp.tools._exec_execution_error import ExecutionError
 from ralph.mcp.tools._exec_heredoc import heredoc_text_segments, separate_heredoc_text
 from ralph.mcp.tools._exec_job_text import stopped_background_note
@@ -372,7 +373,7 @@ def _expand_env_split_options(args: list[str]) -> list[str] | None:
     return expanded
 
 
-def _enforce_exec_policy(parsed: ExecParams, workspace: object) -> str | None:
+def _enforce_exec_policy(parsed: ExecParams, directory: Path) -> str | None:
     segments = mask_search_patterns(None, [(parsed.command, parsed.args)])
     if parsed.shell_command is not None:
         segments = _shell_command_segments(parsed.shell_command)
@@ -390,7 +391,7 @@ def _enforce_exec_policy(parsed: ExecParams, workspace: object) -> str | None:
             command, args = wrapped
             inspected.append((command, args))
             apply_exec_policy(command, args)
-    script_hit = find_vcs_usage_in_scripts(inspected, _workspace_root(workspace))
+    script_hit = find_vcs_usage_in_scripts(inspected, directory)
     if script_hit is None:
         return None
     script, _word = script_hit
@@ -409,6 +410,20 @@ def _workspace_root(workspace: object, *, cwd_provider: CwdProvider = Path.cwd) 
     if isinstance(root_value, str):
         return Path(root_value)
     return cwd_provider()
+
+
+def requested_directory(
+    workspace: object, params: Mapping[str, object], deps: ExecRunDeps | None
+) -> ExecDirectory:
+    provider = deps.cwd_provider if deps is not None else None
+    root = _workspace_root(workspace, cwd_provider=provider or Path.cwd)
+    return exec_directory(workspace, root, params)
+
+
+def _with_gate_slot(command: list[str], directory: ExecDirectory) -> list[str]:
+    for folder in {directory.root, directory.path}:
+        command = gate_slot_command(command, declared_publication_gate(folder))
+    return command
 
 
 def resolve_spill_dir(workspace: object, deps: ExecRunDeps | None) -> Path:
@@ -557,13 +572,16 @@ def format_exec_result(
     args: list[str],
     output: _CompletedProcessAdapter,
     timeout_ms: int,
+    directory: str | None = None,
 ) -> str:
     stdout = output.stdout.decode("utf-8", errors="replace")
     stderr = output.stderr.decode("utf-8", errors="replace")
     exit_code = output.returncode
     command_line = f"{command} {args!r}" if args else command
+    ran_in = f"Directory: {directory}\n" if directory else ""
     text = (
-        f"Command: {command_line}\nExit code: {exit_code}\n\nStdout:\n{stdout}\n\nStderr:\n{stderr}"
+        f"Command: {command_line}\n{ran_in}Exit code: {exit_code}\n\n"
+        f"Stdout:\n{stdout}\n\nStderr:\n{stderr}"
     )
     if 0 < timeout_ms < _TIMEOUT_NOTE_THRESHOLD_MS:
         text = f"{text}\n\nNote: This command had a {timeout_ms}ms timeout"
@@ -581,7 +599,8 @@ def handle_exec_command(
     require_capability(session, PROCESS_EXEC_BOUNDED_CAPABILITY, "Command execution")
     parsed = parse_exec_params(params)
     background_note: str | None = None
-    script_warning = _enforce_exec_policy(parsed, workspace)
+    directory = requested_directory(workspace, params, deps)
+    script_warning = _enforce_exec_policy(parsed, directory.path)
     effective_deps = build_effective_exec_deps(session, deps)
     format_value = params.get("format", "raw") if isinstance(params, Mapping) else "raw"
     if not isinstance(format_value, str) or format_value not in {"raw", "summary"}:
@@ -603,7 +622,7 @@ def handle_exec_command(
     ) or run_command is not _DEFAULT_RUN_COMMAND:
         try:
             output = run_command(
-                run_argv0, run_args, workspace, parsed.timeout_ms, deps=effective_deps
+                run_argv0, run_args, directory.path, parsed.timeout_ms, deps=effective_deps
             )
         except ExecutionError as exc:
             if not exc.timed_out:
@@ -621,18 +640,14 @@ def handle_exec_command(
                 spill_dir=resolve_spill_dir(workspace, effective_deps),
             )
         )
-        cwd_prov = (
-            effective_deps.cwd_provider
-            if effective_deps is not None and effective_deps.cwd_provider is not None
-            else Path.cwd
-        )
-        cwd = _workspace_root(workspace, cwd_provider=cwd_prov)
-        full_cmd = gate_slot_command([run_argv0, *run_args], declared_publication_gate(cwd))
+        full_cmd = _with_gate_slot([run_argv0, *run_args], directory)
+        failed = f"Failed to execute '{display_cmd}'{directory.suffix}"
         current_sub = get_current_progress_subscription()
         try:
             job_id = effective_registry.start(
                 full_cmd,
-                cwd=str(cwd),
+                cwd=str(directory.path),
+                workspace_root=str(directory.root),
                 timeout_ms=parsed.timeout_ms,
                 max_runtime_ms=parsed.max_runtime_ms,
                 capability=PROCESS_EXEC_BOUNDED_CAPABILITY,
@@ -647,9 +662,9 @@ def handle_exec_command(
             )
         except ExecJobError as exc:
             hint = builtin_hint(run_argv0, exc.__cause__)
-            raise ExecutionError(f"Failed to execute '{display_cmd}': {exc}{hint}") from exc
+            raise ExecutionError(f"{failed}: {exc}{hint}") from exc
         except Exception as exc:
-            raise ExecutionError(f"Failed to execute '{display_cmd}': {exc}") from exc
+            raise ExecutionError(f"{failed}: {exc}") from exc
 
         if isinstance(res, JobSnapshot):
             return ToolResult(
@@ -661,8 +676,7 @@ def handle_exec_command(
             verdict_dict = serialize_liveness_verdict(res.verdict)
             verdict_str = json.dumps(verdict_dict) if verdict_dict is not None else None
             kill_exc = ExecutionError(
-                f"Failed to execute '{display_cmd}': job {res.job_id} terminated"
-                f" ({res.kill_cause})",
+                f"{failed}: job {res.job_id} terminated ({res.kill_cause})",
                 timed_out=True,
                 timeout_ms=parsed.timeout_ms,
                 timeout_cause=res.kill_cause,
@@ -689,7 +703,7 @@ def handle_exec_command(
         )
         background_note = stopped_background_note(res)
 
-    text = format_exec_result(display_cmd, display_args, output, parsed.timeout_ms)
+    text = format_exec_result(display_cmd, display_args, output, parsed.timeout_ms, directory.label)
     hints = exec_usage_hints(hint_segments)
     if script_warning is not None:
         hints.insert(0, script_warning)
@@ -737,6 +751,7 @@ __all__ = [
     "parse_exec_max_runtime",
     "parse_exec_params",
     "parse_exec_timeout",
+    "requested_directory",
     "resolve_spill_dir",
     "run_command",
     "serialize_liveness_verdict",

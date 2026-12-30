@@ -18,7 +18,7 @@ from ralph.mcp.tools._exec_job_default_registry import (
 from ralph.mcp.tools._exec_job_default_registry import (
     set_exec_job_registry as _set_exec_job_registry_from_jobs,
 )
-from ralph.mcp.tools._exec_job_text import stopped_background_note
+from ralph.mcp.tools._exec_job_text import directory_entry, stopped_background_note
 from ralph.mcp.tools._exec_jobs import (
     ExecJobError,
     ExecJobRegistry,
@@ -191,6 +191,7 @@ def handle_exec_wait(
         "elapsed_s": res.elapsed_s,
         "output": res.output,
         "verdict": serialize_liveness_verdict(res.verdict),
+        **directory_entry(res),
     }
     background_note = stopped_background_note(res)
     if background_note is not None:

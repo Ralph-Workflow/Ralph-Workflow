@@ -41,7 +41,7 @@ The table below uses a few drain groupings:
 | `git_diff` | `git.diff_read` | all | Current git diff |
 | `git_log` | `git.status_read` | all | Recent commit log |
 | `git_show` | `git.status_read` | all | Show a git object |
-| `exec` | `process.exec_bounded` | write drains | Execute a bounded subprocess from the workspace root |
+| `exec` | `process.exec_bounded` | write drains | Execute a bounded subprocess, from the workspace root unless `cwd` names another folder |
 | `unsafe_exec` | `process.exec_unbounded` | write drains | Execute an unrestricted shell command in the real workspace directory (use when `exec` sandbox overhead is too high) |
 | `raw_exec` | `process.exec_unbounded` | write drains | Alias for `unsafe_exec` — same handler, same permissions, unrestricted shell execution with no sandbox overhead |
 | `ralph_submit_md_artifact` | `artifact.submit` | all | Validate and submit one complete markdown artifact document |
@@ -88,6 +88,8 @@ Quoted arguments inside string forms are preserved, so values containing spaces 
 - Ralph Workflow persists a small learned target slot count per workspace and can grow or shrink the pool over time based on observed contention
 
 This pooling behavior is an internal optimization and concurrency contract, not a public API surface. The observable `exec` semantics stay the same: bounded subprocess execution from the workspace root with strict workspace isolation.
+
+`cwd` names the folder the command starts in, absolute or relative to the workspace root, for `exec`, `unsafe_exec` and `raw_exec` (`ralph/mcp/tools/_exec_directory.py`). Without it the command starts in the workspace root. The folder must lie inside a folder that `list_allowed_roots` names, after symlinks and `..` are resolved. The command policy, the script check and the host gate slot use this folder. The result names it when it is not the workspace root.
 
 ### exec vs unsafe_exec / raw_exec
 
