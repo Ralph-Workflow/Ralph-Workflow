@@ -121,9 +121,47 @@ function readBashTimeoutsGivenInMilliseconds(pi: ExtensionAPI): void {
   });
 }
 
+const FOLDER_MACOS_MAY_HOLD =
+  /^(?:~|\\$HOME|\\$\\{HOME\\}|\\/Users|\\/Users\\/[^/\\s]+|(?=\\/))(?:\\/Library(?:\\/(?:Group )?Containers)?)?\\/?\\*?$/;
+const NAMES_A_FOLDER_IN_QUOTES = /^(?:\\$|\\/Users).*[^*]$/;
+const QUOTED = /"((?:[^"\\\\]|\\\\.)*)"|'([^']*)'/g;
+const WIDE_SEARCH =
+  /^\\s*(?:(?:do|then|else|sudo|time|nohup|timeout\\s+\\S+)\\s+)*(?:find|bfs|fd|rg|du|grep\\s(?:.*\\s)?(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive))\\s/;
+const NAME_THE_FOLDER =
+  "Refused: this search enters folders where macOS holds a program until someone answers a privacy " +
+  "prompt, and nobody is here to answer, so it would never return. Search a folder you name, find a " +
+  "file anywhere with `mdfind -name <file>`, find a program with `command -v <program>`, or add " +
+  "`-maxdepth 2` to `find`.";
+
+function entersHeldFolders(script: string): boolean {
+  const plain = script.replace(QUOTED, (_all, double, single) => {
+    const text = double ?? single;
+    const held = NAMES_A_FOLDER_IN_QUOTES.test(text) && FOLDER_MACOS_MAY_HOLD.test(text);
+    return held ? text.replace(/ /g, "\\u00a0") : "_";
+  });
+  return plain.replace(/\\$\\{HOME\\}/g, "$HOME").split(/[;&|\\n()`]+/).some((part) => {
+    if (!WIDE_SEARCH.test(part) || /\\s-maxdepth\\s+[0-2]\\b/.test(part)) return false;
+    return part.split(/[ \\t]+/).some((word) =>
+      FOLDER_MACOS_MAY_HOLD.test(word.replace(/\\u00a0/g, " ")),
+    );
+  });
+}
+
+function refuseSearchesThatWaitForAPrompt(pi: ExtensionAPI): void {
+  if (process.platform !== "darwin") return;
+  pi.on("tool_call", (event) => {
+    if (!isObject(event.input)) return;
+    const { command, code } = event.input;
+    if ([command, code].some((script) => typeof script === "string" && entersHeldFolders(script))) {
+      return { block: true, reason: NAME_THE_FOLDER };
+    }
+  });
+}
+
 function guardSession(pi: ExtensionAPI): void {
   keepSessionOpenAfterCallWrittenAsText(pi);
   readBashTimeoutsGivenInMilliseconds(pi);
+  refuseSearchesThatWaitForAPrompt(pi);
 }
 """
 
