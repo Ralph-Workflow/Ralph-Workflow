@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import tempfile
 from datetime import UTC, datetime
@@ -53,7 +54,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     ),
 }
 
-_REPO_CACHE: dict[Path, tuple[tuple[int, int], Repo]] = {}
+_REPO_CACHE: dict[Path, tuple[str, tuple[int, int], Repo]] = {}
 
 
 def _repo_identity(root: Path) -> tuple[int, int]:
@@ -64,22 +65,31 @@ def _repo_identity(root: Path) -> tuple[int, int]:
     return (stat.st_dev, stat.st_ino)
 
 
+def _running_test() -> str:
+    return os.environ.get("PYTEST_CURRENT_TEST", "").partition(" ")[0]
+
+
 def _repo(root: Path) -> Repo:
+    test = _running_test()
+    for path, (owner, _identity, repo) in list(_REPO_CACHE.items()):
+        if owner != test:
+            repo.close()
+            del _REPO_CACHE[path]
     identity = _repo_identity(root)
     cached = _REPO_CACHE.get(root)
     if cached is not None:
-        if cached[0] == identity:
-            return cached[1]
-        cached[1].close()
+        if cached[1] == identity:
+            return cached[2]
+        cached[2].close()
     repo = Repo(root)
-    _REPO_CACHE[root] = (identity, repo)
+    _REPO_CACHE[root] = (test, identity, repo)
     return repo
 
 
 @pytest.fixture(autouse=True)
 def _close_cached_repos() -> Generator[None, None, None]:
     yield
-    for _identity, repo in _REPO_CACHE.values():
+    for _owner, _identity, repo in _REPO_CACHE.values():
         repo.close()
     _REPO_CACHE.clear()
 

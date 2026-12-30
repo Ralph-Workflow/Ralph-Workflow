@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from git import Repo
 from git.exc import GitError
 from rich.console import Console
 
@@ -25,7 +24,7 @@ from ralph.workspace.scope import WorkspaceScope
 from tests._pipeline_deps_factory import make_test_pipeline_deps
 from tests._resolver_controller import make_resolver_controller
 from tests.test_pending_merge_commit_recovery import _git as _base_git
-from tests.test_pending_merge_commit_recovery import _prepared
+from tests.test_pending_merge_commit_recovery import _prepared, _repo
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -41,17 +40,6 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "gate through subprocess_runner.run_git instead of relying on a pre-commit hook"
     ),
 }
-
-_REPO_CACHE: dict[Path, Repo] = {}
-
-
-def _repo(root: Path) -> Repo:
-    cached = _REPO_CACHE.get(root)
-    if cached is not None:
-        return cached
-    repo = Repo(root)
-    _REPO_CACHE[root] = repo
-    return repo
 
 
 def _read_git_object(root: Path, args: tuple[str, ...]) -> GitRunResult | None:
