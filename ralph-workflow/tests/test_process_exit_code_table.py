@@ -221,7 +221,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "5e0ce7963620af9f0f1f3d14b18f66c5c578af2a8f3d9179be9cf9e2dbde124f"
+    "8a281e05608d855514276a138c6d0a1175ddfca0dcf62473de2fabe19faa1ba1"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "
