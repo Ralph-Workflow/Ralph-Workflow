@@ -366,8 +366,7 @@ def _perform_commit_creation(
             _stage_commit_scope(repo_root, payload, stage_all_fn)
             if approved_tree_sha is not None and write_tree_fn is not None:
                 _verify_approved_tree(repo_root, approved_tree_sha, write_tree_fn)
-            with suppress(Exception):
-                result = _create(repo_root, message, expected_head=expected_head)
+            result = _create(repo_root, message, expected_head=expected_head)
         if result.status is not CommitCreationStatus.CREATED or result.sha is None:
             err_msg = result.error or f"commit creation returned {result.status.value}"
             logger.warning("Commit was not created: {}", err_msg)

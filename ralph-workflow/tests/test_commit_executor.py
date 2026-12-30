@@ -15,6 +15,8 @@ from git import Actor, Repo
 from ralph.git.commit_result import CommitCreationResult
 from ralph.git.proposal_seal import rollback, seal_pending
 from ralph.pipeline.commit_executor import (
+    COMMIT_TREE_SHA_MISMATCH_CODE,
+    CommitApprovalError,
     execute_commit_effect,
     get_last_commit_error,
 )
@@ -297,6 +299,34 @@ def test_commit_creation_failure_records_last_error(tmp_path: Path) -> None:
     last_err = get_last_commit_error()
     assert last_err is not None
     assert "simulated commit failure" in last_err
+
+
+def test_a_retry_after_repair_that_raises_reports_its_own_failure(tmp_path: Path) -> None:
+    repo = _init_test_git_repo(tmp_path, "main")
+    (tmp_path / "initial.txt").write_text("content", encoding="utf-8")
+    attempts: list[str] = []
+
+    def _fail_on_a_detached_head_then_find_the_tree_changed(
+        _root: str, _message: str, *, expected_head: str
+    ) -> CommitCreationResult:
+        attempts.append(expected_head)
+        if len(attempts) > 1:
+            raise CommitApprovalError(COMMIT_TREE_SHA_MISMATCH_CODE, "the tree changed")
+        repo.git.checkout("--detach")
+        return CommitCreationResult.failed("HEAD is detached")
+
+    event = execute_commit_effect(
+        CommitEffect(
+            message_file=str(_create_commit_message_artifact(tmp_path, "feat: retried commit"))
+        ),
+        tmp_path,
+        branch="main",
+        create_commit_fn=_fail_on_a_detached_head_then_find_the_tree_changed,
+    )
+
+    assert event == PipelineEvent.COMMIT_FAILURE
+    assert len(attempts) == 2
+    assert COMMIT_TREE_SHA_MISMATCH_CODE in (get_last_commit_error() or "")
 
 
 def test_detached_head_commit_failure_not_routed_to_failed_terminal_and_clears_completed(
