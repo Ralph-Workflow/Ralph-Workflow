@@ -1611,13 +1611,14 @@ class ProcessLineReader:
 
         def _subagent_sink(summary: str) -> None:
             watchdog.record_subagent_work(description=summary)
-            watchdog.record_activity()
+            watchdog.record_child_activity()
 
         return OpenCodeSubagentSessionProbe(
             source=source,
             parent_session_id=_parent_session_id,
             subagent_sink=_subagent_sink,
             child_progress_sink=strategy.record_native_child_progress,
+            child_end_sink=strategy.record_native_child_end,
             monotonic=self._clock.monotonic,
         )
 

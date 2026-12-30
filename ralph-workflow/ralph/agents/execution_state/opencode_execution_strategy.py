@@ -67,6 +67,7 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
         self._subagent_activity_sink = subagent_activity_sink
         self._scoped_records_seen = False
         self._working_children = WorkingChildren()
+        self._children_in_a_turn = WorkingChildren()
         self._native_children: set[str] = set()
         self._open_step_messages: set[str] = set()
         self._anonymous_open_steps = 0
@@ -127,12 +128,17 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
         ended_session_id = _opencode_ended_task_session_id(line)
         if ended_session_id is not None:
             self._working_children.note_end(ended_session_id)
+            self._children_in_a_turn.note_end(ended_session_id)
 
     def children_are_working(self) -> bool:
         return self._working_children.any_working()
 
+    def working_child_count(self) -> int:
+        return self._children_in_a_turn.working_count()
+
     def record_native_child_progress(self, child_id: str) -> None:
         self._working_children.note_activity(child_id)
+        self._children_in_a_turn.note_activity(child_id)
         self._native_children.add(child_id)
         registry = self._registry
         if registry is None:
@@ -142,6 +148,9 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
             registry.register_child(child_id, prefix, phase="running")
         registry.record_progress(child_id, phase="running")
         self._scoped_records_seen = True
+
+    def record_native_child_end(self, child_id: str) -> None:
+        self._children_in_a_turn.note_end(child_id)
 
     @property
     def open_step_count(self) -> int:

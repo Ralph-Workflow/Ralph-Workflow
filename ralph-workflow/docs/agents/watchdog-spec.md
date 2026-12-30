@@ -309,7 +309,7 @@ parametrized per-transport pin test at
 - `ralph/agents/idle_watchdog/_active_branch.py:80` —
   `def emit`; the dispatcher that populates all three R5 fields on
   every emitted `WaitingStatusEvent`.
-- `ralph/agents/idle_watchdog/_waiting_branch.py:451` —
+- `ralph/agents/idle_watchdog/_waiting_branch.py:493` —
   `def handle_waiting_branch`; the SUBAGENT_PROGRESS emit site that
   flows all three fields to operators.
 - `ralph/agents/idle_watchdog/_activity_methods.py:214` —
@@ -355,7 +355,7 @@ parametrized per-transport pin test at
   `def maybe_log_evidence_deferral`; the per-channel
   evidence-deferral throttle that mirrors the per-tuple map for
   the activity-aware path.
-- `ralph/agents/idle_watchdog/_waiting_branch.py:451` —
+- `ralph/agents/idle_watchdog/_waiting_branch.py:493` —
   `def handle_waiting_branch`; the structured-status emit path
   (ENTERED, PROGRESS, SUSPECTED_FROZEN, HARD_STOP). Per-tick debug
   spam is not emitted.
@@ -552,10 +552,11 @@ transition that the Status Bar subscribes to. The `HARD_STOP` that follows clear
 Five production sites clear the runtime flag and emit `STALL_RESUMED`
 via `_set_stall`:
 
-- `ralph/agents/idle_watchdog/idle_watchdog.py:647` — inside
-  `_reset_idle_baseline()` (called by `record_activity` and the
-  post-tool-result path).
-- `ralph/agents/idle_watchdog/idle_watchdog.py:788` — inside
+- `ralph/agents/idle_watchdog/idle_watchdog.py:691` — inside
+  `_restart_idle_clock()` (called by `record_child_activity` and, through
+  `_reset_idle_baseline()`, by `record_activity` and the post-tool-result
+  path).
+- `ralph/agents/idle_watchdog/idle_watchdog.py:826` — inside
   `_accumulate_waiting_run()` on the `EXITED` transition (the wait
   is over, any prior `SUSPECTED_FROZEN` / `HARD_STOP`-driven stall
   is stale).
@@ -590,6 +591,15 @@ example `WAITING: subagents, 12 min` or `WAITING: busy process, 12 min`.
 threshold and every verdict stay as they are.
 The sink call is wrapped defensively (a misbehaving host cannot break the
 snapshot path).
+
+OpenCode reports a `task` call only when it has finished, so the lead is silent
+while its subagents work. The reader sees their writes in OpenCode's session
+store and passes each one to `record_child_activity()`. It restarts the idle
+clock, but not the clock of the lead's own silence. Once the lead itself has
+been silent for `idle_timeout_seconds` while a subagent still writes,
+`report_working_children()` reports the wait with the number of working
+subagents. This report never stops a run, and its time counts towards no waiting
+limit.
 
 `ralph/display/parallel_display.py` exposes a thread-safe
 `watchdog_attention: str | None` field with a `watchdog_attention`

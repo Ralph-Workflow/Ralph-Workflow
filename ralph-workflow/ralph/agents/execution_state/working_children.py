@@ -35,8 +35,11 @@ class WorkingChildren:
             self._last_active_at.popleft()
 
     def any_working(self) -> bool:
+        return self.working_count() > 0
+
+    def working_count(self) -> int:
         oldest_allowed = self._clock() - self._silence_limit_seconds
-        return any(active_at > oldest_allowed for _, active_at in tuple(self._last_active_at))
+        return sum(active_at > oldest_allowed for _, active_at in tuple(self._last_active_at))
 
 
 __all__ = ["WorkingChildren"]

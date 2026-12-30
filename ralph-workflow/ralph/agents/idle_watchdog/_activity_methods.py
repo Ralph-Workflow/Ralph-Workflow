@@ -57,6 +57,7 @@ _MAX_EVICTED_TOMBSTONES: int = _MAX_SUBAGENT_OUTPUT_CAPTURES
 def record_invocation_start(self: IdleWatchdog) -> None:
     now = self._clock.monotonic()
     self._last_activity = now
+    self._last_lead_activity = now
     self._invocation_id = next(_INVOCATION_IDS)
     self._invocation_started_at = now
     self._last_meaningful_output_at = now
@@ -69,6 +70,7 @@ def record_invocation_start(self: IdleWatchdog) -> None:
     self._waiting_on_child_started_at = None
     self._cumulative_waiting_on_child_seconds = 0.0
     self._progress_backed_waiting_seconds = 0.0
+    self._waiting_measured_at = None
     self._in_drain_window = False
     self._drain_started_at = None
     self._last_fire_reason = None
@@ -188,6 +190,16 @@ def _latest_activity_kind(self: IdleWatchdog) -> str | None:
 
 def record_activity(self: IdleWatchdog) -> None:
     self._reset_idle_baseline()
+    _note_meaningful_progress(self)
+
+
+def record_child_activity(self: IdleWatchdog) -> None:
+    self._restart_idle_clock(self._clock.monotonic())
+    self._subagent_progress_description_logged = True
+    _note_meaningful_progress(self)
+
+
+def _note_meaningful_progress(self: IdleWatchdog) -> None:
     self._repetition_tracker.note_progress()
     self._last_meaningful_output_at = self._clock.monotonic()
     self._has_meaningful_output = True

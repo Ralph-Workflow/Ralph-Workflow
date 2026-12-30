@@ -53,6 +53,9 @@ from ._activity_methods import (
     record_activity as activity_record_activity,
 )
 from ._activity_methods import (
+    record_child_activity as activity_record_child_activity,
+)
+from ._activity_methods import (
     record_invocation_end as activity_record_invocation_end,
 )
 from ._activity_methods import (
@@ -88,6 +91,7 @@ from ._waiting_branch import (
     effective_ceiling_label,
     effective_waiting_ceiling,
     handle_waiting_branch,
+    leave_reported_wait_uncharged,
 )
 from .corroboration_snapshot import (
     CorroborationSnapshot,
@@ -156,6 +160,7 @@ class IdleWatchdog:
     _config: TimeoutPolicy
     _clock: Clock
     _last_activity: float = field(init=False)
+    _last_lead_activity: float = field(init=False)
     _session_started_at: float = field(init=False)
     _last_meaningful_output_at: float | None = field(default=None, init=False)
     _has_meaningful_output: bool = field(default=False, init=False)
@@ -169,6 +174,7 @@ class IdleWatchdog:
     _waiting_on_child_started_at: float | None = field(default=None, init=False)
     _cumulative_waiting_on_child_seconds: float = field(default=0.0, init=False)
     _progress_backed_waiting_seconds: float = field(default=0.0, init=False)
+    _waiting_measured_at: float | None = field(default=None, init=False)
     _unattended_idle_seconds: float = field(default=0.0, init=False)
     _unproven_waiting_seconds: float = field(default=0.0, init=False)
     _unattended_idle_measured_at: float = field(init=False)
@@ -229,7 +235,7 @@ class IdleWatchdog:
         self._process_monitor = process_monitor
         self._connectivity_state_provider = connectivity_state_provider
         now = clock.monotonic()
-        self._last_activity = now
+        self._last_activity = self._last_lead_activity = now
         self._session_started_at = now
         self._invocation_started_at: float | None = None
         self._last_meaningful_output_at: float | None = None
@@ -637,6 +643,9 @@ class IdleWatchdog:
     def record_activity(self) -> None:
         activity_record_activity(self)
 
+    def record_child_activity(self) -> None:
+        activity_record_child_activity(self)
+
     def record_lifecycle_activity(self) -> None:
         self.record_any_output()
         self._repetition_tracker.note_tool_boundary()
@@ -677,6 +686,10 @@ class IdleWatchdog:
     def _reset_idle_baseline(self) -> None:
         now = self._clock.monotonic()
         self._accumulate_waiting_run(now)
+        self._last_lead_activity = now
+        self._restart_idle_clock(now)
+
+    def _restart_idle_clock(self, now: float) -> None:
         self._last_activity = now
         self._in_drain_window = False
         self._drain_started_at = None
@@ -823,6 +836,7 @@ class IdleWatchdog:
             )
             self._cumulative_waiting_on_child_seconds += current_run_elapsed
             self._waiting_on_child_started_at = None
+            leave_reported_wait_uncharged(self, now)
             self._last_waiting_status_at = None
             self._suspicion_announced_for_run = False
             self._entry_corroboration = None

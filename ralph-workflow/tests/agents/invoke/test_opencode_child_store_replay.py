@@ -9,7 +9,10 @@ from typing import TYPE_CHECKING
 from ralph.agents.execution_state import OpenCodeExecutionStrategy
 from ralph.agents.idle_watchdog import TimeoutPolicy
 from ralph.agents.invoke import ProcessLineReader, ProcessReaderCtx
-from ralph.agents.invoke.opencode_subagent_sessions import SqliteOpenCodeChildPartSource
+from ralph.agents.invoke.opencode_subagent_sessions import (
+    OpenCodeSubagentSessionProbe,
+    SqliteOpenCodeChildPartSource,
+)
 from ralph.agents.timeout_clock import FakeClock
 from ralph.config.enums import AgentTransport
 from ralph.config.models import AgentConfig
@@ -205,6 +208,33 @@ def test_opencode_child_store_direct_fetch(tmp_path: Path) -> None:
     assert any(p.kind == "reasoning" for p in parts)
     assert any(p.kind == "text" for p in parts)
     source.close()
+
+
+def test_a_finished_child_of_the_captured_store_is_not_counted_as_working(tmp_path: Path) -> None:
+    loaded = json.loads(_STORE_FIXTURE.read_text(encoding="utf-8"))
+    store_data = loaded if isinstance(loaded, dict) else {}
+    db_path = tmp_path / "opencode_finished.db"
+    _init_sqlite_store(db_path, store_data)
+    strategy = OpenCodeExecutionStrategy()
+    counted: list[int] = []
+
+    def _note_progress(child_id: str) -> None:
+        strategy.record_native_child_progress(child_id)
+        counted.append(strategy.working_child_count())
+
+    probe = OpenCodeSubagentSessionProbe(
+        source=SqliteOpenCodeChildPartSource(db_path),
+        parent_session_id=lambda: str(store_data["parent_session_id"]),
+        subagent_sink=lambda _summary: None,
+        child_progress_sink=_note_progress,
+        child_end_sink=strategy.record_native_child_end,
+        wall_clock_ms=lambda: 0,
+    )
+
+    assert probe.poll() == 9
+    probe.close()
+    assert set(counted) == {1}
+    assert strategy.working_child_count() == 0
 
 
 def test_opencode_child_store_replay_proves_subagent_activity_observed(tmp_path: Path) -> None:

@@ -1,0 +1,397 @@
+from __future__ import annotations
+
+import io
+import json
+import threading
+from itertools import pairwise
+from queue import Queue
+from typing import TYPE_CHECKING, NamedTuple
+
+import pytest
+from loguru import logger
+
+from ralph.agents.execution_state import OpenCodeExecutionStrategy
+from ralph.agents.execution_state.working_children import WorkingChildren
+from ralph.agents.idle_watchdog import TimeoutPolicy, WaitingStatusKind
+from ralph.agents.invoke import IdleStreamTimeoutError, ProcessReaderCtx, read_lines_from_process
+from ralph.agents.invoke.opencode_subagent_sessions import OpenCodeChildPart
+from ralph.agents.timeout_clock import FakeClock
+from ralph.config.enums import AgentTransport
+from ralph.config.models import AgentConfig
+from ralph.display.subscriber import PipelineSubscriber
+from ralph.process.child_liveness import ChildLivenessRegistry
+from ralph.process.liveness import FakeLivenessProbe
+from ralph.timeout_defaults import IDLE_TIMEOUT_SECONDS, MAX_SESSION_SECONDS
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+    from ralph.agents.idle_watchdog import WaitingStatusEvent
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_wait_adds_no_log_line_to_those_about_the_subagents": (
+        "it expected the 30-second line with store counts at INFO, which told a user nothing; "
+        "that line is now a DEBUG line, and the waiting report is the only text about the wait"
+    ),
+}
+
+_LEAD = "ses_d38809583ffeEGKvO1WN5fm3X9"
+_CHILDREN = {
+    "ses_d387deedfffemE1MWmfYhzQwVk": ("general", "Measure Cucumber and Python suite costs"),
+    "ses_d387dc9acffepZcpd67YKBo5ZK": ("general", "Time the non-suite CI gate steps"),
+    "ses_d387dc6f8ffeKTxgMCJ0cgzm7G": ("explore", "Analyze browser test cost drivers"),
+}
+_FIRST = next(iter(_CHILDREN))
+_POLL_SECONDS = 5.0
+
+
+def _lead_event(kind: str, **part: object) -> str:
+    event = {"type": kind, "sessionID": _LEAD, "part": {"messageID": "msg_1", **part}}
+    return json.dumps(event) + "\n"
+
+
+_LEAD_STARTS_ITS_TASKS = (
+    _lead_event("step_start", type="step-start"),
+    _lead_event("text", type="text", text="Let me dispatch parallel diagnostic agents."),
+)
+
+
+class _Shown(NamedTuple):
+    at: float
+    kind: WaitingStatusKind
+    line: str | None
+    status: str | None
+
+
+class _Run(NamedTuple):
+    shown: list[_Shown]
+    ended_at: float
+    stopped_by: str
+
+    def first(self, kind: WaitingStatusKind) -> _Shown:
+        return next(event for event in self.shown if event.kind is kind)
+
+    def lines_until(self, at: float) -> list[str]:
+        return [event.line for event in self.shown if event.line is not None and event.at <= at]
+
+
+def _every(seconds: int, *, until: int, start: int = 10) -> list[float]:
+    return [float(at) for at in range(start, until, seconds)]
+
+
+def _run(
+    root: Path,
+    writes: dict[str, list[float]],
+    *,
+    turn_ends: dict[str, float] | None = None,
+    lead_lines: Sequence[str] = _LEAD_STARTS_ITS_TASKS,
+    later_lead_lines: Sequence[tuple[float, str]] = (),
+    max_session_seconds: float | None = MAX_SESSION_SECONDS,
+) -> _Run:
+    clock = FakeClock(start=0.0)
+    pending = [(0.0, line) for line in lead_lines] + list(later_lead_lines)
+    changed = threading.Condition()
+    lead_is_quiet: bool = False
+
+    def _line_is_due() -> bool:
+        return bool(pending) and pending[0][0] <= clock.monotonic()
+
+    def _lead_has_nothing_to_say() -> bool:
+        return lead_is_quiet and not _line_is_due()
+
+    def _lead_may_go_on() -> bool:
+        return _line_is_due() or handle.returncode is not None
+
+    class _Stdout:
+        def __iter__(self) -> _Stdout:
+            return self
+
+        def __next__(self) -> str:
+            nonlocal lead_is_quiet
+            with changed:
+                lead_is_quiet = True
+                changed.notify_all()
+                changed.wait_for(_lead_may_go_on, 5)
+                if not _line_is_due():
+                    raise StopIteration
+                lead_is_quiet = False
+                return pending.pop(0)[1]
+
+    class _Handle:
+        returncode: int | None = None
+        stdout = _Stdout()
+        stderr = io.StringIO()
+        pid = 999_998
+
+        def terminate(self, grace_period_s: float | None = None, **_kwargs: object) -> None:
+            del grace_period_s
+            with changed:
+                self.returncode = -15
+                changed.notify_all()
+
+        def wait(self, timeout: float | None = None) -> int | None:
+            del timeout
+            return self.returncode
+
+        def poll(self) -> int | None:
+            with changed:
+                changed.notify_all()
+                changed.wait_for(_lead_has_nothing_to_say, 5)
+            return self.returncode
+
+    handle = _Handle()
+
+    class _Store:
+        def fetch(self, parent_session_id: str, since_ms: int) -> list[OpenCodeChildPart]:
+            del since_ms
+            assert parent_session_id == _LEAD
+            now = clock.monotonic()
+            parts = [
+                (at, child, "tool:bash") for child, moments in writes.items() for at in moments
+            ]
+            parts += [(at, child, "turn-end") for child, at in (turn_ends or {}).items()]
+            return [
+                OpenCodeChildPart(child, *_CHILDREN[child], f"{child}-{at}-{kind}", kind, int(at))
+                for at, child, kind in sorted(parts)
+                if now - 2 * _POLL_SECONDS < at <= now
+            ]
+
+        def close(self) -> None:
+            return
+
+    subscriber = PipelineSubscriber(queue=Queue(), workspace_root=root, run_id="run")
+    shown: list[_Shown] = []
+
+    def _listen(event: WaitingStatusEvent) -> None:
+        line_before = subscriber.waiting_status_line
+        subscriber.record_waiting_status(event, agent_name="opencode")
+        line = subscriber.waiting_status_line
+        new_line = None if line == line_before else line
+        shown.append(_Shown(clock.monotonic(), event.kind, new_line, subscriber.waiting_detail))
+
+    registry = ChildLivenessRegistry(
+        progress_ttl=45.0,
+        heartbeat_ttl=15.0,
+        stale_label_ttl=10.0,
+        exit_reconcile=5.0,
+        now=clock.monotonic,
+    )
+    with pytest.raises(IdleStreamTimeoutError) as stop:
+        list(
+            read_lines_from_process(
+                handle,
+                ctx=ProcessReaderCtx(
+                    config=AgentConfig(cmd="opencode", transport=AgentTransport.OPENCODE),
+                    policy=TimeoutPolicy(
+                        idle_timeout_seconds=IDLE_TIMEOUT_SECONDS,
+                        idle_poll_interval_seconds=_POLL_SECONDS,
+                        max_session_seconds=max_session_seconds,
+                    ),
+                    execution_strategy=OpenCodeExecutionStrategy(registry=registry),
+                    liveness_probe=FakeLivenessProbe(active=False),
+                    opencode_child_part_source=_Store(),
+                    waiting_listener=_listen,
+                ),
+                _clock=clock,
+            )
+        )
+    return _Run(shown, clock.monotonic(), str(stop.value))
+
+
+@pytest.mark.timeout_seconds(10)
+def test_a_lead_whose_subagents_work_is_shown_as_waiting(tmp_path: Path) -> None:
+    run = _run(tmp_path, {child: _every(20, until=1500) for child in _CHILDREN})
+
+    entered = run.first(WaitingStatusKind.ENTERED)
+    assert entered.at == pytest.approx(IDLE_TIMEOUT_SECONDS, abs=2 * _POLL_SECONDS)
+    assert entered.status == "subagents, 0 s"
+    working = [event for event in run.shown if entered.at < event.at < 1500]
+    assert {event.kind for event in working} == {
+        WaitingStatusKind.PROGRESS,
+        WaitingStatusKind.SUBAGENT_PROGRESS,
+    }
+    told = [event for event in working if event.line is not None]
+    assert told
+    assert all("3 subagents are working" in str(event.line) for event in told)
+    gaps = [later.at - earlier.at for earlier, later in pairwise(told)]
+    assert min(gaps) >= 120.0
+    assert working[-1].status == "subagents, 19 min"
+
+
+@pytest.mark.timeout_seconds(10)
+@pytest.mark.parametrize("seconds_between_writes", [20, 100, 280])
+def test_the_visible_wait_uses_up_no_limit(tmp_path: Path, seconds_between_writes: int) -> None:
+    writes = _every(seconds_between_writes, until=4000)
+
+    run = _run(tmp_path, {_FIRST: writes}, max_session_seconds=None)
+
+    assert run.ended_at == pytest.approx(
+        writes[-1] + IDLE_TIMEOUT_SECONDS + 600.0, abs=4 * _POLL_SECONDS
+    )
+    assert not any("STOP NEAR" in line for line in run.lines_until(writes[-1]))
+    assert not any("writes nothing" in line for line in run.lines_until(writes[-1]))
+
+
+@pytest.mark.timeout_seconds(10)
+def test_silent_subagents_use_the_limit_only_while_they_are_silent(tmp_path: Path) -> None:
+    first, second = _every(20, until=1000), _every(20, start=1500, until=3000)
+
+    run = _run(tmp_path, {_FIRST: first + second}, max_session_seconds=None)
+
+    silent_wait = second[0] - first[-1] - IDLE_TIMEOUT_SECONDS
+    assert run.ended_at == pytest.approx(
+        second[-1] + IDLE_TIMEOUT_SECONDS + 600.0 - silent_wait, abs=6 * _POLL_SECONDS
+    )
+    assert [event.kind for event in run.shown].count(WaitingStatusKind.ENTERED) == 1
+
+
+@pytest.mark.timeout_seconds(10)
+def test_the_wait_adds_no_log_line_to_those_about_the_subagents(tmp_path: Path) -> None:
+    logged: list[str] = []
+    sink = logger.add(logged.append, level="DEBUG", format="{level}|{message}")
+    try:
+        _run(tmp_path, {_FIRST: _every(20, until=1500)})
+    finally:
+        logger.remove(sink)
+
+    while_working = logged[: next(i for i, line in enumerate(logged) if "FIRE" in line)]
+    assert any("store update" in line for line in while_working if line.startswith("DEBUG|"))
+    shown = [line for line in while_working if not line.startswith("DEBUG|")]
+    assert len(shown) == 1
+    assert shown[0].startswith("INFO|opencode subagent started")
+
+
+@pytest.mark.timeout_seconds(10)
+def test_a_subagent_whose_turn_ended_is_no_longer_counted(tmp_path: Path) -> None:
+    first, second, third = _CHILDREN
+    run = _run(
+        tmp_path,
+        {
+            first: _every(20, until=700),
+            second: _every(20, until=700),
+            third: _every(20, until=1500),
+        },
+        turn_ends={first: 700.0, second: 701.0},
+    )
+
+    told = [event for event in run.shown if event.line is not None and event.at < 1500]
+    before = [str(event.line) for event in told if 300 < event.at < 700]
+    after = [str(event.line) for event in told if event.at > 710]
+    assert before
+    assert after
+    assert all("3 subagents are working" in line for line in before[1:])
+    assert all("1 subagent is working" in line for line in after)
+
+
+_NO_OPEN_STEP = (
+    *_LEAD_STARTS_ITS_TASKS,
+    _lead_event("step_finish", type="step-finish", reason="stop"),
+)
+
+
+@pytest.mark.timeout_seconds(10)
+def test_a_pause_of_the_subagents_does_not_end_the_wait_without_an_open_step(
+    tmp_path: Path,
+) -> None:
+    run = _run(tmp_path, {_FIRST: _every(100, until=1500)}, lead_lines=_NO_OPEN_STEP)
+
+    entered = run.first(WaitingStatusKind.ENTERED)
+    assert entered.at == pytest.approx(IDLE_TIMEOUT_SECONDS, abs=2 * _POLL_SECONDS)
+    kinds = [event.kind for event in run.shown if event.at < 1500]
+    assert kinds.count(WaitingStatusKind.ENTERED) == 1
+    assert WaitingStatusKind.EXITED not in kinds
+
+
+@pytest.mark.timeout_seconds(10)
+@pytest.mark.parametrize("lead_lines", [_LEAD_STARTS_ITS_TASKS, _NO_OPEN_STEP])
+def test_the_wait_is_over_when_every_turn_has_ended(
+    tmp_path: Path, lead_lines: tuple[str, ...]
+) -> None:
+    run = _run(
+        tmp_path,
+        {_FIRST: _every(20, until=700)},
+        turn_ends={_FIRST: 700.0},
+        lead_lines=lead_lines,
+    )
+
+    assert run.first(WaitingStatusKind.EXITED).at == pytest.approx(700.0, abs=2 * _POLL_SECONDS)
+    assert not any("is working" in str(event.line) for event in run.shown if event.at > 710)
+
+
+@pytest.mark.timeout_seconds(10)
+def test_many_silent_stretches_charge_only_their_own_length(tmp_path: Path) -> None:
+    writes = _every(320, until=3300)
+
+    run = _run(tmp_path, {_FIRST: writes}, max_session_seconds=None)
+
+    silent_waits = (len(writes) - 1) * (320 - IDLE_TIMEOUT_SECONDS)
+    assert run.ended_at == pytest.approx(
+        writes[-1] + IDLE_TIMEOUT_SECONDS + 600.0 - silent_waits, abs=1.0
+    )
+
+
+@pytest.mark.timeout_seconds(10)
+@pytest.mark.parametrize("lead_lines", [_LEAD_STARTS_ITS_TASKS, _NO_OPEN_STEP])
+@pytest.mark.parametrize("max_session_seconds", [None, 1200.0])
+def test_a_known_end_of_a_turn_changes_no_stop(
+    tmp_path: Path, lead_lines: tuple[str, ...], max_session_seconds: float | None
+) -> None:
+    def _stop(writes: list[float], turn_ends: dict[str, float]) -> tuple[float, str]:
+        run = _run(
+            tmp_path,
+            {_FIRST: writes},
+            turn_ends=turn_ends,
+            lead_lines=lead_lines,
+            max_session_seconds=max_session_seconds,
+        )
+        return run.ended_at, run.stopped_by
+
+    writes = _every(100, until=700)
+    known_end = _stop(writes, {_FIRST: 700.0})
+    assert known_end == _stop([*writes, 700.0], {})
+
+
+@pytest.mark.timeout_seconds(10)
+def test_without_a_working_subagent_no_working_subagent_is_claimed(tmp_path: Path) -> None:
+    run = _run(tmp_path, {})
+
+    waiting = [event for event in run.shown if event.status is not None]
+    assert waiting
+    assert all(str(event.status).startswith("no sign of work") for event in waiting)
+    assert not any("working" in line for line in run.lines_until(run.ended_at))
+
+
+@pytest.mark.timeout_seconds(10)
+def test_the_wait_ends_when_the_lead_continues(tmp_path: Path) -> None:
+    result = _lead_event("text", type="text", text="All three agents have reported.")
+
+    run = _run(tmp_path, {_FIRST: _every(20, until=700)}, later_lead_lines=[(700.0, result)])
+
+    exited = run.first(WaitingStatusKind.EXITED)
+    assert exited.at == pytest.approx(700.0, abs=4 * _POLL_SECONDS)
+    assert exited.status is None
+
+
+def test_only_subagents_that_still_work_are_counted() -> None:
+    clock = FakeClock(start=0.0)
+    children = WorkingChildren(clock=clock.monotonic)
+    children.note_activity("silent")
+    clock.advance(200.0)
+    children.note_activity("ended")
+    children.note_activity("working")
+    children.note_end("ended")
+
+    assert children.working_count() == 2
+    clock.advance(101.0)
+    assert children.working_count() == 1
+
+
+def test_the_strategy_counts_the_subagents_of_the_store() -> None:
+    strategy = OpenCodeExecutionStrategy()
+
+    assert strategy.working_child_count() == 0
+    for child in (*_CHILDREN, _FIRST):
+        strategy.record_native_child_progress(child)
+
+    assert strategy.working_child_count() == 3

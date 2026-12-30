@@ -8,6 +8,7 @@ from ralph.agents.idle_watchdog._activity_methods import (
 )
 from ralph.agents.idle_watchdog._evidence_tier import ChannelName
 from ralph.agents.idle_watchdog._stop_limit import first_activity_only_limit, session_limit
+from ralph.agents.idle_watchdog._waiting_branch import report_working_children
 from ralph.agents.idle_watchdog.waiting_status_event import WaitingStatusEvent
 from ralph.agents.idle_watchdog.waiting_status_kind import WaitingStatusKind
 from ralph.agents.idle_watchdog.watchdog_fire_reason import WatchdogFireReason
@@ -306,7 +307,9 @@ def _settled_verdict(
             return no_progress_verdict
 
     if idle_elapsed < idle_timeout:
-        self._accumulate_waiting_run(now)
+        lead_is_silent = now - self._last_lead_activity >= idle_timeout
+        if not (lead_is_silent and report_working_children(self, now)):
+            self._accumulate_waiting_run(now)
         return WatchdogVerdict.CONTINUE
 
     return self._evaluate_final_verdict(now, idle_elapsed, classify_quiet)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
 from ralph.agents.execution_state import AgentExecutionState
@@ -88,8 +89,10 @@ def compute_effective_suspect(
     return self._config.suspect_waiting_on_child_seconds, "standard"
 
 
-def _enter_waiting_branch(self: IdleWatchdog, now: float, idle_elapsed: float) -> None:
-    self._entry_corroboration = self._safe_corroborate()
+def _enter_waiting_branch(
+    self: IdleWatchdog, now: float, idle_elapsed: float, corroboration: CorroborationSnapshot
+) -> None:
+    self._entry_corroboration = corroboration
     self._waiting_on_child_started_at = now
     self._last_waiting_status_at = now
     self._suspicion_announced_for_run = False
@@ -448,6 +451,48 @@ def _waiting_charged_to_ceiling(
     return total_waiting - self._progress_backed_waiting_seconds
 
 
+def leave_reported_wait_uncharged(self: IdleWatchdog, now: float) -> None:
+    if self._waiting_measured_at is not None:
+        self._progress_backed_waiting_seconds += now - self._waiting_measured_at
+        self._waiting_measured_at = None
+
+
+def report_working_children(self: IdleWatchdog, now: float) -> bool:
+    corroboration = self._safe_corroborate()
+    if corroboration.working_child_count <= 0:
+        return False
+    working = replace(corroboration, alive_by=AliveBy.FRESH_PROGRESS)
+    idle_elapsed = now - self._last_activity
+    waiting_started_at = self._waiting_on_child_started_at
+    if waiting_started_at is None:
+        _enter_waiting_branch(self, now, idle_elapsed, working)
+        waiting_started_at = now
+    leave_reported_wait_uncharged(self, now)
+    self._waiting_measured_at = now
+    current_run_elapsed = now - waiting_started_at
+    total_waiting = self._cumulative_waiting_on_child_seconds + current_run_elapsed
+    effective_ceiling = self._effective_waiting_ceiling(working)
+    _emit_progress_status(
+        self,
+        now=now,
+        idle_elapsed=idle_elapsed,
+        current_run_elapsed=current_run_elapsed,
+        total_waiting=total_waiting,
+        charged_waiting=total_waiting - self._progress_backed_waiting_seconds,
+        effective_ceiling=effective_ceiling,
+        current_corr=working,
+    )
+    _emit_subagent_progress(
+        self,
+        now=now,
+        idle_elapsed=idle_elapsed,
+        current_run_elapsed=current_run_elapsed,
+        effective_ceiling=effective_ceiling,
+        working_child_count=working.working_child_count,
+    )
+    return True
+
+
 def handle_waiting_branch(
     self: IdleWatchdog,
     now: float,
@@ -456,8 +501,9 @@ def handle_waiting_branch(
     idle_elapsed = now - self._last_activity
     waiting_started_at = self._waiting_on_child_started_at
     if waiting_started_at is None:
-        _enter_waiting_branch(self, now, idle_elapsed)
+        _enter_waiting_branch(self, now, idle_elapsed, self._safe_corroborate())
         waiting_started_at = now
+    leave_reported_wait_uncharged(self, now)
 
     current_run_elapsed = now - waiting_started_at
     total_waiting = self._cumulative_waiting_on_child_seconds + current_run_elapsed

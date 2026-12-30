@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import cast
+from typing import Final, cast
+
+TURN_START_KIND: Final[str] = "step-start"
+TURN_END_KIND: Final[str] = "turn-end"
+_REASONS_TO_CONTINUE: Final[frozenset[object]] = frozenset({None, "tool-calls", "unknown"})
 
 
 @dataclass(frozen=True)
@@ -36,6 +40,8 @@ def part_kind_from_data(data: str) -> str:
         tool = payload.get("tool")
         if isinstance(tool, str) and tool:
             return f"tool:{tool}"
+    if part_type == "step-finish" and payload.get("reason") not in _REASONS_TO_CONTINUE:
+        return TURN_END_KIND
     return part_type
 
 
@@ -52,4 +58,10 @@ def summarize_child_part(part: OpenCodeChildPart) -> str:
     return f"{verb} {label} {part.title}".rstrip()
 
 
-__all__ = ["OpenCodeChildPart", "part_kind_from_data", "summarize_child_part"]
+__all__ = [
+    "TURN_END_KIND",
+    "TURN_START_KIND",
+    "OpenCodeChildPart",
+    "part_kind_from_data",
+    "summarize_child_part",
+]

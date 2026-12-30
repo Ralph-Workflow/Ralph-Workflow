@@ -6,7 +6,12 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from ._child_part import OpenCodeChildPart, summarize_child_part
+from ._child_part import (
+    TURN_END_KIND,
+    TURN_START_KIND,
+    OpenCodeChildPart,
+    summarize_child_part,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -20,9 +25,11 @@ _MAX_KNOWN_CHILDREN: int = 64
 class OpenCodeSubagentSessionProbe:
     __slots__ = (
         "__weakref__",
+        "_child_end_sink",
         "_child_last_update",
         "_child_progress_sink",
         "_closed",
+        "_ended_children",
         "_known_children",
         "_last_poll_at",
         "_last_status_at",
@@ -45,6 +52,7 @@ class OpenCodeSubagentSessionProbe:
         parent_session_id: Callable[[], str | None],
         subagent_sink: Callable[[str], None],
         child_progress_sink: Callable[[str], None],
+        child_end_sink: Callable[[str], None] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
         wall_clock_ms: Callable[[], int] | None = None,
         poll_interval_seconds: float = 2.0,
@@ -54,6 +62,7 @@ class OpenCodeSubagentSessionProbe:
         self._parent_session_id = parent_session_id
         self._subagent_sink = subagent_sink
         self._child_progress_sink = child_progress_sink
+        self._child_end_sink = child_end_sink
         self._monotonic = monotonic
         wall = wall_clock_ms or _default_wall_clock_ms
         self._since_ms: int = wall()
@@ -65,6 +74,7 @@ class OpenCodeSubagentSessionProbe:
         self._latest_summary: str | None = None
         self._seen: OrderedDict[tuple[str, int], None] = OrderedDict()
         self._known_children: OrderedDict[str, None] = OrderedDict()
+        self._ended_children: OrderedDict[str, None] = OrderedDict()
         self._child_last_update: OrderedDict[str, float] = OrderedDict()
         self._closed = False
 
@@ -97,7 +107,7 @@ class OpenCodeSubagentSessionProbe:
                 self._child_last_update.popitem(last=False)
             summary = summarize_child_part(part)
             self._latest_summary = summary
-            self._forward(part.child_session_id, summary)
+            self._forward(part, summary)
             forwarded += 1
         self._updates_since_status += forwarded
         self._maybe_log_status(now)
@@ -138,9 +148,13 @@ class OpenCodeSubagentSessionProbe:
             part.child_session_id,
         )
 
-    def _forward(self, child_session_id: str, summary: str) -> None:
+    def _forward(self, part: OpenCodeChildPart, summary: str) -> None:
+        child_session_id = part.child_session_id
+        self._note_turn(part)
         try:
             self._child_progress_sink(child_session_id)
+            if child_session_id in self._ended_children and self._child_end_sink is not None:
+                self._child_end_sink(child_session_id)
         except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
             logger.debug("opencode subagent probe: child progress sink raised (suppressed)")
         try:
@@ -148,16 +162,26 @@ class OpenCodeSubagentSessionProbe:
         except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
             logger.debug("opencode subagent probe: subagent sink raised (suppressed)")
 
+    def _note_turn(self, part: OpenCodeChildPart) -> None:
+        if part.kind == TURN_START_KIND:
+            self._ended_children.pop(part.child_session_id, None)
+        elif part.kind == TURN_END_KIND:
+            self._ended_children[part.child_session_id] = None
+            while len(self._ended_children) > _MAX_KNOWN_CHILDREN:
+                self._ended_children.popitem(last=False)
+
     def _maybe_log_status(self, now: float) -> None:
         if self._updates_since_status == 0:
             return
         if self._last_status_at is not None and now - self._last_status_at < self._status_interval:
             return
         self._last_status_at = now
-        logger.info(
-            "opencode subagent working: {} store update(s) across {} child session(s); latest={}",
+        logger.debug(
+            "opencode subagents: {} store update(s); {} child session(s) seen, {} of them ended;"
+            " latest={}",
             self._updates_since_status,
             len(self._known_children),
+            len(self._ended_children),
             self._latest_summary,
         )
         self._updates_since_status = 0

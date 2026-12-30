@@ -190,6 +190,43 @@ def test_part_kind_and_summary_vocabulary() -> None:
     assert summarize_child_part(anonymous) == "text: [child]"
 
 
+def test_the_last_step_of_a_turn_is_told_from_a_step_that_calls_tools() -> None:
+    def _step_finish(reason: str) -> str:
+        part: dict[str, str] = {"type": "step-finish", "reason": reason}
+        return part_kind_from_data(json.dumps(part))
+
+    assert _step_finish("stop") == "turn-end"
+    assert _step_finish("length") == "turn-end"
+    assert _step_finish("tool-calls") == "step-finish"
+    assert _step_finish("unknown") == "step-finish"
+    assert part_kind_from_data('{"type": "step-finish"}') == "step-finish"
+
+
+def test_a_child_works_from_its_first_step_until_its_turn_ends() -> None:
+    clock = _Clock()
+    source = _FakeSource([])
+    working: set[str] = set()
+    probe = OpenCodeSubagentSessionProbe(
+        source=source,
+        parent_session_id=lambda: "ses_parent",
+        subagent_sink=lambda _summary: None,
+        child_progress_sink=working.add,
+        child_end_sink=working.discard,
+        monotonic=clock.monotonic,
+        wall_clock_ms=lambda: 0,
+    )
+    seen: list[bool] = []
+    for at, kind in enumerate(
+        ["step-start", "turn-end", "patch", "step-start", "turn-end"], start=1
+    ):
+        clock.now += 5.0
+        source.parts = [_part(f"prt_{at}", at, kind=kind)]
+        assert probe.poll() == 1
+        seen.append(bool(working))
+
+    assert seen == [True, False, False, True, False]
+
+
 def test_default_db_path_resolves_like_the_opencode_binary(
     monkeypatch: MonkeyPatch, tmp_path: Path
 ) -> None:
