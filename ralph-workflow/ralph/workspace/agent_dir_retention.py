@@ -33,6 +33,11 @@ _SCRATCH_GLOBS: tuple[str, ...] = (
     "agent_retry_context_*.md",
 )
 _ACTIVE_RUNS_RELPATH = ".agent/active_runs.json"
+_SUPERSEDED_EXPLORE_INDEX_RELPATHS: tuple[str, ...] = (
+    "ralph-explore/index.sqlite-wal",
+    "ralph-explore/index.sqlite-shm",
+    "ralph-explore/index.sqlite",
+)
 _OWNERSHIP_RELPATH = ".agent/tmp/ownership.json"
 _METADATA_LOCK_RELPATH = ".agent/.retention-metadata.lock"
 
@@ -357,6 +362,24 @@ def _sweep_codex_home_dirs(
     return removed
 
 
+def _sweep_superseded_explore_index(agent_dir: Path, *, cutoff: float) -> int:
+    files = [
+        path
+        for relative_path in _SUPERSEDED_EXPLORE_INDEX_RELPATHS
+        if (path := agent_dir / relative_path).is_file()
+    ]
+    if not all(_older_than(path, cutoff) for path in files):
+        return 0
+    removed = 0
+    for path in files:
+        try:
+            path.unlink()
+            removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 def _sweep_session_files(agent_dir: Path, *, cutoff: float) -> int:
     removed = 0
     for session_file in agent_dir.glob("ralph-mcp-session-*.json"):
@@ -499,6 +522,8 @@ def _sweep_agent_dir_body(
     removed += _sweep_canary_probe_scratch_workspaces(tmp_dir, cutoff=cutoff)
     _prune_missing_temporary_path_owners(workspace_root)
     removed += _sweep_session_files(agent_dir, cutoff=cutoff)
+    if keep_run_ids <= frozenset(extra_keep):
+        removed += _sweep_superseded_explore_index(agent_dir, cutoff=cutoff)
     removed += _sweep_run_state_db_rows(workspace_root, cutoff=cutoff, keep_run_ids=keep_run_ids)
     return removed
 

@@ -9,7 +9,14 @@ from typing import Any
 
 import pytest
 
+from ralph.mcp.explore.store import DEFAULT_INDEX_DB, SCHEMA_VERSION, ExploreStore
 from tests._support.grep_text import grep_rows
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_concurrent_construction_no_database_is_locked": (
+        "the schema version is read from the store module, so the check follows the current version"
+    ),
+}
 
 pytestmark = [pytest.mark.timeout_seconds(60)]
 
@@ -60,7 +67,6 @@ def _live_paths(workspace: Path) -> list[str]:
 
 def _search(workspace: Path) -> dict[str, Any]:
     from ralph.mcp.explore.dirty_paths import build_sqlite_index_handle
-    from ralph.mcp.explore.store import ExploreStore
     from ralph.mcp.tools.workspace import handle_grep_files
     from ralph.workspace.fs import FsWorkspace
 
@@ -97,7 +103,6 @@ def _reindex_once(
 ) -> dict[str, Any]:
     from ralph.mcp.explore.pipeline import ReindexOptions, reindex
     from ralph.mcp.explore.recovery import release_advisory_lock, try_advisory_lock
-    from ralph.mcp.explore.store import ExploreStore
 
     acquired = try_advisory_lock(workspace)
     start_barrier.wait(timeout=10)
@@ -163,7 +168,7 @@ def test_concurrent_reindex_is_single_flight(tmp_path: Path) -> None:
     assert metrics.rebuild_count >= 1
     assert metrics.peak == 1
 
-    db = workspace / ".agent" / "ralph-explore" / "index.sqlite"
+    db = workspace / ".agent" / "ralph-explore" / DEFAULT_INDEX_DB
     assert db.is_file()
     conn = sqlite3.connect(str(db))
     try:
@@ -202,7 +207,7 @@ def test_concurrent_search_and_reindex_correct_for_all(tmp_path: Path) -> None:
     for payload in search_payloads:
         assert payload["match_paths"] == payload["live_paths"], payload
 
-    db = workspace / ".agent" / "ralph-explore" / "index.sqlite"
+    db = workspace / ".agent" / "ralph-explore" / DEFAULT_INDEX_DB
     assert db.is_file()
     conn = sqlite3.connect(str(db))
     try:
@@ -214,8 +219,6 @@ def test_concurrent_search_and_reindex_correct_for_all(tmp_path: Path) -> None:
 
 
 def test_concurrent_construction_no_database_is_locked(tmp_path: Path) -> None:
-    from ralph.mcp.explore.store import ExploreStore
-
     index_dir = tmp_path / "shared_index"
     start_barrier = threading.Barrier(6)
 
@@ -239,12 +242,12 @@ def test_concurrent_construction_no_database_is_locked(tmp_path: Path) -> None:
         assert payload.get("status") == "ok", payload
         assert payload.get("schema_version"), payload
 
-    db = index_dir / "index.sqlite"
+    db = index_dir / DEFAULT_INDEX_DB
     assert db.is_file()
     conn = sqlite3.connect(str(db))
     try:
         row = conn.execute("SELECT value FROM settings WHERE key = 'schema_version'").fetchone()
         assert row is not None
-        assert row[0] == "explore-v2", row
+        assert row[0] == SCHEMA_VERSION, row
     finally:
         conn.close()

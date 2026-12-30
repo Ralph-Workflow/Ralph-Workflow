@@ -5,6 +5,18 @@ from collections.abc import Callable
 from ralph.mcp.explore._bench_product_baseline import nearest_rank_p95
 
 
+def _steady_samples(
+    query: Callable[[], object], perf_counter: Callable[[], float], samples: int
+) -> list[float]:
+    query()
+    durations: list[float] = []
+    for _ in range(samples):
+        start = perf_counter()
+        query()
+        durations.append(perf_counter() - start)
+    return durations
+
+
 def sample_query_latencies(
     *,
     indexed_query: Callable[[], object],
@@ -13,17 +25,8 @@ def sample_query_latencies(
     raw_overhead_p50: float,
     samples: int = 5,
 ) -> dict[str, float]:
-    indexed_query()
-    live_query()
-    indexed_samples: list[float] = []
-    live_samples: list[float] = []
-    for _ in range(samples):
-        start = perf_counter()
-        indexed_query()
-        indexed_samples.append(perf_counter() - start)
-        start = perf_counter()
-        live_query()
-        live_samples.append(perf_counter() - start)
+    indexed_samples = _steady_samples(indexed_query, perf_counter, samples)
+    live_samples = _steady_samples(live_query, perf_counter, samples)
     indexed_p50 = sorted(indexed_samples)[len(indexed_samples) // 2]
     indexed_p95 = nearest_rank_p95(indexed_samples)
     indexed_p99 = sorted(indexed_samples)[-1]

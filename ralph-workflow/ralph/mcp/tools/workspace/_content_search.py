@@ -85,6 +85,7 @@ def search_content(
                 timeout_s,
                 label="rg-mcp-search",
                 enough=enough,
+                ends_without_supervisor=True,
             )
         except _SearchFailedError:
             pass
@@ -150,6 +151,7 @@ def _run_search(
     *,
     label: str,
     enough: threading.Event,
+    ends_without_supervisor: bool = False,
     request: bytes | None = None,
 ) -> Generator[SearchResult]:
     process = get_process_manager().spawn(
@@ -160,6 +162,7 @@ def _run_search(
             stdout=PIPE,
             stderr=PIPE,
             label=label,
+            require_direct_parent=ends_without_supervisor,
         ),
     )
     timed_out = threading.Event()

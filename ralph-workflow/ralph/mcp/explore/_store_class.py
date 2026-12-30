@@ -73,7 +73,6 @@ class ExploreStore(
     _INIT_LOCK_ATTEMPTS = _InitializeMethods._INIT_LOCK_ATTEMPTS
     _INIT_LOCK_BACKOFF_SECONDS = _InitializeMethods._INIT_LOCK_BACKOFF_SECONDS
     _initialize = _InitializeMethods._initialize
-    _migrate_schema = _InitializeMethods._migrate_schema
     _schema_version_matches = _InitializeMethods._schema_version_matches
     _initialize_with_bounded_retry = _InitializeMethods._initialize_with_bounded_retry
     record_job = _RetentionMethods.record_job
@@ -203,7 +202,7 @@ class ExploreStore(
         self.reopen()
         return True
 
-    def upsert_chunk(self, chunk: ChunkRow, text: str) -> None:
+    def upsert_chunk(self, chunk: ChunkRow) -> None:
         with self._transaction() as cur:
             cur.execute(
                 """
@@ -229,38 +228,9 @@ class ExploreStore(
                     chunk.generation,
                 ),
             )
-            cur.execute(
-                """DELETE FROM chunks_fts WHERE rowid = (
-                    SELECT fts_rowid FROM chunks
-                    WHERE chunk_id = ? AND fts_rowid IS NOT NULL
-                )""",
-                (chunk.chunk_id,),
-            )
-            cur.execute(
-                """
-                INSERT INTO chunks_fts (
-                    text, path, chunk_id, symbol_names,
-                    headings, comments
-                ) VALUES (?, ?, ?, '', '', '')
-                """,
-                (text, chunk.path, chunk.chunk_id),
-            )
-            fts_rowid = int(cur.lastrowid) if cur.lastrowid is not None else None
-            cur.execute(
-                "UPDATE chunks SET fts_rowid = ? WHERE chunk_id = ?",
-                (fts_rowid, chunk.chunk_id),
-            )
 
     def delete_chunks_for_path(self, path: str) -> None:
         with self._transaction() as cur:
-            cur.execute(
-                """
-                DELETE FROM chunks_fts WHERE rowid IN (
-                    SELECT fts_rowid FROM chunks WHERE path = ? AND fts_rowid IS NOT NULL
-                )
-                """,
-                (path,),
-            )
             cur.execute("DELETE FROM chunks WHERE path = ?", (path,))
 
     def insert_evidence(self, row: EvidenceRow) -> None:

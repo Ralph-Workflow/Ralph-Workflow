@@ -8,7 +8,11 @@ from pathlib import Path
 import pytest
 
 from ralph.mcp.artifacts.state_db import MISSING, RunStateDB
-from ralph.workspace.agent_dir_retention import RetentionPassCoordinator, sweep_agent_dir
+from ralph.workspace.agent_dir_retention import (
+    RetentionPassCoordinator,
+    register_active_run,
+    sweep_agent_dir,
+)
 
 _WEEK = 7 * 24 * 3600.0
 
@@ -64,6 +68,43 @@ def test_removes_old_agent_retry_scratch(tmp_path: Path) -> None:
     assert not (tmp_path / ".agent" / "tmp" / "agent_retry_abc.md").exists()
     assert not (tmp_path / ".agent" / "tmp" / "agent_retry_context_abc.md").exists()
     assert (tmp_path / ".agent" / "tmp" / "development_prompt.md").exists()
+
+
+_OLD_INDEX_FILES = ("index.sqlite", "index.sqlite-wal", "index.sqlite-shm")
+
+
+def test_removes_superseded_explore_index_once_no_run_uses_it(tmp_path: Path) -> None:
+    now = 1_000_000_000.0
+    index_dir = tmp_path / ".agent" / "ralph-explore"
+    for name in (*_OLD_INDEX_FILES, "index-v3.sqlite"):
+        _make_aged(index_dir / name, _WEEK + 10, now)
+
+    removed = sweep_agent_dir(tmp_path, keep_run_id="current", now=lambda: now)
+
+    assert [path.name for path in index_dir.iterdir()] == ["index-v3.sqlite"]
+    assert removed == len(_OLD_INDEX_FILES)
+
+
+def test_keeps_superseded_explore_index_that_was_opened_recently(tmp_path: Path) -> None:
+    now = 1_000_000_000.0
+    index_dir = tmp_path / ".agent" / "ralph-explore"
+    for name in _OLD_INDEX_FILES:
+        _make_aged(index_dir / name, _WEEK + 10, now)
+    os.utime(index_dir / "index.sqlite-shm", (now, now))
+
+    assert sweep_agent_dir(tmp_path, keep_run_id="current", now=lambda: now) == 0
+    assert len(list(index_dir.iterdir())) == len(_OLD_INDEX_FILES)
+
+
+def test_keeps_superseded_explore_index_while_another_run_is_active(tmp_path: Path) -> None:
+    now = 1_000_000_000.0
+    index_dir = tmp_path / ".agent" / "ralph-explore"
+    for name in _OLD_INDEX_FILES:
+        _make_aged(index_dir / name, _WEEK + 10, now)
+    register_active_run(tmp_path, "older-build-run")
+
+    assert sweep_agent_dir(tmp_path, keep_run_id="current", now=lambda: now) == 0
+    assert len(list(index_dir.iterdir())) == len(_OLD_INDEX_FILES)
 
 
 def test_sweep_regression_reclaims_only_aged_codex_home_dirs(tmp_path: Path) -> None:

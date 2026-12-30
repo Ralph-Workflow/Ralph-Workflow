@@ -22,6 +22,45 @@ from ralph.mcp.explore.store import (
     FileRow,
 )
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_changed_reindex_clears_structure_rows_for_deleted_path": (
+        "the chunks_fts table is removed; the chunks count covers the same rows"
+    ),
+    "test_cold_build_creates_manifest_and_generation": (
+        "the chunks_fts table is removed; the chunks count covers the same rows"
+    ),
+    "test_copy_path_reindexes_with_fresh_destination": (
+        "the chunks_fts table is removed; the chunks count covers the same rows"
+    ),
+    "test_delete_then_identical_restore_reindexes_path": (
+        "the chunks_fts table is removed; the chunks count covers the same rows"
+    ),
+    "test_full_reindex_clears_structure_rows_for_deleted_path": (
+        "the chunks_fts table is removed; the chunks count covers the same rows"
+    ),
+    "test_mode_full_mid_build_cancel_preserves_committed_generation": (
+        "the chunks_fts table is removed; the chunks count covers the same rows"
+    ),
+    "test_mode_full_mid_build_timeout_preserves_committed_generation": (
+        "the chunks_fts table is removed; the chunks count covers the same rows"
+    ),
+    "test_mode_full_pre_cancel_preserves_committed_generation": (
+        "the chunks_fts table is removed; the chunks count covers the same rows"
+    ),
+    "test_mode_full_swap_io_failure_preserves_committed_generation": (
+        "the chunks_fts table is removed; the chunks count covers the same rows"
+    ),
+    "test_mode_full_swap_refused_when_outer_cancellation_already_requested": (
+        "the chunks_fts table is removed; the chunks count covers the same rows"
+    ),
+    "test_mode_full_swap_refused_when_outer_deadline_already_exceeded": (
+        "the chunks_fts table is removed; the chunks count covers the same rows"
+    ),
+    "test_warm_no_op_does_not_duplicate_rows": (
+        "the chunks_fts table is removed; the chunks count covers the same rows"
+    ),
+}
+
 pytestmark = pytest.mark.timeout_seconds(5)
 
 
@@ -77,14 +116,6 @@ def _count_chunks_rows(store: ExploreStore) -> int:
         cur.close()
 
 
-def _count_fts_rows(store: ExploreStore) -> int:
-    cur = sqlite3.connect(str(store.db_path))
-    try:
-        return int(cur.execute("SELECT COUNT(*) FROM chunks_fts").fetchone()[0])
-    finally:
-        cur.close()
-
-
 def _build_store(tmp_path: Path) -> ExploreStore:
     return ExploreStore(tmp_path / ".agent" / "ralph-explore")
 
@@ -98,7 +129,6 @@ def test_cold_build_creates_manifest_and_generation(tmp_path: Path) -> None:
         assert store.get_setting("current_generation") == "1"
         assert _count_files_rows(store) >= 3
         assert _count_chunks_rows(store) >= 3
-        assert _count_fts_rows(store) >= 3
     finally:
         store.close()
 
@@ -123,11 +153,9 @@ def test_warm_no_op_does_not_duplicate_rows(tmp_path: Path) -> None:
         reindex(store, workspace, options=ReindexOptions(timeout_ms=DEFAULT_TIMEOUT_MS))
         files_after_first = _count_files_rows(store)
         chunks_after_first = _count_chunks_rows(store)
-        fts_after_first = _count_fts_rows(store)
         reindex(store, workspace, options=ReindexOptions(timeout_ms=DEFAULT_TIMEOUT_MS))
         assert _count_files_rows(store) == files_after_first
         assert _count_chunks_rows(store) == chunks_after_first
-        assert _count_fts_rows(store) == fts_after_first
     finally:
         store.close()
 
@@ -251,7 +279,6 @@ def test_mode_full_pre_cancel_preserves_committed_generation(tmp_path: Path) -> 
         assert prior_generation >= 1
         files_before = _count_files_rows(store)
         chunks_before = _count_chunks_rows(store)
-        fts_before = _count_fts_rows(store)
         assert files_before >= 3
 
         def _cancelled() -> bool:
@@ -268,7 +295,6 @@ def test_mode_full_pre_cancel_preserves_committed_generation(tmp_path: Path) -> 
         assert store.get_setting("current_generation") == prior_generation_str
         assert _count_files_rows(store) == files_before
         assert _count_chunks_rows(store) == chunks_before
-        assert _count_fts_rows(store) == fts_before
 
         recover = reindex(
             store,
@@ -278,7 +304,6 @@ def test_mode_full_pre_cancel_preserves_committed_generation(tmp_path: Path) -> 
         assert recover.status == "ok", recover.error_summary
         assert _count_files_rows(store) == files_before
         assert _count_chunks_rows(store) == chunks_before
-        assert _count_fts_rows(store) == fts_before
     finally:
         store.close()
 
@@ -295,7 +320,6 @@ def test_mode_full_mid_build_cancel_preserves_committed_generation(
         assert prior_generation_str is not None
         files_before = _count_files_rows(store)
         chunks_before = _count_chunks_rows(store)
-        fts_before = _count_fts_rows(store)
         assert files_before >= 3
 
         call_state = {"n": 0}
@@ -315,7 +339,6 @@ def test_mode_full_mid_build_cancel_preserves_committed_generation(
         assert store.get_setting("current_generation") == prior_generation_str
         assert _count_files_rows(store) == files_before
         assert _count_chunks_rows(store) == chunks_before
-        assert _count_fts_rows(store) == fts_before
 
         staging_root = store.index_dir
         leftovers = [
@@ -331,7 +354,6 @@ def test_mode_full_mid_build_cancel_preserves_committed_generation(
         assert recover.status == "ok", recover.error_summary
         assert _count_files_rows(store) == files_before
         assert _count_chunks_rows(store) == chunks_before
-        assert _count_fts_rows(store) == fts_before
     finally:
         store.close()
 
@@ -348,7 +370,6 @@ def test_mode_full_mid_build_timeout_preserves_committed_generation(
         assert prior_generation_str is not None
         files_before = _count_files_rows(store)
         chunks_before = _count_chunks_rows(store)
-        fts_before = _count_fts_rows(store)
 
         clock = _SequenceClock([1_000.0, 1_000.0, 1_010.0, 1_010.0, 1_010.0])
         result = reindex(
@@ -364,7 +385,6 @@ def test_mode_full_mid_build_timeout_preserves_committed_generation(
         assert store.get_setting("current_generation") == prior_generation_str
         assert _count_files_rows(store) == files_before
         assert _count_chunks_rows(store) == chunks_before
-        assert _count_fts_rows(store) == fts_before
         leftovers = [
             child for child in store.index_dir.iterdir() if child.name.startswith(".staging-full-")
         ]
@@ -385,7 +405,6 @@ def test_mode_full_swap_io_failure_preserves_committed_generation(
         assert prior_generation_str is not None
         files_before = _count_files_rows(store)
         chunks_before = _count_chunks_rows(store)
-        fts_before = _count_fts_rows(store)
         assert files_before >= 3
 
         swap_failures = {"n": 0}
@@ -411,7 +430,6 @@ def test_mode_full_swap_io_failure_preserves_committed_generation(
         assert store.get_setting("current_generation") == prior_generation_str
         assert _count_files_rows(store) == files_before
         assert _count_chunks_rows(store) == chunks_before
-        assert _count_fts_rows(store) == fts_before
 
         a_row = store.get_file("a.py")
         assert a_row is not None
@@ -431,7 +449,6 @@ def test_mode_full_swap_io_failure_preserves_committed_generation(
         assert recover.status == "ok"
         assert _count_files_rows(store) == files_before
         assert _count_chunks_rows(store) == chunks_before
-        assert _count_fts_rows(store) == fts_before
     finally:
         store.close()
 
@@ -449,7 +466,6 @@ def test_mode_full_swap_refused_when_outer_deadline_already_exceeded(
         assert prior_generation_str is not None
         files_before = _count_files_rows(store)
         chunks_before = _count_chunks_rows(store)
-        fts_before = _count_fts_rows(store)
         assert files_before >= 3
 
         clock = _SequenceClock([1_000.0, 1_000.0, 1_010.0, 1_010.0, 1_010.0])
@@ -466,7 +482,6 @@ def test_mode_full_swap_refused_when_outer_deadline_already_exceeded(
         assert store.get_setting("current_generation") == prior_generation_str
         assert _count_files_rows(store) == files_before
         assert _count_chunks_rows(store) == chunks_before
-        assert _count_fts_rows(store) == fts_before
         leftovers = [
             child for child in store.index_dir.iterdir() if child.name.startswith(".staging-full-")
         ]
@@ -479,7 +494,6 @@ def test_mode_full_swap_refused_when_outer_deadline_already_exceeded(
         assert recover.status == "ok"
         assert _count_files_rows(store) == files_before
         assert _count_chunks_rows(store) == chunks_before
-        assert _count_fts_rows(store) == fts_before
     finally:
         store.close()
 
@@ -497,7 +511,6 @@ def test_mode_full_swap_refused_when_outer_cancellation_already_requested(
         assert prior_generation_str is not None
         files_before = _count_files_rows(store)
         chunks_before = _count_chunks_rows(store)
-        fts_before = _count_fts_rows(store)
 
         cancel_state = {"n": 0}
 
@@ -518,7 +531,6 @@ def test_mode_full_swap_refused_when_outer_cancellation_already_requested(
         assert store.get_setting("current_generation") == prior_generation_str
         assert _count_files_rows(store) == files_before
         assert _count_chunks_rows(store) == chunks_before
-        assert _count_fts_rows(store) == fts_before
         leftovers = [
             child for child in store.index_dir.iterdir() if child.name.startswith(".staging-full-")
         ]
@@ -531,7 +543,6 @@ def test_mode_full_swap_refused_when_outer_cancellation_already_requested(
         assert recover.status == "ok"
         assert _count_files_rows(store) == files_before
         assert _count_chunks_rows(store) == chunks_before
-        assert _count_fts_rows(store) == fts_before
     finally:
         store.close()
 
@@ -783,16 +794,12 @@ def test_changed_reindex_clears_structure_rows_for_deleted_path(
             chunk_count = cur.execute(
                 "SELECT COUNT(*) FROM chunks WHERE path = ?", ("gone.py",)
             ).fetchone()[0]
-            fts_count = cur.execute(
-                "SELECT COUNT(*) FROM chunks_fts WHERE path = ?", ("gone.py",)
-            ).fetchone()[0]
             evidence_count = cur.execute(
                 "SELECT COUNT(*) FROM evidence WHERE path = ?", ("gone.py",)
             ).fetchone()[0]
         finally:
             cur.close()
         assert chunk_count == 0
-        assert fts_count == 0
         assert evidence_count == 0
     finally:
         store.close()
@@ -827,9 +834,6 @@ def test_full_reindex_clears_structure_rows_for_deleted_path(
             chunk_count = cur.execute(
                 "SELECT COUNT(*) FROM chunks WHERE path = ?", ("gone.py",)
             ).fetchone()[0]
-            fts_count = cur.execute(
-                "SELECT COUNT(*) FROM chunks_fts WHERE path = ?", ("gone.py",)
-            ).fetchone()[0]
             evidence_count = cur.execute(
                 "SELECT COUNT(*) FROM evidence WHERE path = ?", ("gone.py",)
             ).fetchone()[0]
@@ -839,7 +843,6 @@ def test_full_reindex_clears_structure_rows_for_deleted_path(
         assert symbol_count == 0
         assert edge_count == 0
         assert chunk_count == 0
-        assert fts_count == 0
         assert evidence_count == 0
     finally:
         store.close()
@@ -868,9 +871,6 @@ def test_delete_then_identical_restore_reindexes_path(tmp_path: Path) -> None:
             chunk_count = cur.execute(
                 "SELECT COUNT(*) FROM chunks WHERE path = ?", ("restore.py",)
             ).fetchone()[0]
-            fts_count = cur.execute(
-                "SELECT COUNT(*) FROM chunks_fts WHERE path = ?", ("restore.py",)
-            ).fetchone()[0]
             evidence_count = cur.execute(
                 "SELECT COUNT(*) FROM evidence WHERE path = ?", ("restore.py",)
             ).fetchone()[0]
@@ -880,7 +880,6 @@ def test_delete_then_identical_restore_reindexes_path(tmp_path: Path) -> None:
         finally:
             cur.close()
         assert chunk_count > 0
-        assert fts_count > 0
         assert evidence_count > 0
         assert symbol_count > 0
         assert [s.qualified_name for s in store.iter_symbols("restore.py")] == ["restore.original"]
@@ -1008,13 +1007,9 @@ def test_copy_path_reindexes_with_fresh_destination(tmp_path: Path) -> None:
             chunk_count = cur.execute(
                 "SELECT COUNT(*) FROM chunks WHERE path = ?", ("b_copy.py",)
             ).fetchone()[0]
-            fts_count = cur.execute(
-                "SELECT COUNT(*) FROM chunks_fts WHERE path = ?", ("b_copy.py",)
-            ).fetchone()[0]
         finally:
             cur.close()
         assert chunk_count > 0
-        assert fts_count > 0
     finally:
         store.close()
 

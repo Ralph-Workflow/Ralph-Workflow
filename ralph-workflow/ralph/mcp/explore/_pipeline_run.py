@@ -401,8 +401,7 @@ def _re_extract_path(
                 text_hash=text_hash,
                 role="body",
                 generation=generation,
-            ),
-            text=body,
+            )
         )
         evidence_id = derive_evidence_id(
             path=relative_path,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -26,14 +27,20 @@ from ralph.mcp.explore.store import (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_store_creates_chunks_fts_virtual_table": (
+        "chunks_fts is removed because nothing reads it; test_store_keeps_no_full_text_copy_of_the_files checks that"
+    ),
     "test_chunk_upsert_and_fts_search": (
-        "fts_search is removed because no tool queries it; the test reads the table instead"
+        "chunks_fts is removed; test_chunk_upsert_replaces_the_row checks the chunks table"
     ),
     "test_fts_search_returns_empty_for_unknown_term": (
-        "fts_search is removed; test_chunk_upsert_and_fts_search checks an unknown term"
+        "fts_search and the chunks_fts table are removed because no tool queries them"
     ),
     "test_delete_file_rows_clears_state": (
-        "fts_search is removed because no tool queries it; the test reads the table instead"
+        "chunks_fts is removed; the test checks that the chunks rows are gone"
+    ),
+    "test_schema_version_pinned_after_init": (
+        "the index without chunks_fts has the new schema version explore-v3"
     ),
     "test_indexed_grep_evidence_round_trip_resolves_via_read_file": (
         "grep_files no longer writes evidence, so the round trip runs through search_files"
@@ -48,15 +55,13 @@ def _build_store(tmp_path: Path) -> ExploreStore:
     return ExploreStore(index_dir)
 
 
-def _chunk_ids_matching(store: ExploreStore, term: str) -> list[str]:
+def _chunk_generations(store: ExploreStore) -> list[tuple[str, int]]:
     connection = sqlite3.connect(str(store.db_path))
     try:
-        rows = connection.execute(
-            "SELECT chunk_id FROM chunks_fts WHERE chunks_fts MATCH ?", (term,)
-        ).fetchall()
+        rows = connection.execute("SELECT chunk_id, generation FROM chunks").fetchall()
     finally:
         connection.close()
-    return [str(row[0]) for row in rows]
+    return [(str(row[0]), int(row[1])) for row in rows]
 
 
 def test_store_creates_index_dir(tmp_path: Path) -> None:
@@ -128,23 +133,6 @@ def test_store_creates_full_minimum_schema(tmp_path: Path) -> None:
     }
     missing = required - tables
     assert not missing, f"Minimum schema missing tables: {sorted(missing)}"
-
-
-def test_store_creates_chunks_fts_virtual_table(tmp_path: Path) -> None:
-    store = _build_store(tmp_path)
-    try:
-        cur = sqlite3.connect(str(store.db_path))
-        try:
-            vtables = {
-                row[0]
-                for row in cur.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-                if row[0].startswith("chunks_fts")
-            }
-        finally:
-            cur.close()
-    finally:
-        store.close()
-    assert any(name.startswith("chunks_fts") for name in vtables)
 
 
 def test_upsert_and_get_file_roundtrip(tmp_path: Path) -> None:
@@ -237,7 +225,7 @@ def test_iter_files_skips_deleted(tmp_path: Path) -> None:
         store.close()
 
 
-def test_chunk_upsert_and_fts_search(tmp_path: Path) -> None:
+def test_chunk_upsert_replaces_the_row(tmp_path: Path) -> None:
     store = _build_store(tmp_path)
     try:
         chunk = ChunkRow(
@@ -255,9 +243,9 @@ def test_chunk_upsert_and_fts_search(tmp_path: Path) -> None:
             role="body",
             generation=1,
         )
-        store.upsert_chunk(chunk, "def hello(): return 1\n")
-        assert _chunk_ids_matching(store, "hello") == [chunk.chunk_id]
-        assert _chunk_ids_matching(store, "nonexistent") == []
+        store.upsert_chunk(chunk)
+        store.upsert_chunk(replace(chunk, generation=2))
+        assert _chunk_generations(store) == [(chunk.chunk_id, 2)]
     finally:
         store.close()
 
@@ -377,7 +365,7 @@ def test_schema_version_pinned_after_init(tmp_path: Path) -> None:
     index_dir = tmp_path / ".agent" / "ralph-explore"
     store = ExploreStore(index_dir)
     try:
-        assert store.get_setting("schema_version") == "explore-v2"
+        assert store.get_setting("schema_version") == "explore-v3"
     finally:
         store.close()
 
@@ -576,12 +564,11 @@ def test_delete_file_rows_clears_state(tmp_path: Path) -> None:
                 text_hash="x",
                 role="body",
                 generation=1,
-            ),
-            text="hello",
+            )
         )
         store.delete_file_rows("a.py")
         assert store.get_file("a.py") is None
-        assert _chunk_ids_matching(store, "hello") == []
+        assert _chunk_generations(store) == []
     finally:
         store.close()
 

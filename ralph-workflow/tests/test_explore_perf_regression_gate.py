@@ -12,6 +12,7 @@ from ralph.mcp.explore._bench_r6_metrics import (
     FULL_LARGE_SYNTHETIC_FILE_COUNT,
     _seed_large_synthetic,
     measurement_within_target,
+    rebuild_index,
     validate_baseline,
 )
 from ralph.mcp.explore.pipeline import ReindexOptions, reindex
@@ -130,6 +131,38 @@ def test_in_budget_scaled_synthetic_metrics_within_tolerance(tmp_path: Path) -> 
         assert int(generation_raw) > 0
     finally:
         store.close()
+
+
+@pytest.mark.parametrize(
+    ("workload", "whole_table_seconds"), [("large_synthetic", 0.00897), ("ralph_self", 0.0460)]
+)
+def test_indexed_query_limits_reject_a_whole_table_read(
+    workload: str, whole_table_seconds: float
+) -> None:
+    target = _load_targets()[workload]["indexed_query_p50_seconds"]
+    assert not measurement_within_target(
+        whole_table_seconds / 4, target, "indexed_query_p50_seconds"
+    )
+
+
+def test_recovery_probe_rebuilds_an_index_with_a_damaged_header(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "hello.py").write_text("def hello():\n    return 1\n")
+    index_dir = tmp_path / "index"
+    rebuild_index(workspace, index_dir)
+    store = ExploreStore(index_dir)
+    database = store.db_path
+    store.close()
+    database.write_bytes(b"\x00\x00\x00" + database.read_bytes()[3:])
+
+    assert rebuild_index(workspace, index_dir) > 0.0
+
+    rebuilt = ExploreStore(index_dir)
+    try:
+        assert [row.path for row in rebuilt.iter_files()] == ["hello.py"]
+    finally:
+        rebuilt.close()
 
 
 def test_in_budget_validate_baseline_rejects_partial_run() -> None:

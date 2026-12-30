@@ -24,7 +24,7 @@ from ralph.mcp.explore.recovery import (
     clear_pending_recovery,
     pending_recovery_code,
 )
-from ralph.mcp.explore.store import DEFAULT_INDEX_ROOT, ExploreStore
+from ralph.mcp.explore.store import DEFAULT_INDEX_DB, DEFAULT_INDEX_ROOT, ExploreStore
 from ralph.process.manager import SpawnOptions, get_process_manager
 
 pytestmark = [
@@ -89,7 +89,7 @@ def _fresh_handle(tmp_path: Path, *, workspace: Path) -> ExploreIndex:
     except AssertionError:
         index_dir = tmp_path / DEFAULT_INDEX_ROOT
         for side in ("", "-wal", "-shm"):
-            target = Path(str(index_dir / "index.sqlite") + side)
+            target = Path(str(index_dir / DEFAULT_INDEX_DB) + side)
             if target.exists():
                 target.unlink()
         handle = build_explore_index(workspace)

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import re as _re_migration
 import sqlite3
 import time
 from collections.abc import Iterator
@@ -14,7 +13,6 @@ from ralph.mcp.explore._narrowing import (
     coerce_float,
     coerce_int,
     is_int_or_float,
-    rows_from_cursor,
 )
 from ralph.mcp.explore._store_types_payload import (
     ContentCacheChunk,
@@ -22,11 +20,10 @@ from ralph.mcp.explore._store_types_payload import (
 )
 
 DEFAULT_INDEX_ROOT: Final[str] = ".agent/ralph-explore"
-DEFAULT_INDEX_DB: Final[str] = "index.sqlite"
+DEFAULT_INDEX_DB: Final[str] = "index-v3.sqlite"
 DEFAULT_CHUNK_LINES: Final[int] = 50
-DEFAULT_FTS_TOKENIZE: Final[str] = "unicode61"
 
-SCHEMA_VERSION: Final[str] = "explore-v2"
+SCHEMA_VERSION: Final[str] = "explore-v3"
 
 JOB_HISTORY_CAP: Final[int] = 100
 JOB_HISTORY_RETENTION_SECONDS: Final[int] = 14 * 24 * 60 * 60
@@ -36,53 +33,6 @@ TOMBSTONE_RETENTION_SECONDS: Final[int] = 30 * 24 * 60 * 60
 DEFAULT_BUSY_TIMEOUT_MS: Final[int] = 5_000
 
 DEFAULT_MAX_CHUNK_BYTES: Final[int] = 16 * 1024
-
-
-_SCHEMA_MIGRATIONS: tuple[tuple[str, str], ...] = (
-    (
-        "explore-v2",
-        "CREATE INDEX IF NOT EXISTS idx_edges_path ON edges(path)",
-    ),
-    (
-        "explore-v2",
-        "ALTER TABLE chunks ADD COLUMN fts_rowid INTEGER",
-    ),
-    (
-        "explore-v1",
-        "ALTER TABLE evidence ADD COLUMN chunk_id TEXT",
-    ),
-    (
-        "explore-v1",
-        "ALTER TABLE evidence ADD COLUMN span_id TEXT",
-    ),
-)
-
-
-_ADD_COLUMN_RE = _re_migration.compile(
-    r"^\s*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)\b",
-    _re_migration.IGNORECASE,
-)
-
-
-def _is_add_column(sql: str) -> bool:
-    return bool(_ADD_COLUMN_RE.match(sql))
-
-
-def _parse_add_column(sql: str) -> tuple[str, str]:
-    match = _ADD_COLUMN_RE.match(sql)
-    if match is None:
-        return ("", "")
-    return match.group(1), match.group(2)
-
-
-def _column_exists(cur: sqlite3.Cursor, table: str, column: str) -> bool:
-    pragma_cur = cur.execute(f"PRAGMA table_info({table})")
-    info_rows = rows_from_cursor(pragma_cur)
-    for row in info_rows:
-        value_obj: object = row["name"]
-        if isinstance(value_obj, str) and value_obj == column:
-            return True
-    return False
 
 
 _DDL: tuple[str, ...] = (
@@ -109,17 +59,6 @@ _DDL: tuple[str, ...] = (
         role TEXT NOT NULL DEFAULT 'body',
         generation INTEGER NOT NULL,
         UNIQUE(path, start_line, end_line, text_hash)
-    )
-    """,
-    """
-    CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
-        text,
-        path UNINDEXED,
-        chunk_id UNINDEXED,
-        symbol_names,
-        headings,
-        comments,
-        tokenize = 'unicode61'
     )
     """,
     """
@@ -245,6 +184,9 @@ _DDL: tuple[str, ...] = (
         UNIQUE(source_id, target_id, relation, path, span_id, generation)
     )
     """,
+    "CREATE INDEX IF NOT EXISTS idx_edges_path ON edges(path)",
+    "CREATE INDEX IF NOT EXISTS idx_symbols_name ON symbols(name)",
+    "CREATE INDEX IF NOT EXISTS idx_symbols_qualified_name ON symbols(qualified_name)",
 )
 
 

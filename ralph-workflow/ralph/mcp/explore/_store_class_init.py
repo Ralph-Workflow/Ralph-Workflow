@@ -6,14 +6,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import Path
 
-from ralph.mcp.explore._store_types import (
-    _DDL,
-    _SCHEMA_MIGRATIONS,
-    SCHEMA_VERSION,
-    _column_exists,
-    _is_add_column,
-    _parse_add_column,
-)
+from ralph.mcp.explore._store_types import _DDL, SCHEMA_VERSION
 
 
 class _InitializeMethods:
@@ -63,38 +56,6 @@ class _InitializeMethods:
             else:
                 return
 
-    def _migrate_schema(self) -> None:
-        cur = self._conn.execute("SELECT value FROM settings WHERE key = 'schema_version'")
-        row_obj: sqlite3.Row | None = cur.fetchone()
-        on_disk: str = ""
-        if row_obj is not None:
-            cell_obj: object = row_obj["value"]
-            on_disk = cell_obj if isinstance(cell_obj, str) else ""
-        if on_disk == SCHEMA_VERSION:
-            return
-        known_migration_versions = {m[0] for m in _SCHEMA_MIGRATIONS}
-        if on_disk and on_disk not in known_migration_versions:
-            raise RuntimeError(
-                f"explore schema version {on_disk!r} is newer than "
-                f"supported {SCHEMA_VERSION!r}; rebuild required"
-            )
-        for version, migration_sql in _SCHEMA_MIGRATIONS:
-            if on_disk and on_disk >= version:
-                continue
-            with self._transaction() as cur:
-                if _is_add_column(migration_sql):
-                    table, column = _parse_add_column(migration_sql)
-                    if _column_exists(cur, table, column):
-                        continue
-                cur.execute(migration_sql)
-        with self._transaction() as cur:
-            cur.execute(
-                "INSERT INTO settings (key, value) VALUES "
-                "('schema_version', ?) "
-                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (SCHEMA_VERSION,),
-            )
-
     def _schema_version_matches(self) -> bool:
         try:
             cur = self._conn.execute("SELECT value FROM settings WHERE key = 'schema_version'")
@@ -107,14 +68,12 @@ class _InitializeMethods:
             return False
         cell_obj: object = row_obj["value"]
         on_disk = cell_obj if isinstance(cell_obj, str) else ""
-        if on_disk == SCHEMA_VERSION:
-            return True
-        if on_disk and on_disk not in {m[0] for m in _SCHEMA_MIGRATIONS}:
+        if on_disk != SCHEMA_VERSION:
             raise RuntimeError(
-                f"explore schema version {on_disk!r} is newer than "
+                f"explore schema version {on_disk!r} is not the "
                 f"supported {SCHEMA_VERSION!r}; rebuild required"
             )
-        return False
+        return True
 
     def _initialize_with_bounded_retry(self) -> None:
         attempts = 0
@@ -126,7 +85,12 @@ class _InitializeMethods:
                 with self._transaction() as cur:
                     for stmt in _DDL:
                         cur.execute(stmt)
-                self._migrate_schema()
+                    cur.execute(
+                        "INSERT INTO settings (key, value) VALUES "
+                        "('schema_version', ?) "
+                        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                        (SCHEMA_VERSION,),
+                    )
             except sqlite3.OperationalError as exc:
                 msg = str(exc).lower()
                 if "locked" not in msg and "busy" not in msg:

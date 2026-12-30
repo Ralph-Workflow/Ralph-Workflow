@@ -6,6 +6,7 @@ import math
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -268,11 +269,13 @@ def run_product_baseline(limits_path: str) -> int:
             def executor(call: ScriptedCall) -> Mapping[str, object]:
                 return dispatch_representative(call, session=session, workspace=workspace)
 
-            timings = measure_representative_flows(
-                executor,
-                representative_calls(),
-                confirm_over_seconds=flow_limits_seconds(limits),
-            )
+            with ThreadPoolExecutor(max_workers=1) as server_like_thread:
+                timings = server_like_thread.submit(
+                    measure_representative_flows,
+                    executor,
+                    representative_calls(),
+                    confirm_over_seconds=flow_limits_seconds(limits),
+                ).result()
         finally:
             store.close()
     failures = gate_product_baseline(timings, limits)

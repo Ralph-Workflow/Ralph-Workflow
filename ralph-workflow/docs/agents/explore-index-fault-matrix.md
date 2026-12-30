@@ -61,7 +61,7 @@ must not introduce new codes without updating this table.
 * `timeout_exceeded` — the indexed or live call exceeded its timeout budget; the response is bounded and clearly marked incomplete.
 * `indexer_error` — the indexer threw an unexpected exception; the call falls through to live search and recovery is retried with backoff.
 * `resource_pressure` — memory or CPU pressure; indexing paused or slowed down to keep the agent responsive.
-* `workspace_moved` — the indexed root and the workspace root diverge: the root was moved, the root was renamed, or the worktree has been removed and recreated, so the persisted rows belong to a different root than the current workspace; recovery wipes the index directory and rebuilds it in full mode (`ralph/mcp/explore/recovery.py:310-318`, `:330-336`).
+* `workspace_moved` — the indexed root and the workspace root diverge: the root was moved, the root was renamed, or the worktree has been removed and recreated, so the persisted rows belong to a different root than the current workspace; recovery deletes this version's index files and rebuilds them in full mode (`run_recovery_action` in `ralph/mcp/explore/recovery.py`).
 * `no_index_handle` — no `ExploreIndex` handle is attached to the session; the call uses the live path.
 
 ## Recovery semantics

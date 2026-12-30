@@ -168,14 +168,6 @@ class _FileRowMethods:
 
     def delete_file_rows(self, path: str) -> None:
         with self._transaction() as cur:
-            cur.execute(
-                """
-                DELETE FROM chunks_fts WHERE rowid IN (
-                    SELECT fts_rowid FROM chunks WHERE path = ? AND fts_rowid IS NOT NULL
-                )
-                """,
-                (path,),
-            )
             cur.execute("DELETE FROM files WHERE path = ?", (path,))
             cur.execute("DELETE FROM chunks WHERE path = ?", (path,))
             cur.execute("DELETE FROM evidence WHERE path = ?", (path,))

@@ -20,7 +20,7 @@ from ralph.mcp.explore.recovery import (
     run_recovery_action,
 )
 from ralph.mcp.explore.serving import CANONICAL_REASON_CODES
-from ralph.mcp.explore.store import ExploreStore
+from ralph.mcp.explore.store import DEFAULT_INDEX_DB, ExploreStore
 from ralph.mcp.tools.workspace._grep_handlers import handle_grep_files
 from tests._support.grep_text import grep_rows
 
@@ -273,7 +273,7 @@ def test_f5_corrupted_index_falls_through(tmp_path: Path) -> None:
     workspace = _seed_workspace(tmp_path)
     index_dir = tmp_path / ".agent" / "ralph-explore"
     index_dir.mkdir(parents=True, exist_ok=True)
-    (index_dir / "index.sqlite").write_bytes(b"")
+    (index_dir / DEFAULT_INDEX_DB).write_bytes(b"")
     shutil.rmtree(index_dir)
     new_store = ExploreStore(index_dir)
     try:

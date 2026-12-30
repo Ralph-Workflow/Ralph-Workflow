@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -363,6 +364,16 @@ def _fake_rg(tmp_path: Path, script: str) -> FindRg:
     executable.write_text(f"#!/bin/sh\n{script}\n")
     executable.chmod(0o755)
     return lambda: str(executable)
+
+
+def test_a_search_from_a_worker_thread_starts_ripgrep_without_a_helper_process(
+    root: Path, tmp_path: Path
+) -> None:
+    engine = _fake_rg(tmp_path, r"printf './src/app.py\0%d:1:line\n' $PPID")
+    with ThreadPoolExecutor(max_workers=1) as server_thread:
+        places = server_thread.submit(_places, root, engine, pattern="line").result()
+
+    assert places == [("src/app.py", os.getpid())]
 
 
 @pytest.mark.parametrize("path", [".", "src/late.txt"])

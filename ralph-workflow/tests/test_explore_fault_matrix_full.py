@@ -21,7 +21,7 @@ from ralph.mcp.explore.recovery import (
     build_scheduler,
     run_recovery_action,
 )
-from ralph.mcp.explore.store import ExploreStore
+from ralph.mcp.explore.store import DEFAULT_INDEX_DB, ExploreStore
 from ralph.mcp.tools.workspace._grep_handlers import handle_grep_files
 from tests._support.grep_text import grep_rows
 
@@ -230,7 +230,7 @@ def test_f2_deleted_index_parity_reason_budget_recovery_status() -> None:
             reindex(seed_store, workspace, options=ReindexOptions(timeout_ms=5_000))
         finally:
             seed_store.close()
-        db = index_dir / "index.sqlite"
+        db = index_dir / DEFAULT_INDEX_DB
         for suffix in ("", "-wal", "-shm"):
             p = Path(str(db) + suffix)
             if p.exists():

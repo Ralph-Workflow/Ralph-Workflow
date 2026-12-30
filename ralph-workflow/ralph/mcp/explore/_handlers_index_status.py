@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from ralph._typed_attrs import read_attr
 from ralph.mcp.explore import handlers as handlers_module
-from ralph.mcp.explore.store import row_str
+from ralph.mcp.explore.store import DEFAULT_INDEX_DB, row_str
 from ralph.mcp.tools.coordination import (
     CoordinationSessionLike,
     ToolContent,
@@ -36,7 +36,7 @@ def handle_ralph_index_status(
     handle: ExploreIndex | None = handlers_module._resolve_explore_index(session)
     if handle is None:
         index_dir = handlers_module._resolve_index_dir(workspace_root)
-        db_path = index_dir / "index.sqlite"
+        db_path = index_dir / DEFAULT_INDEX_DB
         index_exists_on_disk = db_path.is_file()
         cold_index_required = not index_exists_on_disk
         return ToolResult(

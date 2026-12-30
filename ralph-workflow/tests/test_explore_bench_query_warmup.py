@@ -78,3 +78,18 @@ def test_sample_query_latencies_excludes_first_call_cold_spike() -> None:
     )
 
     _assert_only_steady_metrics(metrics)
+
+
+def test_live_searches_run_after_the_indexed_samples_are_taken() -> None:
+    clock = _FakeClock()
+    calls: list[str] = []
+
+    sample_query_latencies(
+        indexed_query=lambda: calls.append("indexed"),
+        live_query=lambda: calls.append("live"),
+        perf_counter=clock,
+        raw_overhead_p50=_RAW_OVERHEAD_P50,
+        samples=_SAMPLES,
+    )
+
+    assert calls == ["indexed"] * (_SAMPLES + 1) + ["live"] * (_SAMPLES + 1)

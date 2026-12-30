@@ -12,11 +12,17 @@ from ralph.mcp.explore.handlers import (
     handle_ralph_index_status,
     handle_ralph_reindex,
 )
-from ralph.mcp.explore.store import DEFAULT_INDEX_ROOT
+from ralph.mcp.explore.store import DEFAULT_INDEX_DB, DEFAULT_INDEX_ROOT
 
 RALPH_TEST_CHANGE_REASONS = {
     "test_ralph_graph_clears_cancel_flag_on_query_error": (
         "patch target corrected to the graph module the handler calls run_query through"
+    ),
+    "test_index_status_is_side_effect_free_when_no_handle": (
+        "the index file name is read from the store module, so the check follows the current version"
+    ),
+    "test_index_status_reports_existing_disk_state_without_handle": (
+        "the index file name is read from the store module, so the check follows the current version"
     ),
 }
 
@@ -99,7 +105,7 @@ def test_index_status_is_side_effect_free_when_no_handle(tmp_path: Path) -> None
     assert payload["enabled"] is False
     assert payload["index_exists"] is False
     assert not index_dir.exists()
-    assert not (index_dir / "index.sqlite").exists()
+    assert not (index_dir / DEFAULT_INDEX_DB).exists()
 
 
 def test_index_status_reports_existing_disk_state_without_handle(
@@ -112,7 +118,7 @@ def test_index_status_reports_existing_disk_state_without_handle(
     with contextlib.suppress(Exception):
         handle.store.close()
     index_dir = workspace / ".agent" / "ralph-explore"
-    assert (index_dir / "index.sqlite").exists()
+    assert (index_dir / DEFAULT_INDEX_DB).exists()
     session = _FakeSession(explore_index=None)
     result = handle_ralph_index_status(session, _Workspace(workspace), {})
     payload = _decode(result)

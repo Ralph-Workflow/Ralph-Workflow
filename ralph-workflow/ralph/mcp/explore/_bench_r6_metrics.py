@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -24,7 +25,7 @@ from ralph.mcp.explore._bench_r6_validation import (
     validate_baseline,
     validate_report,
 )
-from ralph.mcp.explore.store import ExploreStore
+from ralph.mcp.explore.store import DEFAULT_INDEX_DB, ExploreStore
 from ralph.process._spawn_env import sanitize_process_environment
 from ralph.workspace.fs import FsWorkspace
 
@@ -208,7 +209,7 @@ def _measure_query_latency(
 
     shared = parent_dir / "index_cold_build"
     index_dir = (
-        shared if (shared / "index.sqlite").is_file() else parent_dir / "index_query_latency"
+        shared if (shared / DEFAULT_INDEX_DB).is_file() else parent_dir / "index_query_latency"
     )
     if index_dir != shared and index_dir.exists():
         import shutil
@@ -330,7 +331,7 @@ def _count_proc_fds() -> tuple[float, float]:
     return float(fd_count), float(watches)
 
 
-def _rebuild_index(workspace: Path, index_dir: Path) -> float:
+def rebuild_index(workspace: Path, index_dir: Path) -> float:
     import shutil
 
     from ralph.mcp.explore.pipeline import ReindexOptions, reindex
@@ -342,7 +343,7 @@ def _rebuild_index(workspace: Path, index_dir: Path) -> float:
             reindex(store, workspace, options=ReindexOptions(mode="full", timeout_ms=120_000))
         finally:
             store.close()
-    except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError):
+    except (sqlite3.Error, OSError, RuntimeError, ValueError):
         shutil.rmtree(index_dir, ignore_errors=True)
         store = ExploreStore(index_dir)
         try:
@@ -378,23 +379,23 @@ def _measure_operational(workspace: Path, *, parent_dir: Path) -> dict[str, floa
     idle_start = time.process_time()
     time.sleep(0.02)
     idle_cpu = time.process_time() - idle_start
-    db = index_dir / "index.sqlite"
+    db = index_dir / DEFAULT_INDEX_DB
     for suffix in ("", "-wal", "-shm"):
         candidate = Path(str(db) + suffix) if suffix else db
         if candidate.exists():
             candidate.unlink()
-    recovery_f2 = _rebuild_index(workspace, index_dir)
+    recovery_f2 = rebuild_index(workspace, index_dir)
     if db.is_file():
         payload = db.read_bytes()
         db.write_bytes(b"\x00\x00\x00" + payload[3:])
-    recovery_f5 = _rebuild_index(workspace, index_dir)
+    recovery_f5 = rebuild_index(workspace, index_dir)
     interrupt = ExploreStore(index_dir)
     try:
         with contextlib.suppress(OSError, RuntimeError, ValueError, TimeoutError):
             reindex(interrupt, workspace, options=ReindexOptions(mode="full", timeout_ms=1))
     finally:
         interrupt.close()
-    recovery_f6 = _rebuild_index(workspace, index_dir)
+    recovery_f6 = rebuild_index(workspace, index_dir)
     for staging in index_dir.glob(".staging-*"):
         shutil.rmtree(staging, ignore_errors=True)
     return {
@@ -721,7 +722,7 @@ _LIVE_QUERY_LATENCY_METRICS: Final[frozenset[str]] = frozenset(
         "live_query_p99_seconds",
     }
 )
-_QUERY_LATENCY_SLACK_SECONDS: Final[float] = 0.002
+_QUERY_LATENCY_SLACK_SECONDS: Final[float] = 0.001
 _LIVE_QUERY_LATENCY_SLACK_SECONDS: Final[float] = 0.050
 _SHORT_WALL_NOISE_SECONDS: Final[float] = 0.050
 

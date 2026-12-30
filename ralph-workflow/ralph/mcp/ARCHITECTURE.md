@@ -437,7 +437,7 @@ ralph/mcp/
 │   ├── markdown/        # Per-type boundaries; sanity-only plan spec
 │   ├── plan/            # Best-effort metadata and permissive normalization
 │   └── policy_outcomes.py
-├── explore/             # Phase 0-4 indexed exploration substrate (SQLite + FTS5 + graph)
+├── explore/             # Phase 0-4 indexed exploration substrate (SQLite + graph)
 │   ├── __init__.py
 │   ├── audit_register.py  # Per-tool outcome register (keep/add_argument/rework_internals/defer)
 │   ├── bench.py          # Scripted-flow benchmark harness, no LLM, deterministic Clock seam
@@ -449,7 +449,7 @@ ralph/mcp/
 │   ├── ranking.py        # Deterministic score components for search_files
 │   ├── recovery.py       # Per-workspace recovery scheduler (S-4): bounded backoff, cross-process lock, health states
 │   ├── serving.py        # Canonical serving metadata shared by every index-capable tool (S-2): index_used, fallback_reason, index_staleness
-│   ├── store.py          # SQLite + FTS5 schema, manifest, evidence, tombstones, dirty_paths, jobs, settings
+│   ├── store.py          # SQLite schema, manifest, evidence, tombstones, dirty_paths, jobs, settings
 │   ├── structure.py      # Python AST and Markdown heading/link extractors
 │   └── deferred_phases.py
 

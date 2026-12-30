@@ -15,6 +15,7 @@ from pathlib import Path
 from ralph._typed_attrs import read_attr
 from ralph.mcp.explore._bounded_state import BoundedKeyValueStore
 from ralph.mcp.explore._recovery_types import HealthState, _RecoveryState
+from ralph.mcp.explore._store_types import DEFAULT_INDEX_DB
 
 logger = logging.getLogger(__name__)
 
@@ -274,6 +275,16 @@ def build_scheduler(workspace_root: Path) -> RecoveryScheduler:
     return RecoveryScheduler(workspace_root=workspace_root)
 
 
+def _discard_index_files(index_dir: Path) -> None:
+    import shutil
+
+    for staged in list(index_dir.glob(f".staging-full-*/{DEFAULT_INDEX_DB}")):
+        shutil.rmtree(staged.parent, ignore_errors=True)
+    for leftover in list(index_dir.glob(f"{DEFAULT_INDEX_DB}*")):
+        with contextlib.suppress(OSError):
+            leftover.unlink()
+
+
 def run_recovery_action(
     scheduler: RecoveryScheduler,
     *,
@@ -310,13 +321,7 @@ def run_recovery_action(
             return scheduler.snapshot()
 
         if code in {"interrupted_build", "workspace_moved", "version_mismatch", "index_corrupt"}:
-            import shutil
-
-            try:
-                if index_dir.exists():
-                    shutil.rmtree(index_dir, ignore_errors=True)
-            except OSError:
-                pass
+            _discard_index_files(index_dir)
 
         store = ExploreStore(index_dir)
         try:
@@ -418,7 +423,7 @@ def _committed_generation_healthy(workspace_root: Path) -> bool:
     from ralph.mcp.explore.store import DEFAULT_INDEX_ROOT, ExploreStore
 
     index_dir = Path(workspace_root) / DEFAULT_INDEX_ROOT
-    if not (index_dir / "index.sqlite").is_file():
+    if not (index_dir / DEFAULT_INDEX_DB).is_file():
         return False
     try:
         store = ExploreStore(index_dir)
