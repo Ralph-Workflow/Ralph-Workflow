@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -15,8 +16,15 @@ if TYPE_CHECKING:
 _A_DAY = 86_400.0
 
 
+def _wait_for_the_sweep_that_creating_a_temp_dir_starts() -> None:
+    for thread in threading.enumerate():
+        if thread.name == "ralph-private-tmpdir-sweep":
+            thread.join()
+
+
 def _with_its_owner_stamp_caught_mid_write(root: Path) -> Path:
     created = create_private_tmpdir(root)
+    _wait_for_the_sweep_that_creating_a_temp_dir_starts()
     stamp = root / f".{created.name}.ralph-owner"
     assert stamp.exists()
     stamp.write_text("", encoding="utf-8")
