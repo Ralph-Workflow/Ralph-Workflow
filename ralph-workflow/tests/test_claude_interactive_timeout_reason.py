@@ -115,8 +115,8 @@ class _FakeWatchdog:
     def record_progress_report(self, message: str) -> None:
         del message
 
-    def record_tool_result_activity(self) -> None:
-        return None
+    def record_tool_result_activity(self, *, call_id: str | None = None) -> None:
+        del call_id
 
     def evaluate(self, *, classify_quiet: object) -> WatchdogVerdict:
         del classify_quiet

@@ -10703,7 +10703,8 @@ class _RecordingWatchdog:
     def record_error_activity(self, message: str) -> None:
         self.error_records.append(message)
 
-    def record_tool_result_activity(self) -> None:
+    def record_tool_result_activity(self, *, call_id: str | None = None) -> None:
+        del call_id
         self.activity_records.append("tool_result")
 
     def evaluate(self, *, classify_quiet: object) -> object:
@@ -11052,7 +11053,8 @@ class _BaseFakeWatchdog:
     def record_progress_report(self, raw: str) -> None:
         pass
 
-    def record_tool_result_activity(self) -> None:
+    def record_tool_result_activity(self, *, call_id: str | None = None) -> None:
+        del call_id
         pass
 
     def record_subagent_work(self, description: str) -> None:
