@@ -4,10 +4,10 @@ import ast
 import multiprocessing
 import os
 import sys
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+from ralph.process.parent_bound_pool import parent_bound_pool
 from ralph.testing._audit_parse_error import AuditParseError
 
 DEFAULT_ROOTS: tuple[str, ...] = ("ralph", "tests")
@@ -169,7 +169,7 @@ def audit_tree(
         for payload in payloads:
             violations.extend(_audit_file_payload(payload))
         return violations, scanned
-    with ProcessPoolExecutor(max_workers=workers, mp_context=_POOL_CONTEXT) as pool:
+    with parent_bound_pool(workers, mp_context=_POOL_CONTEXT) as pool:
         for result in pool.map(_audit_file_payload, payloads):
             violations.extend(result)
     return violations, scanned

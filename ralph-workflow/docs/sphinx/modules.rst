@@ -4489,6 +4489,13 @@ ralph.process.owner_stamp
    :members:
    :show-inheritance:
 
+ralph.process.parent_bound_pool
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.process.parent_bound_pool
+   :members:
+   :show-inheritance:
+
 ralph.process.run_processes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -9,13 +9,13 @@ import re
 import subprocess
 import sys
 import tokenize
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ralph._typed_attrs import read_attr
 from ralph.checked_accessors import as_str_list
+from ralph.process.parent_bound_pool import parent_bound_pool
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -261,7 +261,7 @@ def scan_python_sources(sources: Sequence[tuple[str, str]], *, workers: int = 1)
         findings.sort(key=_finding_order)
         return findings
     batches = _python_source_batches(sources, workers)
-    with ProcessPoolExecutor(max_workers=workers) as executor:
+    with parent_bound_pool(workers) as executor:
         for batch_findings in executor.map(_scan_python_batch, batches):
             findings.extend(batch_findings)
     findings.sort(key=_finding_order)

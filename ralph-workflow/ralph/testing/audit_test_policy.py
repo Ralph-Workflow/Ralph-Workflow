@@ -5,12 +5,13 @@ import multiprocessing
 import os
 import sys
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ralph._typed_attrs import read_attr
+from ralph.process.parent_bound_pool import parent_bound_pool
 from ralph.test_suites import (
     REQUIRED_AUTO_INTEGRATE_E2E_FILES,
     SANCTIONED_DEFAULT_LANE_REAL_GIT_FILES,
@@ -679,11 +680,10 @@ def _audit_files(
         _init_audit_worker(e2e_stems, baseline)
         return [_audit_file_task(task) for task in tasks]
     workers = min(_AUDIT_WORKER_CAP, os.cpu_count() or 1, len(tasks))
-    with ProcessPoolExecutor(
-        max_workers=workers,
+    with parent_bound_pool(
+        workers,
         mp_context=_AUDIT_FORK_CONTEXT,
-        initializer=_init_audit_worker,
-        initargs=(e2e_stems, baseline),
+        initializer=partial(_init_audit_worker, e2e_stems, baseline),
     ) as pool:
         return list(pool.map(_audit_file_task, tasks, chunksize=32))
 

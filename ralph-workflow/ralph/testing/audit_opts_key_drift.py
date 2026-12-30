@@ -4,9 +4,10 @@ import ast
 import multiprocessing
 import os
 import sys
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from ralph.process.parent_bound_pool import parent_bound_pool
 
 _POOL_WORKER_CAP = 1
 _POOL_CONTEXT = multiprocessing.get_context("spawn")
@@ -299,7 +300,7 @@ def build_index(package_root: Path, roots: tuple[str, ...] = DEFAULT_ROOTS) -> d
     if workers <= 1 or len(payloads) < _PARALLEL_PAYLOAD_THRESHOLD:
         return dict(_parse_module_payload(p) for p in payloads)
 
-    with ProcessPoolExecutor(max_workers=workers, mp_context=_POOL_CONTEXT) as pool:
+    with parent_bound_pool(workers, mp_context=_POOL_CONTEXT) as pool:
         return dict(pool.map(_parse_module_payload, payloads, chunksize=_PARALLEL_CHUNK_SIZE))
 
 

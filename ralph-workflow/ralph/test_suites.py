@@ -10,7 +10,6 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
 from itertools import takewhile
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -24,6 +23,7 @@ from ralph.process.manager import (
     ProcessTerminationIssuer,
     SpawnOptions,
 )
+from ralph.process.parent_bound_pool import parent_bound_pool
 from ralph.process.run_processes import run_processes
 from ralph.process.unmanaged_terminate import terminate_unmanaged
 from ralph.pytest_shard_roots import owned_shard_root
@@ -1092,7 +1092,7 @@ def discover_test_files(cwd: Path) -> tuple[str, ...]:
     if workers <= 1 or len(payloads) < _PARALLEL_DISCOVERY_THRESHOLD:
         results = [_inspect_test_file(p) for p in payloads]
     else:
-        with ProcessPoolExecutor(max_workers=workers, mp_context=_DISCOVERY_FORK_CONTEXT) as pool:
+        with parent_bound_pool(workers, mp_context=_DISCOVERY_FORK_CONTEXT) as pool:
             results = list(pool.map(_inspect_test_file, payloads, chunksize=_DISCOVERY_CHUNK_SIZE))
 
     discovered: list[str] = []

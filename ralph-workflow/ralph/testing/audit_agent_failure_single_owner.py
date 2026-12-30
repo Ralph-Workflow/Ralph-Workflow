@@ -4,9 +4,9 @@ import ast
 import multiprocessing
 import os
 import sys
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+from ralph.process.parent_bound_pool import parent_bound_pool
 from ralph.testing._runtime_checks import require
 from ralph.testing._single_owner_retry_cap_rule import _check_production_retry_cap_rule
 from ralph.testing._single_owner_rules import (
@@ -862,7 +862,7 @@ def audit_single_owner(repo_root: Path) -> list[SingleOwnerViolation]:
         for payload in payloads:
             violations.extend(_audit_file_payload(payload))
     else:
-        with ProcessPoolExecutor(max_workers=workers, mp_context=_POOL_CONTEXT) as pool:
+        with parent_bound_pool(workers, mp_context=_POOL_CONTEXT) as pool:
             for result in pool.map(_audit_file_payload, payloads, chunksize=32):
                 violations.extend(result)
     return sorted(violations, key=_violation_sort_key)

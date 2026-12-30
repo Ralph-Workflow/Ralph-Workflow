@@ -4,6 +4,7 @@ import contextlib
 import subprocess
 import sys
 import time
+from typing import TYPE_CHECKING
 
 import psutil
 import pytest
@@ -15,6 +16,9 @@ from ralph.process.monitor import (
     ProcessRole,
     role_classifier_for_transport,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 pytestmark = pytest.mark.subprocess_e2e
 
@@ -41,38 +45,8 @@ def _wait_for_descendants(
     return last
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="psutil cross-platform tests")
-def test_default_monitor_default_classifier_is_conservative() -> None:
-    child_script = "import time; time.sleep(600)"
-    host_script = (
-        "import subprocess, sys, time; "
-        f"subprocess.Popen([sys.executable, '-c', {child_script!r}]); "
-        "time.sleep(600)"
-    )
-    host = subprocess.Popen(
-        [sys.executable, "-c", host_script],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    assert _wait_for_descendants(host, min_count=1), "host child did not appear"
-
-    try:
-        monitor = DefaultProcessMonitor(host.pid, poll_interval_seconds=0.0)
-        classified = monitor.classified_processes()
-        assert any(p.pid == host.pid for p in classified)
-        assert all(p.role != ProcessRole.SPAWNED_SUBAGENT for p in classified if p.pid != host.pid)
-        assert monitor.live_subagent_count() == 0
-    finally:
-        host.terminate()
-        try:
-            host.wait(timeout=1.0)
-        except subprocess.TimeoutExpired:
-            host.kill()
-            host.wait(timeout=1.0)
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="psutil cross-platform tests")
-def test_default_monitor_classifies_subagent_with_injected_classifier() -> None:
+@contextlib.contextmanager
+def _host_with_child() -> Iterator[subprocess.Popen[bytes]]:
     host_script = (
         "import subprocess, sys, time; "
         "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)']); "
@@ -83,9 +57,33 @@ def test_default_monitor_classifies_subagent_with_injected_classifier() -> None:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    assert _wait_for_descendants(host, min_count=1), "host child did not appear"
-
     try:
+        yield host
+    finally:
+        with contextlib.suppress(psutil.Error):
+            for child in psutil.Process(host.pid).children(recursive=True):
+                child.kill()
+        host.kill()
+        host.wait(timeout=1.0)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="psutil cross-platform tests")
+def test_default_monitor_default_classifier_is_conservative() -> None:
+    with _host_with_child() as host:
+        assert _wait_for_descendants(host, min_count=1), "host child did not appear"
+
+        monitor = DefaultProcessMonitor(host.pid, poll_interval_seconds=0.0)
+        classified = monitor.classified_processes()
+        assert any(p.pid == host.pid for p in classified)
+        assert all(p.role != ProcessRole.SPAWNED_SUBAGENT for p in classified if p.pid != host.pid)
+        assert monitor.live_subagent_count() == 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="psutil cross-platform tests")
+def test_default_monitor_classifies_subagent_with_injected_classifier() -> None:
+    with _host_with_child() as host:
+        assert _wait_for_descendants(host, min_count=1), "host child did not appear"
+
         monitor_with_role = DefaultProcessMonitor(
             host.pid,
             role_classifier=lambda _pid, cmdline: (
@@ -96,30 +94,13 @@ def test_default_monitor_classifies_subagent_with_injected_classifier() -> None:
             poll_interval_seconds=0.0,
         )
         assert monitor_with_role.live_subagent_count() >= 1
-    finally:
-        host.terminate()
-        try:
-            host.wait(timeout=1.0)
-        except subprocess.TimeoutExpired:
-            host.kill()
-            host.wait(timeout=1.0)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="psutil cross-platform tests")
 def test_default_monitor_includes_host_classification() -> None:
-    host_script = (
-        "import subprocess, sys, time; "
-        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)']); "
-        "time.sleep(600)"
-    )
-    host = subprocess.Popen(
-        [sys.executable, "-c", host_script],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    assert _wait_for_descendants(host, min_count=1), "host child did not appear"
+    with _host_with_child() as host:
+        assert _wait_for_descendants(host, min_count=1), "host child did not appear"
 
-    try:
         monitor = DefaultProcessMonitor(
             host.pid,
             role_classifier=lambda _pid, cmdline: (
@@ -133,13 +114,6 @@ def test_default_monitor_includes_host_classification() -> None:
         roles = {p.pid: p.role for p in classified}
         assert roles[host.pid] == ProcessRole.HOST
         assert any(p.role == ProcessRole.SPAWNED_SUBAGENT for p in classified if p.pid != host.pid)
-    finally:
-        host.terminate()
-        try:
-            host.wait(timeout=1.0)
-        except subprocess.TimeoutExpired:
-            host.kill()
-            host.wait(timeout=1.0)
 
 
 def test_default_monitor_handles_missing_host() -> None:
@@ -178,20 +152,10 @@ def test_role_classifier_for_unknown_transport_is_conservative() -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals only")
 def test_default_monitor_classifies_subagent_via_child_liveness_registry() -> None:
-    host_script = (
-        "import subprocess, sys, time; "
-        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)']); "
-        "time.sleep(600)"
-    )
-    host = subprocess.Popen(
-        [sys.executable, "-c", host_script],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    children = _wait_for_descendants(host, min_count=1, recursive=False)
-    assert len(children) >= 1, "host should have spawned at least one child"
+    with _host_with_child() as host:
+        children = _wait_for_descendants(host, min_count=1, recursive=False)
+        assert len(children) >= 1, "host should have spawned at least one child"
 
-    try:
         child_pid = children[0].pid
 
         registry = ChildLivenessRegistry(
@@ -213,13 +177,6 @@ def test_default_monitor_classifies_subagent_via_child_liveness_registry() -> No
         roles = {p.pid: p.role for p in processes}
         assert roles[host.pid] == ProcessRole.HOST
         assert roles[child_pid] == ProcessRole.SPAWNED_SUBAGENT
-    finally:
-        host.terminate()
-        try:
-            host.wait(timeout=1.0)
-        except subprocess.TimeoutExpired:
-            host.kill()
-            host.wait(timeout=1.0)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals only")
