@@ -18,7 +18,7 @@ from uuid import uuid4
 from loguru import logger
 
 from ralph.agents._agy_upstream_diagnostic import private_agy_cli_log_path
-from ralph.agents._broker_secret import parent_broker_secret
+from ralph.agents._broker_secret import broker_secret_scope, parent_broker_secret
 from ralph.agents.completion_signals import evaluate_completion
 from ralph.agents.invoke._bounded_lines_queue import BoundedLinesQueue
 from ralph.agents.invoke._commands import (
@@ -917,6 +917,7 @@ __all__ = [
     "WorkspaceWatchSeams",
     "attempt_facts_for_failure",
     "bounded_output_lines",
+    "broker_secret_scope",
     "build_command",
     "build_invoke_options_from_config",
     "build_nanocoder_mcp_config",

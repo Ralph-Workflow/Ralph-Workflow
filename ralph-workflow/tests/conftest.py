@@ -74,6 +74,7 @@ pytest_plugins = (
     "ralph.testing.pytest_timeout_plugin",
     "tests._frozen_collection",
     "tests._per_test_budget",
+    "tests._ralph_state_leak_guard",
     "tests._session_temp_containment",
 )
 _REQUIRED_AUTO_INTEGRATE_E2E_PATHS = frozenset(REQUIRED_AUTO_INTEGRATE_E2E_FILES) | {
@@ -121,8 +122,7 @@ def _apply_placeholder_hosted_provider_credentials(monkeypatch: pytest.MonkeyPat
         "RALPH_MCP_INHERITED_FD",
         "RALPH_MCP_RESPAWN",
     ):
-        if var in os.environ:
-            del os.environ[var]
+        monkeypatch.delenv(var, raising=False)
 
 
 def _apply_disable_universal_skill_updates(monkeypatch: pytest.MonkeyPatch) -> None:
