@@ -16,7 +16,7 @@ from ralph.pipeline.state import PipelineState
 if TYPE_CHECKING:
     from pathlib import Path
 
-_ENDED_BY_RALPH = [TURN_BOUNDARY_MARKER, "/exit", "", "error: interrupted"]
+_ENDED_BY_RALPH = [TURN_BOUNDARY_MARKER, "", "error: interrupted"]
 
 
 def _result(status: str = "ERROR", error: str = "interrupted") -> str:
@@ -46,7 +46,7 @@ def test_a_session_ralph_ended_after_its_completion_is_shown_as_ended(tmp_path: 
     shown = _shown(tmp_path, [*_ENDED_BY_RALPH, _result()])
 
     assert "session ended by Ralph after completion (129.22s, 1 turn)" in shown
-    for failure in ("FAIL", "ERROR", "interrupted", "/exit", TURN_BOUNDARY_MARKER):
+    for failure in ("FAIL", "ERROR", "interrupted", TURN_BOUNDARY_MARKER):
         assert failure not in shown
 
 
@@ -54,6 +54,12 @@ def test_text_before_the_planned_end_is_still_shown(tmp_path: Path) -> None:
     shown = _shown(tmp_path, ["the last words", *_ENDED_BY_RALPH, _result()])
 
     assert "the last words" in shown
+
+
+def test_an_agent_that_writes_exit_after_the_planned_end_is_shown(tmp_path: Path) -> None:
+    shown = _shown(tmp_path, [TURN_BOUNDARY_MARKER, "Leave the shell with", "/exit", _result()])
+
+    assert "/exit" in shown
 
 
 @pytest.mark.parametrize(

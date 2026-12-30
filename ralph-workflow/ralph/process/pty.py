@@ -19,6 +19,7 @@ _DEFAULT_COLUMNS = 80
 _DEFAULT_ROWS = 24
 _READ_CHUNK_SIZE = 4096
 _STDERR_FD = 2
+_LOCAL_MODES = 3
 _STAGE_SETUP = "setup"
 _STAGE_CHDIR = "chdir"
 _STAGE_EXEC = "exec"
@@ -38,6 +39,7 @@ def spawn_pty_process(
 
     master_fd, slave_fd = os.openpty()
     _set_winsize(slave_fd, rows=rows, cols=cols)
+    _stop_echo(slave_fd)
     ready_read_fd, ready_write_fd = os.pipe()
     try:
         pid = os.fork()
@@ -130,6 +132,14 @@ def read_master_chunk(master_fd: int, max_bytes: int = _READ_CHUNK_SIZE) -> byte
 def _set_nonblocking(fd: int) -> None:
     flags = fcntl.fcntl(fd, fcntl.F_GETFL)
     fcntl.fcntl(fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+
+
+def _stop_echo(fd: int) -> None:
+    modes: list[int | list[bytes | int]] = termios.tcgetattr(fd)
+    local_modes = modes[_LOCAL_MODES]
+    if isinstance(local_modes, int):
+        modes[_LOCAL_MODES] = local_modes & ~termios.ECHO
+        termios.tcsetattr(fd, termios.TCSANOW, modes)
 
 
 def _set_winsize(fd: int, *, rows: int, cols: int) -> None:

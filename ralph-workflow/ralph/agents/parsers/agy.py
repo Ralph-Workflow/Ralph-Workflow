@@ -29,7 +29,7 @@ _IDENTIFYING_PARAM_KEYS: tuple[str, ...] = ("TargetFile", "path", "file_path", "
 _PARAM_SUMMARY_MAX_LEN = 60
 
 _INTERRUPTED = "interrupted"
-_PLANNED_END_ECHOES: frozenset[str] = frozenset({"/exit", f"error: {_INTERRUPTED}"})
+_PLANNED_END_NOTICE = f"error: {_INTERRUPTED}"
 
 _FENCE_RE = re.compile(r"^[ \t]*```([\w.+-]*)[^\n]*\n", re.MULTILINE)
 
@@ -225,7 +225,7 @@ class AgyParser(NdjsonParserBase):
             self._ended_by_ralph = True
             yield from self._flush_text()
             return
-        if self._ended_by_ralph and normalized in _PLANNED_END_ECHOES:
+        if self._ended_by_ralph and normalized == _PLANNED_END_NOTICE:
             return
         if self._text_accumulator is None:
             self._text_accumulator = TextAccumulator()
