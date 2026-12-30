@@ -64,7 +64,7 @@ def _classify_agy_activity(line: str) -> AgentActivitySignal | None:
     step_update = cast("dict[str, object]", raw_step)
     if step_update.get("step_type") not in {"tool", "subagent"}:
         return None
-    if step_update.get("state") == "DONE":
+    if step_update.get("state") in {"DONE", "ERROR"}:
         return AgentActivitySignal(AgentActivityKind.TOOL_RESULT, raw=line)
     return AgentActivitySignal(AgentActivityKind.TOOL_USE, raw=line)
 

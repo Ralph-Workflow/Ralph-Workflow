@@ -398,6 +398,21 @@ def test_agy_classify_activity_line_json_is_output_not_lifecycle() -> None:
     assert signal.kind == AgentActivityKind.OUTPUT_LINE
 
 
+@pytest.mark.parametrize("state", ["DONE", "ERROR"])
+def test_an_ended_agy_tool_call_is_a_result_and_not_another_call(state: str) -> None:
+    strategy = strategy_for_transport(AgentTransport.AGY)
+    line = (
+        '{"event":"step_update","step_update":{"step_index":6,"step_type":"tool",'
+        f'"state":"{state}","tool_info":{{"name":"exec"}}}}}}'
+    )
+
+    signal = strategy.classify_activity_line(line)
+
+    assert signal is not None
+    assert signal.kind == AgentActivityKind.TOOL_RESULT
+    assert signal.error_message is None
+
+
 def test_agy_json_output_does_not_produce_lifecycle_only_watchdog_evidence() -> None:
     strategy = strategy_for_transport(AgentTransport.AGY)
     signal = strategy.classify_activity_line('{"type": "message_start"}')

@@ -168,6 +168,7 @@ class _CodexDispatch:
 
         item_type = str(item_obj.get("type", "unknown"))
         text = str(item_obj.get("text", ""))
+        is_error = str(item_obj.get("status", "")) == "failed"
 
         if item_type == "reasoning" and text:
             yield AgentOutputLine(type="thinking", content=text, raw=stripped, metadata=item_obj)
@@ -196,6 +197,7 @@ class _CodexDispatch:
                         **metadata,
                         "result": result,
                         "error": item_obj.get("error", ""),
+                        "is_error": is_error,
                     },
                 )
             else:
@@ -223,6 +225,7 @@ class _CodexDispatch:
                             "result": result,
                             "exit_code": item_obj.get("exit_code", 0),
                             "error": item_obj.get("error", ""),
+                            "is_error": is_error,
                         },
                     )
                 else:
@@ -245,7 +248,7 @@ class _CodexDispatch:
                 type="tool_result",
                 content=content,
                 raw=stripped,
-                metadata={"tool": tool_name, "result": result_obj},
+                metadata={"tool": tool_name, "result": result_obj, "is_error": is_error},
             )
             return
 

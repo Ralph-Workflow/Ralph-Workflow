@@ -66,6 +66,7 @@ from ralph.timeout_defaults import (
     EXEC_DEFAULT_TIMEOUT_MS,
     EXEC_JOB_CEILING_MAX_S,
     EXEC_MAX_TIMEOUT_MS,
+    EXEC_SLOT_WAIT_MS,
     EXEC_SOFT_REPLY_BUDGET_MS,
 )
 
@@ -620,6 +621,7 @@ def handle_exec_command(
                 max_runtime_ms=parsed.max_runtime_ms,
                 capability=PROCESS_EXEC_BOUNDED_CAPABILITY,
                 progress=current_sub,
+                slot_wait_ms=EXEC_SLOT_WAIT_MS,
             )
             res = effective_registry.wait(
                 job_id,

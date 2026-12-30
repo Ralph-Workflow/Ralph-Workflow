@@ -7,6 +7,7 @@ import importlib
 import io
 import logging
 import secrets
+import shlex
 import subprocess
 import sys
 import threading
@@ -61,6 +62,8 @@ KillCause = Literal[
 ]
 _MAX_UNTERMINATED_LINE_BYTES = 1000
 _READER_DRAIN_TIMEOUT_S = 1.0
+_SLOT_POLL_S = 0.05
+_COMMAND_LABEL_CHARS = 200
 
 _HookRegistrar = Callable[[Callable[[], None]], None]
 
@@ -77,6 +80,14 @@ def _kill_issuer_for_cause(cause: KillCause | None) -> ProcessTerminationIssuer:
     if cause in {"session_end", "restart_lost"}:
         return ProcessTerminationIssuer.MCP_SHUTDOWN
     return ProcessTerminationIssuer.TOOL_TIMEOUT
+
+
+def _command_label(command: Sequence[str]) -> str:
+    text = command[-1] if tuple(command[-3:-1]) == ("sh", "-c") else shlex.join(command)
+    label = " ".join(text.split())
+    if len(label) > _COMMAND_LABEL_CHARS:
+        return f"{label[:_COMMAND_LABEL_CHARS]}…"
+    return label
 
 
 def _hook_registrar(module: object, attribute: str) -> _HookRegistrar:
@@ -224,6 +235,7 @@ class _ActiveJob:
         "total_stderr_bytes",
         "total_stdout_bytes",
         "tree_sampler",
+        "uncharged_slot_wait_s",
         "watcher_thread",
     )
 
@@ -253,6 +265,7 @@ class _ActiveJob:
         self.spill_dir = spill_dir
 
         self.start_time = clock()
+        self.uncharged_slot_wait_s = 0.0
         self.last_wait_time = self.start_time
         self.last_sample_time = self.start_time
         if max_runtime_ms is not None:
@@ -313,6 +326,8 @@ class ExecJobRegistry:
         "_reader_drain_timeout_s",
         "_running_jobs",
         "_sample_interval_s",
+        "_shut_down",
+        "_slot_pause",
         "_spill_dir",
         "_subscriptions",
     )
@@ -329,6 +344,7 @@ class ExecJobRegistry:
         background_sampler: bool = True,
         spill_dir: Path | None = None,
         reader_drain_timeout_s: float = _READER_DRAIN_TIMEOUT_S,
+        slot_pause: Callable[[float], object] | None = None,
     ) -> None:
         self._pm = process_manager if process_manager is not None else get_process_manager()
         self._clock = clock if clock is not None else time.monotonic
@@ -342,6 +358,8 @@ class ExecJobRegistry:
         self._background_sampler = background_sampler
         self._spill_dir = spill_dir
         self._reader_drain_timeout_s = reader_drain_timeout_s
+        self._slot_pause = slot_pause if slot_pause is not None else time.sleep
+        self._shut_down = False
 
         self._lock = threading.Lock()
         self._running_jobs: dict[str, _ActiveJob] = {}
@@ -648,6 +666,36 @@ class ExecJobRegistry:
         thread.start()
         return thread
 
+    def _slot_refusal_locked(self) -> str:
+        now = self._clock()
+        jobs = "\n".join(
+            f"- {job.job_id} (running {max(0.0, now - job.start_time):.0f}s): "
+            f"{_command_label(job.command)}"
+            for job in self._running_jobs.values()
+        )
+        return (
+            f"Running job limit exceeded (max {td.EXEC_MAX_RUNNING_JOBS}). Running jobs:\n{jobs}\n"
+            "Call exec_wait with a job_id until that job finishes, or exec_cancel to stop one "
+            "you no longer need, then retry this command."
+        )
+
+    def _claim_slot(self, create: Callable[[], _ActiveJob], slot_wait_ms: int) -> _ActiveJob:
+        requested_at = self._clock()
+        while True:
+            with self._lock:
+                if self._shut_down:
+                    raise ExecJobError("", "the exec job registry has shut down")
+                waited_s = self._clock() - requested_at
+                if len(self._running_jobs) < td.EXEC_MAX_RUNNING_JOBS:
+                    active = create()
+                    active.uncharged_slot_wait_s = waited_s
+                    self._running_jobs[active.job_id] = active
+                    return active
+                remaining_s = slot_wait_ms / 1000.0 - waited_s
+                if remaining_s <= 0:
+                    raise ExecJobError("", self._slot_refusal_locked())
+            self._slot_pause(min(remaining_s, _SLOT_POLL_S))
+
     def start(
         self,
         command: Sequence[str],
@@ -657,9 +705,11 @@ class ExecJobRegistry:
         max_runtime_ms: int | None = None,
         capability: str,
         progress: ProgressSubscription | None = None,
+        slot_wait_ms: int = 0,
     ) -> str:
         job_id = f"job_{secrets.token_urlsafe(12)}"
-        active = _ActiveJob(
+        create = partial(
+            _ActiveJob,
             job_id=job_id,
             command=command,
             capability=capability,
@@ -672,12 +722,7 @@ class ExecJobRegistry:
             spill_dir=self._spill_dir,
         )
 
-        with self._lock:
-            if len(self._running_jobs) >= td.EXEC_MAX_RUNNING_JOBS:
-                raise ExecJobError(
-                    "", f"Running job limit exceeded (max {td.EXEC_MAX_RUNNING_JOBS})"
-                )
-            self._running_jobs[job_id] = active
+        active = self._claim_slot(create, slot_wait_ms)
 
         if progress is not None:
             progress.job_id = job_id
@@ -766,13 +811,15 @@ class ExecJobRegistry:
                 return self._deliver_finished_locked(found)
             active = found
             active.last_wait_time = self._clock()
+            uncharged_slot_wait_s = active.uncharged_slot_wait_s
+            active.uncharged_slot_wait_s = 0.0
 
         if progress is not None:
             progress.job_id = job_id
             self.subscribe_progress(progress)
 
         try:
-            wait_s = max(0.0, wait_ms / 1000.0)
+            wait_s = max(0.0, wait_ms / 1000.0 - uncharged_slot_wait_s)
             active.done_event.wait(timeout=wait_s)
 
             with self._lock:
@@ -828,6 +875,7 @@ class ExecJobRegistry:
 
     def shutdown_all(self, cause: KillCause = "session_end") -> None:
         with self._lock:
+            self._shut_down = True
             active_list = list(self._running_jobs.values())
 
         for active in active_list:

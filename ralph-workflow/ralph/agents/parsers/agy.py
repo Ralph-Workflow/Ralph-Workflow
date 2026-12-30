@@ -94,6 +94,12 @@ def _completion_summary(label: str, step: dict[str, object], info: dict[str, obj
     return " ".join(parts)
 
 
+def _tool_error_message(info: dict[str, object]) -> str | None:
+    error = info.get("error")
+    message = error.get("message") if isinstance(error, dict) else error
+    return message if isinstance(message, str) else None
+
+
 def _result_summary(res: dict[str, object]) -> str:
     parts = ["agy result"]
     status = res.get("status")
@@ -432,7 +438,8 @@ class AgyParser(NdjsonParserBase):
         )
         frame_channel = ContentChannel.SUBAGENT if is_subagent else ContentChannel.TOOL_CALL
 
-        if step.get("state") == "DONE":
+        failed = step.get("state") == "ERROR"
+        if failed or step.get("state") == "DONE":
             if call_id is None or call_id not in self._emitted_tool_use_ids:
                 if call_id:
                     self._emitted_tool_use_ids.add(call_id)
@@ -443,7 +450,7 @@ class AgyParser(NdjsonParserBase):
                     metadata=metadata,
                     channel=frame_channel,
                 )
-            output = info.get("output")
+            output = _tool_error_message(info) if failed else info.get("output")
             result_content = (
                 output
                 if isinstance(output, str) and output
@@ -453,7 +460,7 @@ class AgyParser(NdjsonParserBase):
                 type="tool_result",
                 content=result_content,
                 raw=raw,
-                metadata=metadata,
+                metadata={**metadata, "is_error": failed},
                 channel=(ContentChannel.SUBAGENT if is_subagent else ContentChannel.TOOL_RESULT),
             )
             return

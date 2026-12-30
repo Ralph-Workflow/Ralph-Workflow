@@ -180,6 +180,8 @@ EXEC_JOB_RESULT_FIFO: int = 16
 
 EXEC_OWNER_LOSS_HOOK_BUDGET_S: float = 5.0
 
+EXEC_SLOT_WAIT_MS: int = 5_000
+
 
 if not (
     EXEC_SUSPICIOUS_REPORT_S
@@ -198,6 +200,12 @@ if not (
 
 if not EXEC_SOFT_REPLY_BUDGET_MS > 0:
     raise RuntimeError("EXEC_SOFT_REPLY_BUDGET_MS must be positive")
+
+if not 0 < EXEC_SLOT_WAIT_MS < EXEC_SOFT_REPLY_BUDGET_MS:
+    raise RuntimeError(
+        "EXEC_SLOT_WAIT_MS must be positive and strictly less than EXEC_SOFT_REPLY_BUDGET_MS; "
+        f"got slot_wait={EXEC_SLOT_WAIT_MS}, soft_budget={EXEC_SOFT_REPLY_BUDGET_MS}"
+    )
 
 if not EXEC_LIVENESS_SAMPLE_INTERVAL_S < EXEC_JOB_ABANDON_S:
     raise RuntimeError(

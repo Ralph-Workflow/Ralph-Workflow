@@ -181,7 +181,11 @@ TrackingProcessManager = _TrackingProcessManager
 class _TestEnv:
     __test__ = False
 
-    def __init__(self, liveness_config: LivenessConfig | None = None) -> None:
+    def __init__(
+        self,
+        liveness_config: LivenessConfig | None = None,
+        slot_pause: Callable[[float], object] | None = None,
+    ) -> None:
         self.clock = FakeClock(1000.0)
         self.pids = itertools.count(100)
         self.procs: dict[int, _ControllableFakePopen] = {}
@@ -208,6 +212,7 @@ class _TestEnv:
             psutil_module=self.psutil_module,
             auto_register_runtime_hooks=False,
             background_sampler=False,
+            slot_pause=slot_pause,
         )
 
 
@@ -377,14 +382,21 @@ def test_capability_gating() -> None:
 def test_running_jobs_cap() -> None:
     env = _TestEnv()
     jobs: list[str] = []
-    for _ in range(EXEC_MAX_RUNNING_JOBS):
-        jobs.append(env.registry.start(["sleep"], capability="ProcessExecBounded"))
+    for index in range(EXEC_MAX_RUNNING_JOBS):
+        command = ["sh", "-c", f"make   gate-{index} |\n tail"]
+        jobs.append(env.registry.start(command, capability="ProcessExecBounded"))
+        env.clock.advance(10.0)
 
     try:
         env.registry.start(["sleep_5th"], capability="ProcessExecBounded")
         raise AssertionError("Expected ExecJobError")
     except ExecJobError as exc:
         assert "Running job limit exceeded" in str(exc)
+        refusal = str(exc)
+        for index, (job_id, age_s) in enumerate(zip(jobs, (40, 30, 20, 10), strict=True)):
+            assert f"{job_id} (running {age_s}s): make gate-{index} | tail" in refusal
+        assert "exec_wait" in refusal
+        assert "exec_cancel" in refusal
 
     env.registry.cancel(jobs[0], capability="ProcessExecBounded")
     j5 = env.registry.start(["sleep_5th"], capability="ProcessExecBounded")

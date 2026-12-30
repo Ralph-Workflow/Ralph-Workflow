@@ -37,7 +37,7 @@ from ralph.mcp.tools.exec import (
     resolve_spill_dir,
     run_command,
 )
-from ralph.timeout_defaults import EXEC_SOFT_REPLY_BUDGET_MS
+from ralph.timeout_defaults import EXEC_SLOT_WAIT_MS, EXEC_SOFT_REPLY_BUDGET_MS
 
 _DEFAULT_RUN_COMMAND = run_command
 
@@ -116,6 +116,7 @@ def handle_unsafe_exec(
                 max_runtime_ms=max_runtime_ms,
                 capability=PROCESS_EXEC_UNBOUNDED_CAPABILITY,
                 progress=current_sub,
+                slot_wait_ms=EXEC_SLOT_WAIT_MS,
             )
             res = effective_registry.wait(
                 job_id,
