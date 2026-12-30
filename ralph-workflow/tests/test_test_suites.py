@@ -26,10 +26,12 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "the shard weights were re-measured from per-file durations because the slowest "
         "main-suite shard ran 85 s against the 75 s budget on a quiet host; the cooldown "
         "recovery file measured 51 s, so its override rose from 300 to 446; it now measures "
-        "35 s in two parallel runs, which is 588 at the 1/17 s weight unit; on a loaded 12-core "
-        "host every file was timed inside the full parallel suite, where the slowest shard ran "
-        "107 s against a median of 84 s, so 193 weights that were off by 15 or more were "
-        "re-measured and the two pinned ones became 402 and 784"
+        "35 s in two parallel runs, which is 588 at the 1/17 s weight unit"
+    ),
+    "test_dynamic_test_file_weight_overrides_map_to_existing_test_files parallel timings": (
+        "on a loaded 12-core host every file was timed inside the full parallel suite, where the "
+        "slowest shard ran 107 s against a median of 84 s, so 193 weights that were off by 15 or "
+        "more were re-measured and the two pinned ones became 402 and 784"
     ),
     "test_required_auto_integrate_e2e_registry_matches_discovery_contract": (
         "tests/pipeline/test_planning_gate_refusal_advances.py drives a real-git planning "

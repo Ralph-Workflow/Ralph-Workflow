@@ -131,6 +131,7 @@ def test_tools_call_succeeds_while_the_ledger_lock_is_held(
             ),
             state,
         )
+    _wait_for_late_records()
 
     assert response is not None
     assert response.error is None
