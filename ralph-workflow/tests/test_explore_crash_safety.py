@@ -151,7 +151,7 @@ def _verify_recovery(workspace: Path) -> dict[str, object]:
 
 def test_repeated_random_kill_during_build_self_recovers(tmp_path: Path) -> None:
     rng = random.Random(0xC0FFEE)
-    workspace = _seed(tmp_path, files=4)
+    workspace = _seed(tmp_path, files=120)
     for round_idx in range(1):
         import shutil
 

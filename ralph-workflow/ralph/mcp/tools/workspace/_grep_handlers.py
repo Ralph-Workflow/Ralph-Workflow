@@ -24,7 +24,6 @@ from ralph.mcp.tools.workspace._content_search import (
     find_rg,
     search_content,
 )
-from ralph.mcp.tools.workspace._found_line import FoundLine
 from ralph.mcp.tools.workspace._list_ops import match_glob
 from ralph.mcp.tools.workspace._search_timed_out_error import SearchTimedOutError
 from ralph.mcp.tools.workspace._unsearched import Unsearched
@@ -39,6 +38,7 @@ from ralph.mcp.tools.workspace._utils import (
 )
 
 if TYPE_CHECKING:
+    from ralph.mcp.tools.workspace._found_line import FoundLine
     from ralph.workspace import Workspace
 
 _GREP_PARAMS = (

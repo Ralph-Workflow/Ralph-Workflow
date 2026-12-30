@@ -10,12 +10,11 @@ import threading
 import time
 from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
-from typing import IO
+from typing import IO, TYPE_CHECKING
 
 from ralph.mcp.tools._git_execution_error import ExecutionError
 from ralph.mcp.tools.coordination import InvalidParamsError, ToolError
 from ralph.mcp.tools.git_read import run_git_command_lenient
-from ralph.mcp.tools.workspace._content_query import ContentQuery
 from ralph.mcp.tools.workspace._found_line import FoundLine
 from ralph.mcp.tools.workspace._line_search_worker import SearchRequest
 from ralph.mcp.tools.workspace._search_timed_out_error import SearchTimedOutError
@@ -28,6 +27,9 @@ from ralph.process.manager import (
     get_process_manager,
 )
 from ralph.timeout_defaults import PROCESS_EXIT_WAIT_SECONDS
+
+if TYPE_CHECKING:
+    from ralph.mcp.tools.workspace._content_query import ContentQuery
 
 type FindRg = Callable[[], str | None]
 
