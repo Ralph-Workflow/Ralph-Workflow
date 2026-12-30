@@ -37,6 +37,8 @@ def test_job_ceiling_values() -> None:
 
 def test_fifo_caps_values() -> None:
     assert td.EXEC_MAX_RUNNING_JOBS == 4
+    assert td.EXEC_MAX_QUICK_JOBS == 1
+    assert td.EXEC_QUICK_JOB_MAX_S == 10.0
     assert td.EXEC_JOB_RESULT_FIFO == 16
 
 

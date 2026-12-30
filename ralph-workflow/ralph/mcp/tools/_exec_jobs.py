@@ -8,7 +8,6 @@ import io
 import logging
 import secrets
 import subprocess
-import sys
 import threading
 import time
 from collections.abc import Callable
@@ -16,8 +15,6 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Literal, TypeGuard
-
-import psutil
 
 import ralph.timeout_defaults as td
 from ralph.agents.invoke.agent_temp_dir import create_private_tmpdir, remove_private_tmpdir
@@ -28,6 +25,7 @@ from ralph.mcp.tools._exec_job_output import (
     _merge_stream_buffers,
     serialize_liveness_verdict,
 )
+from ralph.mcp.tools._exec_job_psutil_module import DEFAULT_PSUTIL_MODULE
 from ralph.mcp.tools._exec_job_stop import (
     chargeable_idle_s,
     idle_stop_cause,
@@ -38,6 +36,7 @@ from ralph.mcp.tools._exec_job_stop import (
     was_sampled_recently,
 )
 from ralph.mcp.tools._exec_job_text import command_label, unpolled_limit_text
+from ralph.mcp.tools._exec_quick_reads import is_quick_read
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.process.manager import (
     ProcessManager,
@@ -55,7 +54,6 @@ from ralph.process.manager._liveness_assessor import (
 from ralph.process.manager._liveness_sampler import (
     OutputEvidence,
     TreeSampler,
-    _LivenessProc,
     _PsutilModuleLike,
 )
 
@@ -67,7 +65,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 KillCause = Literal[
-    "stalled", "no_progress", "hard_cap", "abandoned", "session_end", "restart_lost"
+    "stalled", "no_progress", "hard_cap", "abandoned", "quick_slot", "session_end", "restart_lost"
 ]
 _MAX_UNTERMINATED_LINE_BYTES = 1000
 _READER_DRAIN_TIMEOUT_S = 1.0
@@ -100,47 +98,6 @@ def _ensure_runtime_hooks() -> tuple[_HookRegistrar, _HookRegistrar]:
         _runtime_hook_cache["owner_loss"] = cached_owner_loss
         _runtime_hook_cache["shutdown"] = cached_shutdown
     return cached_owner_loss, cached_shutdown
-
-
-class _PsutilLivenessProc:
-    __slots__ = ("_proc",)
-
-    def __init__(self, proc: psutil.Process) -> None:
-        self._proc = proc
-
-    @property
-    def pid(self) -> int:
-        return self._proc.pid
-
-    def children(self, *, recursive: bool = False) -> Sequence[_LivenessProc]:
-        return [_PsutilLivenessProc(c) for c in self._proc.children(recursive=recursive)]
-
-    def cpu_times(self) -> object:
-        return self._proc.cpu_times()
-
-    def io_counters(self) -> object:
-        if sys.platform != "darwin":
-            return self._proc.io_counters()
-        raise AttributeError("psutil does not provide io_counters on macOS")
-
-    def num_ctx_switches(self) -> object:
-        return self._proc.num_ctx_switches()
-
-    def create_time(self) -> float:
-        return self._proc.create_time()
-
-
-class _DefaultPsutilModule:
-    __slots__ = ("Process",)
-
-    def __init__(self) -> None:
-        self.Process: Callable[[int], _LivenessProc] = self._get_process
-
-    def _get_process(self, pid: int) -> _LivenessProc:
-        return _PsutilLivenessProc(psutil.Process(pid))
-
-
-_DEFAULT_PSUTIL_MODULE = _DefaultPsutilModule()
 
 
 @dataclass
@@ -213,6 +170,7 @@ class _ActiveJob:
         "max_runtime_ms",
         "output_lines",
         "psutil_module",
+        "quick",
         "reader_threads",
         "returncode",
         "runner_thread",
@@ -261,6 +219,7 @@ class _ActiveJob:
         self.psutil_module = psutil_module
         self.spill_dir = spill_dir
 
+        self.quick = False
         self.start_time = clock()
         self.uncharged_slot_wait_s = 0.0
         self.last_wait_time = self.start_time
@@ -364,7 +323,7 @@ class ExecJobRegistry:
             liveness_config if liveness_config is not None else default_liveness_config()
         )
         self._psutil_module: _PsutilModuleLike = (
-            psutil_module if psutil_module is not None else _DEFAULT_PSUTIL_MODULE
+            psutil_module if psutil_module is not None else DEFAULT_PSUTIL_MODULE
         )
         self._sample_interval_s = sample_interval_s
         self._background_sampler = background_sampler
@@ -585,6 +544,14 @@ class ExecJobRegistry:
             self._kill_job(job, cause="hard_cap")
             return
 
+        if (
+            job.quick
+            and now - job.start_time >= td.EXEC_QUICK_JOB_MAX_S
+            and not self._take_normal_slot(job)
+        ):
+            self._kill_job(job, cause="quick_slot")
+            return
+
         pid = job.handle.pid if job.handle is not None else 0
         with job.lock:
             samples = list(job.output_lines)
@@ -702,6 +669,20 @@ class ExecJobRegistry:
         thread.start()
         return thread
 
+    def _has_normal_slot_locked(self) -> bool:
+        taken = sum(not job.quick for job in self._running_jobs.values())
+        return taken < td.EXEC_MAX_RUNNING_JOBS
+
+    def _has_quick_slot_locked(self) -> bool:
+        taken = sum(job.quick for job in self._running_jobs.values())
+        return taken < td.EXEC_MAX_QUICK_JOBS
+
+    def _take_normal_slot(self, job: _ActiveJob) -> bool:
+        with self._lock:
+            if self._has_normal_slot_locked():
+                job.quick = False
+        return not job.quick
+
     def _slot_refusal_locked(self) -> str:
         now = self._clock()
         jobs = "\n".join(
@@ -713,11 +694,14 @@ class ExecJobRegistry:
             f"Running job limit exceeded (max {td.EXEC_MAX_RUNNING_JOBS}). Running jobs:\n{jobs}\n"
             + name_tools_for_connected_client(
                 "Call exec_wait with a job_id until that job finishes, or exec_cancel to stop one "
-                "you no longer need, then retry this command."
+                "you no longer need, then retry this command. read_file, grep_files, git_show and "
+                "git_log need no job slot."
             )
         )
 
-    def _claim_slot(self, create: Callable[[], _ActiveJob], slot_wait_ms: int) -> _ActiveJob:
+    def _claim_slot(
+        self, create: Callable[[], _ActiveJob], slot_wait_ms: int, *, quick_read: bool
+    ) -> _ActiveJob:
         requested_at = self._clock()
         shutdowns_before = self._shutdowns
         while True:
@@ -725,8 +709,10 @@ class ExecJobRegistry:
                 if self._shutdowns != shutdowns_before:
                     raise ExecJobError("", "the exec job registry has shut down")
                 waited_s = self._clock() - requested_at
-                if len(self._running_jobs) < td.EXEC_MAX_RUNNING_JOBS:
+                normal = self._has_normal_slot_locked()
+                if normal or (quick_read and self._has_quick_slot_locked()):
                     active = create()
+                    active.quick = not normal
                     active.uncharged_slot_wait_s = waited_s
                     self._running_jobs[active.job_id] = active
                     return active
@@ -740,7 +726,7 @@ class ExecJobRegistry:
     def _free_slot_held_by_idle_job(self) -> bool:
         with self._reclaim_lock:
             with self._lock:
-                if len(self._running_jobs) < td.EXEC_MAX_RUNNING_JOBS:
+                if self._has_normal_slot_locked():
                     return True
                 now = self._clock()
                 jobs = list(self._running_jobs.values())
@@ -786,7 +772,7 @@ class ExecJobRegistry:
             spill_dir=self._spill_dir,
         )
 
-        active = self._claim_slot(create, slot_wait_ms)
+        active = self._claim_slot(create, slot_wait_ms, quick_read=is_quick_read(command))
 
         if progress is not None:
             progress.job_id = job_id

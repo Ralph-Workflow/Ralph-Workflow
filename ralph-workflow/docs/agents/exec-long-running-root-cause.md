@@ -252,10 +252,11 @@ from sampled liveness.
 - `ralph-workflow/ralph/mcp/tools/_exec_jobs.py` — `ExecJobRegistry`
   (`class` at `:414`) runs the job on a sample thread that drives the
   assessor every cycle, accumulates stall pressure, and decides the kill
-  cause. `KillCause` (`:62-64`) names six literals, but only five are
-  actually emitted by the registry today: `abandoned` (`:369`), `hard_cap`
-  (`:672`), `stalled` (`:371`), `no_progress` (`:373`), and `session_end`
-  (`:1036`, the `shutdown_all` default). `restart_lost` is declared and
+  cause. `KillCause` (`:67-69`) names seven literals, but only six are
+  actually emitted by the registry today: `hard_cap` (`:544`), `quick_slot`
+  (`:552`), `session_end` (`:935`, the `shutdown_all` default), and
+  `abandoned`, `stalled` and `no_progress`
+  (`ralph/mcp/tools/_exec_job_stop.py:66-73`). `restart_lost` is declared and
   rendered by the error formatter
   (`ralph/mcp/tools/_exec_execution_error.py:16`) but has no
   producer in `_exec_jobs.py`: a restart destroys the in-memory registry, so
@@ -631,8 +632,9 @@ terminated and records the calling mechanism, the working-tree
 citations that prove the mechanism is wired in, and the bound the
 producer can guarantee. The matrix is read together with the
 kill-cause literals recorded under `Cause 1 — production liveness
-subsystem`: the five `KillCause` literals
-(`abandoned`, `hard_cap`, `stalled`, `no_progress`, `session_end`)
+subsystem`: the six `KillCause` literals
+(`abandoned`, `hard_cap`, `stalled`, `no_progress`, `quick_slot`,
+`session_end`)
 are how the rows announce themselves to the caller; this matrix
 records the seams that produce them.
 
@@ -786,7 +788,7 @@ stale, and the fastest drift check is a re-read of:
   is still reachable for normal calls.
 - `ralph-workflow/ralph/mcp/tools/_exec_jobs.py:269-273` (the registry
   `hard_cap` ceiling resolution), `:571` (the kill check against
-  `job.ceiling_ms`) and `:57-58` (the six kill causes)
+  `job.ceiling_ms`) and `:67-69` (the kill causes)
 - `ralph-workflow/ralph/mcp/transport/opencode.py:26-28` (the
   `_OPENCODE_MCP_CLIENT_TIMEOUT_MS` constant both timeout keys are
   written from), `:77` (the per-server `timeout` write), `:91` (the

@@ -14,10 +14,11 @@ TimeoutCause = Literal[
     "abandoned",
     "session_end",
     "restart_lost",
+    "quick_slot",
 ]
 
 _JOB_ONLY_CAUSES: Final[frozenset[str]] = frozenset(
-    {"stalled", "no_progress", "abandoned", "session_end", "restart_lost"}
+    {"stalled", "no_progress", "abandoned", "quick_slot", "session_end", "restart_lost"}
 )
 
 _JOB_ACTIONS: Final[str] = "call exec_wait to poll a running job, or exec_cancel to abort it"
@@ -27,6 +28,31 @@ _POLL_ACTION: Final[str] = (
 )
 
 _SPLIT_ACTION: Final[str] = "Split the work into smaller commands"
+
+
+_FIXED_JOB_CAUSE_LINES: dict[TimeoutCause, list[str]] = {
+    "no_progress": [
+        f"Killed for lack of progress: the strongest liveness rule stayed "
+        f"suspicious for {int(td.EXEC_NO_PROGRESS_WINDOW_S)}s without recovering.",
+        "If the command works silently or waits its turn, start it again with "
+        f"max_runtime_ms and call exec_wait at least every {int(td.EXEC_JOB_ABANDON_S)} s; "
+        "otherwise check it for deadlocks, spins, or blocking calls.",
+    ],
+    "abandoned": [
+        f"Killed as abandoned: no exec_wait call arrived for any job, and this "
+        f"job either showed no work for {int(td.EXEC_JOB_ABANDON_S)}s, while it had no "
+        "max_runtime_ms or a new command needed its slot, or reached the "
+        f"{int(td.EXEC_JOB_UNPOLLED_MAX_S)}s limit for unpolled jobs. Waiting for a lock or "
+        "a slot counts as no work.",
+        _POLL_ACTION,
+    ],
+    "quick_slot": [
+        "Killed because every job slot was taken, so this command ran in the extra slot "
+        f"for short reads, which allows {int(td.EXEC_QUICK_JOB_MAX_S)} s.",
+        "Wait for a running job with exec_wait or stop one with exec_cancel, then run the "
+        "command again.",
+    ],
+}
 
 
 class ExecutionError(ToolError):
@@ -158,23 +184,8 @@ class ExecutionError(ToolError):
         cause = self.timeout_cause
         if cause == "stalled":
             return self._stalled_lines()
-        if cause == "no_progress":
-            return [
-                f"Killed for lack of progress: the strongest liveness rule stayed "
-                f"suspicious for {int(td.EXEC_NO_PROGRESS_WINDOW_S)}s without recovering.",
-                "If the command works silently or waits its turn, start it again with "
-                f"max_runtime_ms and call exec_wait at least every {int(td.EXEC_JOB_ABANDON_S)} s; "
-                "otherwise check it for deadlocks, spins, or blocking calls.",
-            ]
-        if cause == "abandoned":
-            return [
-                f"Killed as abandoned: no exec_wait call arrived for any job, and this "
-                f"job either showed no work for {int(td.EXEC_JOB_ABANDON_S)}s, while it had no "
-                "max_runtime_ms or a new command needed its slot, or reached the "
-                f"{int(td.EXEC_JOB_UNPOLLED_MAX_S)}s limit for unpolled jobs. Waiting for a lock or "
-                "a slot counts as no work.",
-                _POLL_ACTION,
-            ]
+        if cause in _FIXED_JOB_CAUSE_LINES:
+            return _FIXED_JOB_CAUSE_LINES[cause]
         if cause == "hard_cap":
             return self._job_hard_cap_lines()
         if cause in {"session_end", "restart_lost"}:

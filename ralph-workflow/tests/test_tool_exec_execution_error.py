@@ -29,6 +29,7 @@ TimeoutCause = Literal[
     "abandoned",
     "session_end",
     "restart_lost",
+    "quick_slot",
 ]
 
 _ALL_CAUSES: tuple[TimeoutCause | None, ...] = (
@@ -39,6 +40,7 @@ _ALL_CAUSES: tuple[TimeoutCause | None, ...] = (
     "abandoned",
     "session_end",
     "restart_lost",
+    "quick_slot",
     None,
 )
 
