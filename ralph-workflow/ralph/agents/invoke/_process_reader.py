@@ -986,6 +986,7 @@ class ProcessLineReader:
             children_working=self._strategy.children_are_working(),
             working_child_count=self._strategy.working_child_count(),
             seconds_since_child_progress=self._strategy.seconds_since_child_progress(),
+            child_quiet_seconds=self._strategy.child_quiet_seconds(),
         )
 
     def _capture_evicted_line(self, line: str) -> None:

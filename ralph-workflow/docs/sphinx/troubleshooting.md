@@ -248,19 +248,19 @@ From the human operator shell, `ralph --inspect-checkpoint` shows what the curre
 
 ## Background child work seems to hang indefinitely
 
-**Symptom:** Ralph Workflow keeps saying that an agent *"has been waiting for its background work"* even after the agent subprocess has returned. The run never completes.
+**Symptom:** Ralph Workflow keeps saying that an agent *"is still waiting for its background work"* even after the agent subprocess has returned. The run never completes.
 
 **Cause:** A child counts as alive only when it renews its progress or heartbeat lease within the configured TTL. If a process still exists but no fresh evidence remains, Ralph Workflow stops treating it as healthy active work and moves toward retry or recovery.
 
-The waiting line says how long the agent has waited, how much of the limit is used and what shows that work goes on:
+The waiting line says how long ago the agent or one of its subagents was last active, how much of the limit is used and what shows that work goes on:
 
 ```
-agy/gemini has been waiting for its background work for 4 min (4 of 30 min used): 3 subagents are working
+agy/gemini is still waiting for its background work, last activity 9 min ago (4 of 30 min used): a process it started is using the CPU
 ```
 
-It appears when the wait starts or ends and when something changes, otherwise every 2 minutes and, after 10 minutes, every 5 minutes. The limit shown is the one that ends first: the limit for waiting or, while subagents make progress, the limit for the whole agent run (95 minutes by default). Within the last 5 minutes before the limit it starts with `STOP NEAR` and appears every minute. If the agent is stopped, the last line names the limit and the reason.
+The wait, and with it the used part of the limit, starts only after 5 minutes without output, so the first number is usually the larger one. The line appears when the wait starts or ends and when something changes, otherwise every 2 minutes and, after 10 minutes, every 5 minutes. The limit shown is the one that ends first: the limit for waiting or, while subagents make progress, the limit for the whole agent run (95 minutes by default). Within the last 5 minutes before the limit it starts with `STOP NEAR` and appears every minute. If the agent is stopped, the last line names the limit and the reason.
 
-The status bar shows `WAITING: subagents, 12 min` or `WAITING: busy process, 12 min` as long as there is evidence of work, and `STALLED` only when there is none.
+The status bar shows `WAITING: subagents, quiet 20 s` or `WAITING: busy process, quiet 12 min` (the time since the last activity) as long as there is evidence of work, and `STALLED` only when there is none.
 
 If the line ends with *"nothing shows that it is still working"* or *"a process it started is alive but shows no work"*, the child has gone quiet and the watchdog applies the shorter **no-progress ceiling** (default: 600 s) instead of the full ceiling (1800 s). A stuck child that makes no progress is therefore detected and escalated faster.
 

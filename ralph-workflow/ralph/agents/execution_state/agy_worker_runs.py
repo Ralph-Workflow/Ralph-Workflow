@@ -12,6 +12,7 @@ from urllib.parse import unquote, urlsplit
 
 import psutil
 
+from ralph.agents.execution_state.child_quiet_time import ChildQuietTime
 from ralph.timeout_defaults import IDLE_TIMEOUT_SECONDS
 
 if TYPE_CHECKING:
@@ -121,6 +122,7 @@ class _Transcript:
         "has_live_process",
         "known_size",
         "path",
+        "quiet_time",
         "running_commands",
     )
 
@@ -129,6 +131,7 @@ class _Transcript:
         self.conversation = conversation
         self.busy_at: float | None = None
         self.has_live_process = False
+        self.quiet_time = ChildQuietTime()
         self.running_commands: tuple[str, ...] = ()
         self._schedules: deque[tuple[str, float | None]] = deque(maxlen=64)
         self._answered = False
@@ -139,11 +142,14 @@ class _Transcript:
         return sum(_size(path) for path in self._written_files())
 
     def last_active_at(self) -> float | None:
+        return max(self.activity_times(), default=None)
+
+    def activity_times(self) -> tuple[float, ...]:
         active_at = [] if self.busy_at is None else [self.busy_at]
         for path in self._written_files():
             with contextlib.suppress(OSError):
                 active_at.append(path.stat().st_mtime)
-        return max(active_at, default=None)
+        return tuple(active_at)
 
     def has_ended(self, now: float) -> bool:
         self._read_new_entries()
@@ -210,19 +216,23 @@ class AgyWorkerRuns:
         registry: ChildLivenessRegistry | None = None,
         *,
         clock: Callable[[], float] = time.time,
+        monotonic: Callable[[], float] = time.monotonic,
         silence_limit_seconds: float = IDLE_TIMEOUT_SECONDS,
         conversation_of: Callable[[int], str | None] = _conversation_of,
     ) -> None:
         self._conversation_of = conversation_of
         self._registry = registry
         self._clock = clock
+        self._monotonic = monotonic
         self._silence_limit_seconds = silence_limit_seconds
         self._transcripts: deque[_Transcript] = deque(maxlen=64)
 
     def observe_line(self, line: str) -> None:
         for path, conversation in _dispatched_transcripts(line):
             if all(transcript.path != path for transcript in self._transcripts):
-                self._transcripts.append(_Transcript(path, conversation))
+                transcript = _Transcript(path, conversation)
+                self._check_quiet_time(transcript)
+                self._transcripts.append(transcript)
 
     def observe_processes(self, *, live: frozenset[int], busy: frozenset[int]) -> None:
         now = self._clock()
@@ -282,6 +292,23 @@ class AgyWorkerRuns:
             if (at := transcript.last_active_at()) is not None
         ]
         return max(0.0, self._clock() - max(active_at)) if active_at else None
+
+    def quiet_seconds(self) -> float | None:
+        for transcript in self._transcripts:
+            self._check_quiet_time(transcript)
+        active_at = [
+            at
+            for transcript in self._transcripts
+            if (at := transcript.quiet_time.active_at) is not None
+        ]
+        return max(0.0, self._monotonic() - max(active_at)) if active_at else None
+
+    def _check_quiet_time(self, transcript: _Transcript) -> None:
+        transcript.quiet_time.check(
+            transcript.activity_times(),
+            wall_now=self._clock(),
+            monotonic_now=self._monotonic(),
+        )
 
     def _is_working(self, transcript: _Transcript) -> bool:
         now = self._clock()

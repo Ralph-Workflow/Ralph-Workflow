@@ -4,8 +4,9 @@ import json
 import time
 from collections import deque
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Final, NamedTuple, cast
 
+from ralph.agents.execution_state.child_quiet_time import ChildQuietTime
 from ralph.timeout_defaults import IDLE_TIMEOUT_SECONDS
 
 if TYPE_CHECKING:
@@ -42,25 +43,33 @@ def _launched_run_dir(line: str) -> Path | None:
     return Path(run_dir) if isinstance(run_dir, str) and run_dir else None
 
 
+class _WorkerRun(NamedTuple):
+    folder: Path
+    quiet_time: ChildQuietTime
+
+
 class PiWorkerRuns:
     def __init__(
         self,
         registry: ChildLivenessRegistry,
         *,
         clock: Callable[[], float] = time.time,
+        monotonic: Callable[[], float] = time.monotonic,
         silence_limit_seconds: float = IDLE_TIMEOUT_SECONDS,
     ) -> None:
         self._registry = registry
         self._clock = clock
+        self._monotonic = monotonic
         self._silence_limit_seconds = silence_limit_seconds
-        self._live_run_dirs: deque[Path] = deque(maxlen=64)
+        self._live_runs: deque[_WorkerRun] = deque(maxlen=64)
         self._refreshed_at: float | None = None
         self._last_progress_at: float | None = None
+        self._last_active_at: float | None = None
 
     def observe_line(self, line: str) -> None:
         run_dir = _launched_run_dir(line)
-        if run_dir is not None and run_dir not in self._live_run_dirs:
-            self._live_run_dirs.append(run_dir)
+        if run_dir is not None and all(run.folder != run_dir for run in self._live_runs):
+            self._live_runs.append(_WorkerRun(run_dir, ChildQuietTime()))
             self._refreshed_at = None
 
     def refresh(self) -> None:
@@ -70,8 +79,8 @@ class PiWorkerRuns:
         ):
             return
         self._refreshed_at = now
-        for run_dir in tuple(self._live_run_dirs):
-            self._refresh_run(run_dir, now)
+        for run in tuple(self._live_runs):
+            self._refresh_run(run, now)
 
     def any_working(self) -> bool:
         self.refresh()
@@ -82,23 +91,36 @@ class PiWorkerRuns:
             return None
         return max(0.0, self._clock() - self._last_progress_at)
 
-    def _refresh_run(self, run_dir: Path, now: float) -> None:
-        child_id = str(run_dir)
+    def quiet_seconds(self) -> float | None:
+        if self._last_active_at is None:
+            return None
+        return max(0.0, self._monotonic() - self._last_active_at)
+
+    def _note_activity(self, quiet_time: ChildQuietTime, active_at: float, now: float) -> None:
+        quiet_time.check((active_at,), wall_now=now, monotonic_now=self._monotonic())
+        if quiet_time.active_at is not None:
+            self._last_active_at = max(
+                quiet_time.active_at, self._last_active_at or quiet_time.active_at
+            )
+
+    def _refresh_run(self, run: _WorkerRun, now: float) -> None:
+        child_id = str(run.folder)
         try:
-            status = _object((run_dir / "status.json").read_text(encoding="utf-8"))
+            status = _object((run.folder / "status.json").read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError):
             return
         state = status.get("state")
         if not isinstance(state, str):
             return
         if state not in _LIVE_STATES:
-            self._live_run_dirs.remove(run_dir)
+            self._live_runs.remove(run)
             self._registry.record_terminal_ack(child_id, terminal_state=state)
             return
         active_at = status.get("lastActivityAt", status.get("startedAt"))
         if not isinstance(active_at, int | float):
             return
         self._last_progress_at = max(self._last_progress_at or 0.0, active_at / _MILLISECONDS)
+        self._note_activity(run.quiet_time, active_at / _MILLISECONDS, now)
         if now - active_at / _MILLISECONDS >= self._silence_limit_seconds:
             return
         if not self._registry.has_child(child_id):

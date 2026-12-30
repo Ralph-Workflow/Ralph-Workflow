@@ -480,3 +480,18 @@ def test_the_strategy_reports_when_a_child_last_made_progress(
     age = strategy.seconds_since_child_progress()
     assert age is not None
     assert age < IDLE_TIMEOUT_SECONDS
+
+
+@pytest.mark.parametrize("transport", [AgentTransport.AGY, AgentTransport.PI])
+def test_the_strategy_reports_how_long_its_children_have_been_quiet(
+    transport: AgentTransport, tmp_path: Path
+) -> None:
+    strategy = _strategy(transport)
+    assert strategy.child_quiet_seconds() is None
+
+    _start_child(transport, strategy, tmp_path)
+    assert strategy.children_are_working()
+
+    quiet = strategy.child_quiet_seconds()
+    assert quiet is not None
+    assert quiet < IDLE_TIMEOUT_SECONDS

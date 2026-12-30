@@ -33,6 +33,7 @@ class CorroborationSnapshot:
     children_working: bool = False
     working_child_count: int = 0
     seconds_since_child_progress: float | None = None
+    child_quiet_seconds: float | None = None
     mcp_tool_call_count: int | None = None
     subagent_progress_count: int | None = None
     last_mcp_tool_call_at: float | None = None

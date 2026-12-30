@@ -22,6 +22,7 @@ class WaitingStatusEvent:
     current_subagent_tool_call: str | None = None
     stall_active: bool = field(kw_only=True)
     invocation_id: int = field(default=0, kw_only=True)
+    seconds_since_any_activity: float | None = field(default=None, kw_only=True)
 
 
 WaitingStatusListener = Callable[[WaitingStatusEvent], None]

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from queue import Full, Queue
@@ -70,7 +71,9 @@ class PipelineSubscriber:
         on_snapshot: Callable[[PipelineSnapshot], None] | None = None,
         pipeline_policy: PipelinePolicy | None = None,
         watchdog_attention_sink: Callable[[str | None], None] | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._clock = clock
         self._queue = queue
         self._run_id = run_id
         self._workspace_root = workspace_root
@@ -99,7 +102,7 @@ class PipelineSubscriber:
         self._previous_phase: str | None = None
         self._activity = _VisibleActivityState()
         self._waiting_reports: dict[int, WaitingReport] = {}
-        self._waiting_detail: str | None = None
+        self._shown_wait: WaitingReport | None = None
         self._analysis_phase: str | None = None
         self._analysis_decision: str | None = None
         self._analysis_reason: str | None = None
@@ -162,7 +165,8 @@ class PipelineSubscriber:
     @property
     def waiting_detail(self) -> str | None:
         with self._lock:
-            return self._waiting_detail
+            shown = self._shown_wait
+            return None if shown is None else shown.status_detail(self._clock())
 
     @property
     def _active_agent(self) -> str | None:
@@ -302,8 +306,8 @@ class PipelineSubscriber:
             line = report.line_for(event, self._activity.active_agent)
             if line is not None:
                 self._activity.waiting_status_line = line
-            sink_value = report.attention(event)
-            self._waiting_detail = report.status_detail
+            sink_value = report.attention(event, self._clock())
+            self._shown_wait = report
             if line is not None and (
                 event.kind == WaitingStatusKind.HARD_STOP
                 or (event.kind == WaitingStatusKind.SUSPECTED_FROZEN and sink_value == "stalled")
@@ -331,7 +335,7 @@ class PipelineSubscriber:
         with self._lock:
             self._invalidate_snapshot_cache_locked()
             self._activity.waiting_status_line = None
-            self._waiting_detail = None
+            self._shown_wait = None
         self._show_attention(None)
 
     def _show_attention(self, value: str | None) -> None:

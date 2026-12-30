@@ -34,6 +34,27 @@ if TYPE_CHECKING:
     from ralph.agents.idle_watchdog import WaitingStatusEvent
     from ralph.display.snapshot import PipelineSnapshot
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_line_says_who_waits_how_long_and_what_is_left": (
+        "both lines now also state the time since the last activity, not only since the wait began"
+    ),
+    "test_the_end_of_the_wait_is_reported_and_the_next_wait_starts_anew": (
+        "the line of the next wait now also states the time since the last activity"
+    ),
+    "test_a_long_wait_with_signs_of_work_is_not_called_stalled": (
+        "the bar left out the 5 silent minutes before the wait; it now shows all 15"
+    ),
+    "test_a_subagent_that_waits_for_its_own_command_is_shown_as_waiting": (
+        "the bar left out the 5 silent minutes before the wait; it now shows all 15"
+    ),
+    "test_a_run_that_ends_during_a_wait_leaves_no_wait_behind": (
+        "the last line left out the 5 silent minutes before the wait; it now counts all 11"
+    ),
+    "test_two_runs_of_the_same_agent_do_not_share_their_wait": (
+        "the line left out the 5 silent minutes before the wait; it now counts all 9"
+    ),
+}
+
 _AGENT = "agy/gemini"
 _LIMIT = 1800.0
 _PRODUCTION = TimeoutPolicy(
@@ -62,7 +83,7 @@ class _Wait:
             file=StringIO(), record=True, force_terminal=True, width=400, color_system="truecolor"
         )
         self._subscriber = PipelineSubscriber(
-            queue=self._snapshots, workspace_root=root, run_id="run"
+            queue=self._snapshots, workspace_root=root, run_id="run", clock=self.clock.monotonic
         )
         self._display = ParallelDisplay(
             make_display_context(console=self._console, env={}), subscriber=self._subscriber
@@ -142,12 +163,56 @@ def test_the_line_says_who_waits_how_long_and_what_is_left(tmp_path: Path) -> No
 
     started, later = wait.run(125)
 
-    assert f"{_AGENT} is waiting for its background work (0 of 30 min used)" in started
     assert (
-        f"{_AGENT} has been waiting for its background work for 2 min (2 of 30 min used): "
-        "a process it started is using the CPU"
+        f"{_AGENT} is waiting for its background work, last activity 1 s ago (0 of 30 min used)"
+    ) in started
+    assert (
+        f"{_AGENT} is still waiting for its background work, last activity 2 min ago "
+        "(2 of 30 min used): a process it started is using the CPU"
     ) in later
     assert "agent=" not in later
+
+
+def test_the_shown_time_counts_from_the_last_activity_not_from_the_wait(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, policy=_PRODUCTION)
+
+    started = wait.run(300)
+    at_the_start = wait.status_bar()
+    wait.run(80)
+    later = wait.status_bar()
+    wait.clock.advance(50.0)
+    between_two_events = wait.status_bar()
+
+    assert len(started) == 1
+    assert "last activity 5 min ago (0 of 30 min used)" in started[0]
+    assert "WAITING: busy process, quiet 5 min" in at_the_start
+    assert "WAITING: busy process, quiet 6 min" in later
+    assert "WAITING: busy process, quiet 7 min" in between_two_events
+
+
+def test_the_shown_time_counts_from_later_work_of_a_subagent(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, policy=_PRODUCTION)
+    wait.corroboration = CorroborationSnapshot(
+        alive_by=AliveBy.FRESH_PROGRESS,
+        scoped_child_active=True,
+        working_child_count=2,
+        child_quiet_seconds=7.0,
+    )
+
+    started = wait.run(300)
+
+    assert "last activity 7 s ago" in started[0]
+    assert "WAITING: subagents, quiet 7 s" in wait.status_bar()
+
+
+def test_the_shown_time_counts_from_a_later_tool_call(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, policy=_PRODUCTION)
+    wait.run(280)
+    wait.watchdog.record_mcp_tool_call(tool_name="exec")
+
+    started = wait.run(20)
+
+    assert "last activity 20 s ago" in started[0]
 
 
 @pytest.mark.parametrize(
@@ -341,7 +406,9 @@ def test_the_end_of_the_wait_is_reported_and_the_next_wait_starts_anew(tmp_path:
 
     assert f"{_AGENT} is no longer waiting (it waited 2 min)" in ended
     assert len(again) == 1
-    assert "is waiting for its background work (2 of 30 min used)" in again[0]
+    assert (
+        "is waiting for its background work, last activity 1 s ago (2 of 30 min used)" in again[0]
+    )
 
 
 @pytest.fixture
@@ -373,8 +440,8 @@ def test_internal_names_are_only_in_the_debug_log(
 @pytest.mark.parametrize(
     ("alive_by", "children", "shown"),
     [
-        (AliveBy.FRESH_PROGRESS, 2, "WAITING: subagents, 10 min"),
-        (AliveBy.OS_DESCENDANT_BUSY, 0, "WAITING: busy process, 10 min"),
+        (AliveBy.FRESH_PROGRESS, 2, "WAITING: subagents, quiet 15 min"),
+        (AliveBy.OS_DESCENDANT_BUSY, 0, "WAITING: busy process, quiet 15 min"),
     ],
 )
 def test_a_long_wait_with_signs_of_work_is_not_called_stalled(
@@ -405,7 +472,7 @@ def test_a_subagent_that_waits_for_its_own_command_is_shown_as_waiting(tmp_path:
     lines = wait.run(925)
 
     assert wait.watchdog.is_stalled
-    assert "WAITING: subagent's command, 10 min" in wait.status_bar()
+    assert "WAITING: subagent's command, quiet 15 min" in wait.status_bar()
     assert "a subagent is waiting for its own command" in lines[-1]
     assert "so the limit is now" not in " ".join(lines)
     assert not re.search("stalled|stuck|frozen", " ".join(lines), re.IGNORECASE)
@@ -456,7 +523,7 @@ def test_a_run_that_ends_during_a_wait_leaves_no_wait_behind(tmp_path: Path) -> 
     wait.collect()
 
     assert "WAITING" not in wait.status_bar()
-    assert "is no longer waiting (it waited 6 min)" in wait.lines[-1][1]
+    assert "is no longer waiting (it waited 11 min)" in wait.lines[-1][1]
 
 
 @pytest.mark.parametrize("ended", [True, False])
@@ -514,4 +581,4 @@ def test_two_runs_of_the_same_agent_do_not_share_their_wait(tmp_path: Path) -> N
     wait.run(20)
 
     assert len(wait.lines) == shown + 1
-    assert "has been waiting for its background work for 4 min" in wait.lines[-1][1]
+    assert "still waiting for its background work, last activity 9 min ago" in wait.lines[-1][1]

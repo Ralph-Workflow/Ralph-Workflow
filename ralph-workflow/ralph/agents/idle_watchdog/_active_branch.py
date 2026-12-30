@@ -79,6 +79,24 @@ def emit_fire_log(
     )
 
 
+def _seconds_since_any_activity(self: IdleWatchdog, idle_elapsed: float) -> float:
+    now = self._clock.monotonic()
+    ages = [idle_elapsed]
+    ages += [
+        now - at
+        for at in (
+            self._last_mcp_tool_call_at,
+            self._last_subagent_progress_at,
+            self._last_subagent_output_at,
+        )
+        if at is not None
+    ]
+    corroboration = self._tick_corroboration
+    if corroboration is not None and corroboration.child_quiet_seconds is not None:
+        ages.append(corroboration.child_quiet_seconds)
+    return max(0.0, min(ages))
+
+
 def emit(
     self: IdleWatchdog,
     kind: WaitingStatusKind,
@@ -118,6 +136,7 @@ def emit(
         ),
         stall_active=self._stall_active,
         invocation_id=self._invocation_id,
+        seconds_since_any_activity=_seconds_since_any_activity(self, idle_elapsed),
     )
     if main_listener is not None:
         try:

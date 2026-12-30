@@ -90,6 +90,9 @@ class BaseExecutionStrategy:
     def seconds_since_child_progress(self) -> float | None:
         return None
 
+    def child_quiet_seconds(self) -> float | None:
+        return None
+
     def classify_activity_line(self, line: str) -> AgentActivitySignal | None:
         progress_signal = _progress_report_signal(line)
         if progress_signal is not None:

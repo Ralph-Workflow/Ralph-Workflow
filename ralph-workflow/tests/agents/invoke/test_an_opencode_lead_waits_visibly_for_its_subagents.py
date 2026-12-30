@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import threading
 from itertools import pairwise
 from queue import Queue
@@ -30,6 +31,10 @@ if TYPE_CHECKING:
     from ralph.agents.idle_watchdog import WaitingStatusEvent
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_lead_whose_subagents_work_is_shown_as_waiting": (
+        "it expected the time since the wait was entered; the bar now shows the time since the "
+        "last activity of the lead or a subagent, which stays short while the subagents write"
+    ),
     "test_the_wait_adds_no_log_line_to_those_about_the_subagents": (
         "it expected the 30-second line with store counts at INFO, which told a user nothing; "
         "that line is now a DEBUG line, and the waiting report is the only text about the wait"
@@ -160,7 +165,9 @@ def _run(
         def close(self) -> None:
             return
 
-    subscriber = PipelineSubscriber(queue=Queue(), workspace_root=root, run_id="run")
+    subscriber = PipelineSubscriber(
+        queue=Queue(), workspace_root=root, run_id="run", clock=clock.monotonic
+    )
     shown: list[_Shown] = []
 
     def _listen(event: WaitingStatusEvent) -> None:
@@ -205,7 +212,7 @@ def test_a_lead_whose_subagents_work_is_shown_as_waiting(tmp_path: Path) -> None
 
     entered = run.first(WaitingStatusKind.ENTERED)
     assert entered.at == pytest.approx(IDLE_TIMEOUT_SECONDS, abs=2 * _POLL_SECONDS)
-    assert entered.status == "subagents, 0 s"
+    assert _quiet_seconds(entered) <= 20 + _POLL_SECONDS
     working = [event for event in run.shown if entered.at < event.at < 1500]
     assert {event.kind for event in working} == {
         WaitingStatusKind.PROGRESS,
@@ -216,7 +223,13 @@ def test_a_lead_whose_subagents_work_is_shown_as_waiting(tmp_path: Path) -> None
     assert all("3 subagents are working" in str(event.line) for event in told)
     gaps = [later.at - earlier.at for earlier, later in pairwise(told)]
     assert min(gaps) >= 120.0
-    assert working[-1].status == "subagents, 19 min"
+    assert max(_quiet_seconds(event) for event in working) < 60
+
+
+def _quiet_seconds(event: _Shown) -> int:
+    shown = re.fullmatch(r"subagents, quiet (\d+) s", str(event.status))
+    assert shown is not None, event.status
+    return int(shown[1])
 
 
 @pytest.mark.timeout_seconds(10)

@@ -2490,6 +2490,13 @@ ralph.agents.execution_state.opencode_execution_strategy
    :members:
    :show-inheritance:
 
+ralph.agents.execution_state.child_quiet_time
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.execution_state.child_quiet_time
+   :members:
+   :show-inheritance:
+
 ralph.agents.execution_state.pi_worker_runs
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

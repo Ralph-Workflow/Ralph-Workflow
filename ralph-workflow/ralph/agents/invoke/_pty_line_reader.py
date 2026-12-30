@@ -556,6 +556,7 @@ class PtyLineReader:
             children_working=self._strategy.children_are_working(),
             working_child_count=self._strategy.working_child_count(),
             seconds_since_child_progress=self._strategy.seconds_since_child_progress(),
+            child_quiet_seconds=self._strategy.child_quiet_seconds(),
         )
 
     def _drain_after_exit(self, decoder: codecs.IncrementalDecoder, pending: str) -> str:

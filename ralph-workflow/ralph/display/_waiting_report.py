@@ -67,7 +67,8 @@ class WaitingReport:
         self._waiting = False
         self._stopped = False
         self._works = False
-        self._status_detail: str | None = None
+        self._work: str | None = None
+        self._quiet_since = 0.0
         self._stall_told = False
         self._told_at = 0.0
         self._told_evidence: str | None = None
@@ -99,7 +100,7 @@ class WaitingReport:
                 line = f"{agent} {IS_STOPPED}: {_stop_reason(event)}"
             case WaitingStatusKind.EXITED if not self._stopped:
                 self._waiting = False
-                waited = _duration(event.current_run_seconds)
+                waited = _duration(max(event.current_run_seconds, event.idle_elapsed_seconds))
                 line = f"{agent} is no longer waiting (it waited {waited})"
             case WaitingStatusKind.STALLED if not self._waiting:
                 self._stall_told = True
@@ -122,17 +123,18 @@ class WaitingReport:
     def stopped(self) -> bool:
         return self._stopped
 
-    @property
-    def status_detail(self) -> str | None:
-        return self._status_detail
+    def status_detail(self, now: float) -> str | None:
+        if self._work is None:
+            return None
+        return f"{self._work}, quiet {_duration(now - self._quiet_since)}"
 
-    def attention(self, event: WaitingStatusEvent) -> str | None:
+    def attention(self, event: WaitingStatusEvent, now: float) -> str | None:
         if event.kind in _KINDS_WITH_EVIDENCE:
             self._works = _works(event)
-            waited = _duration(event.current_run_seconds)
-            self._status_detail = f"{_work_in_brief(event)}, {waited}"
+            self._work = _work_in_brief(event)
+            self._quiet_since = now - _quiet_seconds(event)
         if event.kind in {WaitingStatusKind.EXITED, WaitingStatusKind.HARD_STOP}:
-            self._status_detail = None
+            self._work = None
             return None
         if event.stall_active and not (self._works and self._waiting):
             return "stalled"
@@ -179,18 +181,25 @@ class WaitingReport:
 
 
 def _so_far(event: WaitingStatusEvent) -> str:
-    ran = _duration(event.current_run_seconds)
     if _limit(event)[0] in _ACTIVITY_ONLY_RULES:
+        ran = _duration(event.current_run_seconds)
         quiet = _duration(event.idle_elapsed_seconds)
         return f"has been working for {ran}, last activity {quiet} ago{_allowance(event)}"
-    return (
-        f"has been waiting for its background work for {ran}{_allowance(event)}: {_evidence(event)}"
-    )
+    return f"is still waiting for its background work, {_last_activity(event)}: {_evidence(event)}"
 
 
 def _started_line(event: WaitingStatusEvent, agent: str) -> str:
-    line = f"{agent} is waiting for its background work{_allowance(event)}"
+    line = f"{agent} is waiting for its background work, {_last_activity(event)}"
     return f"{_stop_near_prefix(event, agent)}{line}"
+
+
+def _last_activity(event: WaitingStatusEvent) -> str:
+    return f"last activity {_duration(_quiet_seconds(event))} ago{_allowance(event)}"
+
+
+def _quiet_seconds(event: WaitingStatusEvent) -> float:
+    quiet = event.seconds_since_any_activity
+    return event.idle_elapsed_seconds if quiet is None else quiet
 
 
 def _stop_near_prefix(event: WaitingStatusEvent, agent: str) -> str:
