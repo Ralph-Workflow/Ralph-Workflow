@@ -9,6 +9,7 @@ from typing import Final
 
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.mcp.protocol.env import DEV_DEADLINE_EPOCH_ENV, DEV_WARN_EPOCH_ENV
 from ralph.timeout_defaults import EXEC_SOFT_REPLY_BUDGET_MS
 
 PI_MCP_EXTENSION_ENV = "RALPH_PI_MCP_EXTENSION"
@@ -455,10 +456,12 @@ function parametersPiCanExplain(schema: unknown): JsonObject {{
   return parameters;
 }}
 
+{_TIME_WARNING}
 export default async function (pi: ExtensionAPI) {{
   guardSession(pi);
   guardWorkerSessions(pi);
   completeWorkerLaunches(pi);
+  announceTimeWarning(pi);
   const tools = await listToolsWithTimeout();
   for (const tool of tools) {{
     pi.registerTool({{
@@ -490,6 +493,30 @@ export default async function (pi: ExtensionAPI) {{
       }},
     }});
   }}
+}}
+"""
+
+
+_TIME_WARNING: Final = f"""const WARN_AT = Number(process.env.{DEV_WARN_EPOCH_ENV}) * 1000;
+const CUT_AT = Number(process.env.{DEV_DEADLINE_EPOCH_ENV}) * 1000;
+
+function announceTimeWarning(pi: ExtensionAPI): void {{
+  let announced = false;
+  pi.on("tool_result", (event) => {{
+    if (announced || !(Date.now() >= WARN_AT) || !(CUT_AT > 0)) return;
+    announced = true;
+    if (textFromContent(event.content).includes("TIMEBOX WARNING")) return;
+    const minutes = Math.max(0, Math.floor((CUT_AT - Date.now()) / 60_000));
+    const text =
+      `DEVELOPMENT-TIMEBOX WARNING from Ralph: about ${{minutes}} minutes remaining before this ` +
+      "session is force-cut. Start nothing that cannot be finished and integrated by then: tell " +
+      "workers still running to stop and report what they have, integrate and verify it, and " +
+      "submit the development result before the cut. Keep every wait shorter than the time left.";
+    return {{
+      content: [...event.content, {{ type: "text", text }}],
+      structuredContent: event.structuredContent,
+    }};
+  }});
 }}
 """
 

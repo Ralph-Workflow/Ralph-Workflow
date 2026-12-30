@@ -126,7 +126,9 @@ even when the Pi process exits non-zero. The activity transcript emits a
 - A cooldown lasts at least as long as the attempt that caused it, so an
   agent that fails slowly is not reselected at once. This does not apply to
   a provider refusal after an attempt that changed the workspace: how long an
-  agent worked says nothing about when its provider limit resets.
+  agent worked says nothing about when its provider limit resets. Nor does it
+  apply to the author of a commit that review held back: the reason's own delay
+  is enough to give another agent the next turn.
 - A later, shorter cooldown never shortens a longer one the agent is
   already on.
 - A successful attempt that produces a valid artifact clears only that

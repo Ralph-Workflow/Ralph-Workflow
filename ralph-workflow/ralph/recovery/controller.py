@@ -1421,6 +1421,7 @@ class RecoveryController:
         verdict: PersistedVerdict | None = None,
         *,
         at_least_ms: int | None = None,
+        outlast_attempt: bool = True,
     ) -> int:
         return self._mark_agent_unavailable(
             phase,
@@ -1428,6 +1429,7 @@ class RecoveryController:
             reason,
             verdict=verdict,
             at_least_ms=at_least_ms,
+            outlast_attempt=outlast_attempt,
         )
 
     def record_rejected_proposal(self, phase: str, agent: str) -> int:
@@ -1435,6 +1437,7 @@ class RecoveryController:
             phase,
             agent,
             UnavailabilityReason.UNPRODUCTIVE_LIMIT,
+            outlast_attempt=False,
         )
 
     def mark_candidate_unavailable(self, phase: str, agent: str) -> None:
@@ -1704,6 +1707,7 @@ class RecoveryController:
         verdict: PersistedVerdict | None = None,
         *,
         at_least_ms: int | None = None,
+        outlast_attempt: bool = True,
     ) -> int:
         entry = self._unavailability_tracker.mark_unavailable(phase, agent, reason)
         multiplier: int = pow(2, entry.attempt)
@@ -1714,7 +1718,9 @@ class RecoveryController:
             and (phase, agent) in self._productive_attempts
         )
         attempt_ms = (
-            0 if refused_while_productive else self._attempt_durations.get((phase, agent), 0)
+            self._attempt_durations.get((phase, agent), 0)
+            if outlast_attempt and not refused_while_productive
+            else 0
         )
         floor_ms = max(attempt_ms, at_least_ms or 0)
         if floor_ms > duration_ms:
