@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from importlib import import_module
 from typing import TYPE_CHECKING, Protocol, TypeGuard, cast
 
@@ -46,4 +47,14 @@ def line_channel(parser_key: str | None, raw_line: str) -> ContentChannel:
     return channel_of(raw_line)
 
 
-__all__ = ["line_channel"]
+def names_a_parent_tool_use(raw_line: str) -> bool:
+    if '"parent_tool_use_id"' not in raw_line:
+        return False
+    try:
+        event: object = json.loads(raw_line)
+    except ValueError:
+        return False
+    return isinstance(event, dict) and bool(event.get("parent_tool_use_id"))
+
+
+__all__ = ["line_channel", "names_a_parent_tool_use"]

@@ -649,6 +649,9 @@ class IdleWatchdog:
     ) -> None:
         activity_record_tool_call_activity(self, tool_name, tool_args, call_id=call_id)
 
+    def record_tool_call_duration(self, took_seconds: float) -> None:
+        self._repetition_tracker.note_reported_duration(took_seconds)
+
     def record_error_activity(self, message: str) -> None:
         now = self._clock.monotonic()
         self._accumulate_waiting_run(now)
@@ -673,8 +676,10 @@ class IdleWatchdog:
         self._awaiting_post_tool_result_progression = False
         self._set_stall(active=False, now=now, idle_elapsed=0.0)
 
-    def record_tool_result_activity(self, *, is_harness_echo: bool = False) -> None:
-        activity_record_tool_result_activity(self, is_harness_echo=is_harness_echo)
+    def record_tool_result_activity(
+        self, *, is_harness_echo: bool = False, call_id: str | None = None
+    ) -> None:
+        activity_record_tool_result_activity(self, is_harness_echo=is_harness_echo, call_id=call_id)
 
     def record_mcp_tool_call(self, now: float | None = None, *, tool_name: str = "") -> None:
         timestamp = now if now is not None else self._clock.monotonic()

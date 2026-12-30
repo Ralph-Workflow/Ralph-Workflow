@@ -192,9 +192,10 @@ def _detect_fire_reason(self: IdleWatchdog, now: float) -> WatchdogFireReason | 
         session_elapsed = now - self._session_started_at
         if session_elapsed >= self._config.max_session_seconds:
             return WatchdogFireReason.SESSION_CEILING_EXCEEDED
-    if self._repetition_tracker.tripped():
-        if self._repetition_tracker.tripped_tool_dimension():
-            return WatchdogFireReason.REPEATED_IDENTICAL_TOOL_CALL
+    tracker = self._repetition_tracker
+    if tracker.tripped_tool_dimension():
+        return WatchdogFireReason.REPEATED_IDENTICAL_TOOL_CALL
+    if tracker.tripped() and not tracker.error_loop_may_still_end():
         return WatchdogFireReason.REPEATED_ERROR_LOOP
     return None
 

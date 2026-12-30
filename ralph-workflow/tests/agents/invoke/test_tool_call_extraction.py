@@ -12,6 +12,29 @@ from ralph.agents.invoke._tool_call_extraction import (
 from ralph.agents.timeout_clock import FakeClock
 from ralph.config.enums import AgentTransport
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_agy_step_update_tool_name_without_tool_info_yields_unknown_args": (
+        "the line carries no arguments, and reporting them as an empty dict made different "
+        "calls look identical, so the watchdog stopped healthy sessions; absent arguments are "
+        "now reported as None while an explicit empty object stays an empty dict"
+    ),
+    "test_nanocoder_executed_tool_line_extracts_name_with_multiplication": (
+        "the line carries no arguments, and reporting them as an empty dict made different "
+        "calls look identical, so the watchdog stopped healthy sessions; absent arguments are "
+        "now reported as None while an explicit empty object stays an empty dict"
+    ),
+    "test_nanocoder_executed_tool_line_extracts_name_without_multiplication": (
+        "the line carries no arguments, and reporting them as an empty dict made different "
+        "calls look identical, so the watchdog stopped healthy sessions; absent arguments are "
+        "now reported as None while an explicit empty object stays an empty dict"
+    ),
+    "test_nanocoder_executed_tool_line_with_vt_escapes": (
+        "the line carries no arguments, and reporting them as an empty dict made different "
+        "calls look identical, so the watchdog stopped healthy sessions; absent arguments are "
+        "now reported as None while an explicit empty object stays an empty dict"
+    ),
+}
+
 
 class TestToolCallExtraction:
     def test_agy_step_update_tool_info_unwraps_name_and_parameters(self) -> None:
@@ -39,7 +62,7 @@ class TestToolCallExtraction:
         assert tool_name == "write_to_file"
         assert tool_args == {"TargetFile": "/workspace/hello.txt"}
 
-    def test_agy_step_update_tool_name_without_tool_info_yields_empty_args(self) -> None:
+    def test_agy_step_update_tool_name_without_tool_info_yields_unknown_args(self) -> None:
         line = json.dumps(
             {
                 "event": "step_update",
@@ -57,7 +80,7 @@ class TestToolCallExtraction:
         assert result is not None
         tool_name, tool_args = result
         assert tool_name == "write_to_file"
-        assert tool_args == {}
+        assert tool_args is None
 
     def test_agy_non_tool_step_update_returns_none(self) -> None:
         line = json.dumps(
@@ -307,6 +330,31 @@ class TestToolCallExtraction:
         assert tool_name == "read_file"
         assert tool_args == {"path": "foo.py"}
 
+    def test_codex_wrapper_item_without_arguments_yields_unknown_args(self) -> None:
+        line = json.dumps(
+            {
+                "type": "item.started",
+                "item": {"id": "item_106", "type": "tool_call", "tool": "exec"},
+            }
+        )
+
+        assert extract_tool_call_from_activity_signal(line) == ("exec", None)
+
+    def test_a_call_that_reports_empty_arguments_yields_known_empty_args(self) -> None:
+        line = json.dumps(
+            {
+                "type": "item.started",
+                "item": {
+                    "id": "item_7",
+                    "type": "mcp_tool_call",
+                    "tool": "list_allowed_roots",
+                    "arguments": {},
+                },
+            }
+        )
+
+        assert extract_tool_call_from_activity_signal(line) == ("list_allowed_roots", {})
+
     def test_nanocoder_executed_tool_line_extracts_name_with_multiplication(self) -> None:
         line = "⚒ Executed Read \u00d7 1"
 
@@ -315,7 +363,7 @@ class TestToolCallExtraction:
         assert result is not None
         tool_name, tool_args = result
         assert tool_name == "Read"
-        assert tool_args == {}
+        assert tool_args is None
 
     def test_nanocoder_executed_tool_line_extracts_name_without_multiplication(self) -> None:
         line = "⚒ Executed write_file"
@@ -325,7 +373,7 @@ class TestToolCallExtraction:
         assert result is not None
         tool_name, tool_args = result
         assert tool_name == "write_file"
-        assert tool_args == {}
+        assert tool_args is None
 
     def test_nanocoder_executed_tool_line_with_vt_escapes(self) -> None:
         line = "\x1b[2K\r⚒ Executed list_dir \u00d7 3\n"
@@ -335,7 +383,7 @@ class TestToolCallExtraction:
         assert result is not None
         tool_name, tool_args = result
         assert tool_name == "list_dir"
-        assert tool_args == {}
+        assert tool_args is None
 
 
 def _agy_subagent_dispatch(step_index: int, role: str, prompt: str) -> str:

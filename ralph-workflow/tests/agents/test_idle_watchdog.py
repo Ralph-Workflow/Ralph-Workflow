@@ -253,6 +253,35 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_emit_info_log_carries_latest_recorded_description": (
         "the entry and first-call events no longer log the same recorded activity twice"
     ),
+    "test_extract_tool_call_from_claude_prefixed_plain_text": (
+        "the line carries no arguments, and reporting them as an empty dict made different "
+        "calls look identical, so the watchdog stopped healthy sessions; absent arguments are "
+        "now reported as None while an explicit empty object stays an empty dict"
+    ),
+    "test_extract_tool_call_from_plain_tool_prefix": (
+        "the line carries no arguments, and reporting them as an empty dict made different "
+        "calls look identical, so the watchdog stopped healthy sessions; absent arguments are "
+        "now reported as None while an explicit empty object stays an empty dict"
+    ),
+    "test_process_line_reader_routes_plain_text_tool_use_to_breaker": (
+        "the line carries no arguments, and reporting them as an empty dict made different "
+        "calls look identical, so the watchdog stopped healthy sessions; absent arguments are "
+        "now reported as None while an explicit empty object stays an empty dict"
+    ),
+    "test_interactive_marker_without_metadata_still_falls_back": (
+        "the line carries no arguments, and reporting them as an empty dict made different "
+        "calls look identical, so the watchdog stopped healthy sessions; absent arguments are "
+        "now reported as None while an explicit empty object stays an empty dict"
+    ),
+    "test_mcp_timeout_storm_with_varying_args_trips_the_error_dimension": (
+        "failures of different calls now stop the agent after 900 s instead of at the first 30 s "
+        "pause, because agents were stopped while they thought after a harmless burst of errors; "
+        "the storm therefore has to last 900 s, and it must still be stopped"
+    ),
+    "test_pi_strategy_classifies_tool_execution_error_as_a_failed_result": (
+        "a failed Pi call is now a tool result that carries its error, as for the other agents, "
+        "so that the watchdog can tell which call failed and how long it took"
+    ),
 }
 
 _MAX_DEFER_EMISSIONS = 2
@@ -2651,7 +2680,7 @@ def test_fire_diagnostic_includes_evidence_summary() -> None:
 def test_mcp_timeout_storm_with_varying_args_trips_the_error_dimension() -> None:
     clock, watchdog, record = _harness()
 
-    for index in range(8):
+    for index in range(31):
         record(
             watchdog,
             _errored_tool_line(
@@ -2772,7 +2801,7 @@ def test_interactive_marker_without_metadata_still_falls_back() -> None:
 
     assert signal is not None
     assert signal.kind == AgentActivityKind.TOOL_USE
-    assert extract_tool_call_from_activity_signal(signal.raw) == ("read_file", {})
+    assert extract_tool_call_from_activity_signal(signal.raw) == ("read_file", None)
 
 
 def test_pi_session_event_id_is_preserved_for_clean_exit_recovery(tmp_path: Path) -> None:
@@ -5042,7 +5071,7 @@ def test_extract_tool_call_from_claude_prefixed_plain_text() -> None:
     assert result is not None
     tool_name, tool_args = result
     assert tool_name == "Bash"
-    assert tool_args == {}
+    assert tool_args is None
 
 
 def test_extract_tool_call_from_plain_tool_prefix() -> None:
@@ -5050,7 +5079,7 @@ def test_extract_tool_call_from_plain_tool_prefix() -> None:
     assert result is not None
     tool_name, tool_args = result
     assert tool_name == "Read"
-    assert tool_args == {}
+    assert tool_args is None
 
 
 def test_extract_tool_call_returns_none_for_plain_text_without_tool_marker() -> None:
@@ -5109,7 +5138,7 @@ def test_pi_strategy_classifies_message_update_error_as_error_line() -> None:
     assert signal.raw == "terminated"
 
 
-def test_pi_strategy_classifies_tool_execution_error_as_error_line() -> None:
+def test_pi_strategy_classifies_tool_execution_error_as_a_failed_result() -> None:
     strategy = _make_pi_strategy()
     line = json.dumps(
         {
@@ -5123,8 +5152,8 @@ def test_pi_strategy_classifies_tool_execution_error_as_error_line() -> None:
     signal = strategy.classify_activity_line(line)
 
     assert signal is not None
-    assert signal.kind == AgentActivityKind.ERROR_LINE
-    assert signal.raw == "terminated"
+    assert signal.kind == AgentActivityKind.TOOL_RESULT
+    assert signal.error_message == "terminated"
 
 
 def test_cursor_strategy_classifies_live_tool_call_lifecycle() -> None:
@@ -5370,8 +5399,8 @@ def test_process_line_reader_routes_plain_text_tool_use_to_breaker() -> None:
     assert len(watchdog.tool_call_observations) == 3, (
         f"Expected 3 plain-text tool-call observations; got {watchdog.tool_call_observations}"
     )
-    assert all(name == "Bash" and args == {} for name, args in watchdog.tool_call_observations), (
-        f"Expected (Bash, {{}}) fingerprints; got {watchdog.tool_call_observations}"
+    assert all(name == "Bash" and args is None for name, args in watchdog.tool_call_observations), (
+        f"Expected (Bash, None) observations; got {watchdog.tool_call_observations}"
     )
 
 

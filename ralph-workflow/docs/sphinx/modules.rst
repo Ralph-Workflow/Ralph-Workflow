@@ -2378,6 +2378,13 @@ ralph.agents.execution_state
 .. automodule:: ralph.agents.execution_state
    :no-members:
 
+ralph.agents.execution_state.agy_worker_runs
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.execution_state.agy_worker_runs
+   :members:
+   :show-inheritance:
+
 ralph.agents.execution_state.agent_execution_state
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -2399,6 +2406,13 @@ ralph.agents.execution_state.claude_interactive_execution_strategy
    :members:
    :show-inheritance:
 
+ralph.agents.execution_state.codex_children
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.execution_state.codex_children
+   :members:
+   :show-inheritance:
+
 ralph.agents.execution_state.generic_execution_strategy
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -2417,6 +2431,13 @@ ralph.agents.execution_state.pi_worker_runs
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.agents.execution_state.pi_worker_runs
+   :members:
+   :show-inheritance:
+
+ralph.agents.execution_state.working_children
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.execution_state.working_children
    :members:
    :show-inheritance:
 

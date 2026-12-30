@@ -30,6 +30,7 @@ class CorroborationSnapshot:
     terminal_child_events_total: int | None = None
     last_activity_was_meaningful: bool | None = None
     alive_by: AliveBy | None = None
+    children_working: bool = False
     mcp_tool_call_count: int | None = None
     subagent_progress_count: int | None = None
     last_mcp_tool_call_at: float | None = None

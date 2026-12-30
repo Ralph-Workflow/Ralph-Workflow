@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, cast
 from ralph.agents.activity import AgentActivityKind, AgentActivitySignal
 
 from ._completion_mixin import CompletionEnforcingStrategy
+from .agy_worker_runs import AgyWorkerRuns
+from .codex_children import CodexChildren
 from .generic_execution_strategy import GenericExecutionStrategy
 from .opencode_execution_strategy import OpenCodeExecutionStrategy
 from .pi_worker_runs import PiWorkerRuns
@@ -42,7 +44,15 @@ def _make_agy_strategy(
 ) -> BaseExecutionStrategy:
     del _kwargs
 
+    worker_runs = AgyWorkerRuns()
+
     class AgyExecutionStrategy(CompletionEnforcingStrategy, GenericExecutionStrategy):
+        def _observe_children(self, line: str) -> None:
+            worker_runs.observe_line(line)
+
+        def children_are_working(self) -> bool:
+            return worker_runs.any_working()
+
         def classify_activity_line(self, line: str) -> AgentActivitySignal | None:
             return _classify_agy_activity(line) or super().classify_activity_line(line)
 
@@ -67,6 +77,29 @@ def _classify_agy_activity(line: str) -> AgentActivitySignal | None:
     if step_update.get("state") in {"DONE", "ERROR"}:
         return AgentActivitySignal(AgentActivityKind.TOOL_RESULT, raw=line)
     return AgentActivitySignal(AgentActivityKind.TOOL_USE, raw=line)
+
+
+def _make_codex_strategy(
+    *,
+    label_scope: str | None = None,
+    registry: ChildLivenessRegistry | None = None,
+    subagent_pid_source: SubagentPidSource | None = None,
+    **_kwargs: object,
+) -> BaseExecutionStrategy:
+    del _kwargs
+
+    children = CodexChildren()
+
+    class CodexExecutionStrategy(GenericExecutionStrategy):
+        def _observe_children(self, line: str) -> None:
+            children.observe_line(line)
+
+        def children_are_working(self) -> bool:
+            return children.any_working()
+
+    return CodexExecutionStrategy(
+        label_scope=label_scope, registry=registry, subagent_pid_source=subagent_pid_source
+    )
 
 
 def _make_cursor_strategy(
@@ -163,6 +196,9 @@ def _make_pi_strategy(
             if worker_runs is not None:
                 worker_runs.observe_line(line)
 
+        def children_are_working(self) -> bool:
+            return worker_runs is not None and worker_runs.any_working()
+
         def classify_quiet(
             self, handle: LiveDescendantHandle, liveness_probe: LivenessProbe
         ) -> AgentExecutionState:
@@ -189,12 +225,12 @@ def _classify_pi_tool_event(obj: dict[str, object], line: str) -> AgentActivityS
     if event_type == "tool_execution_update":
         return AgentActivitySignal(AgentActivityKind.STREAM_DELTA, raw=line)
     if event_type == "tool_execution_end":
-        if obj.get("isError") is True:
-            return AgentActivitySignal(
-                AgentActivityKind.ERROR_LINE,
-                raw=_pi_result_text(obj.get("result")) or "tool execution failed",
-            )
-        return AgentActivitySignal(AgentActivityKind.TOOL_RESULT, raw=line)
+        error = _pi_result_text(obj.get("result")) or "tool execution failed"
+        return AgentActivitySignal(
+            AgentActivityKind.TOOL_RESULT,
+            raw=line,
+            error_message=error if obj.get("isError") is True else None,
+        )
     return None
 
 

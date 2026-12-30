@@ -20,7 +20,6 @@ from ralph.display.parallel_display import (
     subscriber_for_display,
 )
 from ralph.display.tool_args import format_tool_input
-from ralph.mcp.server._activity_sink import invoke_subagent_sink
 
 if TYPE_CHECKING:
     from collections import deque
@@ -110,24 +109,9 @@ def stream_parsed_agent_activity(
 
     parallel_display_cls = _parallel_display_cls()
     subscriber = subscriber_for_display(display)
-    try:
-        emit_hook_raw: object = object.__getattribute__(parser, "emit_subagent_activity")
-    except AttributeError:
-        emit_hook_raw = None
-    last_subagent_summary: list[str] = []
     tool_targets: dict[str, dict[str, object]] = {}
     for parsed_line in parser.parse(_iter_lines()):
         retained_line = _retain_tool_result_target(parsed_line, tool_targets)
-        if callable(emit_hook_raw):
-            emit_hook = cast(
-                "Callable[[AgentOutputLine, Callable[[str], None]], None]",
-                emit_hook_raw,
-            )
-            last_subagent_summary.clear()
-            try:
-                _capture_summary_into(retained_line, emit_hook, last_subagent_summary)
-            except (OSError, RuntimeError, ValueError, KeyError):
-                logger.debug("parser.emit_subagent_activity failed", exc_info=True)
         rendered = _render_agent_activity_line(retained_line, agent_name)
         if rendered is not None and rendered_output_sink is not None:
             rendered_output_sink.append(rendered.plain)
@@ -193,25 +177,6 @@ def _retain_tool_result_target(
     if not retained_target:
         return line
     return replace(line, metadata={**metadata, **retained_target})
-
-
-def _capture_summary_into(
-    parsed_line: AgentOutputLine,
-    emit_hook: Callable[[AgentOutputLine, Callable[[str], None]], None],
-    sink_buffer: list[str],
-) -> None:
-
-    def _capturing_sink(summary: str) -> None:
-        sink_buffer.append(summary)
-        try:
-            invoke_subagent_sink(summary)
-        except (OSError, RuntimeError, ValueError, KeyError):
-            return
-
-    try:
-        emit_hook(parsed_line, _capturing_sink)
-    except (OSError, RuntimeError, ValueError, KeyError):
-        return
 
 
 def _record_activity_on_subscriber(

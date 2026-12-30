@@ -9,6 +9,7 @@ from ralph.config.enums import AgentTransport
 
 from ._strategy_builders import (
     _make_agy_strategy,
+    _make_codex_strategy,
     _make_cursor_strategy,
     _make_kimi_strategy,
     _make_pi_strategy,
@@ -20,6 +21,7 @@ from .opencode_execution_strategy import OpenCodeExecutionStrategy
 
 __all__ = [
     "_make_agy_strategy",
+    "_make_codex_strategy",
     "_make_cursor_strategy",
     "_make_kimi_strategy",
     "_make_pi_strategy",
@@ -58,7 +60,7 @@ _STRATEGY_DISPATCH: Mapping[AgentTransport, StrategyFactory] = MappingProxyType(
         AgentTransport.CLAUDE: ClaudeExecutionStrategy,
         AgentTransport.CLAUDE_INTERACTIVE: ClaudeInteractiveExecutionStrategy,
         AgentTransport.AGY: _make_agy_strategy,
-        AgentTransport.CODEX: GenericExecutionStrategy,
+        AgentTransport.CODEX: _make_codex_strategy,
         AgentTransport.NANOCODER: GenericExecutionStrategy,
         AgentTransport.PI: _make_pi_strategy,
         AgentTransport.CURSOR: _make_cursor_strategy,

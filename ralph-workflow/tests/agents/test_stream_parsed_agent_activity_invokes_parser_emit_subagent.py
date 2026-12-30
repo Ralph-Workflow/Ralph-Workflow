@@ -19,6 +19,22 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_tool_line_of_the_lead_never_reaches_the_subagent_sink": (
+        "the old assertion required the lead agent's own output to count as subagent work, "
+        "which refreshed the child-activity evidence and kept the watchdog from ever stopping "
+        "a lead that repeated one call; the line must still be rendered, and only real child "
+        "lines may reach the sink"
+    ),
+    "test_text_lines_of_the_lead_never_reach_the_subagent_sink": (
+        "the old assertion required the lead agent's own output to count as subagent work, "
+        "which refreshed the child-activity evidence and kept the watchdog from ever stopping "
+        "a lead that repeated one call; the line must still be rendered, and only real child "
+        "lines may reach the sink"
+    ),
+}
+
+
 def _make_display(tmp_path: Path) -> tuple[ParallelDisplay, StringIO]:
     buf = StringIO()
     console = Console(file=buf, force_terminal=False, color_system=None, width=2000)
@@ -29,7 +45,7 @@ def _make_display(tmp_path: Path) -> tuple[ParallelDisplay, StringIO]:
     return pd, buf
 
 
-def test_stream_parsed_agent_activity_invokes_parser_emit_subagent(
+def test_a_tool_line_of_the_lead_never_reaches_the_subagent_sink(
     tmp_path: Path,
 ) -> None:
     captured: list[str] = []
@@ -49,23 +65,20 @@ def test_stream_parsed_agent_activity_invokes_parser_emit_subagent(
                 },
             }
         )
-        pd, _buf = _make_display(tmp_path)
+        pd, buf = _make_display(tmp_path)
         stream_parsed_agent_activity(
             [tool_line],
             parser_type="claude",
             agent_name="claude/sonnet",
             display=pd,
         )
-        tool_use_calls = [line for line in captured if line.startswith("tool_use:")]
-        assert len(tool_use_calls) >= 1, (
-            "stream_parsed_agent_activity MUST invoke the subagent sink"
-            f" for tool_use lines; captured={captured}"
-        )
+        assert "Bash" in buf.getvalue()
+        assert captured == [], f"the lead's own call is not subagent work; captured={captured}"
     finally:
         reset_subagent_sink(token)
 
 
-def test_stream_parsed_agent_activity_invokes_sink_for_text_lines(tmp_path: Path) -> None:
+def test_text_lines_of_the_lead_never_reach_the_subagent_sink(tmp_path: Path) -> None:
     captured: list[str] = []
 
     def _capture(line: str) -> None:
@@ -97,11 +110,7 @@ def test_stream_parsed_agent_activity_invokes_sink_for_text_lines(tmp_path: Path
             agent_name="claude/sonnet",
             display=pd,
         )
-        text_calls = [line for line in captured if line.startswith("text:")]
-        assert len(text_calls) >= 1, (
-            "text content_block_delta lines MUST also forward to the"
-            f" subagent sink; captured={captured}"
-        )
+        assert captured == [], f"the lead's own text is not subagent work; captured={captured}"
     finally:
         reset_subagent_sink(token)
 

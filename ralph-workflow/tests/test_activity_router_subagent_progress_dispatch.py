@@ -16,6 +16,15 @@ from ralph.mcp.server._activity_sink import (
     set_subagent_sink,
 )
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_router_emits_subagent_progress_for_tool_use_line": (
+        "the old assertion required the lead agent's own output to count as subagent work, "
+        "which refreshed the child-activity evidence and kept the watchdog from ever stopping "
+        "a lead that repeated one call; the line must still be rendered, and only real child "
+        "lines may reach the sink"
+    ),
+}
+
 
 def test_router_emits_subagent_progress_for_tool_use_line() -> None:
     events: list[tuple[str, ActivityEventKind, str | None, str | None]] = []
@@ -61,14 +70,9 @@ def test_router_emits_subagent_progress_for_tool_use_line() -> None:
             f"SUBAGENT_PROGRESS unit_id MUST be 'u'; got: {progress_events[0][0]!r}"
         )
 
-        tool_use_sink_calls = [s for s in sink_calls if s.startswith("tool_use:")]
-        assert tool_use_sink_calls, (
-            "ActivityRouter.push_raw_line MUST forward the sanitized"
-            " summary to invoke_subagent_sink so the watchdog's"
-            f" record_subagent_work channel is refreshed; sink_calls={sink_calls}"
-        )
-        assert "tool_use:Bash" in tool_use_sink_calls, (
-            f"SUBAGENT sink MUST receive 'tool_use:Bash'; got: {tool_use_sink_calls!r}"
+        assert sink_calls == [], (
+            "a line of the lead agent is not subagent work, so it MUST NOT reach"
+            f" the subagent sink; sink_calls={sink_calls}"
         )
     finally:
         reset_subagent_sink(sink_token)

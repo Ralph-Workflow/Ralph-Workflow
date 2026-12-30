@@ -8,6 +8,7 @@ from ralph.agents.parsers.claude_interactive import ClaudeInteractiveTranscriptP
 
 from .agent_execution_state import AgentExecutionState
 from .claude_execution_strategy import ClaudeExecutionStrategy
+from .working_children import WorkingChildren
 
 if TYPE_CHECKING:
     from ralph.agents.parsers.interactive_transcript_event import InteractiveTranscriptEvent
@@ -33,6 +34,7 @@ def _interactive_tool_use_raw(event: InteractiveTranscriptEvent) -> str:
 class ClaudeInteractiveExecutionStrategy(ClaudeExecutionStrategy):
     def __init__(self, **kwargs: object) -> None:
         del kwargs
+        self._working_children = WorkingChildren()
         self._transcript_parser = ClaudeInteractiveTranscriptParser()
 
     def classify_activity_line(self, line: str) -> AgentActivitySignal | None:

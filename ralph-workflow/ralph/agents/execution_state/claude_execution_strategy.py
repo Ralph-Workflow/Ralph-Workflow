@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from ralph.agents.activity import AgentActivityKind, AgentActivitySignal
 
@@ -12,9 +12,69 @@ from ._helpers import (
     _progress_report_signal,
 )
 from .generic_execution_strategy import GenericExecutionStrategy
+from .working_children import WorkingChildren
+
+if TYPE_CHECKING:
+    from ralph.process.child_liveness import ChildLivenessRegistry
+    from ralph.process.monitor import SubagentPidSource
+
+
+def _json_object(line: str) -> dict[str, object]:
+    try:
+        parsed = cast("object", json.loads(line, strict=False))
+    except json.JSONDecodeError:
+        return {}
+    return cast("dict[str, object]", parsed) if isinstance(parsed, dict) else {}
+
+
+def _answered_tool_use_ids(event: dict[str, object]) -> list[str]:
+    message = event.get("message")
+    if not isinstance(message, dict):
+        return []
+    content = cast("dict[str, object]", message).get("content")
+    if not isinstance(content, list):
+        return []
+    ids: list[str] = []
+    for block in cast("list[object]", content):
+        if not isinstance(block, dict):
+            continue
+        fields = cast("dict[str, object]", block)
+        tool_use_id = fields.get("tool_use_id")
+        if fields.get("type") == "tool_result" and isinstance(tool_use_id, str):
+            ids.append(tool_use_id)
+    return ids
 
 
 class ClaudeExecutionStrategy(CompletionEnforcingStrategy, GenericExecutionStrategy):
+    def __init__(
+        self,
+        *,
+        label_scope: str | None = None,
+        registry: ChildLivenessRegistry | None = None,
+        subagent_pid_source: SubagentPidSource | None = None,
+    ) -> None:
+        super().__init__(
+            label_scope=label_scope, registry=registry, subagent_pid_source=subagent_pid_source
+        )
+        self._working_children = WorkingChildren()
+
+    def _observe_children(self, line: str) -> None:
+        if "tool_use_id" not in line:
+            return
+        event = _json_object(line)
+        parent = event.get("parent_tool_use_id")
+        if isinstance(parent, str) and parent:
+            self._working_children.note_activity(parent)
+            return
+        for tool_use_id in _answered_tool_use_ids(event):
+            self._working_children.note_end(tool_use_id)
+
+    def record_native_child_progress(self, child_id: str) -> None:
+        self._working_children.note_activity(child_id)
+
+    def children_are_working(self) -> bool:
+        return self._working_children.any_working()
+
     def classify_activity_line(self, line: str) -> AgentActivitySignal | None:
         stripped = line.strip()
         if not stripped:

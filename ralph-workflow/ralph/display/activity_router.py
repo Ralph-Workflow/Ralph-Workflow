@@ -3,8 +3,6 @@ from __future__ import annotations
 import contextlib
 from typing import TYPE_CHECKING, cast
 
-from loguru import logger
-
 from ralph.display.activity_model import (
     ActivityEventKind,
     ActivityProvider,
@@ -213,19 +211,12 @@ class ActivityRouter:
             return
         if not captured:
             return
-        summary = captured[0]
-        try:
-            from ralph.mcp.server._activity_sink import invoke_subagent_sink
-
-            invoke_subagent_sink(summary)
-        except (ImportError, OSError, RuntimeError, ValueError, TypeError, AttributeError) as exc:
-            logger.debug("Failed invoking subagent sink: {}", exc)
         if self._on_event is not None:
             with contextlib.suppress(Exception):
                 self._on_event(
                     unit_id,
                     ActivityEventKind.SUBAGENT_PROGRESS,
-                    summary,
+                    captured[0],
                     raw_reference,
                     out.metadata or {},
                 )

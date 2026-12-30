@@ -21,6 +21,7 @@ from ._helpers import (
     _error_output_signal,
     _evidence_precedence,
     _non_blank_output_signal,
+    _opencode_ended_task_session_id,
     _opencode_step_frame_signal,
     _os_descendant_state,
     _probe_check_quiet,
@@ -29,6 +30,7 @@ from ._helpers import (
     parse_opencode_child_id,
 )
 from .agent_execution_state import AgentExecutionState
+from .working_children import WorkingChildren
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -64,6 +66,7 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
         self._registry = registry
         self._subagent_activity_sink = subagent_activity_sink
         self._scoped_records_seen = False
+        self._working_children = WorkingChildren()
         self._open_step_messages: set[str] = set()
         self._anonymous_open_steps = 0
 
@@ -89,6 +92,7 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
 
     def observe_line(self, line: str) -> None:
         self._update_open_step_liveness(line)
+        self._observe_children(line)
         registry = cast("ChildLivenessRegistry | None", getattr(self, "_registry", None))
         child_id: str | None = parse_opencode_child_id(line)
         if self._subagent_activity_sink is not None or _has_subagent_sink():
@@ -118,7 +122,16 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
         if registry.has_records(prefix):
             self._scoped_records_seen = True
 
+    def _observe_children(self, line: str) -> None:
+        ended_session_id = _opencode_ended_task_session_id(line)
+        if ended_session_id is not None:
+            self._working_children.note_end(ended_session_id)
+
+    def children_are_working(self) -> bool:
+        return self._working_children.any_working()
+
     def record_native_child_progress(self, child_id: str) -> None:
+        self._working_children.note_activity(child_id)
         registry = self._registry
         if registry is None:
             return

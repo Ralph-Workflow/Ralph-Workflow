@@ -143,6 +143,7 @@ def test_default_routing_allowlist_is_exact_and_immutable() -> None:
     assert (
         frozenset(
             {
+                "tests/agents/execution_state/test_working_children_by_transport.py",
                 "tests/agents/test_agy_auth_vault.py",
                 "tests/agents/test_agy_live_model_listing.py",
                 "tests/agents/test_agy_model_resolution.py",

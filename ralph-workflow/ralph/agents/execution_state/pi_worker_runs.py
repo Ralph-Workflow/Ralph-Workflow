@@ -72,6 +72,10 @@ class PiWorkerRuns:
         for run_dir in tuple(self._live_run_dirs):
             self._refresh_run(run_dir, now)
 
+    def any_working(self) -> bool:
+        self.refresh()
+        return self._registry.snapshot("").active_count > 0
+
     def _refresh_run(self, run_dir: Path, now: float) -> None:
         child_id = str(run_dir)
         try:

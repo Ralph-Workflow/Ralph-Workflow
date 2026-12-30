@@ -1,15 +1,38 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from ralph.agents.execution_state import AgentExecutionState
 from ralph.agents.idle_watchdog._stuck_classifier import StuckKind, classify_stuck
 from ralph.agents.idle_watchdog.watchdog_fire_reason import WatchdogFireReason
 from ralph.agents.idle_watchdog.watchdog_verdict import WatchdogVerdict
+from ralph.process.child_liveness import AliveBy
 
 if TYPE_CHECKING:
     from ralph.agents.idle_watchdog.corroboration_snapshot import CorroborationSnapshot
     from ralph.agents.idle_watchdog.idle_watchdog import IdleWatchdog
+
+_REPETITION_REASONS: Final[frozenset[WatchdogFireReason]] = frozenset(
+    {
+        WatchdogFireReason.REPEATED_ERROR_LOOP,
+        WatchdogFireReason.REPEATED_IDENTICAL_TOOL_CALL,
+    }
+)
+_KINDS_DECIDED_BY_CHILDREN: Final[frozenset[StuckKind]] = frozenset(
+    {StuckKind.STUCK, StuckKind.SILENT_SUBAGENT, StuckKind.THINKING, StuckKind.LOADING}
+)
+_WORKING_CHILD_STATES: Final[frozenset[AliveBy]] = frozenset(
+    {AliveBy.FRESH_PROGRESS, AliveBy.FRESH_HEARTBEAT_ONLY}
+)
+
+
+def _children_are_working(self: IdleWatchdog, now: float) -> bool:
+    corroboration = self._safe_corroborate()
+    return (
+        corroboration.children_working
+        or corroboration.alive_by in _WORKING_CHILD_STATES
+        or self._subagent_liveness_summary(now).can_defer
+    )
 
 
 def classify_stuck_now(
@@ -48,6 +71,8 @@ def gate_fire(
         self._set_stall(active=True, now=now, idle_elapsed=idle_elapsed)
         return WatchdogVerdict.FIRE
     kind = self._classify_stuck_now(now=now, idle_elapsed=idle_elapsed, corroboration=corroboration)
+    if fire_reason in _REPETITION_REASONS and kind in _KINDS_DECIDED_BY_CHILDREN:
+        kind = StuckKind.LOADING if _children_are_working(self, now) else StuckKind.STUCK
     if kind == StuckKind.STUCK:
         self._set_stall(active=True, now=now, idle_elapsed=idle_elapsed)
         return WatchdogVerdict.FIRE

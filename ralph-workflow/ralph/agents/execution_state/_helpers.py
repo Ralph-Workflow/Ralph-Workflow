@@ -450,6 +450,23 @@ def _route_opencode_native_task(
             registry.record_terminal_ack(child_session_id, terminal_state=status)
 
 
+def _opencode_ended_task_session_id(line: str) -> str | None:
+    if '"sessionId"' not in line:
+        return None
+    try:
+        parsed = cast("object", json.loads(line, strict=False))
+    except json.JSONDecodeError:
+        return None
+    obj = cast("dict[str, object]", parsed) if isinstance(parsed, dict) else {}
+    part = obj.get("part")
+    state = cast("dict[str, object]", part).get("state") if isinstance(part, dict) else None
+    if not isinstance(state, dict) or not _is_opencode_subagent_tool(_opencode_tool_name(obj)):
+        return None
+    state_obj = cast("dict[str, object]", state)
+    ended = state_obj.get("status") in {"completed", "error"}
+    return _opencode_native_task_session_id(state_obj) if ended else None
+
+
 def _opencode_native_task_session_id(state: dict[str, object]) -> str | None:
     metadata = state.get("metadata")
     if not isinstance(metadata, dict):

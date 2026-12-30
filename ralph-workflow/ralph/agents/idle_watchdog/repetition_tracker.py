@@ -2,8 +2,16 @@ from __future__ import annotations
 
 import json
 import re
-from collections import deque
+from collections import Counter, deque
 from typing import TYPE_CHECKING, Final, cast
+
+from ralph.agents.idle_watchdog._error_run import ErrorRun
+from ralph.agents.idle_watchdog._open_calls import OpenCalls
+from ralph.agents.idle_watchdog._polling_run import (
+    MAX_CYCLE_FINGERPRINTS,
+    SLOW_CALL_SECONDS,
+    PollingRun,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -95,6 +103,13 @@ class RepetitionTracker:
         self._last_tool_name: str | None = None
         self._last_tool_args_preview: str | None = None
         self._tool_consecutive = 0
+        self._calls_since_error: set[str] = set()
+        self._error_runs: dict[str, ErrorRun] = {}
+        self._last_call: str | None = None
+        self._unknown_calls = 0
+        self._last_call_was_slow = False
+        self._open_calls = OpenCalls()
+        self._polling_run = PollingRun()
 
     @property
     def event_buffer_maxlen(self) -> int:
@@ -112,13 +127,16 @@ class RepetitionTracker:
     def note_error(self, message: str) -> None:
         fingerprint = self.fingerprint(message)
         now = self._clock.monotonic()
-        if fingerprint == self._last_fingerprint:
-            self._consecutive += 1
-        else:
-            self._last_fingerprint = fingerprint
-            self._consecutive = 1
-        self._events.append((fingerprint, now))
         self._prune(now)
+        run = self._error_runs.get(fingerprint)
+        if run is None:
+            run = self._error_runs[fingerprint] = ErrorRun(first_at=now, last_at=now)
+            self._consecutive = 0
+        run.note(now, self._last_call, was_slow=self._last_call_was_slow)
+        self._consecutive = self._consecutive + 1 if fingerprint == self._last_fingerprint else 1
+        self._last_fingerprint = fingerprint
+        self._events.append((fingerprint, now))
+        self._calls_since_error.clear()
 
     def mark_tool_call(
         self,
@@ -133,22 +151,66 @@ class RepetitionTracker:
                 if normalized_id in self._inflight_tool_call_ids:
                     return
                 self._remember_inflight_tool_call_id(normalized_id)
+        now = self._clock.monotonic()
         name = tool_name or "unknown"
+        call = self._identify_call(name, tool_args)
+        self._last_call = call
+        self._last_call_was_slow = False
         if _is_wait_tool(name, tool_args):
             self.note_progress()
-            return
-        args = tool_args if tool_args is not None else {}
-        fingerprint = _tool_call_fingerprint(name, args)
-        now = self._clock.monotonic()
-        if fingerprint == self._last_tool_fingerprint:
+        elif tool_args is not None:
+            self._note_known_call(call, now)
+            self._last_tool_name = name
+            self._last_tool_args_preview = _tool_args_preview(tool_args)
+        self._open_calls.start(call_id, call, now)
+
+    def _identify_call(self, name: str, tool_args: object) -> str:
+        if tool_args is not None:
+            return _tool_call_fingerprint(name, tool_args)
+        self._unknown_calls += 1
+        return f"{name}#{self._unknown_calls}"
+
+    def _note_known_call(self, call: str, now: float) -> None:
+        self._note_call_after_error(call)
+        self._polling_run.note(now, call)
+        if call == self._last_tool_fingerprint:
             self._tool_consecutive += 1
         else:
-            self._last_tool_fingerprint = fingerprint
+            self._last_tool_fingerprint = call
             self._tool_consecutive = 1
-        self._last_tool_name = name
-        self._last_tool_args_preview = _tool_args_preview(args)
-        self._tool_events.append((fingerprint, now))
+        self._tool_events.append((call, now))
         self._prune_tool(now)
+
+    def note_tool_result(self, *, call_id: str | None = None) -> None:
+        self.note_tool_boundary()
+        finished = self._open_calls.finish(call_id, self._clock.monotonic())
+        if finished is not None:
+            self._note_finished_call(*finished)
+
+    def note_reported_duration(self, took_seconds: float) -> None:
+        finished = self._open_calls.finish(None, self._clock.monotonic())
+        if finished is not None:
+            self._note_finished_call(finished[0], took_seconds)
+
+    def _note_finished_call(self, call: str, took_seconds: float) -> None:
+        self._last_call = call
+        self._last_call_was_slow = took_seconds >= SLOW_CALL_SECONDS
+        if self._last_call_was_slow:
+            self._tool_events.clear()
+            self._tool_consecutive = 0
+
+    def _note_call_after_error(self, fingerprint: str) -> None:
+        if not self._events:
+            return
+        for run in self._error_runs.values():
+            run.note_call(fingerprint)
+        self._calls_since_error.add(fingerprint)
+        if len(self._calls_since_error) > MAX_CYCLE_FINGERPRINTS:
+            self._events.clear()
+            self._error_runs.clear()
+            self._calls_since_error.clear()
+            self._consecutive = 0
+            self._last_fingerprint = None
 
     def note_tool_boundary(self) -> None:
         self._inflight_tool_call_ids.clear()
@@ -168,6 +230,7 @@ class RepetitionTracker:
         self._last_tool_fingerprint = None
         self._last_tool_name = None
         self._last_tool_args_preview = None
+        self._polling_run = PollingRun()
 
     def diagnostic(self) -> dict[str, str | int]:
         diagnostic: dict[str, str | int] = {}
@@ -188,6 +251,13 @@ class RepetitionTracker:
     def tripped_tool_dimension(self) -> bool:
         return self._tool_dimension_tripped() and not self._error_dimension_tripped()
 
+    def error_loop_may_still_end(self) -> bool:
+        if self._tool_dimension_tripped():
+            return False
+        fingerprint = _most_frequent_fingerprint(self._events)
+        run = self._error_runs.get(fingerprint) if fingerprint is not None else None
+        return run is not None and not run.outlasted_its_limit()
+
     def _error_dimension_tripped(self) -> bool:
         if (
             self._consecutive_threshold is not None
@@ -202,6 +272,8 @@ class RepetitionTracker:
         return False
 
     def _tool_dimension_tripped(self) -> bool:
+        if self._polling_run.outlasted_its_limit():
+            return True
         if (
             self._consecutive_threshold is not None
             and self._tool_consecutive >= self._consecutive_threshold
@@ -221,6 +293,10 @@ class RepetitionTracker:
         cutoff = now - self._window_seconds
         while self._events and self._events[0][1] < cutoff:
             self._events.popleft()
+        live = {fingerprint for fingerprint, _ in self._events}
+        for fingerprint in tuple(self._error_runs):
+            if fingerprint not in live:
+                del self._error_runs[fingerprint]
 
     def _prune_tool(self, now: float) -> None:
         if self._window_seconds is None:
@@ -230,16 +306,18 @@ class RepetitionTracker:
             self._tool_events.popleft()
 
 
-_MAX_CYCLE_FINGERPRINTS = 4
-
-
 def _window_is_cycling(events: Iterable[tuple[str, float]]) -> bool:
     distinct: set[str] = set()
     for fingerprint, _ in events:
         distinct.add(fingerprint)
-        if len(distinct) > _MAX_CYCLE_FINGERPRINTS:
+        if len(distinct) > MAX_CYCLE_FINGERPRINTS:
             return False
     return True
+
+
+def _most_frequent_fingerprint(events: Iterable[tuple[str, float]]) -> str | None:
+    counts = Counter(fingerprint for fingerprint, _ in events)
+    return counts.most_common(1)[0][0] if counts else None
 
 
 def _max_fingerprint_count(events: Iterable[tuple[str, float]]) -> int:

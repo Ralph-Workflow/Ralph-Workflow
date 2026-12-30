@@ -89,9 +89,34 @@ def extract_tool_call_id_from_activity_signal(raw: str) -> str | None:
     return _extract_id_from_mapping(top_level, _EXPLICIT_CALL_ID_KEYS)
 
 
+def extract_tool_result_call_id(raw: str) -> str | None:
+    top_level = _parse_json_object(raw)
+    message = _as_str_object_dict(top_level.get("message")) if top_level is not None else None
+    content = message.get("content") if message is not None else None
+    if isinstance(content, list):
+        for block_obj in content:
+            block = _as_str_object_dict(block_obj)
+            if block is not None and block.get("type") == "tool_result":
+                return _extract_id_from_mapping(block, ("tool_use_id",))
+    return extract_tool_call_id_from_activity_signal(raw)
+
+
+def extract_finished_call_seconds(raw: str) -> float | None:
+    top_level = _parse_json_object(raw)
+    part = _as_str_object_dict(top_level.get("part")) if top_level is not None else None
+    state = _as_str_object_dict(part.get("state")) if part is not None else None
+    time = _as_str_object_dict(state.get("time")) if state is not None else None
+    if time is None:
+        return None
+    start, end = time.get("start"), time.get("end")
+    if not isinstance(start, int | float) or not isinstance(end, int | float):
+        return None
+    return (end - start) / 1000.0
+
+
 def extract_tool_call_from_activity_signal(
     raw: str,
-) -> tuple[str, dict[str, object]] | None:
+) -> tuple[str, dict[str, object] | None] | None:
     plain = _extract_plain_text_tool_call(raw)
     if plain is not None:
         return plain
@@ -148,7 +173,7 @@ def _is_streaming_tool_placeholder(obj: dict[str, object]) -> bool:
     return isinstance(tool_input, dict) and not tool_input and "id" in obj
 
 
-def _extract_plain_text_tool_call(raw: str) -> tuple[str, dict[str, object]] | None:
+def _extract_plain_text_tool_call(raw: str) -> tuple[str, dict[str, object] | None] | None:
     stripped = raw.strip()
     if not stripped:
         return None
@@ -156,12 +181,12 @@ def _extract_plain_text_tool_call(raw: str) -> tuple[str, dict[str, object]] | N
     match = _NANOCODER_EXECUTED_TOOL_RE.match(normalized)
     if match is not None:
         tool_name = match.group("tool")
-        return tool_name, {}
+        return tool_name, None
     lower = stripped.lower()
     for prefix in _PLAIN_TEXT_TOOL_PREFIXES:
         if lower.startswith(prefix):
             tool_name = stripped[len(prefix) :].strip()
-            return (tool_name or "unknown"), {}
+            return (tool_name or "unknown"), None
     return None
 
 
@@ -258,7 +283,7 @@ def _unwrap_tool_use_envelope(obj: dict[str, object]) -> dict[str, object]:
 
 def _extract_tool_call_from_dict(
     obj: dict[str, object],
-) -> tuple[str, dict[str, object]] | None:
+) -> tuple[str, dict[str, object] | None] | None:
     if not _is_tool_use_dict(obj):
         return None
     resolved = _resolve_tool_name_and_args(obj)
@@ -296,7 +321,7 @@ def _is_tool_use_dict(obj: dict[str, object]) -> bool:
 
 def _resolve_tool_name_and_args(
     obj: dict[str, object],
-) -> tuple[str, dict[str, object]] | None:
+) -> tuple[str, dict[str, object] | None] | None:
     opencode_part = obj.get("part")
     if isinstance(opencode_part, dict):
         return _resolve_opencode_part_tool_call(cast("dict[str, object]", opencode_part))
@@ -318,7 +343,7 @@ def _resolve_tool_name_and_args(
 
 def _resolve_flat_tool_call(
     obj: dict[str, object],
-) -> tuple[str, dict[str, object]] | None:
+) -> tuple[str, dict[str, object] | None] | None:
     if obj.get("type") == "command_execution":
         command = obj.get("command")
         if isinstance(command, str) and command:
@@ -341,13 +366,13 @@ def _resolve_flat_tool_call(
     if not isinstance(args_field, dict):
         args_field = obj.get("parameters")
     if not isinstance(args_field, dict):
-        args_field = {}
+        return tool_name, None
     return tool_name, cast("dict[str, object]", args_field)
 
 
 def _resolve_opencode_part_tool_call(
     part: dict[str, object],
-) -> tuple[str, dict[str, object]] | None:
+) -> tuple[str, dict[str, object] | None] | None:
     part_type = part.get("type")
     if part_type is not None and part_type != "tool":
         return None
@@ -366,13 +391,13 @@ def _resolve_opencode_part_tool_call(
             if isinstance(nested, dict):
                 args_field = nested
     if not isinstance(args_field, dict):
-        args_field = {}
+        return tool_name, None
     return tool_name, cast("dict[str, object]", args_field)
 
 
 def _resolve_cursor_tool_call(
     cursor_tool_call: object,
-) -> tuple[str, dict[str, object]] | None:
+) -> tuple[str, dict[str, object] | None] | None:
     if not isinstance(cursor_tool_call, dict):
         return None
     cursor_tool_call_dict = cast("dict[str, object]", cursor_tool_call)
@@ -386,7 +411,7 @@ def _resolve_cursor_tool_call(
         if not isinstance(args_field, dict):
             args_field = payload.get("input")
         if not isinstance(args_field, dict):
-            args_field = {}
+            return key, None
         return key, _strip_per_call_keys(cast("dict[str, object]", args_field))
     return None
 

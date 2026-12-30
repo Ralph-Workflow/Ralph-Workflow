@@ -92,6 +92,10 @@ from ralph.agents.invoke._session import (
     TURN_BOUNDARY_MARKER,
     extract_visible_tui_transport_session_id,
 )
+from ralph.agents.invoke._tool_call_extraction import (
+    extract_finished_call_seconds,
+    extract_tool_result_call_id,
+)
 from ralph.agents.invoke.attempt_supervision import (
     AttemptSupervisor,
     InteractiveCompletionObserved,
@@ -168,6 +172,7 @@ def _zero_idle_elapsed(_now: float) -> float:
     return 0.0
 
 
+_TRANSCRIPT_CHILD_ID = "claude-transcripts"
 _EIO_DRAIN_MAX = 32
 _EIO_DRAIN_SELECT_SECONDS = 0.005
 _NANOCODER_TERMINAL_CONFIG_ERROR_PATTERNS = (
@@ -196,16 +201,9 @@ def _record_embedded_error(watchdog: IdleWatchdog, signal: AgentActivitySignal) 
         watchdog.record_error_activity(signal.error_message)
 
 
-def _record_tool_result_activity(watchdog: IdleWatchdog, *, is_harness_echo: bool) -> None:
-    if is_harness_echo:
-        watchdog.record_tool_result_activity(is_harness_echo=True)
-    else:
-        watchdog.record_tool_result_activity()
-
-
 def _tool_use_display_name(
     raw: str,
-    tool_call: tuple[str, dict[str, object]] | None,
+    tool_call: tuple[str, dict[str, object] | None] | None,
 ) -> str:
     if tool_call is not None:
         return tool_call[0]
@@ -548,6 +546,7 @@ class PtyLineReader:
             terminal_child_events_total=self._terminal_counter[0],
             last_activity_was_meaningful=self._last_meaningful[0],
             alive_by=alive_by,
+            children_working=self._strategy.children_are_working(),
         )
 
     def _drain_after_exit(self, decoder: codecs.IncrementalDecoder, pending: str) -> str:
@@ -1319,7 +1318,6 @@ class PtyLineReader:
     def _record_non_echo_activity(
         self, watchdog: IdleWatchdog, activity_signal: AgentActivitySignal
     ) -> None:
-        _record_embedded_error(watchdog, activity_signal)
         if activity_signal.kind == AgentActivityKind.ERROR_LINE:
             watchdog.record_error_activity(activity_signal.raw)
         elif activity_signal.kind == AgentActivityKind.PROGRESS_REPORT:
@@ -1334,17 +1332,22 @@ class PtyLineReader:
                 tool_name, tool_args = tool_call
                 call_id = _extract_tool_call_id_from_activity_signal(activity_signal.raw)
                 watchdog.record_tool_call_activity(tool_name, tool_args, call_id=call_id)
+                took_seconds = extract_finished_call_seconds(activity_signal.raw)
+                if took_seconds is not None:
+                    watchdog.record_tool_call_duration(took_seconds)
             watchdog.record_tool_use_activity()
         elif activity_signal.kind == AgentActivityKind.TOOL_RESULT:
             self._awaiting_post_tool_result_progress = True
             self._last_tool_result_at = self._clock.monotonic()
             self._last_tool_result_excerpt = activity_signal.raw.strip()[:200]
-            _record_tool_result_activity(watchdog, is_harness_echo=False)
+            call_id = extract_tool_result_call_id(activity_signal.raw)
+            watchdog.record_tool_result_activity(call_id=call_id)
         elif activity_signal.kind == AgentActivityKind.OUTPUT_LINE:
             self._awaiting_post_tool_result_progress = False
             watchdog.record_activity()
         else:
             watchdog.record_activity()
+        _record_embedded_error(watchdog, activity_signal)
 
     def _capture_abandoned_lines(self) -> None:
         overflow = self._raw_overflow
@@ -1492,7 +1495,12 @@ class PtyLineReader:
         self._bind_workspace_monitor(watchdog)
         sink_token, subagent_token, subagent_sink = self._register_active_sinks(watchdog)
         holder: dict[str, Callable[[str], None]] = self._subagent_sink_holder
-        holder["sink"] = subagent_sink
+
+        def _child_transcript_sink(summary: str) -> None:
+            subagent_sink(summary)
+            self._strategy.record_native_child_progress(_TRANSCRIPT_CHILD_ID)
+
+        holder["sink"] = _child_transcript_sink
         unsubscribe = get_process_manager().register_listener(self._on_process_event)
         return _ReadLoopSetup(
             reader=reader,

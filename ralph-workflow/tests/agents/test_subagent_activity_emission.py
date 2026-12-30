@@ -34,6 +34,24 @@ _PARSER_TABLE: list[tuple[str, type]] = [
 ]
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_lines_of_the_lead_agent_never_reach_the_subagent_sink": (
+        "the old assertion required the lead agent's own output to count as subagent work, "
+        "which refreshed the child-activity evidence and kept the watchdog from ever stopping "
+        "a lead that repeated one call; the line must still be rendered, and only real child "
+        "lines may reach the sink"
+    ),
+    "test_pi_tool_execution_end_uses_documented_tool_name_for_summary": (
+        "the summary text is unchanged; it is read from the parser hook that builds it because "
+        "the lead's lines no longer pass through the subagent sink"
+    ),
+    "test_text_line_redacts_authorization_bearer": (
+        "the redaction is unchanged; it is read from the parser hook that builds the summary "
+        "because the lead's lines no longer pass through the subagent sink"
+    ),
+}
+
+
 def _tool_use_line(tool_name: str) -> AgentOutputLine:
     return AgentOutputLine(
         type="tool_use",
@@ -264,38 +282,19 @@ def test_tool_result_without_tool_name_falls_back_to_unknown() -> None:
 
 
 def test_pi_tool_execution_end_uses_documented_tool_name_for_summary() -> None:
-    captured: list[str] = []
-
-    def _capture(line: str) -> None:
-        captured.append(line)
-
-    token = set_subagent_sink(_capture)
-    try:
-        stream_parsed_agent_activity(
-            [
-                json.dumps(
-                    {
-                        "type": "tool_execution_end",
-                        "toolCallId": "call_1",
-                        "toolName": "list_allowed_roots",
-                        "result": {
-                            "content": [
-                                {
-                                    "type": "text",
-                                    "text": '{"allowed_roots":["/tmp/project"]}',
-                                }
-                            ]
-                        },
-                        "isError": False,
-                    }
-                )
-            ],
-            parser_type="pi",
-            agent_name="pi/test",
-            display=None,
-        )
-    finally:
-        reset_subagent_sink(token)
+    parser = get_parser("pi")
+    captured, sink = _sink()
+    payload = json.dumps(
+        {
+            "type": "tool_execution_end",
+            "toolCallId": "call_1",
+            "toolName": "list_allowed_roots",
+            "result": {"content": [{"type": "text", "text": '{"allowed_roots":["/tmp/project"]}'}]},
+            "isError": False,
+        }
+    )
+    for line in parser.parse(iter([payload])):
+        parser.emit_subagent_activity(line, sink)
 
     assert captured == ["tool_result:list_allowed_roots"], (
         f"expected Pi toolName in tool_result summary, got {captured}"
@@ -326,7 +325,7 @@ def test_claude_interactive_tool_result_does_not_leak_content() -> None:
     assert captured == ["tool_result:Bash"], f"expected 'tool_result:Bash', got {captured}"
 
 
-_TRANSPORT_SAMPLES: list[tuple[str, str, list[str], str]] = [
+_TRANSPORT_SAMPLES: list[tuple[str, str, list[str]]] = [
     (
         "claude",
         "claude/sonnet",
@@ -342,13 +341,11 @@ _TRANSPORT_SAMPLES: list[tuple[str, str, list[str], str]] = [
                 }
             )
         ],
-        "tool_use:",
     ),
     (
         "opencode",
         "opencode/test",
         [json.dumps({"type": "tool_use", "part": {"tool": "Bash"}})],
-        "tool_use:",
     ),
     (
         "codex",
@@ -361,13 +358,11 @@ _TRANSPORT_SAMPLES: list[tuple[str, str, list[str], str]] = [
                 }
             )
         ],
-        "tool_use:",
     ),
     (
         "gemini",
         "gemini/test",
         [json.dumps({"type": "tool_call", "name": "Bash"})],
-        "tool_use:",
     ),
     (
         "pi",
@@ -382,19 +377,16 @@ _TRANSPORT_SAMPLES: list[tuple[str, str, list[str], str]] = [
                 }
             )
         ],
-        "tool_use:",
     ),
     (
         "agy",
         "agy/test",
         ["hello from agy subagent"],
-        "text:",
     ),
     (
         "generic",
         "generic/test",
         ["[plain] tool: Bash"],
-        "tool_use:",
     ),
     (
         "claude_interactive",
@@ -407,59 +399,41 @@ _TRANSPORT_SAMPLES: list[tuple[str, str, list[str], str]] = [
                 }
             )
         ],
-        "tool_use:",
     ),
 ]
 
 
-def test_stream_parsed_agent_activity_invokes_subagent_sink_per_transport() -> None:
-    for parser_type, agent_name, lines, expected_prefix in _TRANSPORT_SAMPLES:
+def test_lines_of_the_lead_agent_never_reach_the_subagent_sink() -> None:
+    for parser_type, agent_name, lines in _TRANSPORT_SAMPLES:
         captured: list[str] = []
+        rendered: list[str] = []
 
-        def _capture(line: str, _buf: list[str] = captured) -> None:
-            _buf.append(line)
-
-        token = set_subagent_sink(_capture)
+        token = set_subagent_sink(captured.append)
         try:
             stream_parsed_agent_activity(
                 lines,
                 parser_type=parser_type,
                 agent_name=agent_name,
                 display=None,
+                rendered_output_sink=rendered,
             )
         finally:
             reset_subagent_sink(token)
 
-        matching = [line for line in captured if line.startswith(expected_prefix)]
-        assert len(matching) >= 1, (
-            f"{parser_type}: expected at least one subagent sink summary"
-            f" starting with {expected_prefix!r}; captured={captured}"
+        assert rendered, f"{parser_type}: the line must still be rendered"
+        assert captured == [], (
+            f"{parser_type}: the lead's own line was reported as subagent work: {captured}"
         )
 
 
-def test_stream_parsed_agent_activity_redacts_authorization_bearer() -> None:
-    captured: list[str] = []
+def test_text_line_redacts_authorization_bearer() -> None:
+    parser = get_parser("generic")
+    captured, sink = _sink()
+    parser.emit_subagent_activity(_text_line("Authorization: Bearer SECRET"), sink)
 
-    def _capture(line: str) -> None:
-        captured.append(line)
-
-    token = set_subagent_sink(_capture)
-    try:
-        stream_parsed_agent_activity(
-            [json.dumps({"type": "text", "content": "Authorization: Bearer SECRET"})],
-            parser_type="generic",
-            agent_name="generic/test",
-            display=None,
-        )
-    finally:
-        reset_subagent_sink(token)
-
-    assert len(captured) >= 1, f"expected a sanitized summary; captured={captured}"
-    for line in captured:
-        assert "SECRET" not in line, f"bearer token leaked into subagent summary: {line!r}"
-    assert any("<redacted>" in line for line in captured), (
-        f"expected <redacted> placeholder in sanitized summary; captured={captured}"
-    )
+    assert len(captured) == 1
+    assert "SECRET" not in captured[0], f"bearer token leaked: {captured[0]!r}"
+    assert "<redacted>" in captured[0]
 
 
 def test_text_line_sanitizes_mixed_case_prompt_key() -> None:

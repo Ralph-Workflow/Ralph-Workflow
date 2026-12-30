@@ -52,7 +52,11 @@ class BaseExecutionStrategy:
         self._registry = registry
         self._subagent_pid_source = subagent_pid_source
 
+    def _observe_children(self, line: str) -> None:
+        del line
+
     def observe_line(self, line: str) -> None:
+        self._observe_children(line)
         if not has_subagent_sink():
             return
         signal = _classify_generic_child_signal(line)
@@ -67,6 +71,12 @@ class BaseExecutionStrategy:
 
     def observe_stream_end(self) -> None:
         return
+
+    def record_native_child_progress(self, child_id: str) -> None:
+        del child_id
+
+    def children_are_working(self) -> bool:
+        return False
 
     def classify_activity_line(self, line: str) -> AgentActivitySignal | None:
         progress_signal = _progress_report_signal(line)

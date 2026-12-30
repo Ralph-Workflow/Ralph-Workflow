@@ -420,3 +420,55 @@ def test_same_call_id_across_multiple_frames_is_counted_once() -> None:
     tracker.mark_tool_call("Bash", {"command": "ls"}, call_id="call_2")
     assert tracker.tripped()
     assert tracker.tripped_tool_dimension()
+
+
+def test_calls_whose_arguments_are_unknown_are_not_identical_calls() -> None:
+    clock = FakeClock()
+    tracker = _tracker(clock)
+    for _ in range(20):
+        tracker.mark_tool_call("exec", None)
+        clock.advance(1.0)
+
+    assert not tracker.tripped()
+
+
+def test_unknown_calls_do_not_hide_a_loop_of_known_identical_calls() -> None:
+    clock = FakeClock()
+    tracker = _tracker(clock, window_count=None, window_seconds=None)
+    for _ in range(5):
+        tracker.mark_tool_call("exec", None)
+        tracker.mark_tool_call("bash", {"command": "ls"})
+        clock.advance(1.0)
+
+    assert tracker.tripped_tool_dimension()
+
+
+def test_calls_that_are_known_to_take_no_arguments_still_trip() -> None:
+    clock = FakeClock()
+    tracker = _tracker(clock)
+    for _ in range(5):
+        tracker.mark_tool_call("list_allowed_roots", {})
+        clock.advance(1.0)
+
+    assert tracker.tripped_tool_dimension()
+
+
+def test_an_error_that_comes_back_after_the_agent_moved_on_starts_a_new_count() -> None:
+    clock = FakeClock()
+    tracker = _tracker(clock)
+    for _ in range(10):
+        tracker.note_error("fetch failed")
+        clock.advance(1.0)
+    assert tracker.tripped()
+
+    for index in range(10):
+        tracker.mark_tool_call("read_file", {"path": f"src/module_{index}.py"})
+        clock.advance(1.0)
+    assert not tracker.tripped()
+
+    for _ in range(4):
+        tracker.note_error("fetch failed")
+        clock.advance(1.0)
+        assert not tracker.tripped()
+    tracker.note_error("fetch failed")
+    assert tracker.tripped()

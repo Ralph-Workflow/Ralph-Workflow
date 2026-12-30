@@ -77,6 +77,10 @@ from ralph.agents.invoke._session import (
     extract_transport_session_id_from_line,
 )
 from ralph.agents.invoke._tool_call_extraction import (
+    extract_finished_call_seconds,
+    extract_tool_result_call_id,
+)
+from ralph.agents.invoke._tool_call_extraction import (
     extract_tool_call_from_activity_signal as _extract_tool_call_from_activity_signal_impl,
 )
 from ralph.agents.invoke._tool_call_extraction import (
@@ -114,7 +118,7 @@ from ralph.agents.invoke.opencode_subagent_sessions import (
 from ralph.agents.invoke.termination_recorder import return_code_may_be_a_signal
 from ralph.agents.parsers import resolve_parser_key
 from ralph.agents.parsers.content_channel import ContentChannel
-from ralph.agents.parsers.line_channel import line_channel
+from ralph.agents.parsers.line_channel import line_channel, names_a_parent_tool_use
 from ralph.agents.timeout_clock import Clock, SystemClock
 from ralph.checked_accessors import optional_float
 from ralph.config.agent_config import AgentConfig
@@ -214,7 +218,9 @@ def _record_parser_subagent_activity(
     watchdog: IdleWatchdog,
     queued_line: str,
 ) -> None:
-    if line_channel(parser_key, queued_line) is ContentChannel.SUBAGENT:
+    if line_channel(parser_key, queued_line) is ContentChannel.SUBAGENT or names_a_parent_tool_use(
+        queued_line
+    ):
         watchdog.record_subagent_work(description=queued_line)
 
 
@@ -617,7 +623,7 @@ def _subprocess_env(extra_env: dict[str, str] | None) -> dict[str, str]:
 
 def _extract_tool_call_from_activity_signal(
     raw: str,
-) -> tuple[str, dict[str, object]] | None:
+) -> tuple[str, dict[str, object] | None] | None:
     return _extract_tool_call_from_activity_signal_impl(raw)
 
 
@@ -962,6 +968,7 @@ class ProcessLineReader:
             terminal_child_events_total=self._terminal_counter[0],
             last_activity_was_meaningful=self._last_activity_meaningful[0],
             alive_by=alive_by,
+            children_working=self._strategy.children_are_working(),
         )
 
     def _capture_evicted_line(self, line: str) -> None:
@@ -1383,8 +1390,6 @@ class ProcessLineReader:
         if activity_signal.is_harness_echo:
             watchdog.record_prompt_echo(queued_line)
             return
-        if activity_signal.error_message is not None:
-            watchdog.record_error_activity(activity_signal.error_message)
         if activity_signal.kind == AgentActivityKind.ERROR_LINE:
             watchdog.record_error_activity(activity_signal.raw)
         elif activity_signal.kind == AgentActivityKind.PROGRESS_REPORT:
@@ -1397,11 +1402,17 @@ class ProcessLineReader:
                 tool_name, tool_args = tool_call
                 call_id = _extract_tool_call_id_from_activity_signal(activity_signal.raw)
                 watchdog.record_tool_call_activity(tool_name, tool_args, call_id=call_id)
+                took_seconds = extract_finished_call_seconds(activity_signal.raw)
+                if took_seconds is not None:
+                    watchdog.record_tool_call_duration(took_seconds)
             watchdog.record_tool_use_activity()
         elif activity_signal.kind == AgentActivityKind.TOOL_RESULT:
-            watchdog.record_tool_result_activity()
+            call_id = extract_tool_result_call_id(activity_signal.raw)
+            watchdog.record_tool_result_activity(call_id=call_id)
         else:
             watchdog.record_activity()
+        if activity_signal.error_message is not None:
+            watchdog.record_error_activity(activity_signal.error_message)
 
     def _evaluate_idle_fire(
         self, watchdog: IdleWatchdog
