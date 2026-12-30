@@ -53,6 +53,7 @@ _FAILED_STEP_MARKERS = (
     re.compile(r"^\s*\[verify\]\s+FAILED:\s*(.+?)\s*$", re.MULTILINE),
     re.compile(r"^FAILED\s+(\S+)", re.MULTILINE),
     re.compile(r"failed while running:\s*(.+?)\s*$", re.MULTILINE),
+    re.compile(r"^\s*[❌✗✘✖✕\u00d7]\s+(.+?) failed (?:in|after) \d", re.MULTILINE),
 )
 _FAILED_COMMAND_MARKERS = (
     re.compile(r"\bscript \"([^\"\n]+)\" exited with code (?!124\b)[1-9]\d*"),
@@ -107,6 +108,12 @@ _DIGEST_LINE = re.compile(
             _TIME_BUDGET_MARKER.pattern,
             _CANCELLED_MARKER.pattern,
             r"\bError:",
+            r"^\s*[❌✗✘✖✕\u00d7]\s+\S",
+            r"\bfailed (?:in|after) \d",
+            r"^\s*timeout:",
+            r"\btimed out after \d",
+            r"\bexceeded (?:its |the )?\d+(?:\.\d+)? ?(?:ms|s|m|h|sec|min|hour)\w*"
+            r" (?:time )?(?:limit|timeout|budget)\b",
             r"^\s*\S*make(?:\[\d+\])?: \*\*\* .*\bError \d+",
         )
     ),
@@ -191,7 +198,7 @@ class PublicationGateResult:
         named = f" Failed steps named in the output: {', '.join(steps)}." if steps else ""
         task = (
             "Fix the failures below so the gate passes."
-            if self.failure_digest or not self.timed_out
+            if not self.timed_out or _shows_correctness_failure(self.failure_evidence)
             else "Find out from the output why the gate did not finish in time, and fix that."
         )
         return (
