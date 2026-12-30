@@ -7,7 +7,8 @@ import pytest
 
 from ralph.config.models import UnifiedConfig
 from ralph.git.proposal_seal import prune, seal_pending
-from ralph.phases.commit_review import CommitReviewRejected
+from ralph.phases.commit_review import CommitReviewApproved, CommitReviewRejected
+from ralph.phases.required_artifacts import read_validation_retry_hint
 from ralph.pipeline.reducer import reduce
 from ralph.pipeline.run_loop import resolve_initial_state
 from ralph.policy.loader import load_policy
@@ -193,3 +194,43 @@ def test_a_rejection_of_work_present_at_run_start_is_a_refused_rollback(
     assert rolled_back.last_error is not None
     assert "already in the working tree when the run started" in rolled_back.last_error
     assert readme.read_text(encoding="utf-8") == _USER_README
+
+
+@pytest.mark.parametrize("present_at_run_start", [False, True])
+def test_a_rejection_fixable_in_place_keeps_the_work_and_tells_development(
+    tmp_git_repo: Path,
+    present_at_run_start: bool,
+) -> None:
+    repo_root = Path(tmp_git_repo)
+    work = repo_root / "tool.py"
+    if present_at_run_start:
+        work.write_text(_PROPOSAL_ONLY, encoding="utf-8")
+    start_state = _start_run(repo_root)
+    work.write_text(_PROPOSAL_ONLY, encoding="utf-8")
+
+    seal = seal_pending(repo_root, run_id="run-in-place", iteration="0")
+    rejected_state, _ = reduce(
+        start_state.copy_with(phase="development_commit_review"),
+        CommitReviewRejected(
+            reason="tool.py adds a bypass", ref=seal.ref, hard=True, fixable_in_place=True
+        ),
+        _bundle().pipeline,
+    )
+    continued = _run_pending_rollback(repo_root, rejected_state)
+
+    assert continued.phase == "development"
+    assert continued.rollback_pending is False
+    assert continued.rollback_ref is None
+    assert work.read_text(encoding="utf-8") == _PROPOSAL_ONLY
+    hint = read_validation_retry_hint(repo_root, "development")
+    assert "tool.py adds a bypass" in hint
+    assert "still in the working tree" in hint
+    assert "rolled back" not in hint
+
+    approved, _ = reduce(
+        continued.copy_with(phase="development_commit_review"),
+        CommitReviewApproved(tree_sha=seal.tree_sha),
+        _bundle().pipeline,
+    )
+    assert continued.rejected_work_kept is True
+    assert approved.rejected_work_kept is False

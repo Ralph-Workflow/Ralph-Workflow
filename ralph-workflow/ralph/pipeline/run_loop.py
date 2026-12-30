@@ -2503,6 +2503,8 @@ def _route_planning_commit(
                 state, ctx.workspace_scope.root, ctx.policy_bundle.pipeline
             )
         return state
+    if state.rejected_work_kept:
+        return state
     kind_str = state.rebase.last_planning_obstruction
     if kind_str:
         try:
@@ -2548,6 +2550,8 @@ def _route_planning_commit(
 
 
 def commit_route_was_rejected(previous: PipelineState, result: PipelineState) -> bool:
+    if not result.rollback_ref:
+        return result.commit_review_rejections > previous.commit_review_rejections
     return (
         result.rollback_pending is True
         and isinstance(result.rollback_ref, str)

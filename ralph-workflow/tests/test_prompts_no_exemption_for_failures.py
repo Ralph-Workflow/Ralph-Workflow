@@ -43,6 +43,15 @@ def test_all_development_prompts_include_failure_ownership_partial() -> None:
         assert _INCLUDE in source
 
 
+def test_verification_commitments_forbid_the_suppressions_commit_review_rejects() -> None:
+    source = (_TEMPLATES_DIR / "shared" / "_verification_commitments.j2").read_text(
+        encoding="utf-8"
+    )
+
+    assert "Never add a lint or type-check suppression" in source
+    assert "`# noqa`" in source
+
+
 def test_development_analysis_keeps_verdicts_independent_of_failure_provenance() -> None:
     source = (_TEMPLATES_DIR / "development_analysis.jinja").read_text(encoding="utf-8")
 

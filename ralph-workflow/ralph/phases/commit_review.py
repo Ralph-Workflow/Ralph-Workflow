@@ -816,7 +816,11 @@ def _evaluate_verdict(
     )
     if engine_reason is not None:
         logger.warning("{}: {}", phase_name, engine_reason)
-        return [CommitReviewRejected(reason=engine_reason, ref=seal.ref, hard=True)]
+        return [
+            CommitReviewRejected(
+                reason=engine_reason, ref=seal.ref, hard=True, fixable_in_place=True
+            )
+        ]
 
     clear_validation_retry_hint(ctx.workspace, phase_name, pipeline_policy=ctx.pipeline_policy)
     return [CommitReviewApproved(tree_sha=seal.tree_sha)]

@@ -1572,10 +1572,13 @@ def _reduce_commit_review_rejection(
     if new_rejections >= max_rejections or timebox_expired:
         logger.warning(
             "Commit review rejected proposal {} after {} consecutive rejection(s){}; "
-            "restoring the complete run-start baseline and retrying development",
+            "{} and retrying development",
             event.ref,
             new_rejections,
             " after the cycle timebox elapsed" if timebox_expired else "",
+            "keeping the work in the tree"
+            if event.fixable_in_place
+            else "restoring the complete run-start baseline",
         )
 
     target_phase = proposal_phase
@@ -1583,6 +1586,7 @@ def _reduce_commit_review_rejection(
         commit_review_rejections=new_rejections,
         rollback_pending=True,
         rollback_ref=event.ref,
+        rejected_work_kept=event.fixable_in_place,
         last_review_rejection_reason=event.reason,
     )
     rejection_timing = (
@@ -1651,6 +1655,7 @@ def _reduce_commit_review_event(
             approved_tree_sha=event.tree_sha,
             commit_approval_required=True,
             commit_review_rejections=0,
+            rejected_work_kept=False,
         )
         if phase_def.loop_policy is not None:
             updated_state = updated_state.with_loop_iteration(

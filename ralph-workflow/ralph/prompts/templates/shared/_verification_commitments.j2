@@ -1,7 +1,7 @@
 ## Verification
 
 Discover the project's narrowest relevant check and full gate. Run focused
-checks during work and the full gate before completion. Never weaken a gate.
+checks during work and the full gate before completion. Never weaken a gate. Never add a lint or type-check suppression (`# noqa`): review rejects it.
 Never cite volatile evidence (`tmp/`, `.agent/`, logs, `*.ndjson` ledgers) by line, count, or excerpt in a committed file.
 Never re-point a drifted citation or re-record one run's timing in a budget fact; replace the check's oracle instead.
 If verification cannot finish, keep diagnosing or repairing it. The rule on when a partial result is

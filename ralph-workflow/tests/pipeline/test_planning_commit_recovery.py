@@ -175,6 +175,12 @@ def test_dirty_sync_dispatches_normal_commit_before_planning(
         assert run_loop._route_planning_commit(outcome[0], ctx) is outcome[0]
         return
 
+    if starts_synced:
+        kept = PipelineState(phase="planning", rejected_work_kept=True)
+        assert run_inner_loop(kept, ctx, "planning")[2] == 0
+        assert dispatched == ["planning"]
+        dispatched.clear()
+
     if commit_succeeds:
         _assert_planning_dispatches(
             run_inner_loop(PipelineState(phase="planning"), ctx, "planning"),

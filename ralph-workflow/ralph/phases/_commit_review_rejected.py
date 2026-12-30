@@ -8,3 +8,4 @@ class CommitReviewRejected:
     reason: str
     ref: str
     hard: bool = False
+    fixable_in_place: bool = False

@@ -349,7 +349,7 @@ and plan adherence.
 
 Reject means that the whole pending proposal is unsuitable to commit, not that
 its source code failed review. Ralph Workflow saves the proposal under a Git
-ref before rejection; a normal rejection then resets every file in the pending
+ref before rejection; a rejection by the reviewer or a hard tripwire then resets every file in the pending
 commit to `HEAD` or the run-start baseline, including removing proposal-added
 files.
 
@@ -373,13 +373,17 @@ To ensure review and commit operate on a consistent snapshot rather than an unco
 
 ### Rollback on rejection
 
-When a proposal is rejected:
+When the reviewer approves a proposal but the engine finds itemised defects in it (an added lint or type-check
+suppression, unsafe content, policy churn, or reverted landed work), nothing is rolled back: the work stays in the
+working tree and the workflow returns to `development` with the reason, so only the cited defects need fixing.
+
+When the reviewer or a hard tripwire rejects a proposal:
 - **Preflight check:** Confirms `git rev-parse HEAD` and the proposal ref resolve.
 - **Checkpoint:** Records `rollback_pending` for crash-safe resume.
 - **Restore:** Resets the working tree to `HEAD` (or the run-start baseline if the run started on a dirty tree) using `git read-tree --reset -u HEAD`, removing files present in the proposal tree but absent from `HEAD`. Ignored files and `.agent/` runtime state are preserved intact. The rollback is driven by the sealed proposal ref and uses **neither `git stash` nor a saved patch file**.
 - **Continuation:** The rejection reason and proposal ref are passed to the next developer prompt, and the workflow loops back to `development`.
-- **Review recovery:** Each rejection charges the iteration budget like a commit. The `commit_review_rejections` counter tracks consecutive rejections (default warning threshold 2); an approved review resets it. Every rejection preserves the proposal ref, restores the complete run-start baseline, and returns to development.
-- **Timebox exhaustion:** A rejection after the cycle timebox has elapsed still preserves the proposal, restores the complete run-start baseline, and returns to development. Review rejection itself is never terminal.
+- **Review recovery:** Each rejection charges the iteration budget like a commit. The `commit_review_rejections` counter tracks consecutive rejections (default warning threshold 2); an approved review resets it. Every rejection preserves the proposal ref and returns to development.
+- **Timebox exhaustion:** A rejection after the cycle timebox has elapsed still preserves the proposal and returns to development. Review rejection itself is never terminal.
 
 ### Manual recovery
 

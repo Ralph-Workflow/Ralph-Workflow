@@ -2027,16 +2027,26 @@ def _write_rejection_hint(
 
     dev_hint_path = workspace_root / retry_hint_path("development", pipeline_policy=pipeline_policy)
     dev_hint_path.parent.mkdir(parents=True, exist_ok=True)
-    baseline_note = (
-        f"Working tree rolled back to the run-start baseline ({state.rollback_baseline_ref})."
-        if state.rollback_baseline_ref
-        else "Working tree rolled back to HEAD."
+    reason_line = (
+        "Commit review rejected previous iteration: "
+        f"{state.last_review_rejection_reason or '(no reason provided)'}\n"
     )
-    rejection_text = (
-        f"Commit review rejected previous iteration: {state.last_review_rejection_reason or '(no reason provided)'}\n"
-        f"Proposal ref: {state.rollback_ref}\n"
-        f"{baseline_note} To inspect rejected changes: git checkout {state.rollback_ref} -- .\n"
-    )
+    if state.rejected_work_kept:
+        rejection_text = (
+            f"{reason_line}The rejected work is still in the working tree, uncommitted. Fix only "
+            "the cited defects in place and keep the rest; the next commit review commits it all.\n"
+        )
+    else:
+        baseline_note = (
+            f"Working tree rolled back to the run-start baseline ({state.rollback_baseline_ref})."
+            if state.rollback_baseline_ref
+            else "Working tree rolled back to HEAD."
+        )
+        rejection_text = (
+            f"{reason_line}"
+            f"Proposal ref: {state.rollback_ref}\n"
+            f"{baseline_note} To inspect rejected changes: git checkout {state.rollback_ref} -- .\n"
+        )
     dev_hint_path.write_text(rejection_text, encoding="utf-8")
 
 
@@ -2091,6 +2101,9 @@ def execute_pending_rollback(
         path=marker_path,
     ):
         gate_failure = "Rollback checkpoint save failed: rollback-pending marker was not persisted"
+    elif state.rejected_work_kept:
+        _write_rejection_hint(state, workspace_root, pipeline_policy)
+        return _cleared_rollback_or_gate_failure(state, pipeline_policy, marker_path)
     elif on_resume and _rollback_baseline_is_unrestorable(workspace_root, state):
         logger.warning(
             "Commit review rollback skipped on resume for {ref}: the run-start baseline "

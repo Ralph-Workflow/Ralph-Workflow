@@ -81,6 +81,7 @@ def test_an_approved_proposal_that_adds_an_inline_suppression_is_rejected(
     event = events[0]
     assert isinstance(event, CommitReviewRejected)
     assert event.hard is True
+    assert event.fixable_in_place is True
     assert "src/app.ts: // @ts-ignore" in event.reason
     assert "generated" in event.reason
 
