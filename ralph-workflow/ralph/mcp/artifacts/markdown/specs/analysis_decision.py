@@ -66,7 +66,7 @@ _VERIFICATION_ID_PATTERNS = {
 
 
 _FACT_CRITERION_PATTERN = re.compile(
-    r"Criterion:(?:(?!Expected observation:).)*\bfact\b", re.IGNORECASE
+    r"Criterion:(?:(?!Expected observation:|\b(?:guard|command)s?\b).)*\bfact\b", re.IGNORECASE
 )
 
 
@@ -256,7 +256,7 @@ def _validate_verification_verdicts(document: ParsedDocument) -> list[Diagnostic
                     item.line,
                     "Criterion Verdicts",
                     "ANALYSIS020",
-                    "a fact is 'not met' when it is vague or contradicted; when you can neither confirm nor contradict it, leave it out and name its key in the Summary; when a guard rail enforces it, judge that guard rail instead",
+                    "a fact is 'not met' when it is vague or contradicted; when you can neither confirm nor contradict it, leave it out and name its key in the Summary; when a guard rail or command enforces it, judge that instead and start Criterion: with 'guard rail' or 'command'",
                 )
             )
             continue

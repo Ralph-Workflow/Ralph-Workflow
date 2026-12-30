@@ -5194,6 +5194,20 @@ ralph.project_policy.publication
    :members:
    :show-inheritance:
 
+ralph.project_policy.guard_coverage
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.guard_coverage
+   :members:
+   :show-inheritance:
+
+ralph.project_policy.guard_rows
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.guard_rows
+   :members:
+   :show-inheritance:
+
 ralph.project_policy.starter_requirements
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

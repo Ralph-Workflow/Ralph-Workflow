@@ -67,7 +67,8 @@ status: request_changes
 counterexample was found. A guard rail or command that is `not evaluable`
 requires `failed` rather than completion. A fact gets a verdict only when it is
 vague or contradicted (`not met`). Name the key of a fact you can neither confirm
-nor contradict in the summary; a `not evaluable` fact is rejected.
+nor contradict in the summary; a `not evaluable` fact is rejected. A `completed`
+decision names every declared `deterministic:` command in the `Criterion:` of a verdict.
 
 Write one item per defect, at most 80 words, and put guard rails that let a seed
 through first: name the guard rail, the expected result, and the seed that escaped.

@@ -358,6 +358,28 @@ def test_a_fact_is_reported_as_contradicted_or_not_at_all(status: str, criterion
 
     assert {diagnostic.rule_id for diagnostic in diagnostics} == {"ANALYSIS020"}
     assert all("leave it out" in diagnostic.message for diagnostic in diagnostics)
+    assert all("start Criterion: with 'guard rail'" in item.message for item in diagnostics)
+
+
+@pytest.mark.parametrize(
+    "criterion",
+    [
+        "guard rail `sh tools/a.sh` enforces the fact `bypass_audit`",
+        "Does the command `make lint` prove its fact?",
+    ],
+)
+def test_an_unproven_guard_that_mentions_a_fact_is_a_failed_guard(criterion: str) -> None:
+    verdict = _unprovable(criterion)
+
+    _content, failed = parse_and_validate(
+        _policy_decision("failed", verdict, shortfall=verdict), get_spec(_POLICY_SPEC)
+    )
+    _content, approved = parse_and_validate(
+        _policy_decision("completed", verdict), get_spec(_POLICY_SPEC)
+    )
+
+    assert failed == []
+    assert {diagnostic.rule_id for diagnostic in approved} == {"ANALYSIS007", "ANALYSIS012"}
 
 
 def test_a_contradicted_fact_is_a_shortfall() -> None:

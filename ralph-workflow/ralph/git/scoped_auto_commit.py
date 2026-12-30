@@ -52,6 +52,7 @@ class ScopedCommitResult:
     status: ScopedCommitStatus
     sha: str | None = None
     skipped_paths: tuple[str, ...] = ()
+    committed_paths: tuple[str, ...] = ()
     error: str | None = None
 
 
@@ -419,7 +420,11 @@ def commit_scoped_updates(
                 pre_staged_blobs = {
                     path: blob for path, blob in pre_staged_blobs.items() if path not in all_dirty
                 }
-                return ScopedCommitResult(status=ScopedCommitStatus.CREATED, sha=result.sha)
+                return ScopedCommitResult(
+                    status=ScopedCommitStatus.CREATED,
+                    sha=result.sha,
+                    committed_paths=tuple(all_dirty),
+                )
             except (OSError, GitCommandError, ValueError):
                 try:
                     _ = cast(

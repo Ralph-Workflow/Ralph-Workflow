@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from loguru import logger
 
@@ -66,6 +66,7 @@ from ralph.mcp.tools.text_edits import (
 )
 from ralph.phases.required_artifacts import validation_corrective_action
 from ralph.recovery.retry_prompt import build_validation_retry_footer
+from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
     from ralph.mcp.tools.text_edits import TextEdit
@@ -676,7 +677,37 @@ def _current_context_diagnostics(
 ) -> list[Diagnostic]:
     if artifact_type == "design_verdict":
         return _design_verdict_context_diagnostics(session, workspace, parsed_content)
+    if artifact_type == "policy_remediation_analysis_decision":
+        return _policy_approval_diagnostics(workspace, parsed_content)
     return []
+
+
+def _policy_approval_diagnostics(
+    workspace: WorkspaceLike, content: dict[str, object]
+) -> list[Diagnostic]:
+    from ralph.project_policy.guard_coverage import guards_without_verdict
+
+    verdicts = content.get("criterion_verdicts")
+    if content.get("status") != "completed" or not isinstance(verdicts, list):
+        return []
+    missing = guards_without_verdict(
+        FsWorkspace(_workspace_root(workspace)),
+        [str(verdict) for verdict in cast("list[object]", verdicts)],
+    )
+    if not missing:
+        return []
+    commands = "\n".join(f"- `{command}`" for command in missing)
+    return [
+        Diagnostic(
+            1,
+            "Criterion Verdicts",
+            "ANALYSIS021",
+            "an approval needs a verdict for every guard rail the policy declares as "
+            "'deterministic:'. Name each command below in the Criterion: of its verdict, spelled "
+            "as here; guard rails proven by the same seed may share one verdict. Judge the full "
+            f"gate and the whole suite by their wiring, without running them:\n{commands}",
+        )
+    ]
 
 
 def _design_verdict_context_diagnostics(

@@ -365,6 +365,27 @@ def test_a_failed_commit_is_told_to_the_operator_and_retried_at_the_next_start(
     assert _head(tmp_git_repo)[1] == {_DOC, _SCRIPT}
 
 
+def test_the_operator_is_told_which_files_a_policy_commit_contains(tmp_git_repo: Path) -> None:
+    _write(tmp_git_repo, _DOC, _COMMAND)
+    for index in range(12):
+        _write(tmp_git_repo, f"tools/guard_{index:02}.sh", "exit 0\n")
+    lines: list[str] = []
+    sink = logger.add(lambda line: lines.append(str(line)), level="INFO", format="{message}")
+    try:
+        assert _publish(tmp_git_repo) == ()
+        assert _publish(tmp_git_repo) == ()
+    finally:
+        logger.remove(sink)
+
+    (told,) = [line for line in lines if "policy commit" in line]
+    assert _head(tmp_git_repo)[0][:9] in told
+    assert _DOC in told
+    assert "tools/guard_08.sh" in told
+    assert "tools/guard_09.sh" not in told
+    assert "and 3 more" in told
+    assert "your own" in told
+
+
 def test_a_commit_that_raises_is_a_failure_and_not_a_refusal(
     monkeypatch: pytest.MonkeyPatch, tmp_git_repo: Path
 ) -> None:
