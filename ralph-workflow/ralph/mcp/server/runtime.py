@@ -4,6 +4,7 @@ import argparse
 import atexit
 import concurrent.futures
 import contextlib
+import faulthandler
 import os
 import signal
 import sys
@@ -72,6 +73,7 @@ from ralph.mcp.server._runtime_constants import (
     DEFAULT_MOUNT_PATH,
     DEFAULT_PORT,
     DEFAULT_TRANSPORT,
+    SHUTDOWN_STACK_DUMP_DELAY_S,
 )
 from ralph.mcp.server._runtime_hooks import (
     _OWNER_LOSS_HOOKS,
@@ -634,9 +636,13 @@ def _run_owner_loss_hooks(timeout_s: float = EXEC_OWNER_LOSS_HOOK_BUDGET_S) -> N
     t.join(timeout=timeout_s)
 
 
-def install_shutdown_signal_handlers() -> None:
+def install_shutdown_signal_handlers(
+    *, stack_dump_delay_s: float = SHUTDOWN_STACK_DUMP_DELAY_S
+) -> None:
 
     def _sigterm_handler(signum: int, frame: object) -> None:
+        with contextlib.suppress(AttributeError, OSError, RuntimeError, ValueError):
+            faulthandler.dump_traceback_later(stack_dump_delay_s, exit=False)
         _run_shutdown_hooks()
         sys.exit(128 + signal.SIGTERM)
 
@@ -693,6 +699,7 @@ __all__ = [
     "DEFAULT_MOUNT_PATH",
     "DEFAULT_PORT",
     "DEFAULT_TRANSPORT",
+    "SHUTDOWN_STACK_DUMP_DELAY_S",
     "FallbackStandaloneServer",
     "FileBackedSession",
     "JsonRpcRequest",
