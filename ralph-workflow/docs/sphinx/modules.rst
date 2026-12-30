@@ -1753,6 +1753,13 @@ ralph.pipeline.phase_transition
    :members:
    :show-inheritance:
 
+ralph.pipeline.previous_agents
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.previous_agents
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.prompt_prep
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -5318,6 +5325,13 @@ ralph.prompts.materialize_support
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.prompts.materialize_support
+   :members:
+   :show-inheritance:
+
+ralph.prompts.partial_development_result
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.prompts.partial_development_result
    :members:
    :show-inheritance:
 

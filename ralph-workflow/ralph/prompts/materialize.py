@@ -85,6 +85,7 @@ from ralph.prompts.materialize_support import (
 from ralph.prompts.materialize_support import (
     product_criteria_variables as _product_criteria_variables,
 )
+from ralph.prompts.partial_development_result import development_result_of_the_current_plan
 from ralph.prompts.payload_refs import (
     sanitize_surrogates as _sanitize_surrogates,
 )
@@ -100,9 +101,6 @@ from ralph.skills.resolver import (
 from ralph.visual.policy_facts import offers_visual_capture
 
 PLAN_MD_DRAFT_PATH = ".agent/artifacts/.plan.draft.md"
-PARTIAL_DEVELOPMENT_RESULT_CONTEXT_PATH = (
-    ".agent/tmp/prompt_payloads/development_result_continuation.md"
-)
 
 __all__ = [
     "MissingPlanHandoffError",
@@ -175,6 +173,7 @@ class PromptPhaseOptions:
     last_review_rejection_reason: str | None = None
     rollback_ref: str | None = None
     last_proposal_ref: str | None = None
+    previous_agents_note: str = ""
 
 
 def __getattr__(name: str) -> object:
@@ -233,6 +232,7 @@ def materialize_prompt_for_phase(
             last_review_rejection_reason=optional_str(kwargs.get("last_review_rejection_reason")),
             rollback_ref=optional_str(kwargs.get("rollback_ref")),
             last_proposal_ref=optional_str(kwargs.get("last_proposal_ref")),
+            previous_agents_note=optional_str(kwargs.get("previous_agents_note")) or "",
         )
     else:
         opts = PromptPhaseOptions(
@@ -252,12 +252,15 @@ def materialize_prompt_for_phase(
             rollback_ref=options.rollback_ref or optional_str(kwargs.get("rollback_ref")),
             last_proposal_ref=options.last_proposal_ref
             or optional_str(kwargs.get("last_proposal_ref")),
+            previous_agents_note=options.previous_agents_note,
         )
     if opts.work_unit is not None or opts.worker_namespace is not None:
         raise ValueError(
             "worker and work-unit execution is deprecated; use the developer execution path"
         )
     prompt = _render_prompt_for_phase(context, opts)
+    if opts.previous_agents_note:
+        prompt = f"{prompt.rstrip()}\n\n{opts.previous_agents_note}\n"
     path = dump_rendered_prompt(
         context.workspace,
         context.phase,
@@ -433,12 +436,6 @@ def _render_prompt_for_phase(
             skill_variables=skill_vars,
         )
     if phase_role == "commit_review":
-        _snapshot_partial_execution_result(
-            workspace,
-            previous_phase=previous_phase,
-            pipeline_policy=pipeline_policy,
-            artifacts_policy=artifacts_policy,
-        )
         return render_commit_review_prompt(
             phase=phase,
             workspace_root=workspace_root,
@@ -688,6 +685,7 @@ def _render_developer_prompt(
             prior_result_status=prior_partial_result[0] if prior_partial_result else "",
             prior_result_markdown=prior_partial_result[1] if prior_partial_result else "",
             prior_session_id=prior_partial_result[2] if prior_partial_result else "",
+            prior_result_origin=prior_partial_result[3] if prior_partial_result else "",
             skills_inline_content=skills_inline_content,
             artifact_history_path=dev_artifact_history_path,
             artifact_history_dir=_artifact_history_dir_from_path(dev_artifact_history_path),
@@ -1182,12 +1180,13 @@ def _resolve_partial_development_result(
         or required_artifact.artifact_type != DEVELOPMENT_RESULT_ARTIFACT_TYPE
     ):
         return None
+    origin = ""
     if worker_namespace is None:
-        markdown, _path = _resolve_agent_handoff(
-            workspace,
-            artifact_type=required_artifact.artifact_type,
-            artifact_path=required_artifact.artifact_path,
+        result = development_result_of_the_current_plan(
+            workspace, artifact_path=required_artifact.artifact_path
         )
+        markdown = result.markdown if result is not None else None
+        origin = result.origin() if result is not None else ""
     else:
         markdown = _read_optional(
             workspace,
@@ -1196,8 +1195,6 @@ def _resolve_partial_development_result(
             workspace,
             str(worker_namespace / "artifacts" / "development_result.md"),
         )
-    if not markdown and worker_namespace is None:
-        markdown = _read_optional(workspace, PARTIAL_DEVELOPMENT_RESULT_CONTEXT_PATH)
     if not markdown:
         return None
     content = _validated_development_result_content(markdown)
@@ -1212,45 +1209,8 @@ def _resolve_partial_development_result(
         "partial",
         markdown,
         session_id_str,
-        "",
+        origin,
     )
-
-
-def _snapshot_partial_execution_result(
-    workspace: Workspace,
-    *,
-    previous_phase: str | None,
-    pipeline_policy: PipelinePolicy,
-    artifacts_policy: ArtifactsPolicy | None,
-) -> None:
-    if previous_phase is None or artifacts_policy is None:
-        return
-    previous_phase_def = pipeline_policy.phases.get(previous_phase)
-    if previous_phase_def is None or previous_phase_def.role != "execution":
-        return
-    required_artifact = resolve_required_artifact(
-        artifacts_policy,
-        drain=previous_phase_def.drain,
-    )
-    if (
-        required_artifact is None
-        or required_artifact.artifact_type != DEVELOPMENT_RESULT_ARTIFACT_TYPE
-    ):
-        return
-    markdown, _path = _resolve_agent_handoff(
-        workspace,
-        artifact_type=required_artifact.artifact_type,
-        artifact_path=required_artifact.artifact_path,
-    )
-    if not markdown:
-        return
-    content = _validated_development_result_content(markdown)
-    if content is None:
-        return
-    if content.get("status") == "partial":
-        workspace.write(PARTIAL_DEVELOPMENT_RESULT_CONTEXT_PATH, markdown)
-    elif workspace.exists(PARTIAL_DEVELOPMENT_RESULT_CONTEXT_PATH):
-        workspace.remove(PARTIAL_DEVELOPMENT_RESULT_CONTEXT_PATH)
 
 
 def _optional_commit_context_paths(

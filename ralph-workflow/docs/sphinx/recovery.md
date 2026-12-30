@@ -61,6 +61,8 @@ Recovery resumed after offline
 
 Each phase uses an agent chain. A failed agent goes on cooldown, with a finite expiry, and Ralph Workflow falls over to the preferred available agent in the chain; the agent is retried when its cooldown expires. An agent is either on cooldown or available; the reasons, durations, growth, caps, unproductive limits and the all-agents-cooling wait are defined only in [Agent cooldown: the sole cooldown system](../agents/cooldown-invariant.md). The activity transcript emits a `RECOVERING` line with the reason, cooldown, and fallback choice, so the terminal does not remain on a stale provider-error line while recovery proceeds.
 
+When a different agent takes over a planning or development phase, its prompt ends with facts recorded about the agents before it: how each ended, its opencode subagents by outcome, the files changed since the last commit, background jobs still running, and the path of the full log. The section says that nobody has checked that work. An agent that is retried itself does not get it.
+
 ### Priority-first reselection
 
 Ralph Workflow re-selects the highest-priority agent (lowest chain index) that is currently available (not in backoff/cooldown and has remaining retry allowance) on every agent invocation, **not** on a round-robin-from-cursor advance. The single source of truth is the `RecoveryController.preferred_agent_index` selection surface, which `select_preferred_agent` implements as a pure ordered scan starting at index 0:

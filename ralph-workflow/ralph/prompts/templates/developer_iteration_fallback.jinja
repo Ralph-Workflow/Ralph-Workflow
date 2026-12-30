@@ -42,6 +42,9 @@ so the next agent reads the prior handoff verbatim rather than
 extracted summary fields. The remaining work, files changed, and any
 other prose the prior agent wrote are still authoritative — do not
 discard or rewrite it before reading.
+{% if PRIOR_RESULT_ORIGIN|default('') %}
+{{ PRIOR_RESULT_ORIGIN }}
+{% endif %}
 
 ```
 {{PRIOR_RESULT_MARKDOWN}}

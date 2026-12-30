@@ -54,7 +54,10 @@ from ralph.pipeline._commit_executor_branch import (
 )
 from ralph.pipeline.effects import CommitEffect
 from ralph.pipeline.events import CommitResidualEvent, Event, PipelineEvent
+from ralph.pipeline.previous_agents import forget_ended_agents
 from ralph.policy.models import PolicyBundle
+from ralph.prompts.partial_development_result import record_partial_development_commit
+from ralph.workspace import FsWorkspace
 from ralph.workspace.scope import CONFIG_DIR_NAME
 
 
@@ -86,7 +89,6 @@ if TYPE_CHECKING:
 
     from ralph.display.context import DisplayContext
     from ralph.policy.models import AgentsPolicy
-    from ralph.workspace import FsWorkspace
 
 _CommitScopeResolution = _commit_scope._CommitScopeResolution
 _commit_include_paths_from_changed = _commit_scope._commit_include_paths_from_changed
@@ -474,6 +476,9 @@ def execute_commit_effect(
         )
         set_last_commit_error(None)
         logger.info("Created commit: {}", sha[:8])
+        with suppress(OSError):
+            record_partial_development_commit(FsWorkspace(repo_root), sha)
+        forget_ended_agents(repo_root)
     except (GitError, OSError, RuntimeError, ValueError, KeyError) as exc:
         err_msg = f"{type(exc).__name__}: {exc}"
         _commit_failure_pending.record_failure(err_msg, effect.expected_tree_sha)

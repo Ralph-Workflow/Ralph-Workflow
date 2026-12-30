@@ -73,6 +73,7 @@ def prompt_developer_iteration_xml_with_context(
         "PRIOR_RESULT_STATUS": inputs.prior_result_status,
         "PRIOR_RESULT_MARKDOWN": inputs.prior_result_markdown,
         "PRIOR_SESSION_ID": inputs.prior_session_id,
+        "PRIOR_RESULT_ORIGIN": inputs.prior_result_origin,
         "SKILLS_INLINE_CONTENT": inputs.skills_inline_content,
         "ANALYSIS_FEEDBACK_STATUS": inputs.analysis_feedback_status,
         "HAS_DOCS_MCP": "true" if inputs.has_docs_mcp else "",

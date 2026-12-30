@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "PROCESS_SCOPE_ENV",
+    "processes_of_session",
     "reap_attempt_cgroup_leaks",
     "reap_detached_leaks_in",
     "reap_scope_orphans",
@@ -114,6 +115,22 @@ def boot_ticks_now(proc_root: Path = Path("/proc")) -> int | None:
     except (OSError, ValueError, IndexError):
         return None
     return int(uptime * os.sysconf("SC_CLK_TCK"))
+
+
+def processes_of_session(
+    session_id: str, *, proc_root: Path = Path("/proc")
+) -> dict[int, str] | None:
+    if not proc_root.is_dir():
+        return None
+    session = _SESSION_ENV + session_id.encode()
+    found: dict[int, str] = {}
+    for pid in _pids(proc_root):
+        environment = _read_proc_file(proc_root, pid, "environ")
+        if environment is None or session not in environment.split(b"\0"):
+            continue
+        name = _read_proc_file(proc_root, pid, "comm")
+        found[pid] = "" if name is None else name.decode("utf-8", errors="replace").strip()
+    return found
 
 
 def _psutil_process_table(

@@ -34,6 +34,10 @@ from ralph.agents.invoke._direct_mcp_recovery import (
     run_with_direct_mcp_recovery,
 )
 from ralph.agents.invoke._open_code_resumable_exit_error import OpenCodeResumableExitError
+from ralph.agents.invoke.opencode_subagent_sessions import (
+    default_opencode_db_path,
+    read_child_outcomes,
+)
 from ralph.agents.registry import AgentRegistry
 from ralph.agents.timeout_clock import Clock, SystemClock
 from ralph.config.enums import AgentTransport, Verbosity
@@ -45,6 +49,7 @@ from ralph.display.parallel_display import (
     status_text,
     subscriber_for_display,
 )
+from ralph.display.raw_overflow import raw_log_path_for, raw_log_unit_id_for
 from ralph.git.operations import stage_files
 from ralph.mcp.artifacts.canonical_submit import _clear_worker_artifacts
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
@@ -96,6 +101,12 @@ from ralph.pipeline.integration_resolution import (
 )
 from ralph.pipeline.phase_rendering import VERBOSITY_RANK, verbosity_rank
 from ralph.pipeline.phase_transition import show_phase_start_with_context
+from ralph.pipeline.previous_agents import (
+    EndedAgent,
+    forget_ended_agents,
+    how_the_attempt_ended,
+    record_ended_agent,
+)
 from ralph.pipeline.rebase_state import RebaseState
 from ralph.pipeline.retryable_failure import retryable_agent_failure_reason
 from ralph.pipeline.session_bridge import build_session_bridge, scoped_reset_tool_registry_callback
@@ -557,6 +568,10 @@ def execute_agent_effect(
             if result == PipelineEvent.AGENT_SUCCESS or isinstance(result, AttemptEnded)
             else "failure"
         )
+        if invocation_outcome == "success" and _works_on_an_execution_phase(
+            effect, policy_bundle, parallel_worker=ctx.parallel_worker
+        ):
+            forget_ended_agents(workspace_scope.root)
         return result
     except KeyboardInterrupt:
         invocation_outcome = "interrupted"
@@ -675,6 +690,7 @@ class _AttemptState:
     attempt_observed: bool = False
     artifact_baseline: list[int] | None = None
     observed_session_id: str | None = None
+    bridge: RestartAwareMcpBridge | None = None
 
 
 def _artifact_fingerprint(
@@ -870,6 +886,12 @@ def _handle_recovery_attempt_failure(
             exc=exc,
         )
     )
+    _remember_ended_agent(
+        ctx,
+        state,
+        ended=how_the_attempt_ended(exc, cooldown.reason if cooldown is not None else None),
+        used_subagents=attempt_facts_for_failure(exc).subagent_activity_observed is True,
+    )
     charged_observation = _charged_observation(
         observation,
         charged=ledger is not None or controller is not None,
@@ -938,6 +960,56 @@ def _handle_recovery_attempt_failure(
     else:
         _set_last_captured_retry_intent(AgentRetryIntent())
     raise exc
+
+
+def _works_on_an_execution_phase(
+    effect: InvokeAgentEffect, policy_bundle: PolicyBundle | None, *, parallel_worker: bool
+) -> bool:
+    if policy_bundle is None or parallel_worker or effect.activity_only_supervision:
+        return False
+    phase_def = policy_bundle.pipeline.phases.get(str(effect.phase))
+    return phase_def is not None and phase_def.role == "execution"
+
+
+def _remember_ended_agent(
+    ctx: _AgentInvocationCtx, state: _AttemptState, *, ended: str, used_subagents: bool = False
+) -> None:
+    if not _works_on_an_execution_phase(
+        ctx.effect, ctx.policy_bundle, parallel_worker=ctx.parallel_worker
+    ):
+        return
+    root = ctx.workspace_scope.root
+    log = raw_log_path_for(
+        root, raw_log_unit_id_for(ctx.agent_config), model=ctx.agent_config.model
+    )
+    db_path = (
+        default_opencode_db_path()
+        if ctx.agent_config.transport == AgentTransport.OPENCODE
+        else None
+    )
+    children = (
+        read_child_outcomes(db_path, state.observed_session_id)
+        if db_path is not None and state.observed_session_id is not None
+        else None
+    )
+    record_ended_agent(
+        root,
+        str(ctx.effect.phase),
+        EndedAgent(
+            agent=ctx.effect.agent_name,
+            ended=ended,
+            mcp_session=(
+                state.bridge.diagnostics().session_id
+                if isinstance(state.bridge, RestartAwareMcpBridge)
+                else None
+            ),
+            log=str(log.relative_to(root)) if log.is_file() else None,
+            finished_subagents=children.finished if children is not None else (),
+            failed_subagents=children.failed if children is not None else (),
+            unfinished_subagents=children.unfinished if children is not None else (),
+            unlisted_subagents=children is None and used_subagents,
+        ),
+    )
 
 
 def _cooldown_after_finalization(
@@ -1175,6 +1247,7 @@ def _invoke_agent_with_recovery(
         prompt_file=ctx.effect.prompt_file,
         resume_session_id=session_id or _initial_resume_session_id(ctx),
         last_agent_session_id=_safe_last_agent_session_id(ctx.state),
+        bridge=bridge,
     )
     attempt_workspace: Workspace = FsWorkspace(ctx.workspace_scope.root)
     host_logins = snapshot_host_logins()
@@ -1257,6 +1330,9 @@ def _invoke_agent_with_recovery(
                 )
                 if missing_artifact is not None:
                     _resume_session_that_ended_without_its_artifact(ctx, state, session_id)
+                    _remember_ended_agent(
+                        ctx, state, ended="it ended its session without an accepted result"
+                    )
                     return _AttemptResult(missing_artifact, state.prompt_file, session_id)
                 _record_successful_attempt_session(ctx, tuple(raw_output), session_id)
                 if carried_ended is not None:

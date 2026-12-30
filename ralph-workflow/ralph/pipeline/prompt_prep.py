@@ -25,6 +25,7 @@ from ralph.pipeline.cycle_timing import (
 from ralph.pipeline.effect_router import agents_for_phase
 from ralph.pipeline.effects import InvokeAgentEffect, PreparePromptEffect
 from ralph.pipeline.handoffs import resolve_phase_drain
+from ralph.pipeline.previous_agents import previous_agents_note
 from ralph.prompts.materialize import (
     collect_media_entries_for_phase,
     materialize_prompt_for_phase,
@@ -402,6 +403,9 @@ def _materialize_agent_prompt_if_needed(
         ),
         multimodal_entries=media_entries,
         agent=effect.agent_name,
+        previous_agents_note=previous_agents_note(
+            workspace.root, phase=str(effect.phase), agent=effect.agent_name
+        ),
     )
 
 

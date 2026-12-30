@@ -90,6 +90,7 @@ _BRANCH_VALUES: dict[str, tuple[str, ...]] = {
     ),
     "LAST_RETRY_ERROR": ("Previous submission failed validation.",),
     "OPTIONAL_CONTEXT_PATHS": ("- `.agent/artifacts/development_result.md`",),
+    "PRIOR_RESULT_ORIGIN": ("It was written on top of commit 0123456789ab.",),
     "PRIOR_RESULT_STATUS": ("partial",),
     "PRIOR_SESSION_ID": ("worker-session-7",),
     "ROLLBACK_REF": ("refs/ralph/proposals/run-42/7", "refs/ralph/proposals/run-01/2"),

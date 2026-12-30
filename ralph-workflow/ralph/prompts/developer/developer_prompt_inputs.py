@@ -24,6 +24,7 @@ class DeveloperPromptInputs:
     prior_result_markdown: str = ""
     prior_result_status: str = ""
     prior_session_id: str = ""
+    prior_result_origin: str = ""
     skills_inline_content: str = ""
     has_docs_mcp: bool = False
     is_continuation: bool = False

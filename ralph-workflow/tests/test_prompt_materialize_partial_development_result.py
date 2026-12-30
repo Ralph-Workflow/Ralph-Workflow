@@ -33,6 +33,7 @@ from ralph.prompts.materialize import (
     PromptPhaseOptions,
     materialize_prompt_for_phase,
 )
+from ralph.prompts.partial_development_result import remember_development_result
 from ralph.prompts.types import SessionCapabilities, SessionDrain
 from ralph.workspace.memory import MemoryWorkspace
 from ralph.workspace.scope import WorkspaceScope
@@ -42,6 +43,19 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from pytest import MonkeyPatch
+
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "module": (
+        "A partial development result is now remembered when the execution phase accepts it, "
+        "bound to its plan, instead of when the commit review prompt is rendered, because a "
+        "phase without changes skips that prompt and lost it. The stand-ins for the accepted "
+        "result therefore remember it."
+    ),
+}
+
+_RESULT_PATH = ".agent/artifacts/development_result.md"
+_PLAN = "# Execution Plan\n\n1. Finish the implementation.\n"
 
 
 class _RootedMemoryWorkspace(MemoryWorkspace):
@@ -190,13 +204,16 @@ def _render_after_commit(
     pipeline, artifacts = _policy()
     workspace = MemoryWorkspace(root=str(tmp_path))
     workspace.write("PROMPT.md", "Finish the policy-selected implementation.")
-    workspace.write(".agent/PLAN.md", "# Execution Plan\n\n1. Finish the implementation.\n")
-    workspace.write(".agent/artifacts/development_result.md", result_document)
-    if stale_context_document is not None:
-        workspace.write(
-            ".agent/tmp/prompt_payloads/development_result_continuation.md",
-            stale_context_document,
-        )
+    workspace.write(".agent/PLAN.md", _PLAN)
+    for document in (stale_context_document, result_document):
+        if document is not None:
+            workspace.write(_RESULT_PATH, document)
+            remember_development_result(
+                workspace,
+                artifact_path=_RESULT_PATH,
+                partial="status: partial" in document,
+                base_commit=None,
+            )
 
     materialize_prompt_for_phase(
         PromptPhaseContext(
@@ -211,7 +228,7 @@ def _render_after_commit(
             previous_phase="build_work",
         ),
     )
-    workspace.remove(".agent/artifacts/development_result.md")
+    workspace.remove(_RESULT_PATH)
 
     prompt_path = materialize_prompt_for_phase(
         PromptPhaseContext(
@@ -373,6 +390,12 @@ status: completed
     ) -> PipelineEvent | ExecutionResultEvent:
         if effect.phase == "build_work":
             status = "partial" if development_attempt == 1 else "completed"
+            remember_development_result(
+                workspace,
+                artifact_path=_RESULT_PATH,
+                partial=status == "partial",
+                base_commit=None,
+            )
             return ExecutionResultEvent(phase=effect.phase, status=status)
         if effect.phase == "inspect_result":
             return PipelineEvent.ANALYSIS_SUCCESS

@@ -6,9 +6,12 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
+from git.exc import InvalidGitRepositoryError
 from loguru import logger
 
 from ralph._typed_attrs import read_attr
+from ralph.git.errors import GitOperationError
+from ralph.git.operations import get_head_sha
 from ralph.mcp.artifacts.development_result import DevelopmentResult
 from ralph.mcp.artifacts.md_draft_io import (
     md_draft_path,
@@ -41,6 +44,7 @@ from ralph.pipeline.events import (
     PhaseFailureEvent,
     PipelineEvent,
 )
+from ralph.prompts.partial_development_result import remember_development_result
 
 if TYPE_CHECKING:
     from ralph.phases import PhaseContext
@@ -57,6 +61,13 @@ from ralph.phases.artifact_freshness import (
     stale_artifact_detail,
 )
 from ralph.workspace.probe import WorkspaceChangeProbe, take_workspace_snapshot
+
+
+def _head_commit(workspace: Workspace) -> str | None:
+    try:
+        return get_head_sha(workspace.absolute_path("."))
+    except (InvalidGitRepositoryError, GitOperationError, OSError, ValueError):
+        return None
 
 
 def _probe_from_context(ctx: PhaseContext) -> WorkspaceChangeProbe | None:
@@ -217,6 +228,13 @@ def handle_execution_phase(
                     status=development_result.status,
                 )
             ]
+            if output_artifact_path is None:
+                remember_development_result(
+                    ctx.workspace,
+                    artifact_path=ra.artifact_path,
+                    partial=development_result.status == "partial",
+                    base_commit=_head_commit(ctx.workspace),
+                )
 
     if events is None:
         events = [PipelineEvent.AGENT_SUCCESS]
