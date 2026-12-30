@@ -168,6 +168,7 @@ _SUBSCRIPTION_LIMIT_SUBSTRINGS: tuple[str, ...] = (
     "you've reached your weekly",
     "request frequency has been limited",
     "are cooling down (last error",
+    "reached configured quota threshold",
     "third-party usage limit reached",
     "third-party quota reached",
     "request limit exceeded",
@@ -192,6 +193,8 @@ _PROVIDER_OVERLOAD_SUBSTRINGS: tuple[str, ...] = (
     "overloaded_error",
     "server cluster is currently under high load",
     "service overloaded",
+    "temporarily overloaded",
+    "currently overloaded",
     "server overloaded",
     "model is overloaded",
     "http 529",
@@ -333,6 +336,8 @@ def typed_signal_unavailability_reason(signal: TypedSignal | None) -> Unavailabi
         return None
     if signal.name == "QuotaExhaustedError":
         return UnavailabilityReason.OUT_OF_CREDITS
+    if signal.name == "ProviderOverloadedError":
+        return UnavailabilityReason.PROVIDER_UNAVAILABLE
     if signal.name == "MissingCredentialsError":
         return UnavailabilityReason.AUTH_CONFIG
     return None
@@ -452,6 +457,10 @@ def _is_unavailable_agent_message(msg: str) -> bool:
     return any(marker.casefold() in lower for marker in UNAVAILABLE_AGENT_SUBSTRINGS)
 
 
+def is_provider_overload_message(text: str) -> bool:
+    return contains_casefolded_marker((text,), _PROVIDER_OVERLOAD_SUBSTRINGS)
+
+
 def _is_subscription_limit_message(detail_parts: tuple[str, ...] | list[str]) -> bool:
     provider_parts = (
         detail_parts.provider_parts
@@ -567,6 +576,7 @@ _TYPED_EXIT_REASON_CATEGORIES: dict[str, tuple[FailureCategory, bool, bool]] = {
     "PiContextExhaustedExitError": (FailureCategory.AGENT, False, False),
     "PiProviderFailureExitError": (FailureCategory.ENVIRONMENTAL, False, False),
     "QuotaExhaustedError": (FailureCategory.AGENT, False, False),
+    "ProviderOverloadedError": (FailureCategory.AGENT, False, False),
     "BrokenAgentExitError": (FailureCategory.AGENT, False, False),
     "MissingCredentialsError": (FailureCategory.USER_CONFIG, False, False),
     "AgentNotFound": (FailureCategory.USER_CONFIG, False, False),
@@ -977,7 +987,7 @@ class FailureClassifier:
         typed_result: tuple[FailureCategory, bool, bool] | None = None
         if typed_signal_name == "BrokenAgentExitError":
             typed_result = (FailureCategory.AGENT, True, True)
-        elif typed_signal_name == "QuotaExhaustedError":
+        elif typed_signal_name in {"QuotaExhaustedError", "ProviderOverloadedError"}:
             typed_result = (FailureCategory.AGENT, False, False)
         elif type_name == "AgentInactivityTimeoutError" or type_name in {
             "OpenCodeResumableExitError",

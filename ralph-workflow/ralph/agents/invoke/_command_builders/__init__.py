@@ -439,7 +439,7 @@ class OpencodeCommandBuilder(ConfigurableCommandBuilder):
         model_flag_template="--model {}",
         positional_prompt=True,
         print_flag=None,
-        extra_flags_before_prompt=("--print-logs", "--log-level", "ERROR"),
+        extra_flags_before_prompt=("--print-logs", "--log-level", "INFO"),
     )
 
     def __init__(self) -> None:

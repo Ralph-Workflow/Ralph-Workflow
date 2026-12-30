@@ -20,7 +20,7 @@ from ralph.config.models import AgentConfig
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_opencode_command_builder_parity": (
-        "opencode now runs with --print-logs --log-level ERROR so that Ralph can read the provider refusals opencode retries silently; a reopened session's prompt also starts with a note that its background subagents ended, so the flags are asserted exactly and the prompt by its ending; test_invoke_dispatch_parity.py asserts the note's exact text"
+        "opencode now runs with --print-logs --log-level INFO so that Ralph can read the model requests and provider refusals opencode retries silently; a reopened session's prompt also starts with a note that its background subagents ended, so the flags are asserted exactly and the prompt by its ending; test_invoke_dispatch_parity.py asserts the note's exact text"
     ),
 }
 
@@ -145,7 +145,7 @@ def test_opencode_command_builder_parity(tmp_path: Path) -> None:
         "opencode/some-model",
         "--print-logs",
         "--log-level",
-        "ERROR",
+        "INFO",
     ]
 
     builder = OpencodeCommandBuilder()

@@ -90,10 +90,10 @@ from tests._support.typed_accessors import (
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_build_command_omits_optional_flags_when_not_configured": (
-        "opencode now runs with --print-logs --log-level ERROR so that Ralph can read the provider refusals opencode retries silently; the exact argv is still asserted with those flags included"
+        "opencode now runs with --print-logs --log-level INFO so that Ralph can read the model requests and provider refusals opencode retries silently; the exact argv is still asserted with those flags included"
     ),
     "test_invoke_agent_prepends_master_prompt_for_opencode": (
-        "opencode now runs with --print-logs --log-level ERROR so that Ralph can read the provider refusals opencode retries silently; the exact argv is still asserted with those flags included"
+        "opencode now runs with --print-logs --log-level INFO so that Ralph can read the model requests and provider refusals opencode retries silently; the exact argv is still asserted with those flags included"
     ),
 }
 
@@ -999,7 +999,7 @@ def test_builtin_claude_command_defaults_to_skip_permissions() -> None:
     assert cmd[-1] == "PROMPT.md"
 
 
-_OPENCODE_ERROR_LOG_FLAGS = ("--print-logs", "--log-level", "ERROR")
+_OPENCODE_LOG_FLAGS = ("--print-logs", "--log-level", "INFO")
 
 
 def test_build_command_omits_optional_flags_when_not_configured(tmp_path: Path) -> None:
@@ -1019,7 +1019,7 @@ def test_build_command_omits_optional_flags_when_not_configured(tmp_path: Path) 
         "--format",
         "json",
         "--auto",
-        *_OPENCODE_ERROR_LOG_FLAGS,
+        *_OPENCODE_LOG_FLAGS,
         "plain prompt",
     ]
 
@@ -1158,7 +1158,7 @@ def test_build_command_uses_opencode_run_json_with_prompt_contents(tmp_path: Pat
         "--auto",
         "-m",
         "minimax/MiniMax-M2.7-highspeed",
-        *_OPENCODE_ERROR_LOG_FLAGS,
+        *_OPENCODE_LOG_FLAGS,
         "say hello",
     ]
 
@@ -1182,7 +1182,7 @@ def test_opencode_regression_no_pure_flag_and_no_output_flag_in_argv(
         "--format",
         "json",
         "--auto",
-        *_OPENCODE_ERROR_LOG_FLAGS,
+        *_OPENCODE_LOG_FLAGS,
         "say hello",
     ]
 
@@ -3303,9 +3303,7 @@ def test_invoke_agent_prepends_master_prompt_for_opencode(
         )
     )
 
-    assert seen_cmds == [
-        ["opencode", "run", "--format", "json", "--auto", *_OPENCODE_ERROR_LOG_FLAGS]
-    ]
+    assert seen_cmds == [["opencode", "run", "--format", "json", "--auto", *_OPENCODE_LOG_FLAGS]]
     assert stdin_writes == ["unattended mode\n\nhello"]
 
 

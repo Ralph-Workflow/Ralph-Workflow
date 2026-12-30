@@ -500,7 +500,7 @@ class TestResolveInvocationRuntimeParity:
                     "opencode/some-model",
                     "--print-logs",
                     "--log-level",
-                    "ERROR",
+                    "INFO",
                     "This session was reopened in a new process. Any background subagents it "
                     "started earlier ended with the old process unless their results are already "
                     "in this conversation: do not wait for them, and start again only the ones "

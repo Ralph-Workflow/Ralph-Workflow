@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 from ralph.agents.invoke._agent_invocation_error import AgentInvocationError
 from ralph.recovery.attempt_facts import TerminationIssuer
 from ralph.recovery.typed_signal import TypedSignal
@@ -10,6 +12,7 @@ _MAX_QUOTA_DETAIL_CHARS = 512
 class QuotaExhaustedError(AgentInvocationError):
     __slots__ = ("provider_quota_detail", "skip_same_agent_retries")
     typed_signal_provider_originated: bool = True
+    summary: ClassVar[str] = "quota or rate limit is exhausted"
 
     def __init__(
         self,
@@ -28,7 +31,7 @@ class QuotaExhaustedError(AgentInvocationError):
                 for character in detail[:_MAX_QUOTA_DETAIL_CHARS]
             ).strip()
         self.provider_quota_detail = excerpt
-        message = "quota or rate limit is exhausted"
+        message = self.summary
         if excerpt:
             message = f"{excerpt}; {message}"
         super().__init__(

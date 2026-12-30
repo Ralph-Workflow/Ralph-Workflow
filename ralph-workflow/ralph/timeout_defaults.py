@@ -2,7 +2,7 @@ from __future__ import annotations
 
 IDLE_TIMEOUT_SECONDS: float = 300.0
 
-PROVIDER_THROTTLE_GRACE_SECONDS: float = 60.0
+PROVIDER_THROTTLE_GRACE_SECONDS: float = 90.0
 
 DRAIN_WINDOW_SECONDS: float = 0.5
 

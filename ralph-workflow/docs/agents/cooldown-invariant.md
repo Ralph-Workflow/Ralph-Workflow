@@ -185,9 +185,11 @@ An attempt is unproductive when it ends without a valid artifact.
   `BrokenAgentExitError` prompt echoes) start their cooldown on the first
   failure without a canary probe.
 - opencode retries a refused provider request without printing it. Ralph
-  reads those refusals from opencode's error log, and a limit that lasts 60
-  seconds with no lead output and no child-session write starts the
-  `out_of_credits` cooldown. A retry that gets through sooner starts none.
+  reads the lead session's requests and refusals from opencode's log. A
+  refusal that lasts 90 seconds with no lead output and no child-session write
+  starts a cooldown: `out_of_credits` for a limit, `provider_unavailable` for
+  an overload. A retry that gets through sooner starts none, and neither does
+  one that is still in progress.
 - False-cooldown measurement: each dead-agent cooldown opens a candidate
   keyed by the agent configuration fingerprint (agent name, binary, model,
   model flag, parser, transport). A later success under the same

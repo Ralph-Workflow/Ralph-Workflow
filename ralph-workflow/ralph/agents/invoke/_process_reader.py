@@ -1086,9 +1086,9 @@ class ProcessLineReader:
     def _stop_when_provider_stays_throttled(self) -> None:
         if self._opencode_throttle is None:
             return
-        detail = self._opencode_throttle.unrelieved_limit()
-        if detail is not None:
-            self._terminate_for_provider_quota(detail)
+        refusal = self._opencode_throttle.unrelieved_refusal()
+        if refusal is not None:
+            self._terminate_for_provider_quota(refusal.detail, refusal.error_type)
 
     def _read_thread(self) -> None:
         stdout_pipe = cast("IO[str] | None", self._handle.stdout)
@@ -1149,14 +1149,16 @@ class ProcessLineReader:
             return
         self._terminate_for_provider_quota(detail)
 
-    def _terminate_for_provider_quota(self, detail: str) -> None:
+    def _terminate_for_provider_quota(
+        self, detail: str, error_type: type[QuotaExhaustedError] = QuotaExhaustedError
+    ) -> None:
         if not BROKEN_AGENT_OUTPUT_GRACE_SECONDS:
             return
         outcome = self._attempt_supervisor().act(ProviderErrorObserved(detail))
         if outcome is None:
             return
         returncode = outcome.returncode
-        self._quota_error = QuotaExhaustedError(
+        self._quota_error = error_type(
             _agent_command_name(self._config),
             detail,
             returncode=0 if returncode is None else returncode,

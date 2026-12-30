@@ -14,6 +14,7 @@ from ralph.agents.invoke import (
     IdleStreamTimeoutError,
     ProcessReaderCtx,
     QuotaExhaustedError,
+    attempt_facts_for_failure,
     build_command,
     check_process_result,
     read_lines_from_process,
@@ -22,6 +23,23 @@ from ralph.agents.invoke.opencode_subagent_sessions import OpenCodeChildPart
 from ralph.agents.timeout_clock import FakeClock
 from ralph.config.enums import AgentTransport
 from ralph.config.models import AgentConfig
+from ralph.recovery.failure_classifier import FailureClassifier
+from ralph.recovery.unavailability_reason import UnavailabilityReason
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_lead_that_stays_throttled_ends_on_the_provider_limit_not_on_silence": (
+        "the grace before a refused lead is stopped rose from 60 s to 90 s; the window is still asserted on both sides"
+    ),
+    "test_children_that_keep_working_postpone_the_stop": (
+        "the grace before a refused lead is stopped rose from 60 s to 90 s; the window is still asserted on both sides"
+    ),
+    "test_opencode_is_asked_to_report_its_requests_on_stderr": (
+        "renamed from test_opencode_is_asked_to_report_its_errors_on_stderr: opencode now logs at INFO instead of ERROR so that Ralph also sees the lead's model requests; the exact level is still asserted"
+    ),
+    "test_opencode_logs_stay_out_of_the_captured_stderr": (
+        "renamed from test_opencode_error_logs_stay_out_of_the_captured_stderr and extended with an INFO request line; the assertion is unchanged"
+    ),
+}
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -45,6 +63,17 @@ _KIMI_WEEKLY = (
     "AI_APICallError: [kimi-coding-apikey/kimi-for-coding] [429]: You've reached your weekly "
     "(7-day) usage limit. (reset after 2h 38m 51s)"
 )
+_CODEX_THRESHOLD = (
+    "AI_APICallError: [codex/gpt-5.6-sol-low] All codex accounts reached configured quota "
+    "threshold (reset after 1m 26s)"
+)
+_RESOURCE_PRESSURE = (
+    "AI_APICallError: Service temporarily unavailable due to resource pressure. Retry shortly."
+)
+_ZAI_OVERLOADED = (
+    "AI_APICallError: [zai/glm-5.3] [429]: [1305][The service may be temporarily overloaded, "
+    "please try again later][202612301505585e1a90f6f85149ba] (reset after 5s)"
+)
 _CONNECTION_RESET = "AI_APICallError: Cannot connect to API: ECONNRESET: The socket was closed"
 
 
@@ -53,12 +82,22 @@ def _stream_error(
     *,
     small: str = "false",
     mode: str = "primary",
+    session: str = "ses_lead",
+    agent: str = "build",
     at: str = "2026-12-30T07:05:59.142Z",
 ) -> str:
     return (
         f'timestamp={at} level=ERROR run=c5e66a9e message="stream error" providerID=cliproxy '
-        f"modelID=zai/glm-5.3 session.id=ses_lead small={small} agent=build mode={mode} "
+        f"modelID=zai/glm-5.3 session.id={session} small={small} agent={agent} mode={mode} "
         f"error.error={json.dumps(detail)}\n"
+    )
+
+
+def _request_started(session: str = "ses_lead", *, mode: str = "primary") -> str:
+    return (
+        "timestamp=2026-12-30T07:06:01.150Z level=INFO run=c5e66a9e message=stream "
+        f"providerID=cliproxy modelID=zai/glm-5.3 session.id={session} small=false "
+        f"agent=build mode={mode}\n"
     )
 
 
@@ -177,7 +216,9 @@ def _read_until_stopped(
     return stopped.value, clock.monotonic()
 
 
-@pytest.mark.parametrize("detail", [_FAIR_USE, _FIVE_HOUR, _ONE_CREDENTIAL_FAIR_USE, _KIMI_WEEKLY])
+@pytest.mark.parametrize(
+    "detail", [_FAIR_USE, _FIVE_HOUR, _ONE_CREDENTIAL_FAIR_USE, _KIMI_WEEKLY, _CODEX_THRESHOLD]
+)
 def test_a_lead_that_stays_throttled_ends_on_the_provider_limit_not_on_silence(
     detail: str,
 ) -> None:
@@ -186,7 +227,74 @@ def test_a_lead_that_stays_throttled_ends_on_the_provider_limit_not_on_silence(
     assert isinstance(stopped, QuotaExhaustedError)
     assert detail in stopped.provider_quota_detail
     assert "ses_lead" not in str(stopped)
-    assert 60.0 <= elapsed < 90.0
+    assert 90.0 <= elapsed < 120.0
+
+
+@pytest.mark.parametrize("detail", [_RESOURCE_PRESSURE, _ZAI_OVERLOADED])
+def test_a_lead_that_stays_refused_by_an_overloaded_provider_cools_as_provider_unavailable(
+    detail: str,
+) -> None:
+    stopped, elapsed = _read_until_stopped(stdout=[_EARLIER_OUTPUT], stderr=[_stream_error(detail)])
+
+    failure = FailureClassifier().classify(
+        stopped,
+        phase="planning",
+        agent="opencode/cliproxy/zai/glm-5.3",
+        connectivity_state="online",
+        facts=attempt_facts_for_failure(stopped),
+    )
+
+    assert failure.is_unavailable
+    assert failure.unavailability_reason is UnavailabilityReason.PROVIDER_UNAVAILABLE
+    assert detail in str(stopped)
+    assert "quota" not in str(stopped)
+    assert 90.0 <= elapsed < 120.0
+
+
+@pytest.mark.parametrize("stdout", [[_EARLIER_OUTPUT], []])
+def test_a_child_that_compacts_its_context_is_not_mistaken_for_the_lead(
+    stdout: list[str],
+) -> None:
+    stopped, _elapsed = _read_until_stopped(
+        stdout=stdout,
+        stderr=[_request_started(), _stream_error(session="ses_child", agent="compaction")],
+        children_write_until=200.0,
+    )
+
+    assert not isinstance(stopped, QuotaExhaustedError)
+
+
+def test_a_lead_refused_before_its_first_output_is_recognised() -> None:
+    stopped, _elapsed = _read_until_stopped(stdout=[], stderr=[_request_started(), _stream_error()])
+
+    assert isinstance(stopped, QuotaExhaustedError)
+
+
+def test_a_retry_still_in_progress_may_take_long_to_answer() -> None:
+    stopped, elapsed = _read_until_stopped(
+        stdout=[_EARLIER_OUTPUT], stderr=[_stream_error(), _request_started()]
+    )
+
+    assert isinstance(stopped, IdleStreamTimeoutError)
+    assert elapsed >= 300.0
+
+
+def test_a_request_of_a_child_does_not_stand_for_the_leads_retry() -> None:
+    stopped, _elapsed = _read_until_stopped(
+        stdout=[_EARLIER_OUTPUT],
+        stderr=[_stream_error(), _request_started("ses_child", mode="subagent")],
+    )
+
+    assert isinstance(stopped, QuotaExhaustedError)
+
+
+def test_a_retry_that_is_refused_again_does_not_restart_the_wait() -> None:
+    stopped, elapsed = _read_until_stopped(
+        stdout=[_EARLIER_OUTPUT], stderr=[_stream_error(), _request_started(), _stream_error()]
+    )
+
+    assert isinstance(stopped, QuotaExhaustedError)
+    assert elapsed < 120.0
 
 
 def test_a_retry_that_gets_through_leaves_the_agent_alone() -> None:
@@ -215,13 +323,13 @@ def test_children_that_keep_working_postpone_the_stop() -> None:
     )
 
     assert isinstance(stopped, QuotaExhaustedError)
-    assert 260.0 <= elapsed < 290.0
+    assert 290.0 <= elapsed < 300.0
 
 
 @pytest.mark.parametrize(
     "line",
     [
-        pytest.param(_stream_error(mode="subagent"), id="child session"),
+        pytest.param(_stream_error(mode="subagent", session="ses_child"), id="child session"),
         pytest.param(_stream_error(small="true"), id="title request"),
         pytest.param(_stream_error(_CONNECTION_RESET), id="not a limit"),
         pytest.param(f"tool output quoting: {_stream_error()}", id="quoted log line"),
@@ -239,8 +347,8 @@ def test_other_stderr_lines_never_count_as_a_throttled_lead(line: str) -> None:
     assert isinstance(stopped, IdleStreamTimeoutError)
 
 
-def test_opencode_error_logs_stay_out_of_the_captured_stderr() -> None:
-    handle = _Handle([], [_stream_error(), "plain diagnostic\n"])
+def test_opencode_logs_stay_out_of_the_captured_stderr() -> None:
+    handle = _Handle([], [_request_started(), _stream_error(), "plain diagnostic\n"])
     handle.stdout.closed.set()
     handle.returncode = 1
 
@@ -261,7 +369,7 @@ def test_opencode_error_logs_stay_out_of_the_captured_stderr() -> None:
     assert failed.value.stderr == "plain diagnostic\n"
 
 
-def test_opencode_is_asked_to_report_its_errors_on_stderr() -> None:
+def test_opencode_is_asked_to_report_its_requests_on_stderr() -> None:
     argv = build_command(
         AgentConfig(cmd="opencode", transport=AgentTransport.OPENCODE),
         "PROMPT.md",
@@ -269,4 +377,4 @@ def test_opencode_is_asked_to_report_its_errors_on_stderr() -> None:
     )
 
     assert "--print-logs" in argv[:-1]
-    assert argv[argv.index("--log-level") + 1] == "ERROR"
+    assert argv[argv.index("--log-level") + 1] == "INFO"
