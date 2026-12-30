@@ -15,6 +15,7 @@ from ralph.executor.process import (
     run_process,
 )
 from ralph.process._spawn_env import sanitize_process_environment
+from ralph.process.run_processes import run_processes
 from ralph.verify_budget import (
     SuiteBudgetReport,
     contended_step_timeout,
@@ -375,7 +376,8 @@ def run_verify(
         suite_cpu_start, host_busy_start = sample_suite_resources()
         orphans = orphan_tracker() if is_tracked else nullcontext()
         step_start = time.monotonic()
-        with orphans as orphan_reading:
+        test_processes = run_processes() if is_tracked else nullcontext()
+        with orphans as orphan_reading, test_processes as started:
             result = runner(
                 command,
                 args,
@@ -385,6 +387,7 @@ def run_verify(
                     "LOGURU_LEVEL": "INFO",
                     TEST_TIMEOUT_ENV: str(DEFAULT_TEST_TIMEOUT_SECONDS),
                     SUITE_TIMEOUT_ENV: str(DEFAULT_SUITE_TIMEOUT_SECONDS),
+                    **({} if started is None else started.env),
                 },
                 timeout=effective_timeout,
                 capture_output=False,

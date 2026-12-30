@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ralph.process.manager import ProcessTerminationIssuer
+from ralph.test_suites import SHARD_REPORT_FINISHED, SHARD_REPORT_OPTION
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -180,7 +181,9 @@ class _FakeShardProcess:
         communicate_times_out: bool = False,
         on_communicate: Callable[[], None] | None = None,
         terminate_raises: BaseException | None = None,
+        report: str = f"{SHARD_REPORT_FINISHED}\n",
     ) -> None:
+        self.report = report
         self._returncodes = list(returncodes)
         self._last_returncode: int | None = None
         self._stdout = stdout
@@ -279,7 +282,11 @@ class _StubSpawner:
             self.manifest_files.append(
                 tuple(manifest_path.read_text(encoding="utf-8").splitlines())
             )
-        return self._processes.pop(0)
+        process = self._processes.pop(0)
+        if SHARD_REPORT_OPTION in command and isinstance(process, _FakeShardProcess):
+            report_path = Path(command[command.index(SHARD_REPORT_OPTION) + 1])
+            report_path.write_text(process.report, encoding="utf-8")
+        return process
 
 
 class _FakeClock:

@@ -4462,6 +4462,13 @@ ralph.process.monitor
 .. automodule:: ralph.process.monitor
    :no-members:
 
+ralph.process.run_processes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.process.run_processes
+   :members:
+   :show-inheritance:
+
 ralph.process.teardown
 ~~~~~~~~~~~~~~~~~~~~~~
 
@@ -5522,6 +5529,13 @@ ralph.testing.fake_agent_executor
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.testing.fake_agent_executor
+   :members:
+   :show-inheritance:
+
+ralph.testing.pytest_shard_report_plugin
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.testing.pytest_shard_report_plugin
    :members:
    :show-inheritance:
 

@@ -123,6 +123,16 @@ tag exists yet — a link to one would be a dead link.
 
 ### Fixed
 
+- **HOTFIX fix(test-runner): end the processes that tests leave behind** — when a
+  test run was interrupted with Ctrl-C or SIGTERM, ran past its time limit or was
+  stopped early because a shard failed, the runner ended its shards but not the
+  processes their tests had started in a session of their own. They kept running,
+  slowed the host and distorted later measurements. Every run now puts its own
+  marker in the environment of its shards and ends each process that carries the
+  marker, with its descendants, before it returns. `make verify` does the same for
+  its test steps, whose runner is killed at once. Processes of other runs are never
+  touched. Locked by `tests/test_an_ended_test_run_leaves_no_processes.py`.
+- **HOTFIX fix(test): one failed shard no longer hides the others in `make test-subprocess-e2e`** — the runner stopped every other shard at the first failure, as `make verify` does on purpose. The e2e lane now lets every shard finish and ends with all failed tests and every shard without a result, with the reason; any of these keeps the exit code non-zero. Locked by `tests/test_e2e_lane_reports_every_shard.py`.
 - **HOTFIX fix(commit): a branch that moves during the commit no longer ends the run** — when another run landed in the moment before the new commit was put on the branch, the commit phase failed and the run stopped with exit code 1. The approved change is now committed on the new base if it is still the same change file by file; otherwise it goes back to review. After five tries in a row the work stays staged and also goes back to review, with a message that says so. Locked by `tests/integration/test_commit_on_a_moving_base_e2e.py`.
 - **HOTFIX fix(commit): an approved change is still committed after another run lands** — the background catch-up may fast-forward a checkout between the approval of a tree and its commit. The staged tree then also held the other run's files, so the commit failed with `COMMIT_TREE_SHA_MISMATCH` and the review ran again. The approval now also records its base commit. On a newer base it holds only if the staged change is exactly the approved one, file by file, whatever the git config ignores; any other difference, also one that would undo the landed commit, goes back to review. The catch-up's own `.agent/integration_attempt_ledger.json` and its lock file are now kept out of commits too.
 - **HOTFIX fix(display): a waiting agent is reported in one plain line and only when it matters** — while a lead agent waited for its subagents, two nearly identical lines full of internal names were printed every 30 seconds; now one line names the agent, the time waited, the part of the limit used and what shows that work goes on, appears at the start, at the end and on a change, otherwise every 2 and later every 5 minutes, warns `STOP NEAR` before the limit that ends first (including the session limit), says which limit applies when the evidence of work is lost and names it at the stop, while the status bar shows `WAITING` with the reason and the time instead of `STALLED` as long as there is evidence of work; the internal values go to the debug log. An agent whose subagent waits for its own command is shown as `WAITING`, not `STALLED`. Locked by `tests/display/test_waiting_says_one_thing_and_rarely.py`.

@@ -19,6 +19,11 @@ from tests._test_test_suites_helpers import (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_subprocess_e2e_regression_general_failure_prevents_exclusive_pty_spawn": (
+        "replaced by test_a_failed_e2e_shard_does_not_hide_the_others in "
+        "tests/test_e2e_lane_reports_every_shard.py: a failure in the e2e lane no longer stops the "
+        "other shards, so the exclusive shard now runs and the exit code still names the failure"
+    ),
     "test_auto_worker_count_uses_the_verified_shard_cap": (
         "renamed from test_auto_worker_count_uses_verified_ten_shard_cap; two shards moved from the under-filled required real-git lane to the full ordinary lane (12 ordinary + 10 required, still 22 processes): ordinary shards ran up to 81 s while required shards finished by 61 s, which put the suite at 82 s against the unchanged 75 s budget on a quiet 40-core host. Measured as alternating pairs, raw wall fell from 80.7 s and 85.5 s to 76.4 s and 76.8 s, and contention-adjusted wall from 70.0 s and 65.6 s to 65.8 s and 63.9 s. Raising the cap to 14 on large hosts only, the kind of host-dependent sizing 631e8eec8 reverted, was measured and rejected because it cost about 120 more core-seconds"
     ),
@@ -669,43 +674,6 @@ def test_default_profile_splits_required_e2e_lane_into_six_plain_shards(
     for command, _cwd, _env in spawner.calls:
         assert "-n" not in command
         assert command[3] == "tests"
-
-
-def test_subprocess_e2e_regression_general_failure_prevents_exclusive_pty_spawn(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.setenv("PYTEST_WORKERS", "1")
-    monkeypatch.setattr(test_suites_module, "REQUIRED_AUTO_INTEGRATE_E2E_FILES", ())
-    failed = _FakeShardProcess([1], stderr=b"general failure output\\n")
-    exclusive = _FakeShardProcess([0])
-    spawner = _StubSpawner([failed, exclusive])
-    monkeypatch.setattr(
-        test_suites_module,
-        "discover_subprocess_e2e_files",
-        lambda _cwd: (
-            "tests/test_general.py",
-            "tests/agents/test_terminal_state_restored_on_exit.py",
-        ),
-    )
-
-    assert (
-        test_suites_module.run_test_suites(
-            cwd=tmp_path,
-            spawner=spawner,
-            file_weigher=lambda _cwd, _path: 1,
-            wait=lambda _seconds: None,
-            subprocess_e2e_only=True,
-        )
-        == 1
-    )
-
-    captured = capsys.readouterr()
-    assert spawner.manifest_files == [("tests/test_general.py",)]
-    assert failed.reaped and failed.orphans_cleaned
-    assert not exclusive.reaped
-    assert "general failure output" in captured.err
 
 
 def test_subprocess_e2e_regression_exclusive_pty_uses_remaining_parent_deadline(

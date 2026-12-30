@@ -20,6 +20,7 @@ __all__ = [
     "processes_of_session",
     "reap_attempt_cgroup_leaks",
     "reap_detached_leaks_in",
+    "reap_marked_processes",
     "reap_scope_orphans",
     "reap_session_orphans",
     "reaped_process_scope",
@@ -80,13 +81,15 @@ def _read_proc_file(proc_root: Path, pid: int, name: str) -> bytes | None:
     return b"".join(chunks)
 
 
-def _carries_session(proc_root: Path, pid: int, session: bytes, owner: bytes) -> bool:
+def _carries_session(proc_root: Path, pid: int, session: bytes, owner: bytes | None) -> bool:
     raw = _read_proc_file(proc_root, pid, "environ")
     if raw is None or session not in raw:
         return False
     variables = raw.split(b"\0")
     if session not in variables:
         return False
+    if owner is None:
+        return True
     owners = [variable for variable in variables if variable.startswith(_OWNER_ENV)]
     return not owners or owner in owners
 
@@ -136,7 +139,7 @@ def processes_of_session(
 
 
 def _psutil_process_table(
-    marker_name: str, session_id: str, owner_pid: int
+    marker_name: str, session_id: str, owner_pid: int | None
 ) -> tuple[dict[int, int | None], list[int]]:
     parents: dict[int, int | None] = {}
     roots: list[int] = []
@@ -148,9 +151,9 @@ def _psutil_process_table(
             environment = process.environ()
         except (psutil.Error, OSError, SystemError):
             continue
-        if (
-            environment.get(marker_name) == session_id
-            and environment.get("RALPH_MCP_OWNER_PID", wanted_owner) == wanted_owner
+        if environment.get(marker_name) == session_id and (
+            owner_pid is None
+            or environment.get("RALPH_MCP_OWNER_PID", wanted_owner) == wanted_owner
         ):
             roots.append(pid)
     return parents, roots
@@ -227,6 +230,26 @@ def reap_scope_orphans(
     )
 
 
+def reap_marked_processes(
+    marker_name: str,
+    *,
+    started_after_ticks: int | None,
+    proc_root: Path = Path("/proc"),
+    signal_fn: Callable[[int, int], None] = os.kill,
+    alive_fn: Callable[[int], bool] = _default_alive,
+) -> int:
+    return _reap(
+        marker_name.encode() + b"=",
+        "1",
+        owner_pid=None,
+        proc_root=proc_root,
+        signal_fn=signal_fn,
+        alive_fn=alive_fn,
+        started_after_ticks=started_after_ticks,
+        description="a test run",
+    )
+
+
 def _may_belong_to_scope(fields: list[str], started_after_ticks: int | None) -> bool:
     if started_after_ticks is None:
         return True
@@ -238,19 +261,20 @@ def _reap(
     marker: bytes,
     session_id: str,
     *,
-    owner_pid: int,
+    owner_pid: int | None,
     proc_root: Path = Path("/proc"),
     signal_fn: Callable[[int, int], None] = os.kill,
     alive_fn: Callable[[int], bool] = _default_alive,
     sleep: Callable[[float], None] = time.sleep,
     grace_seconds: float = 5.0,
     started_after_ticks: int | None = None,
+    description: str | None = None,
 ) -> int:
     if not session_id:
         return 0
     if proc_root.is_dir():
         session = marker + session_id.encode()
-        owner = _OWNER_ENV + str(owner_pid).encode()
+        owner = None if owner_pid is None else _OWNER_ENV + str(owner_pid).encode()
         pids = _pids(proc_root)
         stats = {pid: _stat_fields(proc_root, pid) for pid in pids}
         parents = {
@@ -270,7 +294,7 @@ def _reap(
     targets = _with_descendants(roots, parents) - _protected(parents)
     return _terminate(
         targets,
-        description=f"ended agent session {session_id}",
+        description=description or f"ended agent session {session_id}",
         signal_fn=signal_fn,
         alive_fn=alive_fn,
         sleep=sleep,

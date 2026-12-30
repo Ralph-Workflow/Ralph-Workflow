@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import dataclasses
 import multiprocessing
 import os
 import re
@@ -24,6 +25,7 @@ from ralph.process.manager import (
     ProcessTerminationIssuer,
     SpawnOptions,
 )
+from ralph.process.run_processes import run_processes
 from ralph.process.unmanaged_terminate import terminate_unmanaged
 from ralph.test_suite_registry import REQUIRED_AUTO_INTEGRATE_E2E_FILES
 from ralph.verify_budget import contended_step_timeout, host_load_share
@@ -40,6 +42,8 @@ __all__ = ["REQUIRED_AUTO_INTEGRATE_E2E_FILES"]
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from typing import Protocol
+
+    from ralph.process.run_processes import RunProcesses
 
     class ShardProcess(Protocol):
         def poll(self) -> int | None: ...
@@ -69,6 +73,9 @@ if TYPE_CHECKING:
             env: Mapping[str, str],
         ) -> ShardProcess: ...
 
+
+SHARD_REPORT_OPTION: Final = "--ralph-shard-report"
+SHARD_REPORT_FINISHED: Final = "pytest finished"
 
 _PYTEST_SHARD_PROCESS_MANAGER = ProcessManager(
     policy=ProcessManagerPolicy(log_events=False, enable_zombie_reaper=False)
@@ -726,6 +733,7 @@ def _shard_command(
     basetemp: Path,
     marker_expression: str = _VERIFICATION_MARK_EXPRESSION,
     xdist_workers: str = "0",
+    report_path: Path | None = None,
 ) -> tuple[str, ...]:
     use_xdist = xdist_workers.isdigit() and int(xdist_workers) > 0
     if use_xdist:
@@ -737,6 +745,16 @@ def _shard_command(
         )
     else:
         xdist_args = ()
+    report_args: tuple[str, ...] = (
+        ()
+        if report_path is None
+        else (
+            "-p",
+            "ralph.testing.pytest_shard_report_plugin",
+            SHARD_REPORT_OPTION,
+            str(report_path),
+        )
+    )
     return (
         sys.executable,
         "-m",
@@ -750,6 +768,7 @@ def _shard_command(
         "ralph.testing.pytest_shard_manifest_plugin",
         "--ralph-shard-manifest",
         str(manifest_path),
+        *report_args,
         *xdist_args,
         "-m",
         marker_expression,
@@ -1225,7 +1244,9 @@ def _terminate_and_reap(
     *,
     deadline: float,
     monotonic: Callable[[], float],
+    started: RunProcesses,
 ) -> tuple[tuple[str, str], ...]:
+    started.end()
     for process in processes:
         if process.poll() is None:
             try:
@@ -1270,12 +1291,13 @@ def _print_timeout_diagnostics(
     *,
     started_at: float,
     monotonic: Callable[[], float],
+    first_index: int = 0,
 ) -> None:
     elapsed_seconds = monotonic() - started_at
     for index, (shard, process) in enumerate(zip(shards[: len(processes)], processes, strict=True)):
         if process.poll() is None:
             print(
-                f"pytest shard {index} timed out after {elapsed_seconds:.2f}s; "
+                f"pytest shard {first_index + index} timed out after {elapsed_seconds:.2f}s; "
                 f"files: {', '.join(shard)}",
                 file=sys.stderr,
             )
@@ -1294,6 +1316,82 @@ def _finalize_shard_returncode(
     return 0
 
 
+_TIME_LIMIT_REASON: Final = "the suite time limit was reached"
+
+
+@dataclasses.dataclass
+class _LaneResults:
+    report_every_shard: bool
+    shards: list[tuple[Sequence[str], Path]] = dataclasses.field(default_factory=list)
+    returncodes: dict[int, int] = dataclasses.field(default_factory=dict)
+    stopped: dict[int, str] = dataclasses.field(default_factory=dict)
+    stop_reasons: list[str] = dataclasses.field(default_factory=list)
+
+    def add_shards(self, shards: Sequence[Sequence[str]], basetemp_root: Path) -> int:
+        first_index = len(self.shards)
+        self.shards.extend(
+            (shard, basetemp_root / f"shard-{index}.report")
+            for index, shard in enumerate(shards, start=first_index)
+        )
+        return first_index
+
+    def report_path(self, index: int) -> Path | None:
+        return self.shards[index][1] if self.report_every_shard else None
+
+    def stop(self, first_index: int, processes: Sequence[ShardProcess], reason: str) -> None:
+        self.stop_reasons.append(reason)
+        for index, process in enumerate(processes, start=first_index):
+            returncode = process.poll()
+            if returncode is not None:
+                self.returncodes[index] = returncode
+        for index in range(first_index, len(self.shards)):
+            if index not in self.returncodes:
+                self.stopped[index] = reason
+
+    def print_summary(self) -> int:
+        failures: list[str] = []
+        without_result: list[str] = []
+        failed_shards = 0
+        for index, (files, report_path) in enumerate(self.shards):
+            lines = _read_shard_report(report_path)
+            failed_tests = [line for line in lines if line != SHARD_REPORT_FINISHED]
+            failures.extend(f"failed in shard {index}: {test}" for test in failed_tests)
+            returncode = self.returncodes.get(index)
+            reason = self.stopped.get(index)
+            if returncode == 0 and SHARD_REPORT_FINISHED not in lines:
+                reason = "it exited with code 0 before pytest finished"
+            if reason is not None:
+                without_result.append(
+                    f"no result from shard {index}: {reason}; files: {', '.join(files)}"
+                )
+            elif returncode != 0:
+                failed_shards += 1
+                if not failed_tests:
+                    failures.append(
+                        f"failed in shard {index}: exit code {returncode}, no failed test "
+                        f"reported; files: {', '.join(files)}"
+                    )
+        first_failure = next((code for code in self.returncodes.values() if code != 0), 0)
+        passed = len(self.shards) - failed_shards - len(without_result)
+        sys.stdout.flush()
+        print(
+            f"{len(self.shards)} shards: {passed} passed, {failed_shards} failed, "
+            f"{len(without_result)} without a result",
+            *failures,
+            *without_result,
+            *(f"stopped early: {reason}" for reason in self.stop_reasons),
+            sep="\n",
+            file=sys.stderr,
+        )
+        return first_failure or int(bool(without_result))
+
+
+def _read_shard_report(path: Path) -> tuple[str, ...]:
+    if not path.exists():
+        return ()
+    return tuple(sorted(set(path.read_text(encoding="utf-8").splitlines())))
+
+
 def _run_shards(
     shards: Sequence[Sequence[str]],
     *,
@@ -1309,18 +1407,27 @@ def _run_shards(
     xdist_workers: str = "0",
     successful_returncodes: frozenset[int] = frozenset((0,)),
     empty_selection_returncode: int | None = None,
+    lane: _LaneResults,
+    started: RunProcesses,
 ) -> int:
     processes: list[ShardProcess] = []
+    first_index = lane.add_shards(shards, basetemp_root)
     try:
-        for shard_index, shard in enumerate(shards):
+        for shard_index, shard in enumerate(shards, start=first_index):
             if _remaining_seconds(deadline, monotonic) <= 0:
                 _print_timeout_diagnostics(
-                    shards, processes, started_at=started_at, monotonic=monotonic
+                    shards,
+                    processes,
+                    started_at=started_at,
+                    monotonic=monotonic,
+                    first_index=first_index,
                 )
+                lane.stop(first_index, processes, _TIME_LIMIT_REASON)
                 outputs = _terminate_and_reap(
                     processes,
                     deadline=deadline,
                     monotonic=monotonic,
+                    started=started,
                 )
                 _print_shard_outputs(outputs)
                 return TIMEOUT_EXIT_CODE
@@ -1345,13 +1452,17 @@ def _run_shards(
                         basetemp=shard_basetemp,
                         marker_expression=marker_expression,
                         xdist_workers=xdist_workers,
+                        report_path=lane.report_path(shard_index),
                     ),
                     cwd=cwd,
                     env={**env, "TMPDIR": str(shard_tmpdir)},
                 )
             )
     except OSError as exc:
-        outputs = _terminate_and_reap(processes, deadline=deadline, monotonic=monotonic)
+        lane.stop(first_index, processes, f"a shard could not start: {exc}")
+        outputs = _terminate_and_reap(
+            processes, deadline=deadline, monotonic=monotonic, started=started
+        )
         _print_shard_outputs(outputs)
         print(f"failed to start pytest shard: {exc}", file=sys.stderr)
         return 2
@@ -1360,12 +1471,18 @@ def _run_shards(
     while len(completed) < len(processes):
         if _remaining_seconds(deadline, monotonic) <= 0:
             _print_timeout_diagnostics(
-                shards, processes, started_at=started_at, monotonic=monotonic
+                shards,
+                processes,
+                started_at=started_at,
+                monotonic=monotonic,
+                first_index=first_index,
             )
+            lane.stop(first_index, processes, _TIME_LIMIT_REASON)
             outputs = _terminate_and_reap(
                 processes,
                 deadline=deadline,
                 monotonic=monotonic,
+                started=started,
             )
             _print_shard_outputs(outputs)
             return TIMEOUT_EXIT_CODE
@@ -1390,10 +1507,12 @@ def _run_shards(
                     timeout_seconds=_remaining_seconds(deadline, monotonic),
                 )
             print(
-                f"pytest shard {index}: exit={returncode}, elapsed={monotonic() - started_at:.2f}s",
+                f"pytest shard {first_index + index}: exit={returncode}, "
+                f"elapsed={monotonic() - started_at:.2f}s",
                 flush=True,
             )
-            if returncode not in successful_returncodes:
+            lane.returncodes[first_index + index] = returncode
+            if not lane.report_every_shard and returncode not in successful_returncodes:
                 siblings = [
                     sibling
                     for sibling_index, sibling in enumerate(processes)
@@ -1403,6 +1522,7 @@ def _run_shards(
                     siblings,
                     deadline=deadline,
                     monotonic=monotonic,
+                    started=started,
                 )
                 all_outputs = [
                     completed.get(output_index, ("", "")) for output_index in range(len(processes))
@@ -1600,15 +1720,20 @@ def run_test_suites(
     basetemp_parent = Path(tempfile.gettempdir()) / "ralph-pytest-shards"
     basetemp_parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     _remove_abandoned_shard_roots(basetemp_parent, time.time())
-    with tempfile.TemporaryDirectory(
-        prefix=f"{temp_directory_prefix}-",
-        dir=basetemp_parent,
-    ) as basetemp_root:
+    with (
+        tempfile.TemporaryDirectory(
+            prefix=f"{temp_directory_prefix}-",
+            dir=basetemp_parent,
+        ) as basetemp_root,
+        run_processes() as started,
+    ):
+        env.update(started.env)
         basetemp_path = Path(basetemp_root)
         successful_returncodes = frozenset((0, 5)) if profile is not None else frozenset((0,))
         empty_selection_returncode = 5 if profile is not None else None
         run_required_concurrently = bool(required_e2e_shards and not subprocess_e2e_only)
         all_shards = (*shards, *required_e2e_shards) if run_required_concurrently else shards
+        lane = _LaneResults(report_every_shard=subprocess_e2e_only)
         general_result = _run_shards(
             all_shards,
             cwd=cwd,
@@ -1623,30 +1748,34 @@ def run_test_suites(
             xdist_workers=_xdist_workers_per_shard(),
             successful_returncodes=successful_returncodes,
             empty_selection_returncode=empty_selection_returncode,
+            lane=lane,
+            started=started,
         )
-        if general_result not in successful_returncodes:
+        if not lane.report_every_shard and general_result not in successful_returncodes:
             return general_result
-        if not required_e2e_shards or run_required_concurrently:
+        if not lane.report_every_shard:
             return general_result
-        if subprocess_e2e_only:
-            xdist_workers_for_required = _EXCLUSIVE_SUBPROCESS_E2E_SHARD_XDIST_WORKERS
-        else:
-            xdist_workers_for_required = _xdist_workers_per_shard()
-        return _run_shards(
-            (required_e2e_shards[0],),
-            cwd=cwd,
-            env=env,
-            basetemp_root=basetemp_path,
-            deadline=deadline,
-            started_at=started_at,
-            spawner=spawner,
-            monotonic=monotonic,
-            wait=wait,
-            marker_expression=marker_expression,
-            xdist_workers=xdist_workers_for_required,
-            successful_returncodes=successful_returncodes,
-            empty_selection_returncode=empty_selection_returncode,
-        )
+        exclusive_result = 0
+        if required_e2e_shards:
+            exclusive_result = _run_shards(
+                (required_e2e_shards[0],),
+                cwd=cwd,
+                env=env,
+                basetemp_root=basetemp_path,
+                deadline=deadline,
+                started_at=started_at,
+                spawner=spawner,
+                monotonic=monotonic,
+                wait=wait,
+                marker_expression=marker_expression,
+                xdist_workers=_EXCLUSIVE_SUBPROCESS_E2E_SHARD_XDIST_WORKERS,
+                successful_returncodes=successful_returncodes,
+                empty_selection_returncode=empty_selection_returncode,
+                lane=lane,
+                started=started,
+            )
+        summary_result = lane.print_summary()
+        return general_result or exclusive_result or summary_result
 
 
 def _run_durations_profile(cwd: Path) -> int:
@@ -1685,8 +1814,9 @@ def _run_durations_profile(cwd: Path) -> int:
                 str(Path(tmp_root) / str(index)),
             )
             file_started_at = time.monotonic()
-            process = _default_spawner(command, cwd=cwd, env=env)
-            _reap_process(process, timeout_seconds=_DURATIONS_PER_FILE_TIMEOUT_SECONDS)
+            with run_processes() as started:
+                process = _default_spawner(command, cwd=cwd, env={**env, **started.env})
+                _reap_process(process, timeout_seconds=_DURATIONS_PER_FILE_TIMEOUT_SECONDS)
             print(f"{relative_path}: {time.monotonic() - file_started_at}", flush=True)
     return 0
 
