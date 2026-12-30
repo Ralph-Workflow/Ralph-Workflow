@@ -196,6 +196,33 @@ def test_a_real_ownerless_session_child_is_reaped_without_procfs() -> None:
             child.kill()
 
 
+def test_a_session_child_that_exited_is_not_waited_for_or_killed_again() -> None:
+    env = {key: value for key, value in os.environ.items() if key != "RALPH_MCP_OWNER_PID"}
+    env["MCP_SESSION_ID"] = _SESSION
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(300)"], env=env, start_new_session=True
+    )
+    sent: list[int] = []
+
+    def signal_and_let_it_exit(pid: int, sig: int) -> None:
+        sent.append(sig)
+        os.kill(pid, sig)
+        os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+
+    try:
+        reap_session_orphans(
+            _SESSION,
+            owner_pid=os.getpid(),
+            signal_fn=signal_and_let_it_exit,
+            sleep=lambda _seconds: pytest.fail("waited for a process that had exited"),
+        )
+
+        assert sent == [signal.SIGTERM]
+    finally:
+        child.kill()
+        child.wait(timeout=5.0)
+
+
 class _ExitedProcess:
     pid = 2**31 - 1
 

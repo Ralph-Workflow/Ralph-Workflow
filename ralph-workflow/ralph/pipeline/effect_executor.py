@@ -76,6 +76,7 @@ from ralph.pipeline.agent_retry_intent import (
     cleared_agent_retry_intent,
     fresh_bridge_requested,
     mark_fresh_bridge_requested,
+    resume_agent_retry_intent,
 )
 from ralph.pipeline.agent_retry_intent import (
     pop_last_captured_retry_intent as _pop_last_captured_retry_intent,
@@ -672,6 +673,7 @@ class _AttemptState:
     last_observation: AgentFailureEvent | None = None
     attempt_observed: bool = False
     artifact_baseline: list[int] | None = None
+    observed_session_id: str | None = None
 
 
 def _artifact_fingerprint(
@@ -1063,6 +1065,21 @@ def _missing_required_artifact_event(
     )
 
 
+def _resume_session_that_ended_without_its_artifact(
+    ctx: _AgentInvocationCtx, state: _AttemptState, resumed_session_id: str | None
+) -> None:
+    ended_session_id = state.observed_session_id
+    if (
+        ended_session_id is None
+        or ended_session_id == resumed_session_id
+        or not ctx.agent_config.session_flag
+    ):
+        return
+    _set_last_captured_retry_intent(
+        resume_agent_retry_intent(ended_session_id, failure_reason="MissingRequiredArtifact")
+    )
+
+
 def _maybe_validate_artifact_contract(
     ctx: _AgentInvocationCtx,
     resolved_required_artifact: RequiredArtifact | None,
@@ -1199,6 +1216,12 @@ def _invoke_agent_with_recovery(
             if options is None:
                 return _AttemptResult(PipelineEvent.AGENT_FAILURE, state.prompt_file, session_id)
             state.last_observation = None
+            state.observed_session_id = None
+
+            def observe_session_id(observed: str) -> None:
+                state.observed_session_id = observed
+                capture_session_id(observed)
+
             options = replace(options, failure_observation_sink=_observation_sink(state))
             try:
                 _check_bridge_health(ctx, bridge_ctx, pipeline_deps)
@@ -1213,7 +1236,7 @@ def _invoke_agent_with_recovery(
                     options,
                     raw_output,
                     rendered_output,
-                    capture_session_id,
+                    observe_session_id,
                     pipeline_deps,
                     agent_label_scope=effective_run_id,
                     raw_line_sink=raw_line_sink,
@@ -1227,6 +1250,7 @@ def _invoke_agent_with_recovery(
                     attempt_workspace,
                 )
                 if missing_artifact is not None:
+                    _resume_session_that_ended_without_its_artifact(ctx, state, session_id)
                     return _AttemptResult(missing_artifact, state.prompt_file, session_id)
                 _record_successful_attempt_session(ctx, tuple(raw_output), session_id)
                 if carried_ended is not None:

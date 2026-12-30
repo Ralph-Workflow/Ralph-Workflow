@@ -39,7 +39,16 @@ def _default_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True
-    return True
+    return not _has_exited(pid)
+
+
+def _has_exited(pid: int) -> bool:
+    try:
+        return psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
+    except (psutil.Error, OSError, SystemError):
+        return False
 
 
 def _pids(proc_root: Path) -> list[int]:
