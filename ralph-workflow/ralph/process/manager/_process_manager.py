@@ -261,7 +261,9 @@ class ProcessManager:
         terminate_executor_factory: Callable[[], ThreadPoolExecutor] | None = None,
         liveness_verifier: LivenessVerifier | None = None,
         safe_wait_procs: _SafeWaitProcsCallable | None = None,
+        pids_with: Callable[[int, Callable[[int], int]], list[int]] = group_pids,
     ) -> None:
+        self._pids_with = pids_with
         self.policy = policy or ProcessManagerPolicy()
         self._records: dict[int, ProcessRecord] = {}
         self._terminal_records: OrderedDict[int, ProcessRecord] = OrderedDict()
@@ -1089,16 +1091,19 @@ class ProcessManager:
                 if other_record.label is not None and other_record.label.startswith(label_prefix):
                     self._terminate_by_pid(other_record, self.policy.default_grace_period_s)
 
+    def session_pids(self, sid: int) -> list[int]:
+        return self._pids_with(sid, os.getsid)
+
     def _kill_pgid(self, pgid: int) -> None:
         if pgid <= 1 or not hasattr(os, "killpg") or _is_own_process_group(pgid):
             return
-        members = group_pids(pgid)
+        members = self._pids_with(pgid, os.getpgid)
         grace_s = git_aware_grace(0.0, members)
         if grace_s > 0:
             with contextlib.suppress(OSError, ProcessLookupError):
                 os.killpg(pgid, signal.SIGTERM)
             deadline = _time.monotonic() + grace_s
-            while _time.monotonic() < deadline and group_pids(pgid):
+            while _time.monotonic() < deadline and self._pids_with(pgid, os.getpgid):
                 _time.sleep(0.05)
         with contextlib.suppress(OSError, ProcessLookupError):
             os.killpg(pgid, signal.SIGKILL)

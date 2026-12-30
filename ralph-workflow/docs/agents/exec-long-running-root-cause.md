@@ -256,7 +256,7 @@ from sampled liveness.
   actually emitted by the registry today: `hard_cap` (`:544`), `quick_slot`
   (`:552`), `session_end` (`:935`, the `shutdown_all` default), and
   `abandoned`, `stalled` and `no_progress`
-  (`ralph/mcp/tools/_exec_job_stop.py:66-73`). `restart_lost` is declared and
+  (`ralph/mcp/tools/_exec_job_stop.py:65-72`). `restart_lost` is declared and
   rendered by the error formatter
   (`ralph/mcp/tools/_exec_execution_error.py:16`) but has no
   producer in `_exec_jobs.py`: a restart destroys the in-memory registry, so

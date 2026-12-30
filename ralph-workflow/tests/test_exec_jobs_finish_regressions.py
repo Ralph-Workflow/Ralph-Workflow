@@ -11,6 +11,7 @@ from ralph.mcp.tools import ExecJobRegistry, JobResult
 from ralph.process.manager import ProcessManager, ProcessManagerPolicy
 from ralph.testing.fake_process import FakePsutil, ProcessState, ProcessStreams
 from ralph.timeout_defaults import EXEC_JOB_ABANDON_S, EXEC_SOFT_REPLY_BUDGET_MS
+from tests._fake_process_table import FIRST_FAKE_PID, no_other_processes
 from tests.test_exec_jobs import FakePsutilModule, FakeSamplerProc, _ControllableFakePopen
 
 if TYPE_CHECKING:
@@ -84,7 +85,7 @@ class _Env:
         reader_drain_timeout_s: float = 1.0,
     ) -> None:
         self.procs: list[_ControllableFakePopen] = []
-        pids = itertools.count(100)
+        pids = itertools.count(FIRST_FAKE_PID)
         sampler_procs: dict[int, FakeSamplerProc] = {}
 
         def sync_factory(command: Sequence[str], opts: SpawnOptions) -> SyncProcessLike:
@@ -102,6 +103,7 @@ class _Env:
             policy=ProcessManagerPolicy(default_grace_period_s=0.0),
             sync_process_factory=sync_factory,
             psutil=FakePsutil(),
+            pids_with=no_other_processes,
         )
         self.registry = ExecJobRegistry(
             process_manager=pm,

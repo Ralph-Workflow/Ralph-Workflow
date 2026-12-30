@@ -31,6 +31,7 @@ from ralph.timeout_defaults import (
     EXEC_JOB_RESULT_FIFO,
     EXEC_MAX_RUNNING_JOBS,
 )
+from tests._fake_process_table import FIRST_FAKE_PID, no_other_processes
 
 if TYPE_CHECKING:
     from ralph.process.manager import (
@@ -168,8 +169,14 @@ class _TrackingProcessManager(ProcessManager):
         policy: ProcessManagerPolicy | None = None,
         sync_process_factory: SyncProcessFactory | None = None,
         psutil: PsutilModuleLike | None = None,
+        pids_with: Callable[[int, Callable[[int], int]], list[int]] = no_other_processes,
     ) -> None:
-        super().__init__(policy=policy, sync_process_factory=sync_process_factory, psutil=psutil)
+        super().__init__(
+            policy=policy,
+            sync_process_factory=sync_process_factory,
+            psutil=psutil,
+            pids_with=pids_with,
+        )
         self.orphans_cleaned: list[int] = []
 
     def cleanup_orphans(
@@ -193,9 +200,10 @@ class _TestEnv:
         self,
         liveness_config: LivenessConfig | None = None,
         slot_pause: Callable[[float], object] | None = None,
+        pids_with: Callable[[int, Callable[[int], int]], list[int]] = no_other_processes,
     ) -> None:
         self.clock = FakeClock(1000.0)
-        self.pids = itertools.count(100)
+        self.pids = itertools.count(FIRST_FAKE_PID)
         self.procs: dict[int, _ControllableFakePopen] = {}
         self.sampler_procs: dict[int, FakeSamplerProc] = {}
         self.psutil_module = FakePsutilModule(self.sampler_procs)
@@ -211,6 +219,7 @@ class _TestEnv:
             policy=ProcessManagerPolicy(default_grace_period_s=0.0),
             sync_process_factory=sync_factory,
             psutil=FakePsutil(),
+            pids_with=pids_with,
         )
 
         self.registry = ExecJobRegistry(
@@ -434,6 +443,18 @@ def test_finished_results_fifo_cap() -> None:
         res = env.registry.wait(jid, wait_ms=0, capability="ProcessExecBounded")
         assert isinstance(res, JobResult)
         assert res.job_id == jid
+
+
+def test_finished_job_counts_the_processes_it_left_in_its_session() -> None:
+    env = _TestEnv(pids_with=lambda wanted, _id_of: [wanted, wanted + 1])
+    job_id = env.registry.start(["cmd"], capability="ProcessExecBounded")
+    next(iter(env.procs.values())).finish(0)
+
+    env.registry.step_job(job_id)
+
+    result = env.registry.wait(job_id, wait_ms=0, capability="ProcessExecBounded")
+    assert isinstance(result, JobResult)
+    assert result.stopped_background_processes == 1
 
 
 def test_progress_subscription_lifecycle() -> None:

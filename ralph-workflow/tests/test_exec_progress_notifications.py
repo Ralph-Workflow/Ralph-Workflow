@@ -29,6 +29,7 @@ from ralph.process.manager._liveness_assessor import LivenessConfig
 from ralph.testing._fake_popen import FakePopen
 from ralph.testing._fake_psutil import FakePsutil
 from ralph.testing._process_state import ProcessState
+from tests._fake_process_table import FIRST_FAKE_PID, no_other_processes
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -155,7 +156,12 @@ class _TrackingProcessManager(ProcessManager):
         sync_process_factory: _SyncProcessFactory | None = None,
         psutil: _PsutilModuleLike | None = None,
     ) -> None:
-        super().__init__(policy=policy, sync_process_factory=sync_process_factory, psutil=psutil)
+        super().__init__(
+            policy=policy,
+            sync_process_factory=sync_process_factory,
+            psutil=psutil,
+            pids_with=no_other_processes,
+        )
         self.orphans_cleaned: list[int] = []
 
     def cleanup_orphans(
@@ -175,7 +181,7 @@ TrackingProcessManager = _TrackingProcessManager
 class _TestEnv:
     def __init__(self) -> None:
         self.clock = FakeClock(1000.0)
-        self.pids = itertools.count(100)
+        self.pids = itertools.count(FIRST_FAKE_PID)
         self.procs: dict[int, FakePopen] = {}
         self.sampler_procs: dict[int, FakeSamplerProc] = {}
         self.psutil_module = FakePsutilModule(self.sampler_procs)

@@ -138,7 +138,7 @@ evidence rather than guessing the identity.
 
 **Diagnostics added so the next incident can identify it.** A process that
 survives the kill escalation now logs its psutil process state and command:
-`_process_manager.py:1802-1810` emits
+`_process_manager.py:1812-1817` emits
 `Process {pid} still alive after kill (status=..., command=...)`, where
 `status` is `psutil.Process(pid).status()` (`disk-sleep`, `zombie`, `stopped`,
 ...) and `command` comes from `cmdline()` falling back to `name()`

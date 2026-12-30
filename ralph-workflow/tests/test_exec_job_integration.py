@@ -37,6 +37,7 @@ from ralph.testing._fake_psutil import FakePsutil
 from ralph.testing._process_state import ProcessState
 from ralph.testing._process_streams import ProcessStreams
 from ralph.workspace.memory import MemoryWorkspace
+from tests._fake_process_table import FIRST_FAKE_PID, no_other_processes
 
 if TYPE_CHECKING:
     from _typeshed import WriteableBuffer
@@ -326,7 +327,7 @@ class _IntegrationTestHarness:
         make_process: Callable[[int, _FakeSamplerProc], FakePopen] | None = None,
     ) -> None:
         self.clock = _FakeClock(1000.0)
-        self.pids = itertools.count(100)
+        self.pids = itertools.count(FIRST_FAKE_PID)
         self.procs: dict[int, FakePopen] = {}
         self.sampler_procs: dict[int, _FakeSamplerProc] = {}
         self.psutil_module = _FakePsutilModule(self.sampler_procs)
@@ -345,6 +346,7 @@ class _IntegrationTestHarness:
             policy=ProcessManagerPolicy(default_grace_period_s=0.0),
             sync_process_factory=sync_factory,
             psutil=FakePsutil(),
+            pids_with=no_other_processes,
         )
         cfg = liveness_config if liveness_config is not None else _build_test_config()
         self.registry = _SimulatedExecJobRegistry(

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from ralph.mcp.tools import ExecJobRegistry, JobResult, JobSnapshot
 from ralph.process.manager import LivenessConfig, ProcessManagerPolicy
 from ralph.testing.fake_process import FakePopen, FakePsutil, ProcessState
+from tests._fake_process_table import FIRST_FAKE_PID
 from tests.test_exec_jobs import (
     FakeClock,
     FakePsutilModule,
@@ -29,7 +30,7 @@ class _StarvedSamplerEnv:
     def __init__(self) -> None:
         self.clock = FakeClock(1000.0)
         self.sampler_procs: dict[int, FakeSamplerProc] = {}
-        pids = itertools.count(100)
+        pids = itertools.count(FIRST_FAKE_PID)
 
         def spawn(command: Sequence[str], opts: SpawnOptions) -> SyncProcessLike:
             del command, opts

@@ -9,6 +9,7 @@ import pytest
 from ralph.mcp.tools import ExecJobError, ExecJobRegistry, JobResult, JobSnapshot
 from ralph.process.manager import ProcessManagerPolicy, SpawnOptions
 from ralph.testing.fake_process import FakePsutil, ProcessState
+from tests._fake_process_table import FIRST_FAKE_PID
 from tests.test_exec_jobs import (
     FakeClock,
     FakePsutilModule,
@@ -28,7 +29,7 @@ def test_default_idle_kills_at_90s() -> None:
 
     cfg = default_liveness_config()
     clock = FakeClock(1000.0)
-    pids = itertools.count(100)
+    pids = itertools.count(FIRST_FAKE_PID)
     procs: dict[int, _ControllableFakePopen] = {}
     sampler_procs: dict[int, FakeSamplerProc] = {}
 

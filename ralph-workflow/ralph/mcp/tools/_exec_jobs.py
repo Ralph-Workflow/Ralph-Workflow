@@ -522,7 +522,7 @@ class ExecJobRegistry:
             job.returncode = returncode
             job.kill_cause = None
 
-        job.stopped_background_processes = processes_left_behind(job.handle)
+        job.stopped_background_processes = processes_left_behind(self._pm, job.handle)
         self._settle_job(job, returncode, None)
 
     def step_job(self, job_id: str, dt: float | None = None) -> None:

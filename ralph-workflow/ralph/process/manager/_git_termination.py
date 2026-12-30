@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -66,12 +65,7 @@ def _psutil_pids(id_of: Callable[[int], int], wanted: int) -> list[int]:
     return members
 
 
-def session_pids(sid: int) -> list[int]:
-    return group_pids(sid, os.getsid)
-
-
-def group_pids(wanted: int, id_of: Callable[[int], int] | None = None) -> list[int]:
-    id_of = id_of or os.getpgid
+def group_pids(wanted: int, id_of: Callable[[int], int]) -> list[int]:
     proc_root = Path("/proc")
     if not proc_root.is_dir():
         return _psutil_pids(id_of, wanted)
