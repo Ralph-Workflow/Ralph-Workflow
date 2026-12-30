@@ -23,6 +23,7 @@ OUTPUT_FILE_ENV = "MOCK_MULTIMODAL_OUTPUT_FILE"
 SKIP_MEDIA_ENV = "MOCK_MULTIMODAL_SKIP_MEDIA"
 IGNORE_RESPONSE_ENV = "MOCK_MULTIMODAL_IGNORE_RESPONSE"
 TRANSPORT_ENV = "MOCK_MULTIMODAL_TRANSPORT"
+CODEX_VERSION_ENV = "MOCK_MULTIMODAL_CODEX_VERSION"
 
 
 def _canonical_run_id_for_transport(transport: str, run_id: str) -> str:
@@ -457,6 +458,20 @@ def _make_emit_functions(transport: str) -> dict[str, Callable[..., None] | None
     }
 
 
+def _shake_hands_as_codex(endpoint: str) -> None:
+    version = os.environ.get(CODEX_VERSION_ENV, "0.180.0")
+    if _resolve_transport() != "codex" or not version:
+        return
+    params = {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "codex-mcp-client", "version": version},
+    }
+    post_http_jsonrpc(
+        endpoint, {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": params}
+    )
+
+
 def _dispatch(endpoint: str, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "jsonrpc": "2.0",
@@ -560,6 +575,13 @@ def _extract_server_uri(first_response: dict[str, Any]) -> str | None:
     return None
 
 
+def _refusal_text(response: dict[str, Any]) -> str:
+    result = response.get("result")
+    content = result.get("content", []) if isinstance(result, dict) else []
+    texts = [block.get("text", "") for block in content if block.get("type") == "text"]
+    return " ".join(" ".join(texts).split())
+
+
 def _extract_metadata_envelope(metadata_response: dict[str, Any]) -> tuple[int | None, str | None]:
     result = metadata_response.get("result") if isinstance(metadata_response, dict) else None
     if not isinstance(result, dict):
@@ -590,21 +612,23 @@ def _run_dispatch(
     *,
     skip_media: bool,
     ignore_response: bool,
-) -> tuple[bool, str | None, int, int]:
+) -> tuple[bool, str | None, int, int, str]:
     width = 40
     height = 24
     mint_handle: str | None = None
     if skip_media:
-        return True, mint_handle, width, height
+        return True, mint_handle, width, height, ""
     try:
+        _shake_hands_as_codex(endpoint)
         first = _dispatch(
             endpoint,
             "read_media",
             {"path": "smoke-fixture.png", "format": "inline"},
         )
     except (PreflightError, OSError, json.JSONDecodeError):
-        return False, mint_handle, width, height
+        return False, mint_handle, width, height, ""
     server_uri = _extract_server_uri(first)
+    refusal = "" if server_uri is not None else _refusal_text(first)
     if not ignore_response and server_uri is not None:
         try:
             _dispatch(
@@ -628,7 +652,7 @@ def _run_dispatch(
         mint_handle = server_uri
     elif ignore_response:
         mint_handle = f"ralph://media/{uuid.uuid4()}"
-    return True, mint_handle, width, height
+    return True, mint_handle, width, height, refusal
 
 
 def _fixture_geometry_from_disk(workspace_root: Path) -> tuple[int, int, str] | None:
@@ -696,6 +720,7 @@ def _write_output(
     width: int,
     height: int,
     skip_media: bool,
+    refusal: str,
 ) -> None:
     output_file.parent.mkdir(parents=True, exist_ok=True)
     if output_file.exists():
@@ -714,6 +739,8 @@ def _write_output(
         body += f"MEDIA_RECEIPT={mint_handle or ''}\n"
         body += f"DIMENSIONS={final_width}x{final_height}\n"
         body += f"MEDIA_SHA256={final_sha}\n"
+        if refusal:
+            body += f"MEDIA_REFUSED={refusal}\n"
         perception_secret = _fixture_perception_secret_from_disk(workspace_root)
         if perception_secret is not None:
             body += f"PERCEPTION_SECRET={perception_secret}\n"
@@ -899,7 +926,7 @@ def main() -> int:
             output_path.parents[2] if len(output_path.parents) >= 3 else output_path.parent
         )
 
-    dispatch_ok, mint_handle, width, height = _run_dispatch(
+    dispatch_ok, mint_handle, width, height, refusal = _run_dispatch(
         endpoint,
         skip_media=skip_media,
         ignore_response=ignore_response,
@@ -914,6 +941,7 @@ def main() -> int:
         width=width,
         height=height,
         skip_media=skip_media,
+        refusal=refusal,
     )
     if not skip_media:
         _post_artifact_and_complete(endpoint, workspace_root, output_path, run_id)

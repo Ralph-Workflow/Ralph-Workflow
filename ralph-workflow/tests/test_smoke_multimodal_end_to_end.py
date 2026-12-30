@@ -333,6 +333,21 @@ def test_ignore_response_multimodal_run_exits_nonzero(
     )
 
 
+def test_codex_that_states_no_version_is_refused_and_not_graded_as_delivered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MOCK_MULTIMODAL_CODEX_VERSION", "")
+
+    result = _end_to_end_test_for_harness(tmp_path, "codex", positive=True, monkeypatch=monkeypatch)
+
+    receipt = result.output_file.read_text(encoding="utf-8")
+    refusal = receipt.partition("MEDIA_REFUSED=")[2]
+    assert "Ralph cannot tell which Codex CLI is connected" in refusal
+    assert result.multimodal_tool_used is not None
+    assert result.multimodal_tool_used.provenance is not result.multimodal_tool_used.provenance.WIRE
+    assert any("multimodal break" in err.lower() for err in result.errors)
+
+
 def test_skip_media_multimodal_run_exits_nonzero(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
