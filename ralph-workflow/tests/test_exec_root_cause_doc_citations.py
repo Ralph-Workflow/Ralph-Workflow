@@ -356,12 +356,12 @@ class TestRootCauseDocCitations:
 
     def test_injected_runner_seam_is_not_the_production_path(self) -> None:
         text = _read_doc()
-        for required in ("exec.py:577-612", "exec.py:562-576", "injected runner"):
+        for required in ("exec.py:587-622", "exec.py:572-586", "injected runner"):
             assert required in text, (
                 f"root-cause doc must contain {required!r}. The doc previously "
                 "claimed short/normal calls keep output-only inactivity kills. "
-                "That was false: exec.py:577-612 always starts a registry job "
-                "and exec.py:562-576 is only an injected runner seam."
+                "That was false: exec.py:587-622 always starts a registry job "
+                "and exec.py:572-586 is only an injected runner seam."
             )
 
     def test_exec_wait_and_exec_cancel_named_as_present(self) -> None:
