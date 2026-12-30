@@ -66,6 +66,7 @@ _BRANCH_VALUES: dict[str, tuple[str, ...]] = {
     "ANALYSIS_FEEDBACK_STATUS": ("failed", "request_changes"),
     "ARTIFACT_HISTORY_PATH": (".agent/artifacts/history/index.md",),
     "DEV_FORCE_CUT": ("true",),
+    "DEV_HARD_CUT_CLOCK": ("2026-01-02 15:04 UTC",),
     "DEV_REMAINING_MINUTES": ("30",),
     "DEV_WARN_REMAINING_MINUTES": ("45",),
     "DOCS_LOOKUP_ACTION": ("revising the plan",),

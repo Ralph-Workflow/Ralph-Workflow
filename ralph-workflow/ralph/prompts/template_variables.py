@@ -166,6 +166,7 @@ def timebox_template_variables(
     return {
         "DEV_WARN_REMAINING_MINUTES": str(warn_remaining_minutes),
         "DEV_REMAINING_MINUTES": str(deadline_remaining_minutes),
+        "DEV_HARD_CUT_CLOCK": _time.strftime("%Y-%m-%d %H:%M %Z", _time.localtime(deadline_epoch)),
         "DEV_FORCE_CUT": "true",
     }
 

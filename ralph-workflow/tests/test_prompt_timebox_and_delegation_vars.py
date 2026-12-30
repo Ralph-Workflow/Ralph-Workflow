@@ -115,3 +115,20 @@ def test_timebox_template_variables_renders_warning_countdown() -> None:
     assert (
         timebox_template_variables(warn_epoch=warn_epoch, deadline_epoch=None, now_epoch=now) == {}
     )
+
+
+def test_developer_prompt_states_the_cut_as_a_clock_time_to_check_against(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    now = time.time()
+    deadline_epoch = now + 5400.0
+    monkeypatch.setenv("RALPH_DEV_WARN_EPOCH", f"{now + 4200.0:.0f}")
+    monkeypatch.setenv("RALPH_DEV_DEADLINE_EPOCH", f"{deadline_epoch:.0f}")
+
+    flat = " ".join(_materialized_development_prompt(tmp_path).split())
+
+    cut = time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(int(f"{deadline_epoch:.0f}")))
+    assert f"The hard cut is at **{cut}**" in flat
+    assert "run `date`" in flat
+    assert "never estimate elapsed time" in flat

@@ -470,3 +470,18 @@ def test_feedback_path_renders_accurately_when_feedback_omits_units(
     assert _FEEDBACK_PATH_FALSE_CLAIM not in rendered
     assert _FEEDBACK_PATH_OPTIONAL_MAY_SPLIT not in rendered
     assert _FEEDBACK_PATH_WHEN_IT_DOES not in rendered
+
+
+@pytest.mark.parametrize("template_name", _COORDINATOR_TEMPLATES)
+def test_every_worker_brief_carries_the_scratch_directory_rule(
+    tmp_path: Path, template_name: str
+) -> None:
+    rendered = _render_with_feedback(
+        template_name,
+        tmp_path,
+        analysis_feedback_status="request_changes",
+        analysis_feedback_content="Split the remaining work into independent units.",
+    )
+
+    flat = " ".join(rendered.split())
+    assert "tell it to keep temporary files under `$RALPH_SCRATCH_DIR`, not `/tmp`" in flat
