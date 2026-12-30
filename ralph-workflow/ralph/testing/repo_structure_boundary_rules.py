@@ -132,35 +132,35 @@ _B10_FACTS_ATTRIBUTE: Final = "attempt_facts"
 _B10_DELETED_NAMES: Final[frozenset[str]] = frozenset(
     {"attach_attempt_facts", "attempt_facts_from_exception"}
 )
-B11_ALLOWLIST: Final[tuple[tuple[str, str, int, str], ...]] = (
+B11_ALLOWLIST: Final[tuple[tuple[str, str, str, str], ...]] = (
     (
         "ralph/_session_runtime_deps.py",
         "_invoke_agent",
-        79,
+        "agents_invoke.invoke_agent(config, prompt_file, options=options)",
         "session runtime raw agent invocation owned by the registered session runtime route",
     ),
     (
         "ralph/_session_runtime_runtime.py",
         "_session_invoke",
-        297,
+        "deps.invoke_agent(target, str(kwargs['prompt_file']), options)",
         "session runtime dispatch through the deps owned by the registered session runtime route",
     ),
     (
         "ralph/pipeline/attempt_runner.py",
         "run_agent_attempt",
-        270,
+        "deps.invoke(target, **invoke_kwargs)",
         "canonical attempt dispatch inside the registered attempt runner",
     ),
     (
         "ralph/pipeline/attempt_runner_deps.py",
         "raw_attempt_invoke",
-        170,
+        "invoke(target, prompt_file, options=options)",
         "raw attempt invocation seam reached only through the registered attempt runner",
     ),
     (
         "ralph/pipeline/effect_executor.py",
         "_consume_attempt_output",
-        1909,
+        "ctx.deps.invoke_agent(ctx.agent_config, attempt_prompt_file, options=options)",
         "effect executor dispatch owned by the registered effect route",
     ),
 )
@@ -519,13 +519,13 @@ def rule_pairing(rule: str) -> str:
 
 
 def b11_allowlist_justification(
-    module_path: str, function_name: str | None, call_line: int
+    module_path: str, function_name: str | None, call_text: str
 ) -> str | None:
-    for path, function, line, justification in B11_ALLOWLIST:
-        if path != module_path or function != function_name or line != call_line:
+    for path, function, text, justification in B11_ALLOWLIST:
+        if path != module_path or function != function_name or text != call_text:
             continue
         if not justification.strip():
-            raise ValueError(f"B11 allowlist entry without justification: {path}:{line}")
+            raise ValueError(f"B11 allowlist entry without justification: {path}: {text}")
         return justification
     return None
 

@@ -149,6 +149,7 @@ tag exists yet — a link to one would be a dead link.
   `operator_cancellation`, as if someone had pressed Ctrl-C. The line now names
   the part of Ralph that stopped the process. Locked by
   `tests/process/test_a_stop_is_logged_with_who_asked_for_it.py`.
+- **fix(testing): the agent-dispatch allowlist names the call, not its line number** — an edit anywhere above an approved dispatch failed the repository-structure check. An entry now matches the file, the function and the exact call, and only while that call occurs once there. Locked by `tests/testing/test_repo_structure_boundary_rules.py`.
 - **HOTFIX perf(mcp): a finished command no longer reads the state of every process on the host** — looking for background work that a command left behind read the state of every process, about 30 ms of CPU for each finished `exec` on a host with 860 processes. Ralph now asks the kernel for each process's group and reads the state only of the command's own (`tests/test_exec_jobs.py::test_finished_results_fifo_cap`, `tests/test_exec_says_when_it_stops_background_processes.py`).
 - **fix(exec): waiting on one job no longer gets the others killed as abandoned.**
   Each job had its own 120s polling clock while one `exec_wait` can block for

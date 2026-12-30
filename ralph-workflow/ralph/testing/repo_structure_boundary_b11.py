@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import Counter
 from typing import TYPE_CHECKING, Final
 
 from ralph._typed_attrs import read_attr
@@ -250,7 +251,7 @@ def b11_violations(
     tree: ast.Module,
     source: str,
     nodes: list[ast.AST],
-    allowlist_justification: Callable[[str, str | None, int], str | None],
+    allowlist_justification: Callable[[str, str | None, str], str | None],
 ) -> list[str]:
     if not relative_path.startswith("ralph/"):
         return []
@@ -260,7 +261,7 @@ def b11_violations(
         return []
     owners = _b11_function_owners(tree)
     local_bindings, definitions = _b11_local_bindings(tree, owners)
-    violations: list[str] = []
+    dispatches: list[tuple[ast.Call, str | None, str]] = []
     for node in nodes:
         if not isinstance(node, ast.Call):
             continue
@@ -277,14 +278,16 @@ def b11_violations(
         if callee != "agent" and agentness == "other":
             continue
         function_name = owner.name if isinstance(owner, _B11_FUNCTION_TYPES) else None
-        if allowlist_justification(relative_path, function_name, node.lineno) is not None:
-            continue
-        violations.append(
-            _violation(
-                relative_path,
-                node,
-                "B11",
-                "agent dispatch outside the entry-point registry allowlist",
-            )
+        dispatches.append((node, function_name, ast.unparse(node)))
+    occurrences = Counter((function_name, text) for _node, function_name, text in dispatches)
+    return [
+        _violation(
+            relative_path,
+            node,
+            "B11",
+            "agent dispatch outside the entry-point registry allowlist",
         )
-    return violations
+        for node, function_name, text in dispatches
+        if occurrences[(function_name, text)] > 1
+        or allowlist_justification(relative_path, function_name, text) is None
+    ]

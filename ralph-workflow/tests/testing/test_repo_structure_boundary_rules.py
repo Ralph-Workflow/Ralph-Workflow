@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 from types import MappingProxyType
 
@@ -674,26 +675,22 @@ def test_b10_skips_the_process_tree() -> None:
     )
 
 
-def _b11_nested_dispatch_source(function_name: str, call_line: int) -> str:
-    return (
-        "\n" * (call_line - 3)
-        + f"def {function_name}(target: AgentConfig):\n"
-        + "    def dispatch():\n"
-        + "        return invoke_agent(target)\n"
-    )
+def _b11_dispatch_source(function_name: str, *call_texts: str) -> str:
+    calls = "".join(f"        yield {text}\n" for text in call_texts)
+    return f"def {function_name}(target: AgentConfig, ctx, config):\n    def dispatch():\n{calls}"
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize(
-    ("path", "function_name", "call_line", "_justification"),
+    ("path", "function_name", "call_text", "_justification"),
     B11_ALLOWLIST,
 )
 def test_b11_allowlist_entries_pin_real_dispatch_sites(
     path: str,
     function_name: str,
-    call_line: int,
+    call_text: str,
     _justification: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -701,8 +698,16 @@ def test_b11_allowlist_entries_pin_real_dispatch_sites(
     monkeypatch.setattr(boundary_rules, "b11_allowlist_justification", lambda *_args: None)
     violations = collect_boundary_violations(path, source)
 
-    assert any(item.startswith(f"{path}:{call_line} B11 ") for item in violations), (
-        f"stale B11 allowlist entry: {path}:{call_line} in {function_name}"
+    pinned_lines = [
+        node.lineno
+        for owner in ast.walk(ast.parse(source))
+        if isinstance(owner, ast.FunctionDef) and owner.name == function_name
+        for node in ast.walk(owner)
+        if isinstance(node, ast.Call) and ast.unparse(node) == call_text
+    ]
+    assert len(pinned_lines) == 1, f"{call_text} must occur once in {path} {function_name}"
+    assert any(item.startswith(f"{path}:{pinned_lines[0]} B11 ") for item in violations), (
+        f"stale B11 allowlist entry: {path}: {call_text} in {function_name}"
     )
 
 
@@ -716,18 +721,40 @@ def test_b11_regression_rejects_agent_dispatch_outside_allowlist() -> None:
 
 
 @pytest.mark.parametrize(
-    ("path", "function_name", "call_line", "_justification"),
+    ("path", "function_name", "call_text", "_justification"),
     B11_ALLOWLIST,
 )
 def test_b11_regression_accepts_allowlisted_agent_dispatch(
     path: str,
     function_name: str,
-    call_line: int,
+    call_text: str,
     _justification: str,
 ) -> None:
-    source = _b11_nested_dispatch_source(function_name, call_line)
+    source = _b11_dispatch_source(function_name, call_text)
     violations = collect_boundary_violations(path, source)
     assert not any(" B11 " in item for item in violations)
+
+
+@pytest.mark.parametrize(
+    ("path", "function_name", "call_text", "_justification"),
+    B11_ALLOWLIST,
+)
+def test_b11_regression_rejects_a_second_dispatch_beside_an_allowlisted_one(
+    path: str,
+    function_name: str,
+    call_text: str,
+    _justification: str,
+) -> None:
+    def rejected_lines(*call_texts: str) -> list[str]:
+        source = _b11_dispatch_source(function_name, *call_texts)
+        return [
+            item.split(" ", 1)[0]
+            for item in collect_boundary_violations(path, source)
+            if " B11 " in item
+        ]
+
+    assert rejected_lines(call_text, call_text) == [f"{path}:3", f"{path}:4"]
+    assert rejected_lines(call_text, "invoke_agent(target, None)") == [f"{path}:4"]
 
 
 def _b5_allowlist_without(path: str) -> MappingProxyType[str, str]:
@@ -856,6 +883,10 @@ def test_b1_rejects_recovery_controller_construction_outside_the_factory(path: s
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_b11_allowlist_entries_pin_real_dispatch_sites": (
+        "the allowlist names the exact call instead of its line number; the check now also "
+        "requires that the call occurs only once in the function"
+    ),
     "RALPH_TEST_CHANGE_REASONS b8 assertion lines reflowed without semantic change": (
         "ruff format reflowed the assert generator expressions in "
         "test_b8_rejects_process_imports_and_managed_process_references; "
