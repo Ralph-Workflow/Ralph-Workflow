@@ -1823,6 +1823,13 @@ ralph.pipeline.gate_declaration
    :members:
    :show-inheritance:
 
+ralph.pipeline.gate_output
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_output
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.publication_gate_run
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

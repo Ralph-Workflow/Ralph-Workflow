@@ -19,13 +19,18 @@ from loguru import logger
 from ralph.agents.invoke.agent_temp_dir import contained_run_env, private_agent_tmpdir
 from ralph.checked_accessors import as_bool, as_int, as_mapping, as_str
 from ralph.executor.process import ProcessExecutionError, ProcessRunOptions, run_process
-from ralph.failure_digest import failure_line_digest
+from ralph.failure_digest import (
+    failure_excerpt,
+    failure_line_digest,
+    without_passing_reports,
+)
 from ralph.git.git_command_queue import WorktreeLeaseHolder, end_agent_lease, try_acquire_lease
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
 from ralph.pipeline.events.publication_gate_failed_event import PublicationGateFailed
 from ralph.pipeline.gate_declaration import GateDeclaration
+from ralph.pipeline.gate_output import keep_gate_output, readable_gate_output
 from ralph.pipeline.publication_block import PublicationBlock
 from ralph.pipeline.publication_gate_run import PublicationGateRun
 from ralph.pipeline.publication_gate_slots import publication_gate_slot
@@ -107,7 +112,9 @@ _DIGEST_LINE = re.compile(
             _CORRECTNESS_FAILURE.pattern,
             _TIME_BUDGET_MARKER.pattern,
             _CANCELLED_MARKER.pattern,
-            r"\bError:",
+            r"\b\w*(?:Error|Exception):",
+            r"^\s*(?:fatal|panic)\b.*:",
+            r"\bexited with (?:code |status )?[1-9]\d*\b",
             r"^\s*[❌✗✘✖✕\u00d7]\s+\S",
             r"\bfailed (?:in|after) \d",
             r"^\s*timeout:",
@@ -119,6 +126,16 @@ _DIGEST_LINE = re.compile(
     ),
     re.IGNORECASE | re.MULTILINE,
 )
+_FAILURE_WORD = re.compile(
+    r"(?<![\w-])(?<!\b0 )(?<!\bno )(?<!\bwithout )"
+    r"(?:failed|failures?|failing|errors?|violations?|aborted)(?![\w-])",
+    re.IGNORECASE,
+)
+_FAILED_STEP_LINE = re.compile(
+    "|".join(marker.pattern for marker in (*_FAILED_STEP_MARKERS, *_FAILED_COMMAND_MARKERS))
+)
+_NOTICE_LINES: Final[int] = 3
+_NOTICE_LINE_CHARS: Final[int] = 200
 
 
 @dataclass(frozen=True)
@@ -134,6 +151,8 @@ class PublicationGateResult:
     inconclusive_runs: int = 0
     invocation_error: str = ""
     failure_digest: str = ""
+    failure_excerpt: str = ""
+    output_file: str = ""
     pass_seconds: float = 0.0
     pass_command: str = ""
     elapsed_seconds: float = 0.0
@@ -194,6 +213,9 @@ class PublicationGateResult:
             else f"No failure lines were found in the gate output (exit {self.exit_code}); "
             "read the output tail for the cause."
         )
+        excerpt = (
+            f"\n\nLines around the failure:\n{self.failure_excerpt}" if self.failure_excerpt else ""
+        )
         steps = _failed_steps(self.failure_evidence)
         named = f" Failed steps named in the output: {', '.join(steps)}." if steps else ""
         task = (
@@ -204,8 +226,27 @@ class PublicationGateResult:
         return (
             f"Publication gate `{self.command}` {self._verdict} on tree {self.tree_sha}; the "
             f"run's commits already landed. {task}{named}{self._hang_hint}\n"
-            f"{summary}\n\nOutput tail:\n{self.output_tail}"
+            f"{summary}{excerpt}{self._output_location}\n\nOutput tail:\n{self.output_tail}"
         )
+
+    def planning_notice(self) -> str:
+        steps = _failed_steps(self.failure_evidence)
+        reasons = [f"- failed step: {step[:_NOTICE_LINE_CHARS]}" for step in steps[:_NOTICE_LINES]]
+        if not reasons:
+            lines = [self.invocation_error] if self.invocation_error else []
+            lines += self.failure_digest.splitlines()
+            reasons = [f"- {line[:_NOTICE_LINE_CHARS]}" for line in lines[:_NOTICE_LINES]]
+        why = "\n".join(reasons) or "- the output names no failure line"
+        return (
+            "## THE VERIFY COMMAND IS RED\n\n"
+            f"`{self.command}` {self._verdict} on the tree this plan starts from. The commits "
+            "already landed and nothing is blocked. Plan the repair as an early unit unless "
+            f"another unit already covers it.\n{why}{self._output_location}"
+        )
+
+    @property
+    def _output_location(self) -> str:
+        return f"\nComplete output: `{self.output_file}`" if self.output_file else ""
 
     @property
     def _verdict(self) -> str:
@@ -243,7 +284,7 @@ class PublicationGateResult:
 
 
 def _failed_steps(output: str) -> list[str]:
-    report = _without_passing_reports(output)
+    report = without_passing_reports(output)
     found = [
         (match.start(), match.expand(r"\1").strip())
         for marker in (*_FAILED_STEP_MARKERS, *_FAILED_COMMAND_MARKERS)
@@ -256,27 +297,31 @@ def _failed_steps(output: str) -> list[str]:
     return steps[:_SHOWN_FAILED_STEPS]
 
 
-_PASSING_REPORT = re.compile(r"^\s*(?:PASS(?:ED)?\b|ok\b|✓|\[PASS\])", re.IGNORECASE)
-
-
-def _without_passing_reports(output: str) -> str:
-    return "\n".join(line for line in output.splitlines() if not _PASSING_REPORT.search(line))
-
-
-def _failure_digest(output: str) -> str:
+def _digest_of_lines(report: str, pattern: re.Pattern[str]) -> str:
     return failure_line_digest(
-        _without_passing_reports(output),
-        _DIGEST_LINE,
+        report,
+        pattern,
         half_lines=_DIGEST_HALF_LINES,
         half_chars=_DIGEST_HALF_CHARS,
         line_chars=_DIGEST_LINE_CHARS,
     )
 
 
+def _failure_digest(output: str) -> str:
+    report = without_passing_reports(output)
+    return _digest_of_lines(report, _DIGEST_LINE) or _digest_of_lines(report, _FAILURE_WORD)
+
+
+def _failure_excerpt(output: str) -> str:
+    return failure_excerpt(
+        without_passing_reports(output), (_FAILED_STEP_LINE, _DIGEST_LINE, _FAILURE_WORD)
+    )
+
+
 def _shows_correctness_failure(output: str) -> bool:
     return any(
         _CORRECTNESS_FAILURE.search(line) and not _TIME_BUDGET_MARKER.search(line)
-        for line in _without_passing_reports(output).splitlines()
+        for line in without_passing_reports(output).splitlines()
     )
 
 
@@ -426,7 +471,7 @@ def _run_gate_process(command: str, cwd: Path, timeout_seconds: float) -> Public
         try:
             result = run_process(
                 "sh",
-                ("-c", command),
+                ("-c", f"exec 2>&1\n{command}"),
                 options=ProcessRunOptions(
                     cwd=cwd, env=env, timeout=timeout_seconds, label="publication-gate"
                 ),
@@ -461,11 +506,15 @@ def _load_record(root: Path) -> PublicationGateResult | None:
         signature = fields.get("failure_signature", "")
         invocation_error = fields.get("invocation_error", "")
         digest = fields.get("failure_digest", "")
+        excerpt = fields.get("failure_excerpt", "")
+        output_file = fields.get("output_file", "")
         if (
             not isinstance(output_tail, str)
             or not isinstance(signature, str)
             or not isinstance(invocation_error, str)
             or not isinstance(digest, str)
+            or not isinstance(excerpt, str)
+            or not isinstance(output_file, str)
         ):
             return None
         return PublicationGateResult(
@@ -482,6 +531,8 @@ def _load_record(root: Path) -> PublicationGateResult | None:
             inconclusive_runs=as_int(fields.get("inconclusive_runs", 0), field="inconclusive_runs"),
             invocation_error=invocation_error,
             failure_digest=digest,
+            failure_excerpt=excerpt,
+            output_file=output_file,
             pass_seconds=_as_seconds(fields.get("pass_seconds", 0.0)),
             pass_command=str(fields.get("pass_command", "")),
             elapsed_seconds=_as_seconds(fields.get("elapsed_seconds", 0.0)),
@@ -518,6 +569,8 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "inconclusive_runs": result.inconclusive_runs,
         "invocation_error": result.invocation_error,
         "failure_digest": result.failure_digest,
+        "failure_excerpt": result.failure_excerpt,
+        "output_file": result.output_file,
         "time_only": result.time_only,
         "pass_seconds": result.pass_seconds,
         "pass_command": result.pass_command,
@@ -638,6 +691,7 @@ def check_publication_gate(
             ),
             route_backs=previous.route_backs if previous is not None else 0,
         )
+    run = replace(run, output=readable_gate_output(run.output))
     invocation_error = _invocation_error(run)
     if invocation_error:
         logger.error(
@@ -654,6 +708,12 @@ def check_publication_gate(
         timed_out=run.timed_out,
         output_tail=run.output[-_OUTPUT_TAIL_CHARS:],
         failure_digest=_failure_digest(run.output),
+        failure_excerpt=_failure_excerpt(run.output) if run.exit_code != 0 else "",
+        output_file=keep_gate_output(
+            root,
+            f"Publication gate `{command}` on tree {tree_sha}, exit {run.exit_code}",
+            run.output,
+        ),
         elapsed_seconds=run.elapsed_seconds,
         limit_seconds=timeout_seconds,
     )
@@ -776,6 +836,15 @@ def red_publication_gate(
         return None
     tree_sha = (tree_of or _tree_of)(root, feature_sha)
     return record if tree_sha and tree_sha == record.tree_sha else None
+
+
+def red_gate_planning_notice(root: Path, *, tree_of: TreeLookup | None = None) -> str:
+    try:
+        result = red_publication_gate(root, tree_of=tree_of)
+    except (OSError, RuntimeError, ValueError) as exc:
+        logger.warning("The publication gate record could not be checked for planning: {}", exc)
+        return ""
+    return result.planning_notice() if result is not None else ""
 
 
 def commit_tree(root: Path, commit: str) -> str:

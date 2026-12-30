@@ -221,7 +221,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "8a281e05608d855514276a138c6d0a1175ddfca0dcf62473de2fabe19faa1ba1"
+    "f732dbfde48a7b72ec57b2ce579d2bacd04c4e3f1b971efdc171707e9d491e69"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "
@@ -254,7 +254,9 @@ _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "ancestor does not exist), git-auto-merged-diff-tree (a failure is a real error), "
     "git-hooks-path (rev-parse --git-path hooks after a "
     "failed commit, to tell a commit hook rejection from a git error; rc=128 is git's "
-    "answer outside a repository), publication-gate-syntax (sh -n of the declared gate "
+    "answer outside a repository), publication-gate-output-tracked (ls-files --error-unmatch of the "
+    "kept gate output; rc=1 is git's answer that it is not tracked and rc=128 that this is no "
+    "repository), publication-gate-syntax (sh -n of the declared gate "
     "command; rc=2 is the shell's answer that the declaration is not a command), "
     "git-detached-head-branch-tip (rev-parse --verify of a "
     "candidate branch for a detached HEAD; rc=128 is git's answer when that branch does not "

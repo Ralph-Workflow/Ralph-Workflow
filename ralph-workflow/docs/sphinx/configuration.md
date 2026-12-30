@@ -477,10 +477,16 @@ or a push. The gate is the command declared by the project policy fact
 `make -C ralph-workflow verify`). After a landing from a clean worktree, it
 runs in the run's worktree on the landed tree, bounded at 30 minutes, and its
 result is recorded in `.agent/publication_gate.json` against that tree SHA, so
-a new tree runs it again. A landing made while the worktree has uncommitted
-changes does not run the gate. A red gate, or a timeout, routes the run back to
+a new tree runs it again. The complete output, without colour codes and with
+recognised credentials redacted, is kept in `.agent/publication_gate/output.log`
+(at most 10 MiB; a longer output loses its middle, which is marked). That
+directory ignores itself in Git, so the output never enters a commit. A landing
+made while the worktree has uncommitted changes does not run the gate. A red gate, or a timeout, routes the run back to
 the development loop with the gate output as its retry feedback, through the
 analysis loopback the policy already declares, at most five times per failure.
+The feedback names the failed step, the lines around it and the output file.
+While the checked-out tree is the one the gate refused, a planning prompt says
+in a few lines that the gate is red and why.
 A project whose policy declares no resolved verify command publishes the same
 way. Gate runs from every Ralph Workflow
 process on the host share a limiter: a file-lock semaphore in

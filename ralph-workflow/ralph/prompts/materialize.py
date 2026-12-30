@@ -42,6 +42,7 @@ from ralph.pipeline.phase_entry_cleaner import (
 from ralph.pipeline.phase_entry_cleaner import (
     is_fresh_phase_entry,
 )
+from ralph.pipeline.publication_gate import red_gate_planning_notice
 from ralph.policy.models import ROLE_REVIEW
 from ralph.pro_support.env import PROMPT_PATH as _PROMPT_PATH_ENV
 from ralph.pro_support.prompt import resolve_effective_prompt_path
@@ -587,7 +588,12 @@ def _render_planning_prompt(
         session_caps=session_caps,
         template_name=template_name,
     )
-    return _append_retry_footer(rendered, last_retry_error)
+    return _append_retry_footer(_append_red_gate_notice(rendered, workspace_root), last_retry_error)
+
+
+def _append_red_gate_notice(rendered: str, workspace_root: Path) -> str:
+    notice = red_gate_planning_notice(workspace_root)
+    return f"{rendered.rstrip()}\n\n{notice}\n" if notice else rendered
 
 
 def _render_developer_prompt(

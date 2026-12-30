@@ -57,4 +57,19 @@ def secret_labels(content: str) -> tuple[str, ...]:
     )
 
 
-__all__ = ["secret_labels"]
+_PRIVATE_KEY_BLOCK: Final[re.Pattern[str]] = re.compile(
+    r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----"
+    r"(?:[^-]*-----END [A-Z ]*PRIVATE KEY-----)?"
+)
+
+
+def redact_secrets(content: str) -> str:
+    redacted = _PRIVATE_KEY_BLOCK.sub("[redacted: private key]", content)
+    for label, pattern in _PATTERNS:
+        for value in {match["value"] for match in pattern.finditer(redacted)}:
+            if value not in _DOCUMENTED_EXAMPLES:
+                redacted = redacted.replace(value, f"[redacted: {label}]")
+    return redacted
+
+
+__all__ = ["redact_secrets", "secret_labels"]
