@@ -15,19 +15,19 @@ from ralph.mcp.tools.coordination import (
     ToolResult,
     require_capability,
 )
+from ralph.mcp.tools.workspace._content_query import ContentQuery
 from ralph.mcp.tools.workspace._content_search import (
     SEARCH_TIMEOUT_SECONDS,
     VCS_METADATA_NAMES,
-    ContentQuery,
     FindRg,
-    FoundLine,
     SearchResult,
-    SearchTimedOutError,
-    Unsearched,
     find_rg,
     search_content,
 )
+from ralph.mcp.tools.workspace._found_line import FoundLine
 from ralph.mcp.tools.workspace._list_ops import match_glob
+from ralph.mcp.tools.workspace._search_timed_out_error import SearchTimedOutError
+from ralph.mcp.tools.workspace._unsearched import Unsearched
 from ralph.mcp.tools.workspace._utils import (
     _GREP_DEFAULT_LIMIT,
     _MAX_PATTERN_LENGTH,

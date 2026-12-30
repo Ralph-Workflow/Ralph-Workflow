@@ -10,12 +10,16 @@ import threading
 import time
 from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
-from typing import IO, NamedTuple
+from typing import IO
 
 from ralph.mcp.tools._git_execution_error import ExecutionError
 from ralph.mcp.tools.coordination import InvalidParamsError, ToolError
 from ralph.mcp.tools.git_read import run_git_command_lenient
+from ralph.mcp.tools.workspace._content_query import ContentQuery
+from ralph.mcp.tools.workspace._found_line import FoundLine
 from ralph.mcp.tools.workspace._line_search_worker import SearchRequest
+from ralph.mcp.tools.workspace._search_timed_out_error import SearchTimedOutError
+from ralph.mcp.tools.workspace._unsearched import Unsearched
 from ralph.process.manager import (
     DEVNULL,
     PIPE,
@@ -49,34 +53,7 @@ _BINARY_REASON = "it has a NUL byte, so matches near or after that byte are not 
 _REGEX_TOKEN = re.compile(r"\[(?:\\.|[^\]\\])+\]|\\.|[^\\]", re.DOTALL)
 
 
-class ContentQuery(NamedTuple):
-    pattern: str
-    is_regex: bool
-    case_sensitive: bool
-    whole_word: bool
-    include_ignored: bool
-    context_before: int
-    context_after: int
-    max_file_bytes: int
-
-
-class FoundLine(NamedTuple):
-    path: str
-    number: int
-    text: str
-    match_start: int | None
-
-
-class Unsearched(NamedTuple):
-    path: str
-    reason: str
-
-
 type SearchResult = FoundLine | Unsearched
-
-
-class SearchTimedOutError(Exception):
-    pass
 
 
 class _SearchFailedError(Exception):
