@@ -87,6 +87,15 @@ def test_a_waiting_command_does_not_start_after_shutdown() -> None:
     assert len(pauses.env.procs) == EXEC_MAX_RUNNING_JOBS
 
 
+def test_a_command_that_arrives_after_a_shutdown_still_runs() -> None:
+    env = _TestEnv()
+    env.registry.shutdown_all("session_end")
+
+    job_id = env.registry.start(["head"], capability=_CAPABILITY)
+
+    assert env.registry.is_running(job_id)
+
+
 def test_exec_waits_for_a_slot_before_refusing(tmp_path: Path) -> None:
     pauses = _Pauses()
 

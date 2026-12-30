@@ -326,7 +326,7 @@ class ExecJobRegistry:
         "_reader_drain_timeout_s",
         "_running_jobs",
         "_sample_interval_s",
-        "_shut_down",
+        "_shutdowns",
         "_slot_pause",
         "_spill_dir",
         "_subscriptions",
@@ -359,7 +359,7 @@ class ExecJobRegistry:
         self._spill_dir = spill_dir
         self._reader_drain_timeout_s = reader_drain_timeout_s
         self._slot_pause = slot_pause if slot_pause is not None else time.sleep
-        self._shut_down = False
+        self._shutdowns = 0
 
         self._lock = threading.Lock()
         self._running_jobs: dict[str, _ActiveJob] = {}
@@ -681,9 +681,10 @@ class ExecJobRegistry:
 
     def _claim_slot(self, create: Callable[[], _ActiveJob], slot_wait_ms: int) -> _ActiveJob:
         requested_at = self._clock()
+        shutdowns_before = self._shutdowns
         while True:
             with self._lock:
-                if self._shut_down:
+                if self._shutdowns != shutdowns_before:
                     raise ExecJobError("", "the exec job registry has shut down")
                 waited_s = self._clock() - requested_at
                 if len(self._running_jobs) < td.EXEC_MAX_RUNNING_JOBS:
@@ -875,7 +876,7 @@ class ExecJobRegistry:
 
     def shutdown_all(self, cause: KillCause = "session_end") -> None:
         with self._lock:
-            self._shut_down = True
+            self._shutdowns += 1
             active_list = list(self._running_jobs.values())
 
         for active in active_list:
