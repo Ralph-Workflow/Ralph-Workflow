@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -15,6 +16,7 @@ from ralph.mcp.server import lifecycle
 from ralph.mcp.server.lifecycle import StandaloneMcpProcess
 from ralph.process.session_orphan_reaper import (
     PROCESS_SCOPE_ENV,
+    reap_detached_leaks_in,
     reap_scope_orphans,
     reap_session_orphans,
     reaped_process_scope,
@@ -338,3 +340,32 @@ def test_a_scope_reap_never_reads_processes_that_predate_the_scope(tmp_path: Pat
 
     assert reaped == 1
     assert sent == [(200, signal.SIGTERM)]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux truncates the boot time")
+@pytest.mark.parametrize(("born_after_the_start", "reaped"), [(0.02, True), (-0.5, False)])
+def test_a_detached_process_is_dated_by_the_exact_boot_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, born_after_the_start: float, reaped: bool
+) -> None:
+    truncated = 0.9
+    attempt_started = time.time()
+    exact_boot = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
+    process = MagicMock(pid=4242)
+    process.ppid.return_value = 1
+    process.uids.return_value.real = os.getuid()
+    process.create_time.return_value = attempt_started + born_after_the_start - truncated
+    process.environ.return_value = {}
+    process.cwd.return_value = str(tmp_path.resolve())
+    monkeypatch.setattr("psutil.boot_time", lambda: exact_boot - truncated)
+    monkeypatch.setattr("psutil.process_iter", lambda: iter([process]))
+    signalled: list[int] = []
+
+    reap_detached_leaks_in(
+        (tmp_path,),
+        started_after=attempt_started,
+        signal_fn=lambda pid, _signal: signalled.append(pid),
+        alive_fn=lambda _pid: False,
+        sleep=lambda _seconds: None,
+    )
+
+    assert signalled == ([4242] if reaped else [])

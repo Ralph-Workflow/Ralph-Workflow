@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import signal
+import sys
 import time
 import uuid
 from contextlib import contextmanager, suppress
@@ -30,6 +31,7 @@ _SCOPE_ENV = PROCESS_SCOPE_ENV.encode() + b"="
 _OWNER_ENV = b"RALPH_MCP_OWNER_PID="
 _POLL_SECONDS = 0.1
 _START_TIME_FIELD = 19
+_START_TIME_RESOLUTION_SECONDS = 0.01
 _CGROUP_ROOT = Path("/sys/fs/cgroup")
 
 
@@ -400,19 +402,27 @@ def _within(path: Path, roots: tuple[Path, ...]) -> bool:
     return any(path == root or root in path.parents for root in roots)
 
 
+def _boot_time_lost_to_rounding() -> float:
+    if sys.platform != "linux":
+        return 0.0
+    return time.time() - time.clock_gettime(time.CLOCK_BOOTTIME) - psutil.boot_time()
+
+
 def _detached_leaks(
     roots: tuple[Path, ...], started_after: float, scope_id: str | None
 ) -> tuple[dict[int, int | None], set[int]]:
     uid = os.getuid()
     parents: dict[int, int | None] = {}
     leaked: set[int] = set()
+    lost = _boot_time_lost_to_rounding()
+    earliest = started_after - _START_TIME_RESOLUTION_SECONDS
     for process in psutil.process_iter():
         try:
             pid = process.pid
             parents[pid] = process.ppid()
             if parents[pid] != 1 or process.uids().real != uid:
                 continue
-            if process.create_time() < started_after:
+            if process.create_time() + lost < earliest:
                 continue
             scope = process.environ().get(PROCESS_SCOPE_ENV)
             if scope is not None and scope != scope_id:
