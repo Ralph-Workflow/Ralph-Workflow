@@ -114,6 +114,10 @@ def _started_at(fields: list[str]) -> int | None:
     )
 
 
+def start_ticks_of(pid: int, proc_root: Path = Path("/proc")) -> int | None:
+    return _started_at(_stat_fields(proc_root, pid))
+
+
 def boot_ticks_now(proc_root: Path = Path("/proc")) -> int | None:
     try:
         uptime = float((proc_root / "uptime").read_text(encoding="utf-8").split()[0])

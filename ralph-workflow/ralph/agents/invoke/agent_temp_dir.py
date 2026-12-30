@@ -16,6 +16,7 @@ from loguru import logger
 
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.process.session_orphan_reaper import start_ticks_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -25,6 +26,7 @@ _POSIX_SHORT_TEMP_ROOT: Final[Path] = Path("/") / "tmp"
 _MAX_ROOT_LENGTH: Final[int] = 32
 _PREFIX: Final[str] = "ra"
 _OWNER_STAMP: Final[str] = ".ralph-owner"
+_OWNER_START: Final[str] = ".ralph-owner-start"
 _NAME_LENGTH: Final[int] = len(_PREFIX) + 8
 _UNSTAMPED_GRACE_SECONDS: Final[float] = 12 * 3600.0
 _SWEEP_INTERVAL_SECONDS: Final[float] = 600.0
@@ -60,8 +62,11 @@ def _parsed_owner(stamp: str) -> tuple[int, float] | None:
         return None
 
 
-def _owner_is_alive(owner: tuple[int, float]) -> bool:
+def _owner_is_alive(owner: tuple[int, float], start_record: str | None) -> bool:
     pid, started = owner
+    ticks = start_ticks_of(pid)
+    if ticks is not None and start_record == f"{pid} {ticks}":
+        return True
     try:
         return abs(psutil.Process(pid).create_time() - started) < 1.0
     except psutil.NoSuchProcess:
@@ -72,6 +77,17 @@ def _owner_is_alive(owner: tuple[int, float]) -> bool:
 
 def _owner_stamp_outside(tmpdir: Path) -> Path:
     return tmpdir.parent / f".{tmpdir.name}{_OWNER_STAMP}"
+
+
+def _owner_start_outside(tmpdir: Path) -> Path:
+    return tmpdir.parent / f".{tmpdir.name}{_OWNER_START}"
+
+
+def _read_owner_start(candidate: Path) -> str | None:
+    try:
+        return _owner_start_outside(candidate).read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
 
 
 def _read_owner_stamp(candidate: Path) -> str | None:
@@ -94,14 +110,15 @@ def _is_abandoned(candidate: Path, now: float) -> bool:
             return now - candidate.stat().st_mtime > _UNSTAMPED_GRACE_SECONDS
         except OSError:
             return False
-    return not _owner_is_alive(owner)
+    return not _owner_is_alive(owner, _read_owner_start(candidate))
 
 
 def _drop_owner_record_of_a_vanished_dir(entry: Path) -> None:
     name = entry.name
-    if not (name.startswith(f".{_PREFIX}") and name.endswith(_OWNER_STAMP)):
+    suffix = next((end for end in (_OWNER_STAMP, _OWNER_START) if name.endswith(end)), None)
+    if suffix is None or not name.startswith(f".{_PREFIX}"):
         return
-    owned = entry.with_name(name[1 : -len(_OWNER_STAMP)])
+    owned = entry.with_name(name[1 : -len(suffix)])
     if len(owned.name) == _NAME_LENGTH and not DEFAULT_FILE_BACKEND.exists(owned):
         entry.unlink(missing_ok=True)
 
@@ -151,6 +168,10 @@ def create_private_tmpdir(root: Path | None = None) -> Path:
     base = root or _default_root()
     _sweep_if_due(base)
     tmpdir = Path(tempfile.mkdtemp(prefix=_PREFIX, dir=base))
+    pid = os.getpid()
+    ticks = start_ticks_of(pid)
+    if ticks is not None:
+        write_text_if_changed(DEFAULT_FILE_BACKEND, _owner_start_outside(tmpdir), f"{pid} {ticks}")
     write_text_if_changed(DEFAULT_FILE_BACKEND, _owner_stamp_outside(tmpdir), _owner_stamp())
     return tmpdir
 
@@ -161,6 +182,7 @@ def remove_private_tmpdir(tmpdir: Path) -> None:
         logger.warning("agent temp dir {} could not be fully removed", tmpdir)
         return
     _owner_stamp_outside(tmpdir).unlink(missing_ok=True)
+    _owner_start_outside(tmpdir).unlink(missing_ok=True)
 
 
 _REUSABLE_BUILD_SERVERS_THAT_OUTLIVE_A_RUN_OFF: Final[dict[str, str]] = {
