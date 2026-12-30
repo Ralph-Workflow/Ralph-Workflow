@@ -69,6 +69,7 @@ _BRANCH_VALUES: dict[str, tuple[str, ...]] = {
     "DEV_HARD_CUT_CLOCK": ("2026-01-02 15:04 UTC",),
     "DEV_REMAINING_MINUTES": ("30",),
     "DEV_WARN_REMAINING_MINUTES": ("45",),
+    "DEV_WORKER_LIMIT_MS": ("1800000",),
     "DOCS_LOOKUP_ACTION": ("revising the plan",),
     "DOCS_LOOKUP_INTENT": ("When researching library APIs:",),
     "DOCS_LOOKUP_PHASE": ("development",),

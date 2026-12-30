@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -132,3 +133,31 @@ def test_developer_prompt_states_the_cut_as_a_clock_time_to_check_against(
     assert f"The hard cut is at **{cut}**" in flat
     assert "run `date`" in flat
     assert "never estimate elapsed time" in flat
+
+
+def test_the_prompt_gives_the_exact_worker_limit_so_no_clock_arithmetic_is_needed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    now = time.time()
+    monkeypatch.setenv("RALPH_DEV_WARN_EPOCH", f"{now + 1680.0:.0f}")
+    monkeypatch.setenv("RALPH_DEV_DEADLINE_EPOCH", f"{now + 2880.0:.0f}")
+
+    flat = " ".join(_materialized_development_prompt(tmp_path).split())
+
+    limit = re.search(r"Give every worker a time limit of \*\*(\d+) ms\*\*", flat)
+    assert limit is not None
+    assert 2_820_000 <= int(limit.group(1)) <= 2_880_000
+    assert "including a deadline you give a worker" not in flat
+
+
+def test_no_worker_limit_is_stated_when_the_session_has_no_cut(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.delenv("RALPH_DEV_WARN_EPOCH", raising=False)
+    monkeypatch.delenv("RALPH_DEV_DEADLINE_EPOCH", raising=False)
+
+    flat = " ".join(_materialized_development_prompt(tmp_path).split())
+
+    assert "Give every worker a time limit of" not in flat
