@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, cast
 from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
+from ralph.agents._session_markers import TURN_BOUNDARY_MARKER
 from ralph.display.language_inference import lexer_for_path
 from ralph.display.vt_normalizer import normalize_vt_text
 
@@ -27,6 +28,8 @@ __all__ = ["AgyParser"]
 _IDENTIFYING_PARAM_KEYS: tuple[str, ...] = ("TargetFile", "path", "file_path", "command", "query")
 _PARAM_SUMMARY_MAX_LEN = 60
 
+_INTERRUPTED = "interrupted"
+_PLANNED_END_ECHOES: frozenset[str] = frozenset({"/exit", f"error: {_INTERRUPTED}"})
 
 _FENCE_RE = re.compile(r"^[ \t]*```([\w.+-]*)[^\n]*\n", re.MULTILINE)
 
@@ -95,10 +98,10 @@ def _completion_summary(label: str, step: dict[str, object], info: dict[str, obj
     return " ".join(parts)
 
 
-def _result_summary(res: dict[str, object]) -> str:
-    parts = ["agy result"]
+def _result_summary(res: dict[str, object], *, ended_by_ralph: bool = False) -> str:
+    parts = ["agy session ended by Ralph after completion" if ended_by_ralph else "agy result"]
     status = res.get("status")
-    if isinstance(status, str) and status:
+    if isinstance(status, str) and status and not ended_by_ralph:
         parts.append(status)
     detail_parts: list[str] = []
     duration = res.get("duration_seconds")
@@ -212,10 +215,17 @@ class AgyParser(NdjsonParserBase):
         self._has_prior_text_line: bool = False
         self._emitted_tool_use_ids: set[str] = set()
         self._pending_text_usage: dict[str, object] | None = None
+        self._ended_by_ralph: bool = False
 
     def _classify_non_json_line(self, stripped: str) -> Iterator[AgentOutputLine]:
         normalized = normalize_vt_text(stripped).strip()
         if not normalized:
+            return
+        if normalized == TURN_BOUNDARY_MARKER:
+            self._ended_by_ralph = True
+            yield from self._flush_text()
+            return
+        if self._ended_by_ralph and normalized in _PLANNED_END_ECHOES:
             return
         if self._text_accumulator is None:
             self._text_accumulator = TextAccumulator()
@@ -288,6 +298,10 @@ class AgyParser(NdjsonParserBase):
         for key in ("status", "num_turns", "duration_seconds", "usage"):
             if key in res_dict:
                 metadata[key] = res_dict[key]
+        if self._ended_by_ralph and res_dict.get("error") == _INTERRUPTED:
+            summary = _result_summary(res_dict, ended_by_ralph=True)
+            yield AgentOutputLine(type="stop", content=summary, raw=raw, metadata=metadata)
+            return
         status = res_dict.get("status")
         metadata["_transcript_claimed_outcome"] = True
         if isinstance(status, str) and status != "SUCCESS":

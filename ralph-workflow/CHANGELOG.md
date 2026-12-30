@@ -123,6 +123,7 @@ tag exists yet — a link to one would be a dead link.
 
 ### Fixed
 
+- **fix(display): a planned end is no longer shown as a failure** — after an accepted `declare_complete` Ralph Workflow ends the AGY session itself, and AGY reports that as `interrupted`; the pane showed `FAIL interrupted` and `result ERROR` for a run that had succeeded. It now says that Ralph ended the session after completion. An interruption without a completion and every other error look as before. When the development time limit ends an agent, the log names the limit and the phase that follows instead of `Agent invocation failed … code -1`. Outcomes, failure counts and cooldowns are unchanged. Locked by `tests/test_a_planned_end_is_not_shown_as_a_failure.py` and `tests/pipeline/test_the_development_time_limit_is_told_as_planned.py`.
 - **HOTFIX fix(agents): a delivered result counts even when the agent printed a used-up quota on stderr** — an agent that delivered its result and exited with code 0 still counted as failed if its stderr held a quota refusal, so it was put on cooldown and its work was repeated. Only AGY was exempt, and any agent that exited with an error code. The same rule now holds for every agent and exit code; a refusal without a result still starts the cooldown. Test: `tests/agents/invoke/test_a_delivered_result_outlives_a_refusal_on_stderr.py`.
 - **HOTFIX fix(mcp): the MCP server no longer has the broker secret in its environment** — for about
   three seconds after each start, `/proc/<pid>/environ` showed `RALPH_BROKER_SECRET` to every process

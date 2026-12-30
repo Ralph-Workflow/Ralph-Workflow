@@ -46,6 +46,7 @@ from ralph.agents.invoke.pi_subagent_runs import (
 )
 from ralph.agents.registry import AgentRegistry
 from ralph.agents.timeout_clock import Clock, SystemClock
+from ralph.agents.watchdog_fire_reason import WatchdogFireReason
 from ralph.config.enums import AgentTransport, Verbosity
 from ralph.config.mcp_loader import McpConfigError
 from ralph.display.parallel_display import (
@@ -159,7 +160,7 @@ if TYPE_CHECKING:
     from ralph.pipeline.effects import InvokeAgentEffect
     from ralph.pipeline.factory import MaterializeMasterPromptFn, PipelineDeps
     from ralph.pipeline.state import PipelineState
-    from ralph.policy.models import AgentsPolicy, PolicyBundle
+    from ralph.policy.models import AgentsPolicy, DevelopmentTimeboxPolicy, PolicyBundle
     from ralph.recovery.agent_failure_ledger import AgentFailureLedger, Cooldown
     from ralph.recovery.attempt_facts import AttemptFacts
     from ralph.recovery.attempt_outcome import AttemptOutcome
@@ -831,14 +832,40 @@ def _prepare_recovery_attempt(
 
 
 def _report_terminal_invocation_error(
+    ctx: _AgentInvocationCtx,
     recovered: _AttemptResult,
     agent_invocation_error_sink: Callable[[Exception], object] | None,
     exc: Exception,
 ) -> _AttemptResult:
-    _log_invocation_failure(exc, attempt_facts_for_failure(exc))
+    timebox = _development_timebox_that_ended(ctx, exc)
+    if timebox is None:
+        _log_invocation_failure(exc, attempt_facts_for_failure(exc))
+    else:
+        logger.info(
+            "Development time limit of {:.0f} min reached: Ralph ended '{}' as planned and "
+            "continues with {}",
+            timebox.duration_seconds / 60,
+            ctx.effect.agent_name,
+            timebox.finalization_target,
+        )
     if agent_invocation_error_sink is not None:
         agent_invocation_error_sink(exc)
     return recovered
+
+
+def _development_timebox_that_ended(
+    ctx: _AgentInvocationCtx, exc: Exception
+) -> DevelopmentTimeboxPolicy | None:
+    if (
+        not isinstance(exc, AgentInactivityTimeoutError)
+        or exc.reason != WatchdogFireReason.SESSION_CEILING_EXCEEDED
+        or ctx.state is None
+        or not ctx.state.dev_timebox_active
+        or ctx.policy_bundle is None
+    ):
+        return None
+    timebox = ctx.policy_bundle.pipeline.development_timebox
+    return timebox if timebox is not None and ctx.effect.phase == timebox.guarded_entry else None
 
 
 def _log_invocation_failure(exc: Exception, facts: AttemptFacts) -> None:
@@ -1425,6 +1452,7 @@ def _invoke_agent_with_recovery(
                         session_id,
                     )
                 return _report_terminal_invocation_error(
+                    ctx,
                     _handle_recovery_attempt_failure(
                         ctx=ctx,
                         exc=exc,
