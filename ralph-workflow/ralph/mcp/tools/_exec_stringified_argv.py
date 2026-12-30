@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-_ARGV_KEYS = ("command", "argv")
+LIST_ARGUMENTS_ACCEPTED_AS_TEXT = ("command", "argv", "args")
 
 
 def _json_value(value: str) -> object:
@@ -39,7 +39,7 @@ def _stringified_argv(value: str) -> list[str] | None:
 
 def decode_stringified_argv(params: Mapping[str, object]) -> Mapping[str, object]:
     decoded: dict[str, object] | None = None
-    for key in _ARGV_KEYS:
+    for key in LIST_ARGUMENTS_ACCEPTED_AS_TEXT:
         value = params.get(key)
         tokens = _stringified_argv(value) if isinstance(value, str) else None
         if tokens is not None:

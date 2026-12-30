@@ -21,6 +21,7 @@ from ralph.mcp.server._json_rpc_response import JsonRpcResponse
 from ralph.mcp.server._metrics import McpMetrics, get_default_metrics
 from ralph.mcp.server._schema_flavor import (
     FUNCTION_CALLING_SCHEMA_FLAVOR,
+    advertise_properties_as_text,
     normalize_schema_for_function_calling,
     schema_flavor_for_client_name,
 )
@@ -31,6 +32,7 @@ from ralph.mcp.server._session_wrapup import (
 )
 from ralph.mcp.server._wire_ledger import WireLedgerIOError, append_wire_record
 from ralph.mcp.tools._exec_resource_uri import parse_exec_uri
+from ralph.mcp.tools._exec_stringified_argv import LIST_ARGUMENTS_ACCEPTED_AS_TEXT
 from ralph.mcp.tools.bridge import ToolBridgeError
 from ralph.mcp.tools.coordination import (
     CapabilityDeniedError,
@@ -293,7 +295,10 @@ class McpServer:
 
     def _advertised_input_schema(self, definition: ToolDefinition) -> dict[str, object]:
         if self._schema_flavor == FUNCTION_CALLING_SCHEMA_FLAVOR:
-            return normalize_schema_for_function_calling(definition.input_schema)
+            schema = normalize_schema_for_function_calling(definition.input_schema)
+            if definition.name == RalphToolName.EXEC:
+                return advertise_properties_as_text(schema, LIST_ARGUMENTS_ACCEPTED_AS_TEXT)
+            return schema
         return definition.input_schema
 
     def _handle_tools_list(self, request: JsonRpcRequest) -> tuple[JsonRpcResponse, ServerState]:

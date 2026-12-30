@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
+from ralph.checked_accessors import as_object_dict
+
 if TYPE_CHECKING:
     from ralph.mcp.tools.bridge._types import JsonObject
 
@@ -79,9 +81,19 @@ def normalize_schema_for_function_calling(schema: JsonObject) -> JsonObject:
     return flattened
 
 
+def advertise_properties_as_text(schema: JsonObject, names: tuple[str, ...]) -> JsonObject:
+    properties = as_object_dict(schema["properties"])
+    text_properties: JsonObject = {
+        name: {"type": "string", "description": as_object_dict(properties[name])["description"]}
+        for name in names
+    }
+    return {**schema, "properties": {**properties, **text_properties}}
+
+
 __all__ = [
     "FUNCTION_CALLING_SCHEMA_CLIENTS",
     "FUNCTION_CALLING_SCHEMA_FLAVOR",
+    "advertise_properties_as_text",
     "normalize_schema_for_function_calling",
     "schema_flavor_for_client_name",
 ]
