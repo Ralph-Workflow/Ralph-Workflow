@@ -159,12 +159,15 @@ _PARAMETRIZE_CASES_ARGUMENT_INDEX = 1
 _WEIGHT_SECONDS_PER_UNIT: Final = 1.0 / 17.0
 _BASE_SECONDS_PER_TEST: Final = 0.005
 _DYNAMIC_TEST_FILE_WEIGHT_OVERRIDES: Mapping[str, int] = {
+    "tests/agents/execution_state/test_working_children_by_transport.py": 16,
+    "tests/agents/idle_watchdog/test_polling_is_not_a_hot_loop.py": 25,
     "tests/agents/invoke/test_invoke_monitor_wiring.py": 13,
     "tests/agents/invoke/test_kill_attribution_subprocess_e2e.py": 54,
     "tests/agents/invoke/test_pending_subagent_completion.py": 84,
     "tests/agents/invoke/test_pending_subagents_turn_end.py": 21,
     "tests/agents/invoke/test_quota_detection_provider_events.py": 69,
     "tests/agents/invoke/test_runtime_resolver_endpoint_delivery.py": 11,
+    "tests/agents/test_idle_watchdog.py": 55,
     "tests/agents/test_invoke_timeout_integration.py": 28,
     "tests/agents/test_terminal_state_restored_on_exit.py": 270,
     "tests/agents/test_workspace_event_backpressure.py": 12,

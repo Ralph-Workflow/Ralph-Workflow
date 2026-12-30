@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import subprocess
 import sys
 import time
@@ -219,3 +220,55 @@ def test_default_monitor_classifies_subagent_via_child_liveness_registry() -> No
         except subprocess.TimeoutExpired:
             host.kill()
             host.wait(timeout=1.0)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals only")
+@pytest.mark.timeout_seconds(5)
+def test_process_monitor_discovers_and_classifies_subagent() -> None:
+    host_script = (
+        "import subprocess, sys, time; "
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], "
+        "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+        "time.sleep(600)"
+    )
+    host = subprocess.Popen(
+        [sys.executable, "-c", host_script],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    deadline = time.monotonic() + 2.0
+    children: list[psutil.Process] = []
+    host_proc = psutil.Process(host.pid)
+    while time.monotonic() < deadline:
+        children = host_proc.children(recursive=False)
+        if children:
+            break
+        time.sleep(0.005)
+    try:
+        assert len(children) >= 1
+        child_pid = children[0].pid
+
+        registry = ChildLivenessRegistry(
+            progress_ttl=60.0,
+            heartbeat_ttl=60.0,
+            stale_label_ttl=60.0,
+            exit_reconcile=5.0,
+        )
+        registry.register_child("child-A", "agent:test-scope:", pid=child_pid)
+        pid_source = ChildLivenessSubagentPidSource(registry, "agent:test-scope:")
+
+        monitor = DefaultProcessMonitor(
+            host.pid,
+            subagent_pid_source=pid_source,
+            poll_interval_seconds=0.0,
+        )
+        assert monitor.live_subagent_count() == 1
+        processes = monitor.classified_processes()
+        roles = {p.pid: p.role for p in processes}
+        assert roles[host.pid] == ProcessRole.HOST
+        assert roles[child_pid] == ProcessRole.SPAWNED_SUBAGENT
+    finally:
+        for proc in [host_proc, *children]:
+            with contextlib.suppress(psutil.Error):
+                proc.kill()
+        host.wait(timeout=0.5)

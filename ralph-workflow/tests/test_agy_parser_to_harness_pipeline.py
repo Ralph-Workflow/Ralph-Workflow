@@ -3,8 +3,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 from ralph.agents.parsers.agy import AgyParser
 from ralph.config.enums import AgentTransport
 from ralph.config.models import AgentConfig
@@ -14,8 +12,6 @@ from ralph.pipeline.plumbing.smoke_plumbing import (
 
 _FIXTURE = Path(__file__).parent / "display" / "_fixtures" / "agy_wire_v1_1_13.jsonl"
 _WHITELIST = {"text", "thinking", "tool_use", "tool_result", "error"}
-
-pytestmark = pytest.mark.smoke
 
 
 def _fixture_lines() -> list[str]:

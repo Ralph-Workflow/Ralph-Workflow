@@ -8,12 +8,9 @@ import io
 import json
 import os
 import re
-import subprocess
-import sys
 import tempfile
 import threading
 import threading as _threading
-import time
 from collections.abc import (
     Callable,
     Iterator,
@@ -35,7 +32,6 @@ from typing import (
     Literal,
 )
 
-import psutil
 import pytest
 from loguru import logger
 
@@ -162,17 +158,14 @@ from ralph.pipeline.state import (
 from ralph.policy.loader import load_policy
 from ralph.process.child_liveness import (
     ChildLivenessRegistry,
-    ChildLivenessSubagentPidSource,
 )
 from ralph.process.liveness import FakeLivenessProbe
 from ralph.process.monitor import (
-    DefaultProcessMonitor,
     DiscoveryStrategy,
     FileSubagentOutputCapture,
     NullDiscoveryStrategy,
     OpenCodeRegistryDiscoveryStrategy,
     ProcessMonitor,
-    ProcessRole,
     SubagentOutputCapture,
     SubagentPidSource,
     make_claude_subagent_pid_source,
@@ -242,8 +235,6 @@ __all__ = [
 
 _ = None
 
-pytestmark = pytest.mark.subprocess_e2e
-
 _INFO_LOG_SUBSTRING = "idle watchdog: subagent activity:"
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
@@ -281,6 +272,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_pi_strategy_classifies_tool_execution_error_as_a_failed_result": (
         "a failed Pi call is now a tool result that carries its error, as for the other agents, "
         "so that the watchdog can tell which call failed and how long it took"
+    ),
+    "test_process_monitor_discovers_and_classifies_subagent": (
+        "moved unchanged to tests/process/monitor/test_monitor.py, because it is the only test "
+        "here that starts real processes; its checks on children, live_subagent_count and roles "
+        "still run in the subprocess_e2e lane"
     ),
 }
 
@@ -3952,58 +3948,6 @@ def test_subagent_output_first_party_deferral(tmp_path: Path) -> None:
     assert wd.last_fire_reason == WatchdogFireReason.NO_OUTPUT_DEADLINE
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals only")
-@pytest.mark.timeout_seconds(5)
-def test_process_monitor_discovers_and_classifies_subagent() -> None:
-    host_script = (
-        "import subprocess, sys, time; "
-        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], "
-        "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
-        "time.sleep(600)"
-    )
-    host = subprocess.Popen(
-        [sys.executable, "-c", host_script],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    deadline = time.monotonic() + 2.0
-    children: list[psutil.Process] = []
-    host_proc = psutil.Process(host.pid)
-    while time.monotonic() < deadline:
-        children = host_proc.children(recursive=False)
-        if children:
-            break
-        time.sleep(0.005)
-    try:
-        assert len(children) >= 1
-        child_pid = children[0].pid
-
-        registry = ChildLivenessRegistry(
-            progress_ttl=60.0,
-            heartbeat_ttl=60.0,
-            stale_label_ttl=60.0,
-            exit_reconcile=5.0,
-        )
-        registry.register_child("child-A", "agent:test-scope:", pid=child_pid)
-        pid_source = ChildLivenessSubagentPidSource(registry, "agent:test-scope:")
-
-        monitor = DefaultProcessMonitor(
-            host.pid,
-            subagent_pid_source=pid_source,
-            poll_interval_seconds=0.0,
-        )
-        assert monitor.live_subagent_count() == 1
-        processes = monitor.classified_processes()
-        roles = {p.pid: p.role for p in processes}
-        assert roles[host.pid] == ProcessRole.HOST
-        assert roles[child_pid] == ProcessRole.SPAWNED_SUBAGENT
-    finally:
-        for proc in [host_proc, *children]:
-            with contextlib.suppress(psutil.Error):
-                proc.kill()
-        host.wait(timeout=0.5)
-
-
 def test_emit_info_log_fires_at_most_once_per_status_interval_when_no_subagent_listener(
     captured_info_records: tuple[io.StringIO, list[str]],
 ) -> None:
@@ -6677,7 +6621,6 @@ def test_get_parser_default_kwargs_keep_registry_none() -> None:
     assert getattr(parser, "_subagent_source_label", None) is None
 
 
-@pytest.mark.subprocess_e2e
 def test_invoke_agent_threads_subagent_pid_source_into_strategy_for_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
