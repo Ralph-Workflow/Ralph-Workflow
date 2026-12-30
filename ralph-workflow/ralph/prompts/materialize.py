@@ -37,6 +37,7 @@ from ralph.phases.required_artifacts import (
     retry_hint_path,
 )
 from ralph.pipeline.cycle_baseline import read_cycle_baseline
+from ralph.pipeline.design_review_notice import design_review_analysis_notice
 from ralph.pipeline.phase_entry_cleaner import (
     clear_phase_entry_drains as _clear_phase_entry_drains,
 )
@@ -589,11 +590,12 @@ def _render_planning_prompt(
         session_caps=session_caps,
         template_name=template_name,
     )
-    return _append_retry_footer(_append_red_gate_notice(rendered, workspace_root), last_retry_error)
+    return _append_retry_footer(
+        _append_notice(rendered, red_gate_planning_notice(workspace_root)), last_retry_error
+    )
 
 
-def _append_red_gate_notice(rendered: str, workspace_root: Path) -> str:
-    notice = red_gate_planning_notice(workspace_root)
+def _append_notice(rendered: str, notice: str) -> str:
     return f"{rendered.rstrip()}\n\n{notice}\n" if notice else rendered
 
 
@@ -820,6 +822,8 @@ def _render_template_based_prompt(
         _merged_variables(variables, session_caps, skill_variables=skills),
         tmpl_ctx.partials,
     )
+    if template_name.endswith("development_analysis.jinja"):
+        rendered = _append_notice(rendered, design_review_analysis_notice(workspace_root))
     return _append_retry_footer(rendered, last_retry_error)
 
 

@@ -56,10 +56,10 @@ so it constrains nothing an agent actually submits.
 
 What does hold structurally is the evidence chain, not the input
 prohibition: the verdict cites capture IDs and regional pixel
-rectangles already on the ledger, every `capture_id` cited in a
-finding must appear in the artifact's own `cell_ids` (`DV003`), and a
-capture handle the active-run wire ledger cannot authenticate fails
-validation (`DV013`).
+rectangles, and every `capture_id` cited in a finding must appear in the
+artifact's own `cell_ids` (`DV003`). Submission does not check whether a
+capture handle is on the active run's wire ledger or whether `run_id` is
+the active run.
 
 ### Run-scoped immutable baseline
 
@@ -127,9 +127,8 @@ underlying media call usable but never grades perception.
 4. **Verdict inputs** — `ralph/mcp/artifacts/markdown/specs/design_verdict.py`.
    A submitted `design_verdict` markdown artifact is the only channel a
    verdict arrives on, so this spec is the boundary in practice: it
-   rejects code-reading wording in `## Design Intent` (`DV008`) and
-   capture handles the active-run ledger cannot authenticate
-   (`DV013`). It is a **partial** boundary — the typed three-input
+   rejects code-reading wording in `## Design Intent` (`DV008`). It
+   does not check where a capture handle comes from. It is a **partial** boundary — the typed three-input
    contract in `ralph.visual.design_verdict` is not wired into any
    production path, so no code enforces the three-input rule
    itself.

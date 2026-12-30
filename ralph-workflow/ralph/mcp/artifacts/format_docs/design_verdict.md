@@ -100,5 +100,6 @@ finding region that is not a non-negative `x,y,w,h`; a `Verdict` of
 `pass` with at least one `blocker` or `major` finding; a `Verdict` of
 `fail` with no `blocker` or `major` finding; an unknown frontmatter
 `type` or `status`; or any malformed core grammar. Active-run submission adds
-hard errors when `judgement_tier`, `verdict_id`, either compared handle set, or
-ledger-backed active-run provenance is absent or invalid.
+hard errors when `judgement_tier`, `verdict_id` or either compared handle set is
+absent. Ralph does not check whether `run_id` is the active run or whether a
+handle was really captured in it.

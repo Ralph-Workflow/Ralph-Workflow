@@ -18,6 +18,7 @@ from ralph.pipeline._phase_change_render_data import _PhaseChangeRenderData
 from ralph.pipeline._phase_exit import phase_exit_word, shown_exit_word
 from ralph.pipeline._phase_transition_summary import emit_final_summary as _emit_final_summary
 from ralph.pipeline.cycle_timing import cycle_timebox_status_item
+from ralph.pipeline.design_review_notice import follow_design_review
 from ralph.pipeline.events import AnalysisDecisionEvent, Event, PipelineEvent
 from ralph.pipeline.handoffs import (
     ExhaustedAnalysisBypassResult,
@@ -389,9 +390,14 @@ def _skipped_exhausted_analysis_info(
     return (skipped_phase, _bypass_info_message(skipped_phase))
 
 
-def _project_check_note(display: ParallelDisplay) -> str | None:
+def _workspace_root_of(display: ParallelDisplay) -> Path | None:
     root: object = getattr(display, "workspace_root", None)
-    return project_check_note(root) if isinstance(root, Path) else None
+    return root if isinstance(root, Path) else None
+
+
+def _project_check_note(display: ParallelDisplay) -> str | None:
+    root = _workspace_root_of(display)
+    return project_check_note(root) if root is not None else None
 
 
 def _build_phase_change_render_data(
@@ -525,6 +531,14 @@ def _emit_phase_transition_if_changed(
 ) -> str:
     if previous_phase == state.phase:
         return previous_phase
+    root = _workspace_root_of(display)
+    if root is not None:
+        follow_design_review(
+            root,
+            ended_phase=previous_phase,
+            next_phase=str(state.phase),
+            policy=pipeline_policy,
+        )
     if verbosity_rank(verbosity) <= VERBOSITY_RANK[Verbosity.QUIET]:
         return state.phase
 

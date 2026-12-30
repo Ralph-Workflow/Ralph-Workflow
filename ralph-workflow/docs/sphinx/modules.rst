@@ -1844,6 +1844,13 @@ ralph.pipeline.cpu_pressure
    :members:
    :show-inheritance:
 
+ralph.pipeline.design_review_notice
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.design_review_notice
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_time_limit
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

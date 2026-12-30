@@ -83,12 +83,11 @@ failing step.
    ``before_handles``, and ``after_handles``, and every
    ``capture_id`` cited in a finding MUST appear in ``cell_ids``
    (``DV003``). The submission is additionally rejected when the
-   ``run_id`` is not the active session run (``DV009``), the
    ``judgement_tier`` is absent (``DV010``), the ``verdict_id`` is
-   empty (``DV011``), either handle list is empty (``DV012``), or a
-   handle is not authenticated by the active-run wire ledger
-   (``DV013``). The wire-ledger HMAC is the source of truth for the
-   capture handles.
+   empty (``DV011``), or either handle list is empty (``DV012``).
+   Nothing checks whether ``run_id`` is the active run or whether a
+   handle was really captured in it, so copy both from the capture
+   results and never invent them.
 6. **Report status.** Return the verdict status (``pass`` / ``fail``
    / ``blocked``) plus the list of
    :class:`~ralph.visual.visual_finding.VisualFinding` records. The
@@ -114,12 +113,9 @@ failing step.
   re-captured pre-change set, a fabricated baseline, or any
   pre-change set whose ``capture_run_id`` is not the run ID passed
   in by the parent. Matrix parity between the ``before`` and
-  ``after`` sets is **not** checked at the artifact boundary — the
-  submission path authenticates the cited handles against the
-  active-run wire ledger (``DV013``) and pins the ``run_id`` to the
-  active session (``DV009``), but nothing re-derives the matrix from
-  the submitted markdown. Parity is therefore the agent's own
-  obligation: on a non-aligned matrix the agent must surface a
+  ``after`` sets is **not** checked at the artifact boundary, and
+  neither are the origin of the cited handles and the ``run_id``.
+  Parity is therefore the agent's own obligation: on a non-aligned matrix the agent must surface a
   ``blocked`` verdict rather than retry with a fresh baseline.
 
 ## Judgement tier
@@ -163,9 +159,7 @@ capture evidence transport and does not make a taste assertion.
   artifact through ``ralph_submit_md_artifact``; the code-reading
   prohibition is enforced there by
   :mod:`ralph.mcp.artifacts.markdown.specs.design_verdict`
-  (``DV008``), and the cited capture handles are authenticated
-  against the active-run wire ledger (``DV013``). The wire-ledger
-  record carries the agent's ``agent_id`` and resolved identity per
+  (``DV008``). The wire-ledger record carries the agent's ``agent_id`` and resolved identity per
   ADR-0002 D8.
 
 ## Provisioning
