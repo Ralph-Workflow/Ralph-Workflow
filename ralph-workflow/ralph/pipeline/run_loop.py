@@ -35,6 +35,7 @@ from ralph.display.status_bar import StatusBarModel
 from ralph.git.proposal_seal import baseline_is_restorable, diff_tree, seal_baseline
 from ralph.git.proposal_seal_error import ProposalSealError
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
+from ralph.git.run_start_files import finish_run_baseline, start_run_baseline
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.onboarding import RUN_COMPLETION_STAR_CTA
 from ralph.phases._commit_review_tripwires import DEFAULT_PROTECTED_DOCUMENTS
@@ -1415,6 +1416,7 @@ def _resolve_initial_state(
     if workspace_root is not None:
         with suppress(OSError):
             discard_partial_development_result(FsWorkspace(workspace_root))
+        start_run_baseline(workspace_root)
     fresh_state = _create_initial_state(
         config,
         policy_bundle,
@@ -4531,6 +4533,7 @@ def _execute_with_cleanup(
     display_is_active: bool = False,
 ) -> int:
     exit_code = 0
+    completed = False
     state = initial_state
     started_at = time.monotonic()
     try:
@@ -4589,6 +4592,7 @@ def _execute_with_cleanup(
                 loop_ctx.active_display.emit(
                     "run", "[green]Pipeline completed successfully.[/green]"
                 )
+                completed = True
             else:
                 state = state.copy_with(
                     rebase=state.rebase.set_operation_display_state(OperationDisplayState.TERMINAL)
@@ -4621,6 +4625,7 @@ def _execute_with_cleanup(
             development_timebox=loop_ctx.policy_bundle.pipeline.development_timebox,
         )
         _cleanup_pipeline(loop_ctx, unsubscribe_bus, unsubscribe_display, display_stop, state)
+        finish_run_baseline(loop_ctx.workspace_scope.root, completed=completed and exit_code == 0)
     return exit_code
 
 
@@ -4840,6 +4845,7 @@ def _start_pro_heartbeat_if_active(
 
 
 resolve_initial_state = _resolve_initial_state
+execute_with_cleanup = _execute_with_cleanup
 build_status_bar_model = _build_status_bar_model
 block_unresolved_integration = _block_unresolved_integration
 handle_retained_integration = _handle_retained_integration

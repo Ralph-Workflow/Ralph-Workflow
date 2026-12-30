@@ -234,6 +234,10 @@ class _DiffEntryProtocol(Protocol):
 DiffEntryProtocol = _DiffEntryProtocol
 
 
+_NAMED_HIDDEN_FILES = 3
+_HIDDEN_FILE_LINES = 5
+
+
 @dataclass(frozen=True)
 class TripwireThresholds:
     max_deleted_files: int = DEFAULT_MAX_DELETED_FILES
@@ -250,6 +254,7 @@ class _DiffEntry:
     size: int = 0
     is_binary: bool = False
     content: str | None = None
+    hidden_by: str | None = None
     base_tree_paths: frozenset[str] | None = None
 
 
@@ -646,6 +651,54 @@ def _evaluate_soft_entry(
     return findings
 
 
+def _by_size(group: tuple[tuple[str, str], list[str]]) -> tuple[int, tuple[str, str]]:
+    return -len(group[1]), group[0]
+
+
+def _hidden_text_message(what: str, why: str, paths: list[str]) -> str:
+    more = len(paths) - _NAMED_HIDDEN_FILES
+    names = ", ".join(paths[:_NAMED_HIDDEN_FILES]) + (f" and {more} more" if more > 0 else "")
+    return (
+        f"The diff shows no text of {len(paths)} {what}, because the git "
+        f"attribute {why} hides it; read them before you decide: {names}"
+    )
+
+
+def _hidden_text_findings(entries: list[DiffEntryProtocol | object]) -> list[Finding]:
+    groups: dict[tuple[str, str], list[str]] = {}
+    for entry in entries:
+        attribute = _get_entry_attr(entry, "hidden_by", None)
+        if isinstance(attribute, str) and not _is_deleted(
+            str(_get_entry_attr(entry, "status", ""))
+        ):
+            path = str(_get_entry_attr(entry, "path", ""))
+            groups.setdefault((attribute, PurePosixPath(path).suffix), []).append(path)
+    ordered = sorted(groups.items(), key=_by_size)
+    shown = ordered if len(ordered) <= _HIDDEN_FILE_LINES else ordered[: _HIDDEN_FILE_LINES - 1]
+    rest = ordered[len(shown) :]
+    told = [
+        (f"{kind} text file(s)" if kind else "text file(s) without an extension", attribute, paths)
+        for (attribute, kind), paths in shown
+    ]
+    if rest:
+        attributes = sorted({attribute for (attribute, _kind), _paths in rest})
+        told.append(
+            (
+                "text file(s) of other kinds",
+                " or ".join(attributes[:_NAMED_HIDDEN_FILES]),
+                [path for _group, paths in rest for path in paths],
+            )
+        )
+    return [
+        Finding(
+            category="hidden_content",
+            message=_hidden_text_message(what, why, paths),
+            count=len(paths),
+        )
+        for what, why, paths in told
+    ]
+
+
 def evaluate_tripwires(
     diff_entries: Iterable[DiffEntryProtocol | object],
     tracked_count: int,
@@ -716,6 +769,7 @@ def evaluate_tripwires(
             )
         )
 
+    soft_findings.extend(_hidden_text_findings(entries))
     return TripwireReport(hard=tuple(hard_findings), soft=tuple(soft_findings))
 
 

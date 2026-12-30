@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, cast
 from ralph.checked_accessors import optional_str
 from ralph.executor.process import ProcessRunOptions, run_process
 from ralph.git._diff_options import EVERY_CHANGE_PATCH_ARGS
+from ralph.git.run_start_files import hidden_new_files
 from ralph.mcp.artifacts.development_result import DEVELOPMENT_RESULT_ARTIFACT_TYPE
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.handoffs import handoff_path_for_artifact
@@ -1359,7 +1360,12 @@ def _commit_phase_diff(workspace_root: Path) -> str:
         repo: _RepoProtocol | None = None
         try:
             repo = Repo(workspace_root)
-            untracked = repo.git.ls_files("--others", "--exclude-standard").strip()
+            created = hidden_new_files(workspace_root)
+            untracked = (
+                repo.git.ls_files("--others", "--exclude-standard").strip()
+                if created is None
+                else "\n".join(created)
+            )
         except (OSError, RuntimeError, ValueError, AttributeError):
             untracked = ""
         finally:

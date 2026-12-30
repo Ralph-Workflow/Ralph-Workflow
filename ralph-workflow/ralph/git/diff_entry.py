@@ -12,4 +12,5 @@ class DiffEntry:
     size: int
     is_binary: bool
     content: str | None = None
+    hidden_by: str | None = None
     base_tree_paths: frozenset[str] | None = None

@@ -12,7 +12,10 @@ from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+from git.exc import GitError
+
 from ralph.git._diff_options import EVERY_CHANGE_ARGS, EVERY_STATUS_ARGS
+from ralph.git.run_start_files import git_hides_new_files, hidden_new_files
 from ralph.mcp.explore.dirty_paths import (
     ExploreIndexLike,
     ExploreStoreLike,
@@ -311,6 +314,24 @@ def _git_read_result(produce: Callable[[], str]) -> ToolResult:
     return ToolResult(content=[ToolContent.text_content(output)], is_error=False)
 
 
+def _hidden_new_files(cwd: Path | None) -> tuple[str, ...]:
+    if cwd is None:
+        return ()
+    try:
+        created = (hidden_new_files(cwd) or ()) if git_hides_new_files(cwd) else ()
+    except (GitError, OSError, RuntimeError, ValueError):
+        return ()
+    return tuple(path.encode("utf-8", errors="replace").decode("utf-8") for path in created)
+
+
+def _hidden_new_files_note(cwd: Path) -> str:
+    created = _hidden_new_files(cwd)
+    if not created:
+        return ""
+    listed = "".join(f"\t{path}\n" for path in created)
+    return f"\nNew files of this run, which status.showUntrackedFiles=no hides:\n{listed}"
+
+
 def handle_git_status(
     session: CoordinationSessionLike,
     workspace: object,
@@ -324,8 +345,13 @@ def handle_git_status(
         raise InvalidParamsError(f"Invalid format: {format_value!r}; expected 'raw' or 'compact'")
     if format_value == "raw":
         return _git_read_result_with_outside_warning(
-            lambda: run_git_command(
-                workspace, ["status", *EVERY_STATUS_ARGS, _SHOW_SUBMODULE_EDITS], cwd=resolved_cwd
+            lambda: (
+                run_git_command(
+                    workspace,
+                    ["status", *EVERY_STATUS_ARGS, _SHOW_SUBMODULE_EDITS],
+                    cwd=resolved_cwd,
+                )
+                + _hidden_new_files_note(resolved_cwd)
             ),
             is_outside=is_outside,
             warning_text=warning_text,
@@ -492,6 +518,7 @@ def _build_compact_status_payload(
         workspace, ["status", "--porcelain", *EVERY_STATUS_ARGS, _SHOW_SUBMODULE_EDITS], cwd=cwd
     )
     lines = raw_result.stdout.decode("utf-8", errors="replace").splitlines()
+    lines.extend(f"?? {path}" for path in _hidden_new_files(cwd))
     cards: list[dict[str, object]] = []
     for line in lines:
         if not line.strip():

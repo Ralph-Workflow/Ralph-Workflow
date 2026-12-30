@@ -33,6 +33,8 @@ from ralph.phases.commit_review import (
     CommitReviewApproved,
     CommitReviewLoopback,
     CommitReviewRejected,
+    TripwireThresholds,
+    evaluate_tripwires,
 )
 from ralph.phases.required_artifacts import read_validation_retry_hint, retry_hint_path
 from ralph.pipeline.auto_integrate_catchup import (
@@ -185,6 +187,7 @@ def test_commit_review_gate_approve_creates_sha_bound_commit_and_retains_the_pro
 
 def _write(root: Path, files: dict[str, str]) -> None:
     for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text, encoding="utf-8")
 
 
@@ -425,6 +428,19 @@ def test_only_a_moved_submodule_is_a_change_to_commit(
     assert is_empty_commit_phase(tmp_path) is False
     assert _shown_to_agents(tmp_path).count("libcore") >= 4
     assert "libcore" in commit_review_diff(tmp_path)
+
+
+def test_a_secret_is_found_in_a_file_whose_text_an_attribute_hides(
+    tmp_path: Path, init_repo: Callable[[Path], Repo]
+) -> None:
+    init_repo(tmp_path)
+    key = "AKIA" + "Q7RZ2MNBV4KLXW9T"
+    _write(tmp_path, {".gitattributes": "deploy.py -diff\n", "deploy.py": f'KEY = "{key}"\n'})
+    seal = seal_pending(tmp_path, run_id="run-601", iteration="0")
+
+    report = evaluate_tripwires(diff_tree(tmp_path, seal.ref), 10, TripwireThresholds())
+
+    assert "deploy.py" in [f.path for f in report.soft if f.category == "secret"]
 
 
 def test_a_name_that_differs_only_in_a_byte_that_is_not_utf8_is_not_the_approved_change(

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from ralph.executor.process import ProcessRunOptions, run_process
 from ralph.git._diff_options import EVERY_CHANGE_PATCH_ARGS, EVERY_STATUS_ARGS
 from ralph.git.commit_review import is_recognized_secret_path
+from ralph.git.run_start_files import hidden_new_files, untracked_status_args
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -72,9 +73,16 @@ def _combine_tracked_and_untracked(tracked: str, untracked_raw: str) -> str:
     return f"{tracked}\n\n{untracked_section}"
 
 
-def _untracked_only_pending_work(workspace_root: Path) -> tuple[str, bool] | None:
+def _untracked_only_pending_work(
+    workspace_root: Path, created: tuple[str, ...] | None
+) -> tuple[str, bool] | None:
     status = _git_output_or_empty(
-        workspace_root, "status", "--porcelain=v1", "-z", *EVERY_STATUS_ARGS
+        workspace_root,
+        "status",
+        "--porcelain=v1",
+        "-z",
+        *EVERY_STATUS_ARGS,
+        *untracked_status_args(created),
     )
     if not status:
         return None
@@ -91,7 +99,8 @@ def _untracked_only_pending_work(workspace_root: Path) -> tuple[str, bool] | Non
 def _secret_filtered_pending_diff(workspace_root: Path) -> tuple[str, bool]:
     if not _is_inside_git_repo(workspace_root):
         return "", False
-    untracked_only = _untracked_only_pending_work(workspace_root)
+    created = hidden_new_files(workspace_root)
+    untracked_only = _untracked_only_pending_work(workspace_root, created)
     if untracked_only is not None:
         return untracked_only
     head_check = run_process(
@@ -128,11 +137,10 @@ def _secret_filtered_pending_diff(workspace_root: Path) -> tuple[str, bool]:
             options=ProcessRunOptions(cwd=workspace_root),
         )
         tracked_secret_changes_present = secret_diff.returncode == 1
-    untracked_raw = _git_output_or_empty(
-        workspace_root,
-        "ls-files",
-        "--others",
-        "--exclude-standard",
+    untracked_raw = (
+        _git_output_or_empty(workspace_root, "ls-files", "--others", "--exclude-standard")
+        if created is None
+        else _sanitize_surrogates("\n".join(created))
     )
     safe_untracked = "\n".join(
         path for path in untracked_raw.splitlines() if path and not is_recognized_secret_path(path)

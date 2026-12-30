@@ -4,6 +4,7 @@ import logging
 from typing import TYPE_CHECKING, cast
 
 from ralph.agents.registry import AgentRegistry
+from ralph.cli._removed_on_termination import tmpdir_removed_on_termination
 from ralph.cli.commands._commit_attempt_context import CommitAttemptContext
 from ralph.cli.commands._commit_chain_config import CommitChainConfig
 from ralph.cli.commands._commit_plumbing_options import CommitPlumbingOptions
@@ -21,6 +22,7 @@ from ralph.git.operations import (
     has_staged_changes,
     list_changed_paths,
 )
+from ralph.git.run_start_files import commit_command_baseline
 from ralph.mcp.artifacts.commit_message import (
     delete_commit_message_artifacts,
     read_commit_message_artifact,
@@ -128,7 +130,7 @@ def commit_plumbing(
                 phase_style=phase_style_for_phase("commit"),
             ),
         )
-        with display:
+        with display, commit_command_baseline(repo_root, tmpdir_removed_on_termination):
             return _handle_agent_commit_generation(
                 repo_root=repo_root,
                 config=config,

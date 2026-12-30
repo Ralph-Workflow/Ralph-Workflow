@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from git import Repo
 from git.exc import GitCommandError, GitError
@@ -17,7 +18,8 @@ from ralph.git.diff_entry import DiffEntry
 from ralph.git.git_command_queue import route_git_method
 from ralph.git.proposal_preflight_error import ProposalPreflightError
 from ralph.git.proposal_seal_error import ProposalSealError
-from ralph.git.subprocess_runner import run_git
+from ralph.git.run_start_files import add_hidden_new_files, hidden_new_files
+from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 
 if TYPE_CHECKING:
@@ -29,6 +31,7 @@ _NUMSTAT_PATH_INDEX: int = 2
 _REF_PARTITION_COUNT: int = 2
 
 _MAX_CONTENT_SCAN_BYTES: int = 1_000_000
+_BINARY_SNIFF_BYTES: int = 8000
 
 _PROPOSAL_ADDED_STATUSES: frozenset[str] = frozenset({"A", "R", "C"})
 _BASELINE_REF_PREFIX = "refs/ralph/baselines/"
@@ -107,7 +110,10 @@ def seal_pending(repo_root: Path | str, run_id: str, iteration: int | str) -> Se
 
             try:
                 with repo.git.custom_environment(GIT_INDEX_FILE=str(tmp_index_path)):
-                    route_git_method(repo, "add", ("-A",))
+                    created = hidden_new_files(root_path)
+                    route_git_method(repo, "add", ("-A" if created is None else "-u",))
+                    if created:
+                        add_hidden_new_files(repo, created)
                     route_git_method(
                         repo, "rm", ("-r", "--cached", "--ignore-unmatch", "--", ".agent")
                     )
@@ -288,6 +294,49 @@ def _read_bounded_blob_content(
     return str(raw_obj)
 
 
+class _BlobStream(Protocol):
+    def read(self, size: int) -> bytes: ...
+
+
+@runtime_checkable
+class _BlobStore(Protocol):
+    def stream(self, binsha: bytes) -> _BlobStream: ...
+
+
+def _is_text_blob(repo: Repo, blob_sha: str) -> bool:
+    store: object = repo.odb
+    if not isinstance(store, _BlobStore):
+        return False
+    try:
+        return b"\0" not in store.stream(bytes.fromhex(blob_sha)).read(_BINARY_SNIFF_BYTES)
+    except (GitError, OSError, ValueError):
+        return False
+
+
+def _name_the_hiding_attribute(root_path: Path, entries: list[DiffEntry]) -> list[DiffEntry]:
+    hidden = [entry.path for entry in entries if entry.hidden_by is not None]
+    if not hidden:
+        return entries
+    try:
+        listed = run_git(
+            ("check-attr", "-z", "--stdin", "binary", "diff"),
+            cwd=root_path,
+            label="git-hiding-attribute",
+            options=GitRunOptions(input_data=b"\0".join(os.fsencode(path) for path in hidden)),
+        ).stdout.split("\0")
+    except ValueError:
+        return entries
+    named: dict[str, str] = {}
+    for path, binary, diff in zip(hidden, listed[2::6], listed[5::6], strict=False):
+        if binary == "set":
+            named[path] = "binary"
+        elif diff == "unset":
+            named[path] = "-diff"
+        elif diff not in {"set", "unspecified"}:
+            named[path] = f"diff={diff}"
+    return [replace(entry, hidden_by=named.get(entry.path, entry.hidden_by)) for entry in entries]
+
+
 def diff_tree(repo_root: Path | str, ref: str, base: str = "HEAD") -> list[DiffEntry]:
     root_path = Path(repo_root).resolve()
     with _open_repo(root_path) as repo:
@@ -346,6 +395,7 @@ def diff_tree(repo_root: Path | str, ref: str, base: str = "HEAD") -> list[DiffE
                 except (GitCommandError, OSError, ValueError):
                     size = 0
 
+            hides_text = is_binary and size > 0 and _is_text_blob(repo, new_sha)
             entries.append(
                 DiffEntry(
                     path=path,
@@ -354,12 +404,15 @@ def diff_tree(repo_root: Path | str, ref: str, base: str = "HEAD") -> list[DiffE
                     new_mode=new_mode,
                     size=size,
                     is_binary=is_binary,
-                    content=_read_bounded_blob_content(repo, new_sha, size, is_binary=is_binary),
+                    content=_read_bounded_blob_content(
+                        repo, new_sha, size, is_binary=is_binary and not hides_text
+                    ),
+                    hidden_by="a git setting" if hides_text else None,
                     base_tree_paths=base_tree_paths,
                 )
             )
 
-        return entries
+        return _name_the_hiding_attribute(root_path, entries)
 
 
 def preflight(repo_root: Path | str, ref: str) -> None:

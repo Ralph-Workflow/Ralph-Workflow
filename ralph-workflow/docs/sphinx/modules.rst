@@ -4062,6 +4062,13 @@ ralph.git.shared_config_guard
    :members:
    :show-inheritance:
 
+ralph.git.run_start_files
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.run_start_files
+   :members:
+   :show-inheritance:
+
 ralph.git.subprocess_runner
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -56,6 +56,11 @@ from ralph.git.git_command_queue import (
 )
 from ralph.git.git_operation_error import GitOperationError
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
+from ralph.git.run_start_files import (
+    add_hidden_new_files,
+    hidden_new_files,
+    untracked_status_args,
+)
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 
 _PORCELAIN_STATUS_PREFIX_LEN = 3
@@ -254,8 +259,9 @@ def _is_untracked_nested_repository(repo_root: Path, porcelain_line: str) -> boo
 def has_uncommitted_changes(repo_root: Path | str) -> bool:
     repo_root_path = Path(repo_root)
     try:
+        created = hidden_new_files(repo_root_path)
         result = run_git(
-            ("status", "--porcelain", *EVERY_STATUS_ARGS),
+            ("status", "--porcelain", *EVERY_STATUS_ARGS, *untracked_status_args(created)),
             cwd=repo_root_path,
             label="git-status",
         )
@@ -263,7 +269,7 @@ def has_uncommitted_changes(repo_root: Path | str) -> bool:
             return any(
                 not _is_untracked_nested_repository(repo_root_path, line)
                 for line in result.stdout.splitlines()
-            )
+            ) or bool(created)
     except OSError:
         pass
 
@@ -375,8 +381,11 @@ def _line_is_staged(line: str) -> bool:
 
 
 def _git_status_porcelain_lines(repo_root: Path) -> list[str]:
+    created = hidden_new_files(repo_root)
     result = run_git(
-        ("status", "--porcelain", *EVERY_STATUS_ARGS), cwd=repo_root, label="git-status"
+        ("status", "--porcelain", *EVERY_STATUS_ARGS, *untracked_status_args(created)),
+        cwd=repo_root,
+        label="git-status",
     )
     if result.returncode != 0:
         raise GitOperationError(
@@ -384,7 +393,10 @@ def _git_status_porcelain_lines(repo_root: Path) -> list[str]:
             f"git status --porcelain failed (rc={result.returncode}): "
             f"{result.stderr.strip() or '<no stderr>'}",
         )
-    return result.stdout.splitlines()
+    return [
+        *result.stdout.splitlines(),
+        *(f"?? {path}" for path in created or ()),
+    ]
 
 
 def stage_all(repo_root: Path | str) -> None:
@@ -394,7 +406,13 @@ def stage_all(repo_root: Path | str) -> None:
         active_repo = repo
 
         def _stage() -> None:
-            _ = _queued_git_call(repo_root, active_repo, "add", kwargs={"A": True})
+            created = hidden_new_files(Path(repo_root))
+            if created is None:
+                _ = _queued_git_call(repo_root, active_repo, "add", kwargs={"A": True})
+                return
+            _ = _queued_git_call(repo_root, active_repo, "add", kwargs={"u": True})
+            if created:
+                add_hidden_new_files(active_repo, created)
 
         _run_git_operation_with_stale_lock_recovery("stage_all", _stage, repo_root)
         logger.debug("Staged all changes in {}", repo_root)

@@ -221,11 +221,12 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "f732dbfde48a7b72ec57b2ce579d2bacd04c4e3f1b971efdc171707e9d491e69"
+    "59cf6478140256ac55d19e9e23f8ee07d7c01ccda39000e5894aade4eb73cd94"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "
-    "never named a process, and adds rg-mcp-search (ripgrep for grep_files; rc=1 is the answer that nothing matches and rc=2 that it rejects the pattern or cannot read a file, which the result names), "
+    "never named a process, and adds git-hides-new-files (config --default normal --get of status.showUntrackedFiles; "
+    "git answers a missing setting with the default and rc=0, so the rc=1 row only follows the rule for every config --get), rg-mcp-search (ripgrep for grep_files; rc=1 is the answer that nothing matches and rc=2 that it rejects the pattern or cannot read a file, which the result names), "
     "python-mcp-search (the search worker used without ripgrep; a failure is a real error), "
     "git-ls-remote-target-{remote} (ls-remote of the target "
     "branch before a catch-up fetch; a non-zero exit means the remote is unreachable, a real "
