@@ -6,11 +6,11 @@ import re
 import shutil
 import sys
 import tempfile
-from collections.abc import Generator, Iterator
+from collections.abc import Generator, Iterator, Sequence
 from contextlib import contextmanager
 from importlib import import_module
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     from ralph.config.models import UnifiedConfig
@@ -444,7 +444,19 @@ def _bypass_macos_git_shim() -> None:
 
 
 @pytest.hookimpl(tryfirst=True)
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+class CollectedItem(Protocol):
+    @property
+    def path(self) -> Path: ...
+
+    @property
+    def nodeid(self) -> str: ...
+
+    def add_marker(self, marker: str, /) -> None: ...
+
+    def get_closest_marker(self, name: str, /) -> object | None: ...
+
+
+def pytest_collection_modifyitems(items: Sequence[CollectedItem]) -> None:
     cwd = Path.cwd()
     relative_dirs: dict[Path, str] = {}
     for item in items:

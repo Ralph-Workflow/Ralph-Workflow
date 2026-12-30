@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Final, Literal, TypeGuard
+from typing import IO, TYPE_CHECKING, Literal, TypeGuard
 
 import psutil
 
@@ -953,45 +953,6 @@ class ExecJobRegistry:
             self._pm.shutdown_all_for_label("exec_job:")
 
 
-_DEFAULT_REGISTRY_HOLDER: list[ExecJobRegistry | None] = [None]
-_DEFAULT_REGISTRY_LOCK: Final[threading.Lock] = threading.Lock()
-
-
-def get_exec_job_registry(
-    *,
-    process_manager: ProcessManager | None = None,
-    clock: Callable[[], float] | None = None,
-    liveness_config: LivenessConfig | None = None,
-    psutil_module: _PsutilModuleLike | None = None,
-    sample_interval_s: float = td.EXEC_LIVENESS_SAMPLE_INTERVAL_S,
-    spill_dir: Path | None = None,
-) -> ExecJobRegistry:
-    if _DEFAULT_REGISTRY_HOLDER[0] is None:
-        with _DEFAULT_REGISTRY_LOCK:
-            if _DEFAULT_REGISTRY_HOLDER[0] is None:
-                _DEFAULT_REGISTRY_HOLDER[0] = ExecJobRegistry(
-                    process_manager=process_manager,
-                    clock=clock,
-                    liveness_config=liveness_config,
-                    psutil_module=psutil_module,
-                    sample_interval_s=sample_interval_s,
-                    spill_dir=spill_dir,
-                )
-    reg = _DEFAULT_REGISTRY_HOLDER[0]
-    if reg is None:
-        raise RuntimeError("ExecJobRegistry singleton cleared without lock")
-    return reg
-
-
-def set_exec_job_registry(registry: ExecJobRegistry | None) -> None:
-    with _DEFAULT_REGISTRY_LOCK:
-        _DEFAULT_REGISTRY_HOLDER[0] = registry
-
-
-def reset_exec_job_registry() -> None:
-    set_exec_job_registry(None)
-
-
 def attach_progress_subscription(
     registry: ExecJobRegistry,
     *,
@@ -1018,9 +979,6 @@ __all__ = [
     "KillCause",
     "ProgressSubscription",
     "attach_progress_subscription",
-    "get_exec_job_registry",
     "job_snapshot_payload",
-    "reset_exec_job_registry",
     "serialize_liveness_verdict",
-    "set_exec_job_registry",
 ]

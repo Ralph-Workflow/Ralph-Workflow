@@ -8,13 +8,13 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from ralph.mcp.server._metrics import get_default_metrics
-from ralph.mcp.tools._exec_jobs import ExecJobRegistry, ProgressSubscription
-from ralph.mcp.tools._exec_jobs import (
+from ralph.mcp.tools._exec_job_default_registry import (
     get_exec_job_registry as _get_default_registry,
 )
-from ralph.mcp.tools._exec_jobs import (
+from ralph.mcp.tools._exec_job_default_registry import (
     set_exec_job_registry as _set_exec_job_registry,
 )
+from ralph.mcp.tools._exec_jobs import ExecJobRegistry, ProgressSubscription
 
 if TYPE_CHECKING:
     from collections.abc import Callable

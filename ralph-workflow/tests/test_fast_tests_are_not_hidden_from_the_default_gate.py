@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import cast
 
 import pytest
 
@@ -23,7 +22,7 @@ class _CollectedTest:
 
 def _markers_after_collection(*markers: str) -> list[str]:
     collected = _CollectedTest("test_agy_some_behaviour.py", *markers)
-    conftest_module.pytest_collection_modifyitems([cast("pytest.Item", collected)])
+    conftest_module.pytest_collection_modifyitems([collected])
     return collected.markers
 
 
