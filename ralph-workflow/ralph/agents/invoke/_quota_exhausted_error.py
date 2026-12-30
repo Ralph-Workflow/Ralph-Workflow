@@ -3,6 +3,11 @@ from __future__ import annotations
 from typing import ClassVar
 
 from ralph.agents.invoke._agent_invocation_error import AgentInvocationError
+from ralph.agents.provider_limit_texts import (
+    REQUEST_RATE_LIMITED_SIGNAL,
+    REQUEST_RATE_SUMMARY,
+    only_the_request_rate_is_limited,
+)
 from ralph.recovery.attempt_facts import TerminationIssuer
 from ralph.recovery.typed_signal import TypedSignal
 
@@ -31,7 +36,7 @@ class QuotaExhaustedError(AgentInvocationError):
                 for character in detail[:_MAX_QUOTA_DETAIL_CHARS]
             ).strip()
         self.provider_quota_detail = excerpt
-        message = self.summary
+        message = REQUEST_RATE_SUMMARY if self._is_request_rate_limit else self.summary
         if excerpt:
             message = f"{excerpt}; {message}"
         super().__init__(
@@ -43,9 +48,17 @@ class QuotaExhaustedError(AgentInvocationError):
         )
 
     @property
+    def _is_request_rate_limit(self) -> bool:
+        return type(self) is QuotaExhaustedError and only_the_request_rate_is_limited(
+            self.provider_quota_detail
+        )
+
+    @property
     def typed_signal(self) -> TypedSignal:
         return TypedSignal(
-            name=type(self).__name__,
+            name=(
+                REQUEST_RATE_LIMITED_SIGNAL if self._is_request_rate_limit else type(self).__name__
+            ),
             provider_originated=type(self).typed_signal_provider_originated,
         )
 

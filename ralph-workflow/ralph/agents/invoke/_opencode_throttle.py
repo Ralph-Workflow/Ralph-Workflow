@@ -27,7 +27,8 @@ _MODEL_REQUEST: Final = re.compile(
 _ERROR_TEXT: Final = re.compile(r'\berror\.error(?:\.message)?=(?P<detail>"(?:[^"\\]|\\.)*")')
 
 _USED_UP_MARKERS: Final = (
-    "token plan usage limit",
+    "token plan usage limit has been reached",
+    "weekly/monthly limit exhausted",
     "insufficient_quota",
     "insufficient quota",
     "insufficient credits",

@@ -10,6 +10,14 @@ from typing import TYPE_CHECKING, cast
 from loguru import logger
 
 from ralph.agents.idle_watchdog_kill import IdleWatchdogKilledError
+from ralph.agents.provider_limit_texts import (
+    REQUEST_RATE_LIMITED_SIGNAL,
+    REQUEST_RATE_MARKERS,
+    REQUEST_RATE_SUMMARY,
+    UNSPECIFIC_LIMIT_MARKERS,
+    USED_UP_MARKERS,
+    only_the_request_rate_is_limited,
+)
 
 from .classified_failure import ClassifiedFailure
 from .conflict_attempt_outcome import ConflictAttemptOutcome
@@ -123,70 +131,9 @@ _MODEL_PREFLIGHT_UNAVAILABLE_SUBSTRINGS: tuple[str, ...] = (
 )
 
 _SUBSCRIPTION_LIMIT_SUBSTRINGS: tuple[str, ...] = (
-    "You've hit your session limit",
-    "You've hit your weekly limit",
-    "You've hit your Opus limit",
-    "Credit balance is too low",
-    "You're out of extra usage",
-    "Extra usage is required for long context requests",
-    "workspace API usage limits",
-    "billing_error",
-    "you exceeded your current quota",
-    "insufficient_quota",
-    "insufficient quota",
-    "rate limit reached for requests",
-    "billing hard limit reached",
-    "monthly spend limit reached",
-    "selected model is at capacity",
-    "you've run out of credits",
-    "hit your usage limit",
-    "usage limits will reset",
-    "set a spend limit to continue",
-    "rate_limit_error",
-    "number of request tokens has exceeded your per-minute rate limit",
-    "number of output tokens has exceeded your per-minute rate limit",
-    "out of credits",
-    "spend limit reached",
-    "rate limit reached",
-    "resource_exhausted",
-    "resource exhausted",
-    "quota exceeded",
-    "quota exhausted",
-    "individual quota reached",
-    "quota limit has been exceeded",
-    "rate limit exceeded",
-    "too many requests",
-    "http 429",
-    "status 429",
-    "(429)",
-    "credits exhausted",
-    "no credits remaining",
-    "insufficient credits",
-    "insufficient balance",
-    "usage limit exceeded",
-    "usage limit reached for",
-    "you've reached your weekly",
-    "request frequency has been limited",
-    "are cooling down (last error",
-    "reached configured quota threshold",
-    "third-party usage limit reached",
-    "third-party quota reached",
-    "request limit exceeded",
-    "token limit exceeded",
-    "plan limit reached",
-    "billing threshold reached",
-    "free tier limit exceeded",
-    "daily limit reached",
-    "hourly limit reached",
-    "per-minute limit exceeded",
-    "daily limit exceeded",
-    "weekly limit exceeded",
-    "monthly limit exceeded",
-    "usage limit has been reached",
-    "token plan usage limit",
-    "token plan rate limit",
-    "(2067)",
-    "(2062)",
+    *USED_UP_MARKERS,
+    *REQUEST_RATE_MARKERS,
+    *UNSPECIFIC_LIMIT_MARKERS,
 )
 
 _PROVIDER_OVERLOAD_SUBSTRINGS: tuple[str, ...] = (
@@ -336,18 +283,24 @@ def typed_signal_unavailability_reason(signal: TypedSignal | None) -> Unavailabi
         return None
     if signal.name == "QuotaExhaustedError":
         return UnavailabilityReason.OUT_OF_CREDITS
-    if signal.name == "ProviderOverloadedError":
+    if signal.name in {"ProviderOverloadedError", REQUEST_RATE_LIMITED_SIGNAL}:
         return UnavailabilityReason.PROVIDER_UNAVAILABLE
     if signal.name == "MissingCredentialsError":
         return UnavailabilityReason.AUTH_CONFIG
     return None
 
 
+def _limit_unavailability_reason(texts: tuple[str, ...] | list[str]) -> UnavailabilityReason:
+    if only_the_request_rate_is_limited("\n".join(_provider_parts(texts))):
+        return UnavailabilityReason.PROVIDER_UNAVAILABLE
+    return UnavailabilityReason.OUT_OF_CREDITS
+
+
 def provider_text_unavailability_reason(
     texts: tuple[str, ...] | list[str],
 ) -> UnavailabilityReason | None:
     if contains_casefolded_marker(texts, _SUBSCRIPTION_LIMIT_SUBSTRINGS):
-        return UnavailabilityReason.OUT_OF_CREDITS
+        return _limit_unavailability_reason(texts)
     if contains_casefolded_marker(texts, _CONTEXT_EXHAUSTED_SUBSTRINGS):
         return UnavailabilityReason.CONTEXT_EXHAUSTED
     if contains_casefolded_marker(texts, _PROVIDER_OVERLOAD_SUBSTRINGS):
@@ -461,13 +414,14 @@ def is_provider_overload_message(text: str) -> bool:
     return contains_casefolded_marker((text,), _PROVIDER_OVERLOAD_SUBSTRINGS)
 
 
+def _provider_parts(detail_parts: tuple[str, ...] | list[str]) -> tuple[str, ...] | list[str]:
+    if isinstance(detail_parts, FailureDetailParts):
+        return detail_parts.provider_parts
+    return detail_parts
+
+
 def _is_subscription_limit_message(detail_parts: tuple[str, ...] | list[str]) -> bool:
-    provider_parts = (
-        detail_parts.provider_parts
-        if isinstance(detail_parts, FailureDetailParts)
-        else detail_parts
-    )
-    return contains_casefolded_marker(provider_parts, _SUBSCRIPTION_LIMIT_SUBSTRINGS)
+    return contains_casefolded_marker(_provider_parts(detail_parts), _SUBSCRIPTION_LIMIT_SUBSTRINGS)
 
 
 def _provider_unavailability_reason(
@@ -511,7 +465,7 @@ def _terminal_process_unavailability_reason(
         result = UnavailabilityReason.PROVIDER_UNAVAILABLE
     elif agent_origin and _is_subscription_limit_message(detail_parts):
         result = (
-            UnavailabilityReason.OUT_OF_CREDITS
+            _limit_unavailability_reason(detail_parts)
             if (connectivity_state or "").casefold() == "online"
             else None
         )
@@ -577,6 +531,7 @@ _TYPED_EXIT_REASON_CATEGORIES: dict[str, tuple[FailureCategory, bool, bool]] = {
     "PiProviderFailureExitError": (FailureCategory.ENVIRONMENTAL, False, False),
     "QuotaExhaustedError": (FailureCategory.AGENT, False, False),
     "ProviderOverloadedError": (FailureCategory.AGENT, False, False),
+    REQUEST_RATE_LIMITED_SIGNAL: (FailureCategory.AGENT, False, False),
     "BrokenAgentExitError": (FailureCategory.AGENT, False, False),
     "MissingCredentialsError": (FailureCategory.USER_CONFIG, False, False),
     "AgentNotFound": (FailureCategory.USER_CONFIG, False, False),
@@ -667,7 +622,7 @@ def _connectivity_unavailability_reason(
     connectivity_state: str | None,
 ) -> UnavailabilityReason | None:
     if _is_subscription_limit_message(detail_parts):
-        return UnavailabilityReason.OUT_OF_CREDITS
+        return _limit_unavailability_reason(detail_parts)
     if _is_suspicious_timeout_without_output(detail_parts, connectivity_state):
         return UnavailabilityReason.SUSPICIOUS_TIMEOUT_NO_OUTPUT
     return None
@@ -864,7 +819,10 @@ class FailureClassifier:
             if isinstance(exc_session_id, str) and exc_session_id:
                 resumable_session_id = exc_session_id
 
-        typed_quota_exhaustion = signal_name == "QuotaExhaustedError"
+        typed_quota_exhaustion = signal_name in {
+            "QuotaExhaustedError",
+            REQUEST_RATE_LIMITED_SIGNAL,
+        }
         broken_agent = signal_name == "BrokenAgentExitError"
         base_unavailable = (
             provider_unavailability is not None
@@ -987,7 +945,11 @@ class FailureClassifier:
         typed_result: tuple[FailureCategory, bool, bool] | None = None
         if typed_signal_name == "BrokenAgentExitError":
             typed_result = (FailureCategory.AGENT, True, True)
-        elif typed_signal_name in {"QuotaExhaustedError", "ProviderOverloadedError"}:
+        elif typed_signal_name in {
+            "QuotaExhaustedError",
+            "ProviderOverloadedError",
+            REQUEST_RATE_LIMITED_SIGNAL,
+        }:
             typed_result = (FailureCategory.AGENT, False, False)
         elif type_name == "AgentInactivityTimeoutError" or type_name in {
             "OpenCodeResumableExitError",
@@ -1175,5 +1137,7 @@ class FailureClassifier:
         prefix = prefix_map.get(category, "Unknown fault")
         msg = raw_message[:300] if raw_message else "(no message)"
         if _is_subscription_limit_message(detail_parts):
-            return f"{prefix}: {msg}; quota or rate limit is exhausted"
+            if _limit_unavailability_reason(detail_parts) is UnavailabilityReason.OUT_OF_CREDITS:
+                return f"{prefix}: {msg}; quota or rate limit is exhausted"
+            return f"{prefix}: {msg}; {REQUEST_RATE_SUMMARY}"
         return f"{prefix}: {msg}"

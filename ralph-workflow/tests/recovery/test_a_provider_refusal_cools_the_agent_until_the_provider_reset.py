@@ -23,9 +23,18 @@ from ralph.config.enums import AgentTransport
 from ralph.recovery.agent_failure_ledger import Cooldown
 from ralph.recovery.attempt_facts import AttemptFacts, TerminationIssuer, TerminationRecord
 from ralph.recovery.controller import RecoveryController, RecoveryControllerOptions
-from ralph.recovery.dead_agent_verdict import TypedSignal
 from ralph.recovery.unavailability_reason import UnavailabilityReason
 from tests.fake_handle import _FakeHandle
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_one_refusal_reported_by_pi_cools_the_agent_for_the_status_the_provider_sent": (
+        "a limit on the request frequency is no longer called out_of_credits; the helper now takes the "
+        "signal from the raised error instead of a fixed name"
+    ),
+    "test_silence_after_a_refusal_cools_the_agent_for_the_refusal": (
+        "a limit on the request frequency is no longer called out_of_credits; the cooldown is still asserted"
+    ),
+}
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -103,7 +112,7 @@ def _failure_raised_by_pi(tmp_path: Path, error: str) -> AgentInvocationError:
     return raised.value
 
 
-def _live_quota_kill_facts() -> AttemptFacts:
+def _live_quota_kill_facts(refusal: QuotaExhaustedError) -> AttemptFacts:
     return AttemptFacts(
         event_kinds=("output_line", "error_line"),
         artifact_valid=False,
@@ -116,7 +125,7 @@ def _live_quota_kill_facts() -> AttemptFacts:
             reported_returncode=-15,
             liveness_observed=True,
         ),
-        typed_signal=TypedSignal(name="QuotaExhaustedError", provider_originated=True),
+        typed_signal=refusal.typed_signal,
     )
 
 
@@ -131,7 +140,7 @@ def _controller_after(
     controller.register_phase_chain(_PHASE, [_KIMI, "claude"])
     refusal = _failure_raised_by_pi(tmp_path, error)
     facts = (
-        _live_quota_kill_facts()
+        _live_quota_kill_facts(refusal)
         if isinstance(refusal, QuotaExhaustedError)
         else attempt_facts_for_failure(refusal)
     )
@@ -152,7 +161,7 @@ def _controller_after(
         (_ROUTER_LOCKED_UNTIL_WEEKLY_RESET, UnavailabilityReason.PROVIDER_UNAVAILABLE),
         (_NO_STATED_RESET, UnavailabilityReason.PROVIDER_UNAVAILABLE),
         (_PROVIDER_WEEKLY_LIMIT, UnavailabilityReason.OUT_OF_CREDITS),
-        (_ROUTED_FAIR_USE_REFUSAL, UnavailabilityReason.OUT_OF_CREDITS),
+        (_ROUTED_FAIR_USE_REFUSAL, UnavailabilityReason.PROVIDER_UNAVAILABLE),
     ],
 )
 def test_one_refusal_reported_by_pi_cools_the_agent_for_the_status_the_provider_sent(
@@ -189,7 +198,7 @@ def test_silence_after_a_refusal_cools_the_agent_for_the_refusal(tmp_path: Path)
 
     status = controller.agent_eligibility(_PHASE, _KIMI)
     assert isinstance(status, Cooldown)
-    assert status.reason == str(UnavailabilityReason.OUT_OF_CREDITS)
+    assert status.reason == str(UnavailabilityReason.PROVIDER_UNAVAILABLE)
 
 
 def test_a_stated_reset_beyond_the_cooldown_cap_cools_the_agent_for_the_whole_cap(
@@ -354,7 +363,7 @@ def test_a_reset_without_a_time_zone_is_measured_from_the_providers_own_request_
         options=RecoveryControllerOptions(clock=FakeClock(start=0.0, wall_time=_WALL_NOW_2026))
     )
     controller.register_phase_chain(_PHASE, [agent, "claude"])
-    facts = _live_quota_kill_facts()
+    facts = _live_quota_kill_facts(refusal)
     controller.finalize_attempt(
         _PHASE,
         agent,

@@ -61,6 +61,22 @@ _ONE_CREDENTIAL_FAIR_USE = (
     "AI_APICallError: [1313][Your account's current usage pattern does not comply with the Fair "
     "Usage Policy, and your request frequency has been limited.][20261230140631d010d9885953]"
 )
+_WEEKLY_OR_MONTHLY = (
+    "AI_APICallError: [zai/glm-5.3-flash] [429]: [1310][Weekly/Monthly Limit Exhausted. Your "
+    "limit will reset at 2026-11-20 02:24:59][20261114 (reset after 67h 22m 43s)"
+)
+_WEEKLY_OR_MONTHLY_WITHOUT_RESET = "AI_APICallError: [1310][Weekly/Monthly Limit Exhausted.]"
+_WEEKLY_OR_MONTHLY_WITHOUT_NUMBER = (
+    "AI_APICallError: [zai/glm-5.3] [429]: Weekly/Monthly Limit Exhausted. Your limit will "
+    "reset at 2026-10-22 02:24:59"
+)
+_REQUESTS_PER_MINUTE = (
+    "AI_APICallError: [1302][Rate limit reached for requests][202612310140522f0f9fe542f94d7d]"
+)
+_CREDENTIALS_COOLING = (
+    "AI_APICallError: All credentials for model zai/glm-5.3 are cooling down (last error: "
+    "[1302][Rate limit reached for requests][202612310140522f0f9fe542f94d7d])"
+)
 _KIMI_WEEKLY = (
     "AI_APICallError: [kimi-coding-apikey/kimi-for-coding] [429]: You've reached your weekly "
     "(7-day) usage limit. (reset after 2h 38m 51s)"
@@ -249,6 +265,8 @@ def _read_until_stopped(
         _CODEX_THRESHOLD,
         _TOKEN_PLAN_RATE,
         _TOKENS_PER_MINUTE,
+        _REQUESTS_PER_MINUTE,
+        _CREDENTIALS_COOLING,
         f"{_TOKEN_PLAN_USED_UP} (reset after 20s)",
     ],
 )
@@ -263,7 +281,17 @@ def test_a_lead_that_stays_throttled_ends_on_the_provider_limit_not_on_silence(
     assert 90.0 <= elapsed < 120.0
 
 
-@pytest.mark.parametrize("detail", [_TOKEN_PLAN_USED_UP, _FIVE_HOUR, _KIMI_WEEKLY])
+@pytest.mark.parametrize(
+    "detail",
+    [
+        _TOKEN_PLAN_USED_UP,
+        _FIVE_HOUR,
+        _KIMI_WEEKLY,
+        _WEEKLY_OR_MONTHLY,
+        _WEEKLY_OR_MONTHLY_WITHOUT_RESET,
+        _WEEKLY_OR_MONTHLY_WITHOUT_NUMBER,
+    ],
+)
 @pytest.mark.parametrize("stdout", [[], [_EARLIER_OUTPUT]])
 def test_a_used_up_plan_ends_the_attempt_at_the_first_refusal(
     detail: str, stdout: list[str]

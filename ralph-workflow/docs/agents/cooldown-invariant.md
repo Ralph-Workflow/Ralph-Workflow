@@ -103,7 +103,7 @@ doubles it, up to the reason's cap.
 
 | Reason | Started by | Base | Cap |
 | --- | --- | --- | --- |
-| `out_of_credits`, `provider_unavailable` | rate or quota limits, provider overloads, `QuotaExhaustedError` | 60 s | 5 h |
+| `out_of_credits`, `provider_unavailable` | a used-up quota, plan or credit (`out_of_credits`); a limit on the request rate or a provider overload (`provider_unavailable`) | 60 s | 5 h |
 | `context_exhausted`, `process_exited`, `auth_config`, `broken_agent`, `no_output_at_start` | a full context window, an unexplained non-zero exit, credential or configuration failures, `BrokenAgentExitError`, no output at start | 5 s | 5 h |
 | `no_output_after_activity`, `suspicious_timeout_no_output`, `dead_agent_no_progress` | silence after activity, a suspicious timeout, a confirmed dead-agent verdict | 10 s | 5 h |
 | `stale_child_quiet`, `strictly_stuck` | a quiet stale child process, a strictly stuck session | 15 s | 5 h |
@@ -202,8 +202,8 @@ An attempt is unproductive when it ends without a valid artifact.
   child sessions have made progress, the attempt ends only after they have
   been silent for 90 seconds.
 - Any other opencode refusal starts a cooldown when it lasts 90 seconds with
-  no lead output and no child-session write: `out_of_credits` for a limit,
-  `provider_unavailable` for an overload. A retry that gets through sooner
+  no lead output and no child-session write: `provider_unavailable` for a limit
+  on the request rate or an overload, `out_of_credits` for any other limit. A retry that gets through sooner
   starts none, and neither does one that is still in progress.
 - False-cooldown measurement: each dead-agent cooldown opens a candidate
   keyed by the agent configuration fingerprint (agent name, binary, model,

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from ralph._typed_attrs import read_attr
 from ralph.agents.invoke._agent_launch_error import AgentLaunchError
 from ralph.agents.invoke._completion_termination import AttemptEnded, attempt_facts_for_failure
+from ralph.agents.provider_limit_texts import REQUEST_RATE_LIMITED_SIGNAL
 from ralph.recovery.attempt_facts import TerminationIssuer
 from ralph.recovery.failure_classifier import (
     POST_TOOL_ACTIVITY_MARKERS,
@@ -48,7 +49,7 @@ def retryable_agent_failure_reason(
     detail_parts = failure_detail_parts(exc)
     signal = attempt_facts_for_failure(exc).typed_signal
     if (
-        (signal is not None and signal.name == "QuotaExhaustedError")
+        (signal is not None and signal.name in {"QuotaExhaustedError", REQUEST_RATE_LIMITED_SIGNAL})
         or quota_termination_observed(exc)
         or _is_subscription_limit_message(provider_message_parts(exc))
     ):

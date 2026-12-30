@@ -2362,6 +2362,13 @@ ralph.agents.builtin
 .. automodule:: ralph.agents.builtin
     :members:
 
+ralph.agents.provider_limit_texts
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.provider_limit_texts
+   :members:
+   :show-inheritance:
+
 ralph.agents.registry_types
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
