@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ralph.git._diff_options import EVERY_CHANGE_PATCH_ARGS
 from ralph.git.subprocess_runner import run_git
 from ralph.project_policy import (
     refreshed_measurement_facts,
@@ -38,7 +39,7 @@ def _base_review_entries(repo_root: Path, base: str) -> Callable[[str], int]:
 
 def proposal_policy_churn(repo_root: Path, base: str, tree_sha: str) -> tuple[str, ...]:
     result = run_git(
-        ("diff", "-U0", "--no-color", "--no-ext-diff", base, tree_sha, "--", CANONICAL_DIR),
+        ("diff", "-U0", *EVERY_CHANGE_PATCH_ARGS, base, tree_sha, "--", CANONICAL_DIR),
         cwd=repo_root,
         label="commit-review:policy-churn-diff",
     )

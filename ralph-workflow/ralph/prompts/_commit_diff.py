@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ralph.executor.process import ProcessRunOptions, run_process
+from ralph.git._diff_options import EVERY_CHANGE_PATCH_ARGS, EVERY_STATUS_ARGS
 from ralph.git.commit_review import is_recognized_secret_path
 
 if TYPE_CHECKING:
@@ -72,7 +73,9 @@ def _combine_tracked_and_untracked(tracked: str, untracked_raw: str) -> str:
 
 
 def _untracked_only_pending_work(workspace_root: Path) -> tuple[str, bool] | None:
-    status = _git_output_or_empty(workspace_root, "status", "--porcelain=v1", "-z")
+    status = _git_output_or_empty(
+        workspace_root, "status", "--porcelain=v1", "-z", *EVERY_STATUS_ARGS
+    )
     if not status:
         return None
     entries = [entry for entry in status.split("\0") if entry]
@@ -100,7 +103,11 @@ def _secret_filtered_pending_diff(workspace_root: Path) -> tuple[str, bool]:
     tracked_secret_paths = [
         path for path in tracked_paths_raw.split("\0") if path and is_recognized_secret_path(path)
     ]
-    tracked_base = ("diff", "HEAD") if head_check.returncode == 0 else ("diff", "--cached")
+    tracked_base = (
+        "diff",
+        *EVERY_CHANGE_PATCH_ARGS,
+        "HEAD" if head_check.returncode == 0 else "--cached",
+    )
     tracked_args = (
         *tracked_base,
         "--",
@@ -170,9 +177,9 @@ def commit_review_diff(workspace_root: Path, proposal_ref: str | None = None) ->
                 if path and is_recognized_secret_path(path)
             ]
             diff_base: tuple[str, ...] = (
-                ("diff", "HEAD", proposal_ref)
+                ("diff", *EVERY_CHANGE_PATCH_ARGS, "HEAD", proposal_ref)
                 if head_check.returncode == 0
-                else ("diff", proposal_ref)
+                else ("diff", *EVERY_CHANGE_PATCH_ARGS, proposal_ref)
             )
             diff_args: tuple[str, ...] = (
                 *diff_base,

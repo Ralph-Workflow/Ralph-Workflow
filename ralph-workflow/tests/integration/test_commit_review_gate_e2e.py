@@ -12,14 +12,23 @@ from loguru import logger
 
 from ralph.config.bootstrap import auto_seed_default_git_exclude, auto_seed_default_gitignore
 from ralph.config.models import UnifiedConfig
+from ralph.git.operations import list_changed_paths
 from ralph.git.proposal_seal import (
     ProposalPreflightError,
+    diff_tree,
     is_the_approved_change,
     preflight,
     rollback,
     seal_pending,
 )
 from ralph.mcp.protocol.capability_mapping import SessionDrain
+from ralph.mcp.tools.git_read import (
+    GIT_DIFF_READ_CAPABILITY,
+    GIT_STATUS_READ_CAPABILITY,
+    handle_git_diff,
+    handle_git_show,
+    handle_git_status,
+)
 from ralph.phases.commit_review import (
     CommitReviewApproved,
     CommitReviewLoopback,
@@ -31,7 +40,7 @@ from ralph.pipeline.auto_integrate_catchup import (
     attempt_catchup_fast_forward,
 )
 from ralph.pipeline.commit_executor import execute_commit_effect, get_last_commit_error
-from ralph.pipeline.effect_router import determine_effect_from_policy
+from ralph.pipeline.effect_router import determine_effect_from_policy, is_empty_commit_phase
 from ralph.pipeline.effects import CommitEffect, CommitReviewRejectEffect, InvokeAgentEffect
 from ralph.pipeline.events import PipelineEvent
 from ralph.pipeline.rebase_state import RebaseOutcomeKind, RebaseState
@@ -40,7 +49,7 @@ from ralph.pipeline.run_loop import resolve_initial_state
 from ralph.pipeline.runner import execute_effect_with_optional_display, execute_pending_rollback
 from ralph.pipeline.state import PipelineState
 from ralph.policy.loader import load_policy
-from ralph.prompts.commit_review import render_commit_review_prompt
+from ralph.prompts.commit_review import commit_review_diff, render_commit_review_prompt
 from ralph.prompts.materialize import (
     PromptPhaseContext,
     PromptPhaseOptions,
@@ -50,8 +59,11 @@ from ralph.prompts.template_context import TemplateContext
 from ralph.prompts.types import SessionCapabilities
 from ralph.workspace.fs import FsWorkspace
 from ralph.workspace.scope import WorkspaceScope
+from tests.mock_session import MockSession
+from tests.mock_workspace_root import MockWorkspaceRoot
 
 if TYPE_CHECKING:
+    from ralph.mcp.tools.coordination import ToolResult
     from ralph.policy.models import PipelinePolicy, PolicyBundle
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
@@ -294,18 +306,30 @@ def test_an_approval_is_refused_when_its_commit_would_undo_the_incoming_commit(
     assert Repo(checkout).head.commit.hexsha == moved
 
 
+def _repo_with_a_submodule(
+    root: Path, init_repo: Callable[[Path], Repo], *, hidden_by: str
+) -> Repo:
+    repo = init_repo(root)
+    (root / "vendor").mkdir()
+    ignored = "\tignore = all\n" if hidden_by == ".gitmodules" else ""
+    _write(
+        root,
+        {".gitmodules": f'[submodule "vendor"]\n\tpath = vendor\n\turl = ./v\n{ignored}'},
+    )
+    repo.git.add(".gitmodules")
+    repo.git.update_index("--add", "--cacheinfo", f"160000,{'1' * 40},vendor")
+    repo.git.commit("-q", "-m", "chore: vendor a submodule")
+    if hidden_by == "config":
+        repo.git.config("submodule.vendor.ignore", "all")
+        repo.git.config("diff.ignoreSubmodules", "all")
+    return repo
+
+
 @pytest.mark.parametrize("base_moves", [False, True], ids=["same base", "moved base"])
 def test_an_unreviewed_submodule_bump_is_refused_whatever_the_git_config_ignores(
     tmp_path: Path, init_repo: Callable[[Path], Repo], base_moves: bool
 ) -> None:
-    repo = init_repo(tmp_path)
-    (tmp_path / "vendor").mkdir()
-    _write(tmp_path, {".gitmodules": '[submodule "vendor"]\n\tpath = vendor\n\turl = ./v\n'})
-    repo.git.add(".gitmodules")
-    repo.git.update_index("--add", "--cacheinfo", f"160000,{'1' * 40},vendor")
-    repo.git.commit("-q", "-m", "chore: vendor a submodule")
-    repo.git.config("submodule.vendor.ignore", "all")
-    repo.git.config("diff.ignoreSubmodules", "all")
+    repo = _repo_with_a_submodule(tmp_path, init_repo, hidden_by="config")
     _write(tmp_path, {"app.py": "print('reviewed')"})
     seal = seal_pending(tmp_path, run_id="run-400", iteration="0")
     if base_moves:
@@ -324,6 +348,83 @@ def test_an_unreviewed_submodule_bump_is_refused_whatever_the_git_config_ignores
 
     assert event == PipelineEvent.COMMIT_FAILURE
     assert repo.head.commit.hexsha == base
+
+
+@pytest.mark.parametrize("hidden_by", [".gitmodules", "config"])
+def test_the_review_sees_a_submodule_bump_whatever_the_git_config_ignores(
+    tmp_path: Path, init_repo: Callable[[Path], Repo], hidden_by: str
+) -> None:
+    repo = _repo_with_a_submodule(tmp_path, init_repo, hidden_by=hidden_by)
+    _write(tmp_path, {"app.py": "print('reviewed')"})
+    repo.git.update_index("--cacheinfo", f"160000,{'2' * 40},vendor")
+    seal = seal_pending(tmp_path, run_id="run-500", iteration="0")
+    session = MockSession({GIT_DIFF_READ_CAPABILITY, GIT_STATUS_READ_CAPABILITY})
+    workspace = MockWorkspaceRoot(tmp_path)
+
+    def _text(result: ToolResult) -> str:
+        return "".join(str(block) for block in result.content)
+
+    assert "vendor" in [entry.path for entry in diff_tree(tmp_path, seal.ref)]
+    assert "vendor" in list_changed_paths(tmp_path)
+    shown = {
+        "review prompt": commit_review_diff(tmp_path, seal.ref),
+        "pending work": commit_review_diff(tmp_path),
+        "git_diff": _text(handle_git_diff(session, workspace, {"args": ["HEAD", seal.ref]})),
+        "git_diff summary": _text(
+            handle_git_diff(session, workspace, {"args": ["HEAD", seal.ref], "format": "summary"})
+        ),
+        "git_status": _text(handle_git_status(session, workspace, {})),
+        "git_status compact": _text(handle_git_status(session, workspace, {"format": "compact"})),
+        "git_show": _text(handle_git_show(session, workspace, {"ref": seal.ref})),
+    }
+    assert [place for place, text in shown.items() if "vendor" not in text] == []
+
+
+def _shown_to_agents(root: Path) -> str:
+    session = MockSession({GIT_DIFF_READ_CAPABILITY, GIT_STATUS_READ_CAPABILITY})
+    workspace = MockWorkspaceRoot(root)
+    results = (
+        handle_git_status(session, workspace, {}),
+        handle_git_status(session, workspace, {"format": "compact"}),
+        handle_git_diff(session, workspace, {"args": ["HEAD"]}),
+        handle_git_diff(session, workspace, {"args": ["HEAD"], "format": "summary"}),
+    )
+    return "".join(str(block) for result in results for block in result.content)
+
+
+@pytest.mark.parametrize("ignore", [None, "none", "untracked", "all"])
+@pytest.mark.parametrize("hidden_by", [".gitmodules", "config"])
+def test_only_a_moved_submodule_is_a_change_to_commit(
+    tmp_path: Path, init_repo: Callable[[Path], Repo], hidden_by: str, ignore: str | None
+) -> None:
+    repo = init_repo(tmp_path)
+    libcore = init_repo(tmp_path / "libcore")
+    setting = f"\tignore = {ignore}\n" if ignore and hidden_by == ".gitmodules" else ""
+    _write(
+        tmp_path,
+        {".gitmodules": f'[submodule "libcore"]\n\tpath = libcore\n\turl = ./v\n{setting}'},
+    )
+    repo.git.add(".gitmodules")
+    repo.git.update_index("--add", "--cacheinfo", f"160000,{libcore.head.commit.hexsha},libcore")
+    repo.git.commit("-q", "-m", "chore: vendor a submodule")
+    if ignore and hidden_by == "config":
+        repo.git.config("submodule.libcore.ignore", ignore)
+        repo.git.config("diff.ignoreSubmodules", ignore)
+
+    _write(tmp_path / "libcore", {"new.py": "print('untracked')"})
+    assert is_empty_commit_phase(tmp_path) is True
+    assert "libcore" in _shown_to_agents(tmp_path)
+
+    libcore.git.add("new.py")
+    assert is_empty_commit_phase(tmp_path) is True
+    assert _shown_to_agents(tmp_path).count("libcore") >= 4
+    assert "libcore" not in commit_review_diff(tmp_path)
+
+    libcore.git.commit("-q", "-m", "feat: move the submodule")
+    assert list_changed_paths(tmp_path) == ["libcore"]
+    assert is_empty_commit_phase(tmp_path) is False
+    assert _shown_to_agents(tmp_path).count("libcore") >= 4
+    assert "libcore" in commit_review_diff(tmp_path)
 
 
 def test_a_name_that_differs_only_in_a_byte_that_is_not_utf8_is_not_the_approved_change(

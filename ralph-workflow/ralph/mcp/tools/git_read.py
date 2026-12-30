@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+from ralph.git._diff_options import EVERY_CHANGE_ARGS, EVERY_STATUS_ARGS
 from ralph.mcp.explore.dirty_paths import (
     ExploreIndexLike,
     ExploreStoreLike,
@@ -245,7 +246,7 @@ def _parse_numstat_count(value: str) -> int:
 
 GIT_READ_TIMEOUT_SECONDS = 30.0
 
-_NO_EXTERNAL_DIFF_HELPER_ARGS: tuple[str, ...] = ("--no-ext-diff", "--no-textconv")
+_SHOW_SUBMODULE_EDITS = "--ignore-submodules=none"
 
 _PIPE_READ_CHUNK_BYTES = 8192
 
@@ -317,7 +318,9 @@ def handle_git_status(
         raise InvalidParamsError(f"Invalid format: {format_value!r}; expected 'raw' or 'compact'")
     if format_value == "raw":
         return _git_read_result_with_outside_warning(
-            lambda: run_git_command(workspace, ["status"], cwd=resolved_cwd),
+            lambda: run_git_command(
+                workspace, ["status", *EVERY_STATUS_ARGS, _SHOW_SUBMODULE_EDITS], cwd=resolved_cwd
+            ),
             is_outside=is_outside,
             warning_text=warning_text,
         )
@@ -479,7 +482,9 @@ def _build_compact_status_payload(
     session: object | None = None,
     cwd: Path | None = None,
 ) -> str:
-    raw_result = run_git_command_lenient(workspace, ["status", "--porcelain"], cwd=cwd)
+    raw_result = run_git_command_lenient(
+        workspace, ["status", "--porcelain", *EVERY_STATUS_ARGS, _SHOW_SUBMODULE_EDITS], cwd=cwd
+    )
     lines = raw_result.stdout.decode("utf-8", errors="replace").splitlines()
     cards: list[dict[str, object]] = []
     for line in lines:
@@ -597,7 +602,7 @@ def handle_git_diff(
             lambda: lenient_stdout(
                 run_git_command_lenient(
                     workspace,
-                    ["diff", *_NO_EXTERNAL_DIFF_HELPER_ARGS, *parsed.args],
+                    ["diff", *EVERY_CHANGE_ARGS, _SHOW_SUBMODULE_EDITS, *parsed.args],
                     cwd=resolved_cwd,
                 )
             ),
@@ -619,7 +624,9 @@ def _build_diff_summary_payload(
     cwd: Path | None = None,
 ) -> str:
     raw_result = run_git_command_lenient(
-        workspace, ["diff", "--numstat", *_NO_EXTERNAL_DIFF_HELPER_ARGS, *git_args], cwd=cwd
+        workspace,
+        ["diff", "--numstat", *EVERY_CHANGE_ARGS, _SHOW_SUBMODULE_EDITS, *git_args],
+        cwd=cwd,
     )
     numstat_output = raw_result.stdout.decode("utf-8", errors="replace")
     cards: list[dict[str, object]] = []
@@ -669,7 +676,7 @@ def _collect_git_diff_capped(
     timeout_seconds = GIT_READ_TIMEOUT_SECONDS
     deadline = time.monotonic() + timeout_seconds
     proc = get_process_manager().spawn(
-        ["git", "diff", *_NO_EXTERNAL_DIFF_HELPER_ARGS, *git_args],
+        ["git", "diff", *EVERY_CHANGE_ARGS, _SHOW_SUBMODULE_EDITS, *git_args],
         SpawnOptions(
             cwd=str(effective_cwd),
             stdout=subprocess.PIPE,
@@ -833,7 +840,9 @@ def handle_git_show(
     parsed = parse_git_show_params(params)
     if parsed.format == "raw":
         return _git_read_result_with_outside_warning(
-            lambda: run_git_command(workspace, ["show", parsed.git_ref], cwd=resolved_cwd),
+            lambda: run_git_command(
+                workspace, ["show", *EVERY_CHANGE_ARGS, parsed.git_ref], cwd=resolved_cwd
+            ),
             is_outside=is_outside,
             warning_text=warning_text,
         )

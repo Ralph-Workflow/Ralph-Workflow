@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ralph.git._diff_options import EVERY_CHANGE_PATCH_ARGS
 from ralph.git.subprocess_runner import run_git
 from ralph.project_policy import added_lint_bypasses
 
@@ -21,10 +22,7 @@ def proposal_lint_bypasses(repo_root: Path, base: str, seal: Seal) -> tuple[str,
             "core.quotePath=false",
             "diff",
             "-U0",
-            "--no-color",
-            "--no-ext-diff",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
+            *EVERY_CHANGE_PATCH_ARGS,
             base,
             seal.tree_sha,
         ),

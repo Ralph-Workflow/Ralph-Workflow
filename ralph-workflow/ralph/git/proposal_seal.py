@@ -12,6 +12,7 @@ from git.exc import GitCommandError, GitError
 from loguru import logger
 
 from ralph.checked_accessors import as_str
+from ralph.git._diff_options import EVERY_CHANGE_ARGS
 from ralph.git.diff_entry import DiffEntry
 from ralph.git.git_command_queue import route_git_method
 from ralph.git.proposal_preflight_error import ProposalPreflightError
@@ -148,10 +149,7 @@ def _changed_entries(repo: Repo, base: str, tree: str) -> object:
             "--raw",
             "--no-abbrev",
             "--no-renames",
-            "--no-relative",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--ignore-submodules=none",
+            *EVERY_CHANGE_ARGS,
             base,
             tree,
         ),
@@ -246,7 +244,7 @@ def _collect_binary_paths(repo: Repo, base: str, ref: str) -> set[str]:
         raw_numstat_obj = route_git_method(
             repo,
             "diff_tree",
-            ("-r", "-z", "--numstat", "--no-commit-id", base, ref),
+            ("-r", "-z", "--numstat", "--no-commit-id", *EVERY_CHANGE_ARGS, base, ref),
         )
         raw_numstat = str(raw_numstat_obj)
         if raw_numstat:
@@ -297,7 +295,7 @@ def diff_tree(repo_root: Path | str, ref: str, base: str = "HEAD") -> list[DiffE
             raw_obj = route_git_method(
                 repo,
                 "diff_tree",
-                ("-r", "-z", "--no-commit-id", base, ref),
+                ("-r", "-z", "--no-commit-id", *EVERY_CHANGE_ARGS, base, ref),
             )
         except (GitCommandError, OSError, RuntimeError, ValueError) as exc:
             raise ProposalSealError(
@@ -511,7 +509,9 @@ def _restore_worktree_to_ref(repo: Repo, target_ref: str) -> None:
 
 def _changed_paths(repo: Repo, base: str, target: str) -> set[str]:
     listing = as_str(
-        route_git_method(repo, "diff", ("--no-renames", "--name-only", "-z", base, target)),
+        route_git_method(
+            repo, "diff", ("--no-renames", "--name-only", "-z", *EVERY_CHANGE_ARGS, base, target)
+        ),
         field=f"paths changed between {base} and {target}",
     )
     return {path for path in listing.split("\0") if path}

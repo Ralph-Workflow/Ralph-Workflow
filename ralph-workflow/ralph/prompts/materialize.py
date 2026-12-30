@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, cast
 
 from ralph.checked_accessors import optional_str
 from ralph.executor.process import ProcessRunOptions, run_process
+from ralph.git._diff_options import EVERY_CHANGE_PATCH_ARGS
 from ralph.mcp.artifacts.development_result import DEVELOPMENT_RESULT_ARTIFACT_TYPE
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.handoffs import handoff_path_for_artifact
@@ -1335,7 +1336,7 @@ def _cycle_diff_u0(workspace_root: Path) -> str:
     baseline_sha = read_cycle_baseline(workspace_root)
     if not baseline_sha:
         return ""
-    return _git_output(workspace_root, "diff", "-U0", "--no-color", "--no-ext-diff", baseline_sha)
+    return _git_output(workspace_root, "diff", "-U0", *EVERY_CHANGE_PATCH_ARGS, baseline_sha)
 
 
 def _pending_diff(workspace_root: Path) -> str:

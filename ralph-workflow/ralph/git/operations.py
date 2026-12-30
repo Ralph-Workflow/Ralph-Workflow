@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 from git import Actor, GitError, InvalidGitRepositoryError, Repo
 from loguru import logger
 
+from ralph.git._diff_options import EVERY_STATUS_ARGS
 from ralph.git._index_snapshots import read_paths_literally
 from ralph.git._lock_recovery import (
     _LOCK_BACKOFF_S as _BASE_LOCK_BACKOFF_S,
@@ -254,7 +255,7 @@ def has_uncommitted_changes(repo_root: Path | str) -> bool:
     repo_root_path = Path(repo_root)
     try:
         result = run_git(
-            ("status", "--porcelain", "--ignore-submodules=dirty"),
+            ("status", "--porcelain", *EVERY_STATUS_ARGS),
             cwd=repo_root_path,
             label="git-status",
         )
@@ -320,7 +321,8 @@ def list_changed_paths(repo_root: Path | str) -> list[str]:
         try:
             repo = Repo(repo_root)
             status_output = cast(
-                "str", _queued_git_call(repo_root, repo, "status", ("--porcelain",))
+                "str",
+                _queued_git_call(repo_root, repo, "status", ("--porcelain", *EVERY_STATUS_ARGS)),
             )
             status_lines = status_output.splitlines()
         finally:
@@ -373,7 +375,9 @@ def _line_is_staged(line: str) -> bool:
 
 
 def _git_status_porcelain_lines(repo_root: Path) -> list[str]:
-    result = run_git(("status", "--porcelain"), cwd=repo_root, label="git-status")
+    result = run_git(
+        ("status", "--porcelain", *EVERY_STATUS_ARGS), cwd=repo_root, label="git-status"
+    )
     if result.returncode != 0:
         raise GitOperationError(
             "git-status",

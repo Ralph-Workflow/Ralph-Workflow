@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
+from ralph.git._diff_options import EVERY_CHANGE_ARGS
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 
 if TYPE_CHECKING:
@@ -40,6 +41,7 @@ def _last_touching_commits(repo_root: Path, base: str) -> dict[str, tuple[str, s
             f"--max-count={_RECENT_MAINLINE_COMMITS}",
             "--no-renames",
             "--name-only",
+            *EVERY_CHANGE_ARGS,
             "--format=%x00%H%x00%s",
             base,
         ),

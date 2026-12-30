@@ -20,6 +20,17 @@ if TYPE_CHECKING:
 
 CUSTOM_LOG_COUNT = 20
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_format_raw_default_unchanged": (
+        "raw git_show now passes the shared options that no git setting can narrow, before the "
+        "ref, which is still the only target. A submodule bump is shown despite ignore = all, "
+        "and files outside the directory are shown despite diff.relative. A textconv filter "
+        "no longer rewrites the patch, so the agent sees the stored text, and a file that only "
+        "such a filter made readable is now reported as a binary file that differs. "
+        "--no-ext-diff changes nothing here, because git show runs no external diff tool"
+    ),
+}
+
 
 @pytest.fixture(autouse=True)
 def _resolve_cwd_without_git_probe(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -113,7 +124,9 @@ class TestHandleGitShow:
             assert result.is_error is False
             args = mock_git.call_args.args
             assert args[0] is workspace
-            assert args[1] == ["show", "HEAD"]
+            assert args[1][0] == "show"
+            assert args[1][-1] == "HEAD"
+            assert "--ignore-submodules=dirty" in args[1]
             assert "commit abc1234" in result.content[0].text
 
     def test_format_invalid_value_raises_invalid_params(self, tmp_path: Path) -> None:
