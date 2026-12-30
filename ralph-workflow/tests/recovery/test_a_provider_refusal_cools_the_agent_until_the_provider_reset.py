@@ -315,3 +315,53 @@ def test_reset_at_only_json_computes_delta_from_clock(tmp_path: Path) -> None:
     wait_ms = controller.earliest_eligible_wait_ms(_PHASE, [_KIMI])
     assert wait_ms is not None
     assert 97_000 <= wait_ms < 98_000
+
+
+@pytest.mark.parametrize(
+    ("detail", "wait_ms"),
+    [
+        pytest.param(
+            "[1308][Usage limit reached for 5 hour. Your limit will reset at 2026-12-30 18:22:23]"
+            "[20261230150705ddfa3c2de4a447e5]",
+            11_718_000,
+            id="reset and request time from the same provider clock",
+        ),
+        pytest.param(
+            "[1308][Usage limit reached for 5 hour. Your limit will reset at 2026-12-30 18:22:23]",
+            60_000,
+            id="no request time, so the time zone is unknown",
+        ),
+        pytest.param(
+            "[1308][Usage limit reached for 5 hour. Your limit will reset at 2026-12-30 18:22:23]"
+            "[20261399999999ddfa3c2de4a447e5]",
+            60_000,
+            id="the request id does not start with a time",
+        ),
+        pytest.param(
+            "[1308][Usage limit reached for 5 hour. Your limit will reset at 2026-12-30 14:22:23]"
+            "[20261230150705ddfa3c2de4a447e5]",
+            60_000,
+            id="reset before the request",
+        ),
+    ],
+)
+def test_a_reset_without_a_time_zone_is_measured_from_the_providers_own_request_time(
+    detail: str, wait_ms: int
+) -> None:
+    agent = "opencode/cliproxy/zai/glm-5.3"
+    refusal = QuotaExhaustedError("opencode", detail)
+    controller = RecoveryController(
+        options=RecoveryControllerOptions(clock=FakeClock(start=0.0, wall_time=_WALL_NOW_2026))
+    )
+    controller.register_phase_chain(_PHASE, [agent, "claude"])
+    facts = _live_quota_kill_facts()
+    controller.finalize_attempt(
+        _PHASE,
+        agent,
+        facts=facts,
+        attempt_failed=True,
+        typed_signal=facts.typed_signal,
+        exc=refusal,
+    )
+
+    assert controller.earliest_eligible_wait_ms(_PHASE, [agent]) == wait_ms

@@ -74,3 +74,25 @@ def test_opencode_regression_unattended_run_auto_approves_permissions() -> None:
     )
 
     assert "--auto" in argv
+
+
+def test_a_reopened_opencode_session_is_told_its_background_subagents_are_gone(
+    tmp_path: Path,
+) -> None:
+    prompt_file = tmp_path / "PROMPT.md"
+    prompt_file.write_text(_PROMPT, encoding="utf-8")
+
+    reopened, fresh = (
+        build_command(
+            _opencode_config(),
+            str(prompt_file),
+            options=BuildCommandOptions(session_id=session_id, workspace_path=tmp_path),
+        )[-1]
+        for session_id in ("ses_1", None)
+    )
+
+    assert reopened.startswith("This session was reopened in a new process.")
+    assert "background subagents" in reopened
+    assert "do not wait for them" in reopened
+    assert reopened.endswith(_PROMPT)
+    assert fresh == _PROMPT

@@ -422,6 +422,13 @@ class ConfigurableCommandBuilder:
         return cmd
 
 
+_REOPENED_SESSION_NOTE = (
+    "This session was reopened in a new process. Any background subagents it started earlier "
+    "ended with the old process unless their results are already in this conversation: do not "
+    "wait for them, and start again only the ones you still need."
+)
+
+
 class OpencodeCommandBuilder(ConfigurableCommandBuilder):
     SPEC = CommandBuilderSpec(
         base_argv=("opencode", "run"),
@@ -432,11 +439,23 @@ class OpencodeCommandBuilder(ConfigurableCommandBuilder):
         model_flag_template="--model {}",
         positional_prompt=True,
         print_flag=None,
-        extra_flags_before_prompt=(),
+        extra_flags_before_prompt=("--print-logs", "--log-level", "ERROR"),
     )
 
     def __init__(self) -> None:
         super().__init__(self.SPEC)
+
+    def build(
+        self,
+        config: AgentConfig,
+        prompt_file: str,
+        *,
+        options: _BuildCommandOptions,
+    ) -> list[str]:
+        cmd = super().build(config, prompt_file, options=options)
+        if options.session_id and config.session_flag:
+            cmd[-1] = f"{_REOPENED_SESSION_NOTE}\n\n{cmd[-1]}"
+        return cmd
 
 
 class NanocoderCommandBuilder(ConfigurableCommandBuilder):

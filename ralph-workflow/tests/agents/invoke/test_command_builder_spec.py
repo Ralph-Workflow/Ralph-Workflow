@@ -18,6 +18,12 @@ from ralph.agents.invoke._command_builders import (
 from ralph.config.enums import AgentTransport
 from ralph.config.models import AgentConfig
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_opencode_command_builder_parity": (
+        "opencode now runs with --print-logs --log-level ERROR so that Ralph can read the provider refusals opencode retries silently; a reopened session's prompt also starts with a note that its background subagents ended, so the flags are asserted exactly and the prompt by its ending; test_invoke_dispatch_parity.py asserts the note's exact text"
+    ),
+}
+
 
 @pytest.mark.parametrize(
     ("builder_type", "transport", "command"),
@@ -137,12 +143,15 @@ def test_opencode_command_builder_parity(tmp_path: Path) -> None:
         "--verbose",
         "--model",
         "opencode/some-model",
-        "hello world",
+        "--print-logs",
+        "--log-level",
+        "ERROR",
     ]
 
     builder = OpencodeCommandBuilder()
-    cmd = builder.build(config, str(prompt_file), options=options)
-    assert cmd == expected
+    *flags, prompt = builder.build(config, str(prompt_file), options=options)
+    assert flags == expected
+    assert prompt.endswith("\n\nhello world")
 
 
 def test_nanocoder_command_builder_parity(tmp_path: Path) -> None:

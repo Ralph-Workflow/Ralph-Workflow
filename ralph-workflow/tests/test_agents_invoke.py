@@ -88,6 +88,15 @@ from tests._support.typed_accessors import (
     must_str_list,
 )
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_build_command_omits_optional_flags_when_not_configured": (
+        "opencode now runs with --print-logs --log-level ERROR so that Ralph can read the provider refusals opencode retries silently; the exact argv is still asserted with those flags included"
+    ),
+    "test_invoke_agent_prepends_master_prompt_for_opencode": (
+        "opencode now runs with --print-logs --log-level ERROR so that Ralph can read the provider refusals opencode retries silently; the exact argv is still asserted with those flags included"
+    ),
+}
+
 _EXPECTED_DESCENDANT_LIVENESS_CHECKS = 2
 
 
@@ -990,6 +999,9 @@ def test_builtin_claude_command_defaults_to_skip_permissions() -> None:
     assert cmd[-1] == "PROMPT.md"
 
 
+_OPENCODE_ERROR_LOG_FLAGS = ("--print-logs", "--log-level", "ERROR")
+
+
 def test_build_command_omits_optional_flags_when_not_configured(tmp_path: Path) -> None:
     prompt_file = tmp_path / "PROMPT.md"
     prompt_file.write_text("plain prompt", encoding="utf-8")
@@ -1001,7 +1013,15 @@ def test_build_command_omits_optional_flags_when_not_configured(tmp_path: Path) 
         options=BuildCommandOptions(session_id="abc123", verbose=False),
     )
 
-    assert cmd == ["opencode", "run", "--format", "json", "--auto", "plain prompt"]
+    assert cmd == [
+        "opencode",
+        "run",
+        "--format",
+        "json",
+        "--auto",
+        *_OPENCODE_ERROR_LOG_FLAGS,
+        "plain prompt",
+    ]
 
 
 def test_build_command_injects_claude_mcp_config_for_remote_endpoint(
@@ -1138,6 +1158,7 @@ def test_build_command_uses_opencode_run_json_with_prompt_contents(tmp_path: Pat
         "--auto",
         "-m",
         "minimax/MiniMax-M2.7-highspeed",
+        *_OPENCODE_ERROR_LOG_FLAGS,
         "say hello",
     ]
 
@@ -1161,6 +1182,7 @@ def test_opencode_regression_no_pure_flag_and_no_output_flag_in_argv(
         "--format",
         "json",
         "--auto",
+        *_OPENCODE_ERROR_LOG_FLAGS,
         "say hello",
     ]
 
@@ -3281,7 +3303,9 @@ def test_invoke_agent_prepends_master_prompt_for_opencode(
         )
     )
 
-    assert seen_cmds == [["opencode", "run", "--format", "json", "--auto"]]
+    assert seen_cmds == [
+        ["opencode", "run", "--format", "json", "--auto", *_OPENCODE_ERROR_LOG_FLAGS]
+    ]
     assert stdin_writes == ["unattended mode\n\nhello"]
 
 

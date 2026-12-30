@@ -69,6 +69,7 @@ from ralph.agents.invoke._errors import (
 )
 from ralph.agents.invoke._invoke_options import report_spawn
 from ralph.agents.invoke._lines_queue_helpers import _pop_queue_line
+from ralph.agents.invoke._opencode_throttle import OpenCodeThrottle
 from ralph.agents.invoke._quota_exhausted_error import QuotaExhaustedError
 from ralph.agents.invoke._session import (
     _EXPLICIT_COMPLETION_MARKER,
@@ -650,6 +651,7 @@ class ProcessLineReader:
         "_monitor",
         "_opencode_child_part_source",
         "_opencode_subagent_probe",
+        "_opencode_throttle",
         "_parser_key",
         "_policy",
         "_pre_output_listener",
@@ -745,6 +747,9 @@ class ProcessLineReader:
         self._captured_session_id: str | None = None
         self._opencode_child_part_source = ctx.opencode_child_part_source
         self._opencode_subagent_probe: OpenCodeSubagentSessionProbe | None = None
+        self._opencode_throttle = (
+            OpenCodeThrottle(clock) if self._config.transport == AgentTransport.OPENCODE else None
+        )
         self._completion_quiesce = CompletionQuiesce(
             window_seconds=ctx.policy.descendant_wait_timeout_seconds
         )
@@ -1003,6 +1008,10 @@ class ProcessLineReader:
     def _read_stderr_thread(self, stderr_pipe: IO[str]) -> None:
         try:
             for line in stderr_pipe:
+                if self._opencode_throttle is not None and self._opencode_throttle.consume_log_line(
+                    line
+                ):
+                    continue
                 self._append_stderr(line)
                 evidence = provider_quota_line_evidence(line, channel=self._quota_channel_for(line))
                 if evidence is not None:
@@ -1067,8 +1076,19 @@ class ProcessLineReader:
         return False
 
     def _poll_opencode_subagent_probe(self) -> None:
-        if self._opencode_subagent_probe is not None:
-            self._opencode_subagent_probe.poll()
+        if (
+            self._opencode_subagent_probe is not None
+            and self._opencode_subagent_probe.poll()
+            and self._opencode_throttle is not None
+        ):
+            self._opencode_throttle.observe_child_progress()
+
+    def _stop_when_provider_stays_throttled(self) -> None:
+        if self._opencode_throttle is None:
+            return
+        detail = self._opencode_throttle.unrelieved_limit()
+        if detail is not None:
+            self._terminate_for_provider_quota(detail)
 
     def _read_thread(self) -> None:
         stdout_pipe = cast("IO[str] | None", self._handle.stdout)
@@ -1337,6 +1357,8 @@ class ProcessLineReader:
                 self._raw_overflow.append(line)
 
     def _record_line_activity(self, watchdog: IdleWatchdog, queued_line: str) -> None:
+        if self._opencode_throttle is not None:
+            self._opencode_throttle.observe_output(queued_line)
         _record_parser_subagent_activity(self._parser_key, watchdog, queued_line)
         activity_signal = self._strategy.classify_activity_line(queued_line)
         if activity_signal is None:
@@ -1567,6 +1589,8 @@ class ProcessLineReader:
                 ):
                     break
 
+                self._stop_when_provider_stays_throttled()
+                self._raise_if_quota_exhausted(watchdog)
                 result = self._check_fire(
                     watchdog, watchdog.evaluate(classify_quiet=self._classify_quiet)
                 )

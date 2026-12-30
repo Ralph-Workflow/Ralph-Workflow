@@ -29,6 +29,9 @@ _RESET_AFTER_PHRASE: Final = re.compile(
     r"reset(?:s)?\s+(?:after|in)\s+(?:(\d+)\s*d\s*)?(?:(\d+)\s*h\s*)?(?:(\d+)\s*m\s*)?(?:(\d+)\s*s)?",
     re.I,
 )
+_RESET_AND_REQUEST_ON_ONE_CLOCK: Final = re.compile(
+    r"will reset at (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]\[(\d{14})", re.I
+)
 
 _MILLISECOND_KEYS: Final[frozenset[str]] = frozenset(
     {"retry_after_ms", "retryafterms", "reset_ms", "resetms"}
@@ -178,6 +181,21 @@ def _hint_from_json_payloads(failure_text: str) -> ProviderResetHint | None:
     return first_absolute
 
 
+def _delay_between_request_and_reset(failure_text: str) -> RelativeResetDelay | None:
+    match = _RESET_AND_REQUEST_ON_ONE_CLOCK.search(failure_text)
+    if match is None:
+        return None
+    reset_at, requested_at = str(match[1]), str(match[2])
+    try:
+        remaining = datetime.fromisoformat(reset_at) - datetime.fromisoformat(
+            f"{requested_at[:8]}T{requested_at[8:]}"
+        )
+    except ValueError:
+        return None
+    ms = int(remaining.total_seconds() * _MS_PER_SECOND)
+    return RelativeResetDelay(duration_ms=ms) if ms > 0 else None
+
+
 def _hint_from_plain_text(failure_text: str) -> ProviderResetHint | None:
     ms_match = _PLAIN_RETRY_AFTER_MS.search(failure_text)
     if ms_match is not None:
@@ -205,6 +223,9 @@ def _hint_from_plain_text(failure_text: str) -> ProviderResetHint | None:
                 hint = _parse_retry_after_value(unquoted.split(maxsplit=1)[0])
         if hint is not None:
             return hint
+    measured = _delay_between_request_and_reset(failure_text)
+    if measured is not None:
+        return measured
     phrase = _RESET_AFTER_PHRASE.search(failure_text)
     if phrase is None:
         return None

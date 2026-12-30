@@ -498,7 +498,13 @@ class TestResolveInvocationRuntimeParity:
                     "--verbose",
                     "--model",
                     "opencode/some-model",
-                    "hello world",
+                    "--print-logs",
+                    "--log-level",
+                    "ERROR",
+                    "This session was reopened in a new process. Any background subagents it "
+                    "started earlier ended with the old process unless their results are already "
+                    "in this conversation: do not wait for them, and start again only the ones "
+                    "you still need.\n\nhello world",
                 ],
             ),
             (

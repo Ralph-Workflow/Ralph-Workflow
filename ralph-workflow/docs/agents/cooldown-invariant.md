@@ -184,6 +184,10 @@ An attempt is unproductive when it ends without a valid artifact.
 - Typed provider signals (`QuotaExhaustedError`, `MissingCredentialsError`,
   `BrokenAgentExitError` prompt echoes) start their cooldown on the first
   failure without a canary probe.
+- opencode retries a refused provider request without printing it. Ralph
+  reads those refusals from opencode's error log, and a limit that lasts 60
+  seconds with no lead output and no child-session write starts the
+  `out_of_credits` cooldown. A retry that gets through sooner starts none.
 - False-cooldown measurement: each dead-agent cooldown opens a candidate
   keyed by the agent configuration fingerprint (agent name, binary, model,
   model flag, parser, transport). A later success under the same
