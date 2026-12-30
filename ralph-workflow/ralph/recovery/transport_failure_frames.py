@@ -23,7 +23,7 @@ class TransportFailureFrameShape:
     message_leads_with_status: bool = False
 
 
-_LEADING_HTTP_STATUS = re.compile(r"^\s*\[?(\d{3})\]?\s*:")
+_LEADING_HTTP_STATUS = re.compile(r"^\s*(?:\[[^\]]*\]\s*)?\[?(\d{3})\]?\s*:")
 
 
 def _type_is(*names: str) -> Callable[[_Frame], bool]:

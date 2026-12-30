@@ -23,6 +23,7 @@ def _child_writer_observer(
 
     os.environ["RALPH_MCP_SNAPSHOT_DIR"] = str(snapshot_dir)
     tracker = TransportRepetitionTracker.from_parent_owned_state()
+    tracker.lock_timeout_seconds = 5.0
     if tracker.state_path is None:
         raise RuntimeError("TransportRepetitionTracker.state_path must be set in subprocess")
     for _ in range(count):

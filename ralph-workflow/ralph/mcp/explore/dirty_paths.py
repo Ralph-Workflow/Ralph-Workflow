@@ -152,6 +152,13 @@ _dirty_scheduler: BurstDebounceScheduler = BurstDebounceScheduler(
 )
 
 
+def _index_key(path: str) -> str | None:
+    try:
+        return normalize_index_path(path)
+    except ValueError:
+        return None
+
+
 def mark_path(
     handle: ExploreIndexLike | None,
     *,
@@ -159,10 +166,7 @@ def mark_path(
     source_tool: str,
     reason: str = "mutated",
 ) -> None:
-    if handle is None:
-        return
-    normalized = normalize_index_path(path)
-    _enqueue_mark(handle, normalized, source_tool=source_tool, reason=reason)
+    mark_paths(handle, paths=[path], source_tool=source_tool, reason=reason)
 
 
 def mark_paths(
@@ -175,8 +179,9 @@ def mark_paths(
     if handle is None:
         return
     for raw in paths:
-        normalized = normalize_index_path(raw)
-        _enqueue_mark(handle, normalized, source_tool=source_tool, reason=reason)
+        normalized = _index_key(raw)
+        if normalized is not None:
+            _enqueue_mark(handle, normalized, source_tool=source_tool, reason=reason)
 
 
 def build_sqlite_index_handle(

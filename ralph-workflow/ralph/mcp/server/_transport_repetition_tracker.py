@@ -149,10 +149,12 @@ class TransportRepetitionTracker:
     window_seconds: float = WINDOW_SECONDS
     threshold: int = THRESHOLD
     state_path: Path | None = None
+    lock_timeout_seconds: float = _STATE_LOCK_TIMEOUT_S
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _last_signature: str | None = field(default=None, init=False)
     _last_seen_at: float = field(default=0.0, init=False)
     _streak: int = field(default=0, init=False)
+    _uncarried: int = field(default=0, init=False)
     _clock: Callable[[], float] = field(default=_time.monotonic, repr=False)
 
     @classmethod
@@ -193,12 +195,15 @@ class TransportRepetitionTracker:
         except OSError:
             return self._observe_in_memory(signature)
         try:
-            if not _acquire_state_lock(handle, _STATE_LOCK_TIMEOUT_S):
-                return self._observe_in_memory(signature)
+            if not _acquire_state_lock(handle, self.lock_timeout_seconds):
+                tripped = self._observe_in_memory(signature)
+                self._uncarried = min(self._uncarried + 1, self._streak)
+                return tripped
             try:
                 self._adopt_carried_state(path)
                 tripped = self._observe_in_memory(signature)
                 self._write_carried_state(path)
+                self._uncarried = 0
             finally:
                 _release_state_lock(handle)
             return tripped
@@ -213,10 +218,12 @@ class TransportRepetitionTracker:
         signature, streak, seen_at = carried
         if streak <= 0:
             return
-        if self._streak > 0 and (self._last_signature != signature or self._last_seen_at > seen_at):
+        if self._streak > 0 and (
+            self._last_signature != signature or self._last_seen_at - seen_at > self.window_seconds
+        ):
             return
         self._last_signature = signature
-        self._streak = max(self._streak, streak)
+        self._streak = max(self._streak, streak + self._uncarried)
         self._last_seen_at = max(self._last_seen_at, seen_at)
 
     def _read_carried_state(self, path: Path) -> tuple[str, int, float] | None:
@@ -251,6 +258,7 @@ class TransportRepetitionTracker:
         with self._lock:
             self._last_signature = None
             self._streak = 0
+            self._uncarried = 0
             self._last_seen_at = 0.0
             if self.state_path is not None:
                 with contextlib.suppress(OSError):

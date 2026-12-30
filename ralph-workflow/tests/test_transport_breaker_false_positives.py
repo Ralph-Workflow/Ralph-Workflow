@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import fcntl
 import json
 from typing import TYPE_CHECKING
 
@@ -8,6 +9,7 @@ from ralph.mcp.server._in_memory_transport import drive_request
 from ralph.mcp.server._json_rpc_response import JsonRpcResponse
 from ralph.mcp.server._mcp_server import McpServer
 from ralph.mcp.server._transport_repetition_tracker import (
+    REPETITION_STATE_FILENAME,
     THRESHOLD,
     TransportRepetitionTracker,
     failure_signature,
@@ -15,6 +17,8 @@ from ralph.mcp.server._transport_repetition_tracker import (
 from ralph.mcp.server.runtime import build_ralph_tool_registry
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import pytest
 
     from ralph.mcp.server._json_rpc_request import JsonRpcRequest
@@ -185,3 +189,20 @@ def test_failure_signature_separates_distinct_tools() -> None:
     write = failure_signature("tools/call", {"name": "write_file", "arguments": {}}, CALLER_ERROR)
 
     assert read != write
+
+
+def test_an_observation_made_while_the_lock_was_busy_is_carried_once_it_frees(
+    tmp_path: Path,
+) -> None:
+    state_path = tmp_path / REPETITION_STATE_FILENAME
+    first = TransportRepetitionTracker(state_path=state_path, lock_timeout_seconds=0.001)
+    second = TransportRepetitionTracker(state_path=state_path, lock_timeout_seconds=0.001)
+    first.observe("same-failure")
+    second.observe("same-failure")
+    with state_path.with_name(state_path.name + ".lock").open("a", encoding="utf-8") as busy:
+        fcntl.flock(busy.fileno(), fcntl.LOCK_EX)
+        first.observe("same-failure")
+    second.observe("same-failure")
+    first.observe("same-failure")
+
+    assert first.snapshot()["streak"] == 5

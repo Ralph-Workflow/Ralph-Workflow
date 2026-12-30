@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
+import posixpath
 from collections.abc import Callable, Mapping
-from pathlib import PurePosixPath
+from pathlib import PurePath, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
 from ralph._typed_attrs import read_attr, read_callable_attr
@@ -110,6 +111,18 @@ def is_parallel_worker(session: object) -> bool:
         return bool(result)
     except TypeError:
         return False
+
+
+def workspace_relative_path(workspace: Workspace, path: str) -> str:
+    normalized = normalize_relative_path(path)
+    root = read_attr(workspace, "root", None)
+    if not isinstance(root, PurePath):
+        return normalized
+    base = PurePosixPath(root)
+    candidate = PurePosixPath(posixpath.normpath(base / normalized))
+    if not candidate.is_relative_to(base):
+        return normalized
+    return normalize_relative_path(str(candidate.relative_to(base)))
 
 
 def check_edit_area_restriction(session: object, path: str) -> None:

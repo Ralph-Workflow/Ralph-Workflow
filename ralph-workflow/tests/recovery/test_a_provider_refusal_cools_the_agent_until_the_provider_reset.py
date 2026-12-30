@@ -7,10 +7,12 @@ from typing import TYPE_CHECKING
 import pytest
 
 from ralph.agents.execution_state import strategy_for_transport
-from ralph.agents.idle_watchdog import TimeoutPolicy
+from ralph.agents.idle_watchdog import TimeoutPolicy, WatchdogFireReason
 from ralph.agents.invoke import (
+    AgentInactivityTimeoutError,
     AgentInvocationError,
     CompletionCheckOptions,
+    InactivityTimeoutOpts,
     PiProviderFailureExitError,
     QuotaExhaustedError,
     attempt_facts_for_failure,
@@ -37,6 +39,10 @@ _ROUTER_LOCKED_UNTIL_WEEKLY_RESET = (
 _PROVIDER_WEEKLY_LIMIT = (
     "[429]: You've reached your weekly (7-day) usage limit. Your quota will reset when the "
     "current 7-day window ends."
+)
+_ROUTED_FAIR_USE_REFUSAL = (
+    "[zai/glm-5.3-flash] [429]: Your account's current usage pattern does not comply with the "
+    "Fair Usage Policy, and your request frequency has been limited. (reset after 2s)"
 )
 _SHORT_RETRY_AFTER = '503: {"message":"Unavailable","retry_after":900}'
 _NO_STATED_RESET = '503: {"message":"Service Unavailable"}'
@@ -146,6 +152,7 @@ def _controller_after(
         (_ROUTER_LOCKED_UNTIL_WEEKLY_RESET, UnavailabilityReason.PROVIDER_UNAVAILABLE),
         (_NO_STATED_RESET, UnavailabilityReason.PROVIDER_UNAVAILABLE),
         (_PROVIDER_WEEKLY_LIMIT, UnavailabilityReason.OUT_OF_CREDITS),
+        (_ROUTED_FAIR_USE_REFUSAL, UnavailabilityReason.OUT_OF_CREDITS),
     ],
 )
 def test_one_refusal_reported_by_pi_cools_the_agent_for_the_status_the_provider_sent(
@@ -156,6 +163,33 @@ def test_one_refusal_reported_by_pi_cools_the_agent_for_the_status_the_provider_
     status = controller.agent_eligibility(_PHASE, _KIMI)
     assert isinstance(status, Cooldown)
     assert status.reason == str(reason)
+
+
+def test_silence_after_a_refusal_cools_the_agent_for_the_refusal(tmp_path: Path) -> None:
+    silence = AgentInactivityTimeoutError(
+        _KIMI,
+        300.0,
+        _pi_frames_for(_ROUTED_FAIR_USE_REFUSAL)[:1],
+        InactivityTimeoutOpts(
+            reason=WatchdogFireReason.NO_OUTPUT_DEADLINE, session_resume_safe=True
+        ),
+    )
+
+    controller = RecoveryController(options=RecoveryControllerOptions(clock=FakeClock(start=0.0)))
+    controller.register_phase_chain(_PHASE, [_KIMI, "claude"])
+    facts = attempt_facts_for_failure(silence)
+    controller.finalize_attempt(
+        _PHASE,
+        _KIMI,
+        facts=facts,
+        attempt_failed=True,
+        typed_signal=facts.typed_signal,
+        exc=silence,
+    )
+
+    status = controller.agent_eligibility(_PHASE, _KIMI)
+    assert isinstance(status, Cooldown)
+    assert status.reason == str(UnavailabilityReason.OUT_OF_CREDITS)
 
 
 def test_a_stated_reset_beyond_the_cooldown_cap_cools_the_agent_for_the_whole_cap(

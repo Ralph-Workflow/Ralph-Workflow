@@ -38,6 +38,7 @@ from ralph.mcp.tools.workspace._utils import (
     is_path_git_tracked,
     normalize_relative_path,
     required_string_param,
+    workspace_relative_path,
 )
 
 if TYPE_CHECKING:
@@ -106,7 +107,7 @@ def handle_write_file(
     params: dict[str, object],
 ) -> ToolResult:
     path = required_string_param(params, "path")
-    normalized = normalize_relative_path(path)
+    normalized = workspace_relative_path(workspace, path)
     check_edit_area_restriction(session, normalized)
     is_tracked = is_path_git_tracked(workspace, normalized)
     capability = (
@@ -148,7 +149,7 @@ def handle_edit_file(
     params: dict[str, object],
 ) -> ToolResult:
     path = required_string_param(params, "path")
-    normalized = normalize_relative_path(path)
+    normalized = workspace_relative_path(workspace, path)
     check_edit_area_restriction(session, normalized)
     require_capability(session, WORKSPACE_EDIT_CAPABILITY, "Workspace edit")
     edits = parse_text_edits(params)
@@ -523,7 +524,7 @@ def handle_append_file(
     params: dict[str, object],
 ) -> ToolResult:
     path = required_string_param(params, "path")
-    normalized = normalize_relative_path(path)
+    normalized = workspace_relative_path(workspace, path)
     check_edit_area_restriction(session, normalized)
     require_capability(session, WORKSPACE_EDIT_CAPABILITY, "Workspace append")
     content = required_string_param(params, "content")
@@ -551,7 +552,7 @@ def handle_create_directory(
     params: dict[str, object],
 ) -> ToolResult:
     path = required_string_param(params, "path")
-    normalized = normalize_relative_path(path)
+    normalized = workspace_relative_path(workspace, path)
     check_edit_area_restriction(session, normalized)
     require_capability(session, WORKSPACE_EDIT_CAPABILITY, "Create directory")
 
@@ -576,8 +577,8 @@ def handle_move_file(
 ) -> ToolResult:
     src = required_string_param(params, "src")
     dest = required_string_param(params, "dest")
-    src_norm = normalize_relative_path(src)
-    dest_norm = normalize_relative_path(dest)
+    src_norm = workspace_relative_path(workspace, src)
+    dest_norm = workspace_relative_path(workspace, dest)
     check_edit_area_restriction(session, src_norm)
     check_edit_area_restriction(session, dest_norm)
     require_capability(session, WORKSPACE_EDIT_CAPABILITY, "Move file")
@@ -606,8 +607,8 @@ def handle_copy_file(
 ) -> ToolResult:
     src = required_string_param(params, "src")
     dest = required_string_param(params, "dest")
-    src_norm = normalize_relative_path(src)
-    dest_norm = normalize_relative_path(dest)
+    src_norm = workspace_relative_path(workspace, src)
+    dest_norm = workspace_relative_path(workspace, dest)
     check_edit_area_restriction(session, dest_norm)
     require_capability(session, WORKSPACE_EDIT_CAPABILITY, "Copy file")
     overwrite = bool(params.get("overwrite", False))
@@ -634,7 +635,7 @@ def handle_delete_path(
     params: dict[str, object],
 ) -> ToolResult:
     path = required_string_param(params, "path")
-    normalized = normalize_relative_path(path)
+    normalized = workspace_relative_path(workspace, path)
     check_edit_area_restriction(session, normalized)
     require_capability(session, WORKSPACE_DELETE_CAPABILITY, "Delete path")
     recursive = bool(params.get("recursive", False))

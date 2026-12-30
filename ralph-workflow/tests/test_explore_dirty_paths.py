@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from contextlib import suppress
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -24,6 +25,12 @@ from ralph.mcp.tools.workspace._write_handlers import (
     handle_move_file,
     handle_write_file,
 )
+from ralph.workspace import FsWorkspace
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from ralph.mcp.tools.coordination import ToolResult
 
 pytestmark = pytest.mark.timeout_seconds(5)
 
@@ -366,3 +373,55 @@ def test_reindex_preserves_failed_dirty_paths(tmp_path: Path) -> None:
         assert "good.py" not in remaining, f"processed path should be removed, got {remaining!r}"
     finally:
         store.close()
+
+
+@pytest.mark.parametrize(
+    ("handler", "extra", "expected"),
+    [
+        (handle_write_file, {"content": "new\n"}, "new\n"),
+        (handle_append_file, {"content": "more\n"}, "old\nmore\n"),
+        (handle_edit_file, {"edits": [{"oldText": "old", "newText": "new"}]}, "new\n"),
+        (handle_delete_path, {}, None),
+    ],
+)
+@pytest.mark.parametrize("spelling", ["{root}/docs/a.md", "docs/../docs/a.md"])
+def test_a_mutation_that_landed_reports_success_for_every_path_spelling(
+    tmp_path: Path,
+    handler: Callable[..., ToolResult],
+    extra: dict[str, object],
+    expected: str | None,
+    spelling: str,
+) -> None:
+    target = tmp_path / "docs" / "a.md"
+    target.parent.mkdir()
+    target.write_text("old\n")
+    store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
+    session = _FakeSession(build_sqlite_index_handle(store))
+
+    result = handler(
+        session, FsWorkspace(tmp_path), {"path": spelling.format(root=tmp_path), **extra}
+    )
+
+    assert result.is_error is False
+    assert (target.read_text() if target.exists() else None) == expected
+    assert "docs/a.md" in store.peek_dirty_paths()
+
+
+def test_a_write_outside_the_indexed_root_succeeds_without_marking_the_index(
+    tmp_path: Path,
+) -> None:
+    root, other = tmp_path / "root", tmp_path / "other"
+    root.mkdir()
+    other.mkdir()
+    store = ExploreStore(root / ".agent" / "ralph-explore")
+    session = _FakeSession(build_sqlite_index_handle(store))
+
+    result = handle_write_file(
+        session,
+        FsWorkspace(root, allowed_roots=(root, other)),
+        {"path": str(other / "b.md"), "content": "b\n"},
+    )
+
+    assert result.is_error is False
+    assert (other / "b.md").read_text() == "b\n"
+    assert list(store.peek_dirty_paths()) == []
