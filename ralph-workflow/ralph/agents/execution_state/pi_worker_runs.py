@@ -55,6 +55,7 @@ class PiWorkerRuns:
         self._silence_limit_seconds = silence_limit_seconds
         self._live_run_dirs: deque[Path] = deque(maxlen=64)
         self._refreshed_at: float | None = None
+        self._last_progress_at: float | None = None
 
     def observe_line(self, line: str) -> None:
         run_dir = _launched_run_dir(line)
@@ -76,6 +77,11 @@ class PiWorkerRuns:
         self.refresh()
         return self._registry.snapshot("").active_count > 0
 
+    def seconds_since_progress(self) -> float | None:
+        if self._last_progress_at is None:
+            return None
+        return max(0.0, self._clock() - self._last_progress_at)
+
     def _refresh_run(self, run_dir: Path, now: float) -> None:
         child_id = str(run_dir)
         try:
@@ -92,6 +98,7 @@ class PiWorkerRuns:
         active_at = status.get("lastActivityAt", status.get("startedAt"))
         if not isinstance(active_at, int | float):
             return
+        self._last_progress_at = max(self._last_progress_at or 0.0, active_at / _MILLISECONDS)
         if now - active_at / _MILLISECONDS >= self._silence_limit_seconds:
             return
         if not self._registry.has_child(child_id):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 from collections import deque
@@ -78,6 +79,13 @@ class AgyWorkerRuns:
 
     def any_working(self) -> bool:
         return any(self._is_working(transcript) for transcript in self._transcripts)
+
+    def seconds_since_progress(self) -> float | None:
+        written_at: list[float] = []
+        for transcript in self._transcripts:
+            with contextlib.suppress(OSError):
+                written_at.append(transcript.stat().st_mtime)
+        return max(0.0, self._clock() - max(written_at)) if written_at else None
 
     def _is_working(self, transcript: Path) -> bool:
         try:

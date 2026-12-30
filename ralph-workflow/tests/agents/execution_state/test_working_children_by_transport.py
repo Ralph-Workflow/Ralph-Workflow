@@ -426,3 +426,43 @@ def test_an_agy_child_whose_transcript_stopped_growing_no_longer_counts(tmp_path
     assert runs.any_working()
     now[0] += 1
     assert not runs.any_working()
+
+
+def test_agy_children_report_the_age_of_their_newest_transcript_entry(tmp_path: Path) -> None:
+    now = 10_000.0
+    runs = AgyWorkerRuns(clock=lambda: now)
+    assert runs.seconds_since_progress() is None
+
+    for name, age in (("older", 200.0), ("newer", 40.0)):
+        transcript = tmp_path / name
+        transcript.touch()
+        os.utime(transcript, (now - age, now - age))
+        runs.observe_line(
+            json.dumps(
+                {
+                    "step_update": {
+                        "step_type": "subagent",
+                        "subagent_info": {"subagents": [{"log_uri": transcript.as_uri()}]},
+                    }
+                }
+            )
+        )
+    assert runs.seconds_since_progress() == pytest.approx(40.0)
+
+    (tmp_path / "newer").unlink()
+    assert runs.seconds_since_progress() == pytest.approx(200.0)
+
+
+@pytest.mark.parametrize("transport", [AgentTransport.AGY, AgentTransport.PI])
+def test_the_strategy_reports_when_a_child_last_made_progress(
+    transport: AgentTransport, tmp_path: Path
+) -> None:
+    strategy = _strategy(transport)
+    assert strategy.seconds_since_child_progress() is None
+
+    _start_child(transport, strategy, tmp_path)
+    assert strategy.children_are_working()
+
+    age = strategy.seconds_since_child_progress()
+    assert age is not None
+    assert age < IDLE_TIMEOUT_SECONDS

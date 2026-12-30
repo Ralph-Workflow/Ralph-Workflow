@@ -16,6 +16,14 @@ from ralph.agents.invoke.busy_descendants import (
 from ralph.agents.timeout_clock import FakeClock
 from ralph.process.child_liveness import AliveBy
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_silent_agent_is_killed_one_idle_limit_after_its_child_stops_working": (
+        "the old bounds required a stop within 60 s of the end of a wait, which counted the "
+        "wait itself as idle time and stopped healthy leads; the stop now follows one idle "
+        "limit after the last sign of child work, with the same 60 s tolerance"
+    ),
+}
+
 
 @dataclass(frozen=True)
 class _Times:
@@ -232,10 +240,10 @@ def test_silent_agent_with_a_busy_child_survives_past_the_no_output_deadline() -
     assert fired_at is None
 
 
-def test_silent_agent_is_killed_soon_after_its_child_stops_working() -> None:
+def test_silent_agent_is_killed_one_idle_limit_after_its_child_stops_working() -> None:
     fired_at, _ = _run_silent_agent(busy_until=900.0, horizon=2000.0)
     assert fired_at is not None
-    assert 900.0 <= fired_at <= 960.0
+    assert 900.0 + 300.0 <= fired_at <= 900.0 + 300.0 + 60.0
 
 
 def test_silent_agent_whose_child_never_stops_is_still_killed_at_the_child_wait_ceiling() -> None:

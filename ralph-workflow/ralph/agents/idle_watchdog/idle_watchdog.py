@@ -168,6 +168,9 @@ class IdleWatchdog:
     _waiting_on_child_started_at: float | None = field(default=None, init=False)
     _cumulative_waiting_on_child_seconds: float = field(default=0.0, init=False)
     _progress_backed_waiting_seconds: float = field(default=0.0, init=False)
+    _unattended_idle_seconds: float = field(default=0.0, init=False)
+    _unproven_waiting_seconds: float = field(default=0.0, init=False)
+    _unattended_idle_measured_at: float = field(init=False)
     _strictly_stuck_run_started_at: float | None = field(default=None, init=False)
     _in_drain_window: bool = field(default=False, init=False)
     _drain_started_at: float | None = field(default=None, init=False)
@@ -238,6 +241,9 @@ class IdleWatchdog:
         self._waiting_on_child_started_at: float | None = None
         self._cumulative_waiting_on_child_seconds = 0.0
         self._progress_backed_waiting_seconds = 0.0
+        self._unattended_idle_seconds = 0.0
+        self._unproven_waiting_seconds = 0.0
+        self._unattended_idle_measured_at = now
         self._in_drain_window = False
         self._drain_started_at: float | None = None
         self._last_fire_reason: WatchdogFireReason | None = None

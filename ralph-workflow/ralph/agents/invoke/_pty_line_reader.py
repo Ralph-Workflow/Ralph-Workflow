@@ -547,6 +547,7 @@ class PtyLineReader:
             last_activity_was_meaningful=self._last_meaningful[0],
             alive_by=alive_by,
             children_working=self._strategy.children_are_working(),
+            seconds_since_child_progress=self._strategy.seconds_since_child_progress(),
         )
 
     def _drain_after_exit(self, decoder: codecs.IncrementalDecoder, pending: str) -> str:

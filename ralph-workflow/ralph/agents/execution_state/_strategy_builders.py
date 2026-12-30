@@ -53,6 +53,9 @@ def _make_agy_strategy(
         def children_are_working(self) -> bool:
             return worker_runs.any_working()
 
+        def seconds_since_child_progress(self) -> float | None:
+            return worker_runs.seconds_since_progress()
+
         def classify_activity_line(self, line: str) -> AgentActivitySignal | None:
             return _classify_agy_activity(line) or super().classify_activity_line(line)
 
@@ -198,6 +201,9 @@ def _make_pi_strategy(
 
         def children_are_working(self) -> bool:
             return worker_runs is not None and worker_runs.any_working()
+
+        def seconds_since_child_progress(self) -> float | None:
+            return worker_runs.seconds_since_progress() if worker_runs is not None else None
 
         def classify_quiet(
             self, handle: LiveDescendantHandle, liveness_probe: LivenessProbe

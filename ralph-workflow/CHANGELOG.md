@@ -123,6 +123,7 @@ tag exists yet — a link to one would be a dead link.
 
 ### Fixed
 
+- **HOTFIX fix(watchdog): time spent waiting for working children is no longer idle time when the wait ends** — an AGY lead that had dispatched two subagents was stopped 0.5 s after 140 s of waiting, because the whole silence then counted as idle and the subagents have no process of their own that shows they still work. The 300 s idle limit now counts only silence in which no child was seen working, and a new entry in an AGY subagent's transcript counts as work. A child that goes silent earns no extra time, and the limits for waiting (1800 s) and for the session are unchanged. Two existing tests now expect the stop one idle limit after the last sign of child work instead of within 60 s of the end of the wait; those 60 s were test tolerance, not a deliberate limit. Locked by `tests/agents/idle_watchdog/test_waiting_for_children_is_not_idle_time.py`, `tests/agents/test_busy_descendant_liveness.py` and `tests/agents/execution_state/test_working_children_by_transport.py`.
 - **fix(agents): a brief rate limit no longer ends a working Pi session.** Pi
   retries a refused request itself, but Ralph stopped it at the first refusal,
   together with its running subagents. Ralph now waits for Pi to recover or

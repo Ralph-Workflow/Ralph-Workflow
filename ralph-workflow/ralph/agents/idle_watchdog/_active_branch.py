@@ -11,6 +11,7 @@ from ralph.agents.idle_watchdog.waiting_status_event import WaitingStatusEvent
 from ralph.agents.idle_watchdog.waiting_status_kind import WaitingStatusKind
 from ralph.agents.idle_watchdog.watchdog_fire_reason import WatchdogFireReason
 from ralph.agents.idle_watchdog.watchdog_verdict import WatchdogVerdict
+from ralph.process.child_liveness import AliveBy
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -173,6 +174,7 @@ def evaluate_inner(
 
     idle_elapsed = now - self._last_activity
     quiet_state = classify_quiet()
+    _measure_unattended_idle(self, now, idle_elapsed, quiet_state)
 
     no_output_at_start_verdict = self._evaluate_no_output_at_start(
         now, idle_elapsed, classify_quiet
@@ -185,6 +187,39 @@ def evaluate_inner(
         return WatchdogVerdict.CONTINUE
 
     return _settled_verdict(self, now, idle_elapsed, quiet_state, idle_timeout, classify_quiet)
+
+
+def _measure_unattended_idle(
+    self: IdleWatchdog,
+    now: float,
+    idle_elapsed: float,
+    quiet_state: AgentExecutionState,
+) -> None:
+    since_last_measure = now - self._unattended_idle_measured_at
+    self._unattended_idle_measured_at = now
+    if quiet_state != AgentExecutionState.WAITING_ON_CHILD:
+        self._unattended_idle_seconds += self._unproven_waiting_seconds + since_last_measure
+        self._unproven_waiting_seconds = 0.0
+    else:
+        corroboration = self._safe_corroborate()
+        if corroboration.alive_by == AliveBy.OS_DESCENDANT_BUSY:
+            self._unproven_waiting_seconds = 0.0
+        elif corroboration.alive_by == AliveBy.FRESH_PROGRESS:
+            self._unproven_waiting_seconds = corroboration.seconds_since_child_progress or 0.0
+        else:
+            self._unproven_waiting_seconds += since_last_measure
+    self._unattended_idle_seconds = min(self._unattended_idle_seconds, idle_elapsed)
+    self._unproven_waiting_seconds = min(self._unproven_waiting_seconds, idle_elapsed)
+
+
+def children_explain_the_silence(self: IdleWatchdog) -> bool:
+    idle_timeout = self._config.idle_timeout_seconds
+    if idle_timeout is None:
+        return False
+    since_child_progress = self._safe_corroborate().seconds_since_child_progress
+    return self._unattended_idle_seconds < idle_timeout or (
+        since_child_progress is not None and since_child_progress < idle_timeout
+    )
 
 
 def _detect_fire_reason(self: IdleWatchdog, now: float) -> WatchdogFireReason | None:
@@ -449,12 +484,16 @@ def evaluate_final_verdict(
 ) -> WatchdogVerdict:
     if self._in_drain_window:
         return self._handle_drain_window(now, classify_quiet)
-    post_tool_verdict = self._post_tool_result_stalled(now, idle_elapsed)
-    if post_tool_verdict is not None:
-        return post_tool_verdict
+    if not children_explain_the_silence(self):
+        post_tool_verdict = self._post_tool_result_stalled(now, idle_elapsed)
+        if post_tool_verdict is not None:
+            return post_tool_verdict
     quiet_state = classify_quiet()
     if quiet_state == AgentExecutionState.WAITING_ON_CHILD:
         return self._handle_waiting_branch(now, classify_quiet)
     if self._channel_evidence_active(now):
         return self._handle_evidence_deferral(now, idle_elapsed)
+    if children_explain_the_silence(self):
+        self._accumulate_waiting_run(now)
+        return WatchdogVerdict.CONTINUE
     return self._handle_active_branch(now)

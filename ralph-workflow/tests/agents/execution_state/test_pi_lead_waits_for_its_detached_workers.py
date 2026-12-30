@@ -20,6 +20,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_silent_lead_is_killed_one_idle_limit_after_its_worker_ends": (
+        "the old bounds required a stop within 60 s of the end of a worker, which counted the "
+        "wait itself as idle time and stopped healthy leads; the stop now follows one idle "
+        "limit after the last sign of child work, with the same 60 s tolerance"
+    ),
+}
+
 _IDLE_SECONDS = 300.0
 
 
@@ -125,7 +133,8 @@ def _silent_lead_killed_at(
 
     def corroborate() -> CorroborationSnapshot:
         return CorroborationSnapshot(
-            alive_by=classify_child_snapshot(registry.snapshot("")).alive_by
+            alive_by=classify_child_snapshot(registry.snapshot("")).alive_by,
+            seconds_since_child_progress=runs.seconds_since_progress(),
         )
 
     watchdog = IdleWatchdog(
@@ -151,12 +160,12 @@ def test_a_silent_lead_survives_while_its_worker_makes_progress(tmp_path: Path) 
     assert killed_at is None
 
 
-def test_a_silent_lead_is_killed_once_its_worker_ends(tmp_path: Path) -> None:
+def test_a_silent_lead_is_killed_one_idle_limit_after_its_worker_ends(tmp_path: Path) -> None:
     killed_at = _silent_lead_killed_at(
         tmp_path / "run-1", worker_active_until=900.0, worker_ends_at=900.0, horizon=1500.0
     )
     assert killed_at is not None
-    assert 900.0 <= killed_at <= 960.0
+    assert 840.0 + _IDLE_SECONDS <= killed_at <= 900.0 + _IDLE_SECONDS + 60.0
 
 
 def test_a_hung_worker_does_not_keep_a_silent_lead_alive(tmp_path: Path) -> None:
