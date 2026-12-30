@@ -46,6 +46,16 @@ class TestRenderPayloadPath:
         )
         assert "Read the complete prompt" in result
 
+    def test_path_reference_says_how_to_read_a_file_that_comes_back_cut(self) -> None:
+        result = _render(
+            "{{ render_payload_section('ANALYSIS FEEDBACK', '', FEEDBACK_PATH) }}",
+            {"FEEDBACK_PATH": ".agent/PLANNING_ANALYSIS_DECISION.md"},
+        )
+        assert "comes back cut" in result
+        assert "`offset`" in result
+        assert "`limit` 3000" in result
+        assert "`truncated` is false" in result
+
     def test_raises_when_path_is_empty_string(self) -> None:
         with pytest.raises(TemplateRenderingError, match="path must not be empty"):
             _render(

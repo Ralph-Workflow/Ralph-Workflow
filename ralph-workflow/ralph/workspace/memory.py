@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath
 
 from ralph.workspace._snapshot import WorkspaceSnapshot
+from ralph.workspace._text_part import decode_text_part
 from ralph.workspace.skip import RECURSIVE_SKIP_DIRECTORY_NAMES
 
 
@@ -223,10 +224,8 @@ class MemoryWorkspace:
                 f"limit of {max_bytes} bytes (path={path!r}). "
                 "Use offset/limit to request a bounded window or raise max_bytes."
             )
-        sliced = raw[offset : offset + limit] if limit is not None else raw[offset:]
-        returned_bytes = len(sliced)
+        text, returned_bytes = decode_text_part(raw[offset:], requested_bytes, offset=offset)
         truncated = (offset + returned_bytes) < total_bytes
-        text = sliced.decode("utf-8")
         return text, {
             "total_bytes": total_bytes,
             "returned_bytes": returned_bytes,

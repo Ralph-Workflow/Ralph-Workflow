@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.workspace._snapshot import WorkspaceSnapshot
+from ralph.workspace._text_part import LONGEST_CHARACTER_TAIL, decode_text_part
 from ralph.workspace.skip import RECURSIVE_SKIP_DIRECTORY_NAMES
 
 MAX_READ_BYTES: int = 5_000_000
@@ -329,10 +330,11 @@ class FsWorkspace:
         with _open_regular(abs_path) as fh:
             if offset:
                 fh.seek(offset)
-            raw = fh.read(limit) if limit is not None else fh.read()
-        returned_bytes = len(raw)
+            raw = fh.read(limit + LONGEST_CHARACTER_TAIL) if limit is not None else fh.read()
+        text, returned_bytes = decode_text_part(
+            raw, len(raw) if limit is None else limit, offset=offset
+        )
         truncated = (offset + returned_bytes) < total_bytes
-        text = raw.decode("utf-8")
         return text, {
             "total_bytes": total_bytes,
             "returned_bytes": returned_bytes,
