@@ -140,3 +140,47 @@ def test_a_spaced_or_multi_line_list_runs_as_argv(key: str, text: str) -> None:
 @pytest.mark.parametrize("command", ["[ -f x ] && echo y", '[ "$x" ] && echo y'])
 def test_a_shell_test_stays_a_shell_command(command: str) -> None:
     assert parse_exec_params({"command": command}).shell_command == command
+
+
+@pytest.mark.parametrize(
+    ("arguments", "corrected"),
+    [
+        ({"command": "head", "args": ["-n", 5]}, '"args": ["-n", "5"]'),
+        ({"command": "head", "args": '["-n", 5]'}, '"args": ["-n", "5"]'),
+        ({"command": "true | head", "args": ["-n", 5]}, '"args": ["-n", "5"]'),
+        ({"command": ["head", "-n", 5]}, '"command": ["head", "-n", "5"]'),
+        ({"command": '["head","-n",5]'}, '"command": ["head", "-n", "5"]'),
+        ({"argv": ["head", "-n", 5]}, '"argv": ["head", "-n", "5"]'),
+        ({"argv": '["head", "-n", 5]'}, '"argv": ["head", "-n", "5"]'),
+        ({"command": "x", "args": [True, None, 1.5]}, '"args": ["true", "null", "1.5"]'),
+        ({"command": "x", "args": [{"a": True}, [None]]}, r'"args": ["{\"a\": true}", "[null]"]'),
+        ({"command": "x", "args": "[{1, 2}]"}, '"args": ["{1, 2}"]'),
+        ({"command": "head", "args": 5}, '"args": ["5"]'),
+        ({"command": "true | head", "args": False}, '"args": ["false"]'),
+        ({"command": "head", "args": {"a": 1}}, r'"args": ["{\"a\": 1}"]'),
+    ],
+)
+def test_a_refused_list_shows_the_corrected_call(
+    arguments: dict[str, object], corrected: str
+) -> None:
+    with pytest.raises(InvalidParamsError) as refused:
+        parse_exec_params(arguments)
+
+    assert corrected in str(refused.value)
+
+
+@pytest.mark.parametrize("text", ["[1,2]", "[5]"])
+def test_refused_args_text_shows_how_to_pass_it_as_one_argument(text: str) -> None:
+    with pytest.raises(InvalidParamsError) as refused:
+        parse_exec_params({"command": "grep", "args": text})
+
+    assert f'"args": ["{text}"]' in str(refused.value)
+    assert parse_exec_params({"command": "grep", "args": [text]}).args == [text]
+
+
+def test_a_shell_test_of_one_number_stays_a_shell_test() -> None:
+    assert parse_exec_params({"command": "[ 5 ]"}).args == ["5", "]"]
+
+
+def test_null_args_mean_no_arguments() -> None:
+    assert parse_exec_params({"command": "ls", "args": None}).args == []

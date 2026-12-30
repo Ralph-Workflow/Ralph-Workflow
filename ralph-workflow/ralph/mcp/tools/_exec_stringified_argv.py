@@ -39,27 +39,49 @@ def _list_written_as_text(text: str) -> list[object] | None:
     return None
 
 
-def _string_tokens(values: list[object]) -> list[str] | None:
+def _json_text(tokens: list[str]) -> str:
+    return json.dumps(tokens, ensure_ascii=False)
+
+
+def _as_text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    try:
+        return json.dumps(value, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def require_strings(values: list[object], *, field_name: str, hint: str = "") -> list[str]:
     tokens = [value for value in values if isinstance(value, str)]
-    return tokens if len(tokens) == len(values) else None
+    if len(tokens) != len(values):
+        corrected = _json_text([_as_text(value) for value in values])
+        raise InvalidParamsError(
+            f'{field_name!r} must be a list of strings, for example ["-n", "5"]. '
+            f'Use "{field_name}": {corrected}.{hint}'
+        )
+    return tokens
 
 
-def _command_tokens(text: str) -> list[str] | None:
+def _command_tokens(text: str, field_name: str) -> list[str] | None:
     values = _list_written_as_text(text)
     if not values or (len(values) == 1 and _ONE_LINE_SHELL_TEST.match(text)):
         return None
-    return _string_tokens(values)
+    return require_strings(values, field_name=field_name)
 
 
 def _args_tokens(text: str) -> list[str] | None:
+    literal = _json_text([text])
+    hint = f' To pass this text as one literal argument, use "args": {literal}.'
     values = _list_written_as_text(text)
-    tokens = None if values is None else _string_tokens(values)
-    if tokens is None and (values is not None or _QUOTED_LIST_START.match(text)):
+    if values is not None:
+        return require_strings(values, field_name="args", hint=hint)
+    if _QUOTED_LIST_START.match(text):
         raise InvalidParamsError(
-            "'args' looks like a list but is not a complete list of strings. Write numbers as "
-            'text, for example ["-n", "5"], or pass one string such as "-n 5".'
+            "'args' starts like a list but is not a complete one. Pass a list of strings, "
+            f'for example ["-n", "5"], or one string such as "-n 5".{hint}'
         )
-    return tokens
+    return None
 
 
 def decode_stringified_argv(params: Mapping[str, object]) -> Mapping[str, object]:
@@ -68,8 +90,8 @@ def decode_stringified_argv(params: Mapping[str, object]) -> Mapping[str, object
         value = params.get(key)
         if not isinstance(value, str):
             continue
-        read = _command_tokens if key in _COMMAND_KEYS else _args_tokens
-        tokens = read(value.strip())
+        text = value.strip()
+        tokens = _command_tokens(text, key) if key in _COMMAND_KEYS else _args_tokens(text)
         if tokens is not None:
             decoded[key] = tokens
     return decoded

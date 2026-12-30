@@ -34,7 +34,7 @@ from ralph.mcp.tools._exec_safety import (
     check_network_exfiltration,
     check_privilege_escalation,
 )
-from ralph.mcp.tools._exec_stringified_argv import decode_stringified_argv
+from ralph.mcp.tools._exec_stringified_argv import decode_stringified_argv, require_strings
 from ralph.mcp.tools._exec_vcs_scanner import (
     _GIT_BLOCKED_SUBCOMMANDS,
     _VCS_COMMANDS,
@@ -235,14 +235,14 @@ def _parse_exec_command_tokens(params: Mapping[str, object]) -> list[str]:
 
 def _parse_exec_args(args_value: object) -> list[str]:
     if isinstance(args_value, list):
-        return [value for value in args_value if isinstance(value, str)]
+        return require_strings(args_value, field_name="args")
     if isinstance(args_value, str):
         return _parse_shell_words(args_value, field_name="args")
-    return []
+    return [] if args_value is None else require_strings([args_value], field_name="args")
 
 
 def _coerce_argv_tokens(values: list[object], *, field_name: str) -> list[str]:
-    tokens = [value for value in values if isinstance(value, str)]
+    tokens = require_strings(values, field_name=field_name)
     if not tokens:
         raise InvalidParamsError(f"{field_name} must include at least one string token")
     return tokens

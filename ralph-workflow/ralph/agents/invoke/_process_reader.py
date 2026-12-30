@@ -1112,6 +1112,8 @@ class ProcessLineReader:
                 session_id = extract_transport_session_id_from_line(line)
                 if session_id is not None:
                     self._captured_session_id = session_id
+                    if self._opencode_throttle is not None:
+                        self._opencode_throttle.confirm_lead(session_id)
                     watchdog: IdleWatchdog | None = getattr(self, "_watchdog", None)
                     if watchdog is not None:
                         watchdog.record_session_id_capture(session_id)

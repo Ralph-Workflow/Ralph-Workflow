@@ -11,6 +11,17 @@ from ralph.mcp.tools.exec import (
 )
 from ralph.timeout_defaults import EXEC_MAX_TIMEOUT_MS
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_ignores_non_string_args": (
+        "renamed to test_refuses_non_string_args: dropping a non-string silently ran a different "
+        "command, for example `head -n` for ['-n', 5], so such a list is now refused"
+    ),
+    "test_bracketed_text_that_is_not_a_string_list_is_left_alone": (
+        "text that is a list with a non-string in it ran a nonsense command such as `[cat, 3]`; "
+        "it is now refused, which test_a_refused_list_shows_the_corrected_call pins"
+    ),
+}
+
 CUSTOM_TIMEOUT_MS = 5000
 EXPECTED_TIMEOUT_SECONDS = 2.5
 
@@ -28,10 +39,10 @@ class TestParseExecParams:
         result = parse_exec_params(params)
         assert result.timeout_ms == DEFAULT_TIMEOUT_MS
 
-    def test_ignores_non_string_args(self) -> None:
+    def test_refuses_non_string_args(self) -> None:
         params = {"command": "ls", "args": ["-la", 123, None, True], "timeout_ms": 1000}
-        result = parse_exec_params(params)
-        assert result.args == ["-la"]
+        with pytest.raises(InvalidParamsError, match="'args' must be a list of strings"):
+            parse_exec_params(params)
 
     def test_missing_command_raises(self) -> None:
         params: dict[str, object] = {"args": []}
@@ -241,8 +252,6 @@ class TestParseExecParams:
             ('[ "$x" ]', "[", ["$x", "]"]),
             ("[ -f package.json ]", "[", ["-f", "package.json", "]"]),
             ("[[ -n $x ]]", "[[", ["-n", "$x", "]]"]),
-            ("[1, 2]", "[1,", ["2]"]),
-            ('["cat", 3]', "[cat,", ["3]"]),
             ("[]", "[]", []),
             ('["unterminated"', "[unterminated", []),
             ('["a", {[1]: 2}]', "[a,", ["{[1]:", "2}]"]),

@@ -270,6 +270,29 @@ def test_a_lead_refused_before_its_first_output_is_recognised() -> None:
     assert isinstance(stopped, QuotaExhaustedError)
 
 
+def test_a_lead_that_does_not_run_in_primary_mode_is_told_apart_from_its_children() -> None:
+    lead_request = _request_started(mode="subagent")
+    child_compaction = _stream_error(session="ses_child", agent="compaction")
+
+    healthy, _elapsed = _read_until_stopped(
+        stdout=[_EARLIER_OUTPUT], stderr=[lead_request, child_compaction]
+    )
+    refused, _elapsed = _read_until_stopped(
+        stdout=[], stderr=[lead_request, _stream_error(mode="subagent")]
+    )
+
+    assert not isinstance(healthy, QuotaExhaustedError)
+    assert isinstance(refused, QuotaExhaustedError)
+
+
+def test_the_session_id_the_lead_prints_corrects_the_first_guess() -> None:
+    stopped, _elapsed = _read_until_stopped(
+        stdout=[_EARLIER_OUTPUT], stderr=[_stream_error(session="ses_child", agent="compaction")]
+    )
+
+    assert not isinstance(stopped, QuotaExhaustedError)
+
+
 def test_a_retry_still_in_progress_may_take_long_to_answer() -> None:
     stopped, elapsed = _read_until_stopped(
         stdout=[_EARLIER_OUTPUT], stderr=[_stream_error(), _request_started()]

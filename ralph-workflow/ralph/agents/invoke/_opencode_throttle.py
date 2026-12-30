@@ -10,6 +10,7 @@ from ralph.agents.invoke._provider_overloaded_error import ProviderOverloadedErr
 from ralph.agents.invoke._quota_detection import provider_quota_stderr_line_matches
 from ralph.agents.invoke._quota_exhausted_error import QuotaExhaustedError
 from ralph.agents.parsers.content_channel import ProviderText
+from ralph.checked_accessors import as_str_list
 from ralph.recovery.failure_classifier import is_provider_overload_message
 from ralph.timeout_defaults import PROVIDER_THROTTLE_GRACE_SECONDS
 
@@ -20,7 +21,7 @@ _LOG_LINE: Final = re.compile(r"^timestamp=\S+ level=[A-Z]+ run=\S+ ")
 _MODEL_REQUEST: Final = re.compile(
     r"^timestamp=(\S+) level=[A-Z]+ run=\S+ "
     r'message=(stream|"stream error") providerID=\S+ modelID=\S+ '
-    r"session\.id=(\S+) small=false .*?\bmode=(\S+)"
+    r"session\.id=(\S+) small=false "
 )
 _ERROR_TEXT: Final = re.compile(r'\berror\.error(?:\.message)?=(?P<detail>"(?:[^"\\]|\\.)*")')
 
@@ -95,9 +96,9 @@ class OpenCodeThrottle:
         request = _MODEL_REQUEST.match(stderr_line)
         if request is None:
             return True
-        logged_at, kind, session_id, mode = (str(request[group]) for group in range(1, 5))
+        logged_at, kind, session_id = as_str_list(list(request.groups()))
         with self._lock:
-            if self._lead_session_id is None and mode == "primary":
+            if self._lead_session_id is None:
                 self._lead_session_id = session_id
             if session_id != self._lead_session_id:
                 return True
@@ -105,6 +106,14 @@ class OpenCodeThrottle:
             if not self._request_pending:
                 self._note_error(stderr_line, logged_at)
         return True
+
+    def confirm_lead(self, session_id: str) -> None:
+        with self._lock:
+            if session_id == self._lead_session_id:
+                return
+            self._lead_session_id = session_id
+            self._request_pending = False
+            self._first = self._latest = self._refusal = None
 
     def _note_error(self, log_line: str, logged_at: str) -> None:
         refusal = _refusal_in(log_line)
