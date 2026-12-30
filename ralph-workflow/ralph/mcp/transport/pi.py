@@ -500,16 +500,26 @@ export default async function (pi: ExtensionAPI) {{
 _TIME_WARNING: Final = f"""const WARN_AT = Number(process.env.{DEV_WARN_EPOCH_ENV}) * 1000;
 const CUT_AT = Number(process.env.{DEV_DEADLINE_EPOCH_ENV}) * 1000;
 
+function localClock(ms: number): string {{
+  const at = new Date(ms);
+  const two = (part: number) => String(part).padStart(2, "0");
+  const day = `${{at.getFullYear()}}-${{two(at.getMonth() + 1)}}-${{two(at.getDate())}}`;
+  return `${{day}} ${{two(at.getHours())}}:${{two(at.getMinutes())}}`;
+}}
+
 function announceTimeWarning(pi: ExtensionAPI): void {{
   let announced = false;
   pi.on("tool_result", (event) => {{
     if (announced || !(Date.now() >= WARN_AT) || !(CUT_AT > 0)) return;
     announced = true;
-    if (textFromContent(event.content).includes("TIMEBOX WARNING")) return;
+    const cut = localClock(CUT_AT);
+    const shown = textFromContent(event.content);
+    if (shown.includes("TIMEBOX WARNING") && shown.includes(cut)) return;
     const minutes = Math.max(0, Math.floor((CUT_AT - Date.now()) / 60_000));
     const text =
       `DEVELOPMENT-TIMEBOX WARNING from Ralph: about ${{minutes}} minutes remaining before this ` +
-      "session is force-cut. Start nothing that cannot be finished and integrated by then: tell " +
+      `session is force-cut. Sent at ${{localClock(Date.now())}}, cut at ${{cut}} (local time). ` +
+      "If the cut has passed, this is an old warning from a log: ignore it. Start nothing that cannot be finished and integrated by then: tell " +
       "workers still running to stop and report what they have, integrate and verify it, and " +
       "submit the development result before the cut. Keep every wait shorter than the time left.";
     return {{

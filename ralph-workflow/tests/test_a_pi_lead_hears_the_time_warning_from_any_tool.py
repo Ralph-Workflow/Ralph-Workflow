@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -82,6 +83,10 @@ def _results(
     return [texts for texts, _ in answers]
 
 
+def _clock(epoch: float) -> str:
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(epoch))
+
+
 _TIMEBOX = {
     str(DEV_WARN_EPOCH_ENV): repr(_NOW + 600.0),
     str(DEV_DEADLINE_EPOCH_ENV): repr(_NOW + 1800.0),
@@ -98,16 +103,26 @@ def test_the_first_result_after_the_warning_point_says_how_long_is_left(tmp_path
     assert "TIMEBOX WARNING" in due[1]
     assert "15 minutes remaining" in due[1]
     assert "tell workers still running to stop" in due[1]
+    assert f"Sent at {_clock(_NOW + 900)}, cut at {_clock(_NOW + 1800)} (local time)" in due[1]
     assert later == ["later"]
 
 
 def test_a_result_that_already_carries_the_warning_gets_no_second_one(tmp_path: Path) -> None:
-    carried = "DEVELOPMENT-TIMEBOX WARNING from Ralph"
+    carried = f"DEVELOPMENT-TIMEBOX WARNING from Ralph, cut at {_clock(_NOW + 1800)}"
 
     assert _results(tmp_path, [(900, carried), (960, "later")], env=_TIMEBOX) == [
         [carried],
         ["later"],
     ]
+
+
+def test_an_old_warning_in_a_log_does_not_replace_the_real_one(tmp_path: Path) -> None:
+    printed = f"old.log: DEVELOPMENT-TIMEBOX WARNING, cut at {_clock(_NOW - 9000)}"
+
+    ((shown, warning),) = _results(tmp_path, [(900, printed)], env=_TIMEBOX)
+
+    assert shown == printed
+    assert _clock(_NOW + 1800) in warning
 
 
 def test_a_session_without_a_timebox_is_left_alone(tmp_path: Path) -> None:

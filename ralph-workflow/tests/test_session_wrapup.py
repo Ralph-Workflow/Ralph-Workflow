@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -136,6 +137,9 @@ def test_development_wrapup_notice_states_remaining_minutes_when_epochs_publishe
     assert "only if it can finish and be integrated before the cut" in flat
     assert "tell workers still running to stop and report what they have" in flat
     assert "rather than trimming scope" not in flat
+    cut = time.strftime("%Y-%m-%d %H:%M", time.localtime(now + 1200.0))
+    assert re.search(rf"Sent at \d{{4}}-\d\d-\d\d \d\d:\d\d, cut at {cut} \(local time\)", flat)
+    assert "If the cut has passed, this is an old warning from a log" in flat
 
 
 def test_development_wrapup_notice_keeps_static_text_without_epochs(
