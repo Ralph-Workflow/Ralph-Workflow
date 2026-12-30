@@ -591,7 +591,7 @@ class PtyLineReader:
             with contextlib.suppress(Exception):
                 self._pre_output_listener()
         try:
-            while True:
+            while not self._monitor_stop.is_set():
                 if self._handle.poll() is not None:
                     pending = self._drain_after_exit(decoder, pending)
                     break
@@ -623,6 +623,13 @@ class PtyLineReader:
             with self._lines_lock:
                 self._reader_done[0] = True
             self._lines_event.set()
+
+    def _read_until_done_then_release_terminal(self) -> None:
+        try:
+            self._read_thread()
+        finally:
+            with contextlib.suppress(OSError):
+                os.close(self._read_fd)
 
     def _record_transcript_session_id(self, raw_line: str) -> None:
         session_id = extract_visible_tui_transport_session_id(raw_line)
@@ -1185,8 +1192,6 @@ class PtyLineReader:
             reader.join(timeout=timeout)
         with contextlib.suppress(Exception):
             os.close(self._input_writer_fd)
-        with contextlib.suppress(Exception):
-            os.close(self._read_fd)
         if self._stop_sentinel_path is not None:
             with contextlib.suppress(FileNotFoundError):
                 self._stop_sentinel_path.unlink()
@@ -1454,7 +1459,7 @@ class PtyLineReader:
             raw_log_unit_id_for(self._config),
             model=self._config.model,
         )
-        reader = self._start_thread(self._read_thread)
+        reader = self._start_thread(self._read_until_done_then_release_terminal)
         transcript_reader = self._start_thread(self._transcript_thread)
         sentinel_reader = self._start_thread(self._sentinel_thread)
         completion_reader = self._start_thread(self._completion_evidence_thread)

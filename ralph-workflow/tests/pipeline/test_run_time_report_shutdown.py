@@ -21,6 +21,12 @@ from ralph.pipeline.state import PipelineState, RunMetrics
 
 _STALL_SECONDS = 17_880.0
 
+RALPH_TEST_CHANGE_REASONS = {
+    "test_interrupted_integration_stall_emits_a_valid_run_time_report": (
+        "an operator interrupt was reported as a failed run; the report now names the interrupt"
+    ),
+}
+
 
 class _SubmissionSink(Protocol):
     def __call__(
@@ -346,7 +352,7 @@ def test_interrupted_integration_stall_emits_a_valid_run_time_report(
     assert len(submitted) == 1
     report = submitted[0]
     _assert_valid(report)
-    assert "outcome: failed" in report
+    assert "outcome: interrupted" in report
     assert "final_phase: development" in report
     assert "elapsed_seconds: 17880.000" in report
     assert "Agent calls: 0; retries: 0; continuations: 0; fallbacks: 0; pushes: 0." in report

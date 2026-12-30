@@ -36,6 +36,12 @@ _OBSERVED_MERGE_TIMEOUT_SECONDS = 120.0
 
 pytestmark = pytest.mark.timeout_seconds(15)
 
+RALPH_TEST_CHANGE_REASONS = {
+    "test_observed_sequence_interrupt_emits_a_valid_run_time_report": (
+        "an operator interrupt was reported as a failed run; the report now names the interrupt"
+    ),
+}
+
 
 def _config() -> UnifiedConfig:
     return UnifiedConfig.model_validate(
@@ -440,7 +446,7 @@ def test_observed_sequence_interrupt_emits_a_valid_run_time_report(
     assert len(submitted) == 1
     report = submitted[0]
     _assert_valid_report(report)
-    assert "outcome: failed" in report
+    assert "outcome: interrupted" in report
     assert "final_phase: development" in report
     assert f"elapsed_seconds: {_STALL_SECONDS:.3f}" in report
     assert "Agent calls: 0; retries: 0; continuations: 0; fallbacks: 0; pushes: 0." in report

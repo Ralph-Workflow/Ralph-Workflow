@@ -384,6 +384,8 @@ def _signal_if_now_online(monitor: _ConnectivityMonitorLike, wake: threading.Eve
         wake.set()
 
 
+_INTERRUPTED_EXIT_CODE = 130
+_RUN_OUTCOMES = {0: "completed", _INTERRUPTED_EXIT_CODE: "interrupted"}
 _OFFLINE_REPOLL_INTERVAL_SECONDS: Final[float] = 5.0
 
 _OFFLINE_HEARTBEAT_INTERVAL_SECONDS: Final[float] = 60.0
@@ -4421,7 +4423,7 @@ def _handle_keyboard_interrupt(
         message="Checkpoint save failed while handling interrupt in phase={phase}: {err}",
         path=_runner_module._checkpoint_path(loop_ctx.workspace_scope),
     )
-    return 130
+    return _INTERRUPTED_EXIT_CODE
 
 
 def _run_cleanup_step(resource: str, stage: str, action: Callable[[], None]) -> None:
@@ -4606,7 +4608,7 @@ def _execute_with_cleanup(
         emit_run_time_report_safely(
             loop_ctx.workspace_scope.root,
             state=state,
-            outcome="completed" if exit_code == 0 else "failed",
+            outcome=_RUN_OUTCOMES.get(exit_code, "failed"),
             elapsed_seconds=time.monotonic() - started_at,
             cycle_timebox=loop_ctx.policy_bundle.pipeline.cycle_timebox,
             development_timebox=loop_ctx.policy_bundle.pipeline.development_timebox,
