@@ -37,6 +37,7 @@ from ralph.mcp.tools._exec_safety import (
     check_network_exfiltration,
     check_privilege_escalation,
 )
+from ralph.mcp.tools._exec_shell_builtins import builtin_hint, lookup_shell_source
 from ralph.mcp.tools._exec_stringified_argv import decode_stringified_argv, require_strings
 from ralph.mcp.tools._exec_vcs_scanner import (
     _GIT_BLOCKED_SUBCOMMANDS,
@@ -141,10 +142,12 @@ def parse_exec_params(params: Mapping[str, object]) -> ExecParams:
     args = _parse_exec_args(params.get("args"))
     command = command_tokens[0] if command_tokens else ""
     merged_args = [*command_tokens[1:], *args]
+    lookup_source = lookup_shell_source([command, *merged_args])
     return ExecParams(
         command=command,
         args=merged_args,
         timeout_ms=timeout_ms,
+        shell_command=lookup_source,
         max_runtime_ms=max_runtime_ms,
     )
 
@@ -643,7 +646,8 @@ def handle_exec_command(
                 progress=current_sub,
             )
         except ExecJobError as exc:
-            raise ExecutionError(f"Failed to execute '{display_cmd}': {exc}") from exc
+            hint = builtin_hint(run_argv0, exc.__cause__)
+            raise ExecutionError(f"Failed to execute '{display_cmd}': {exc}{hint}") from exc
         except Exception as exc:
             raise ExecutionError(f"Failed to execute '{display_cmd}': {exc}") from exc
 
