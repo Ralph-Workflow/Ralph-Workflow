@@ -739,7 +739,7 @@ def test_liveness_kill_stalled_reaps_worker_and_descendant(tmp_path: Path) -> No
         drive_real_sleep_s=0.0,
         refresh_wait=True,
         timeout_ms=800,
-        max_runtime_ms=3_600_000,
+        max_runtime_ms=None,
         spin=False,
     )
 

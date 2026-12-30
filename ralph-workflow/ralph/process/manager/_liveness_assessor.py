@@ -321,11 +321,11 @@ class StallIntegrator:
         self._theta = theta
         self._p = 0.0
 
-    def step(self, verdict_score: float, dt: float) -> float:
+    def step(self, verdict_score: float, dt: float, *, limit_s: float = float("inf")) -> float:
         if dt < 0.0:
             raise ValueError(f"dt must be non-negative; got {dt!r}")
         delta = dt * (self._theta - verdict_score) / self._theta
-        self._p = max(0.0, self._p + delta)
+        self._p = min(limit_s, max(0.0, self._p + delta))
         return self._p
 
     def should_kill(self, stall_window_s: float) -> bool:

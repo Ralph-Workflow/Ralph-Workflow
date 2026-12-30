@@ -240,7 +240,7 @@ Rather than relying solely on raw stdout/stderr output timestamps, process healt
 
 ### 5. Bounded Kill Causes
 All job terminations enforce bounded, explicit cause classifications:
-- `stalled`: Cumulative stall pressure exceeded the stall window (`timeout_ms`) without sufficient liveness evidence.
+- `stalled`: Cumulative stall pressure exceeded the stall window (`timeout_ms`) without sufficient liveness evidence. For a job with a declared `max_runtime_ms`, the pressure never exceeds the time since `EXEC_JOB_ABANDON_S` (120s) after the last `exec_wait` call, so each poll starts the window afresh.
 - `no_progress`: Continuous lack of progress across the system-wide threshold `EXEC_NO_PROGRESS_WINDOW_S` (900s / 15 minutes).
 - `hard_cap`: Overall job duration reached the absolute ceiling (`EXEC_JOB_CEILING_S` / `EXEC_JOB_CEILING_MAX_S`).
 - `abandoned`: No `exec_wait` call arrived for any job, and this job scored below the stall threshold for `EXEC_JOB_ABANDON_S` (120s), or for `EXEC_JOB_UNPOLLED_MAX_S` (900s) if it declared `max_runtime_ms`. Waiting for a lock or a slot scores below the threshold. Only time in which the sampler saw the job counts: a gap of more than `EXEC_LIVENESS_EVIDENCE_WINDOW_S` (30s) between two samples is unknown, not idle. A job without `max_runtime_ms` is also stopped after 900s unpolled, even if it works. A working job with a declared `max_runtime_ms` may run unpolled until that limit. Waiting on one job counts for all of them. Every running snapshot states its limits in `unpolled_limit`.

@@ -240,3 +240,90 @@ def test_a_new_command_waits_for_a_job_that_is_already_ending(
         False,
         True,
     ]
+
+
+@pytest.mark.parametrize(
+    ("declared", "polled_s", "expected"),
+    [(14_400_000, 600.0, None), (None, 600.0, "stalled"), (14_400_000, 0.0, "stalled")],
+)
+def test_a_polled_job_with_a_declared_limit_may_look_stuck(
+    declared: int | None, polled_s: float, expected: str | None
+) -> None:
+    env = _TestEnv()
+    job_id = env.registry.start(
+        ["wait-for-a-slot"], timeout_ms=90_000, max_runtime_ms=declared, capability=_CAP
+    )
+    for _step in range(int(polled_s / 40.0)):
+        _run_unpolled(env, job_id, 40.0)
+        env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+    if not polled_s:
+        _run_unpolled(env, job_id, td.EXEC_JOB_ABANDON_S + 100.0)
+
+    result = env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+    assert (result.kill_cause if isinstance(result, JobResult) else None) == expected
+
+
+def test_the_stall_window_of_a_polled_job_starts_when_polling_stops() -> None:
+    env = _TestEnv()
+    job_id = env.registry.start(
+        ["wait-for-a-slot"], timeout_ms=90_000, max_runtime_ms=14_400_000, capability=_CAP
+    )
+    for _step in range(10):
+        _run_unpolled(env, job_id, 40.0)
+        env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+
+    _run_unpolled(env, job_id, td.EXEC_JOB_ABANDON_S + 80.0)
+    assert env.registry.is_running(job_id)
+    _run_unpolled(env, job_id, 20.0)
+    assert not env.registry.is_running(job_id)
+
+
+def _start_job_that_looks_stuck(env: _TestEnv) -> str:
+    return env.registry.start(
+        ["wait-for-a-slot"], timeout_ms=60_000, max_runtime_ms=14_400_000, capability=_CAP
+    )
+
+
+def test_a_sampler_gap_charges_only_the_time_after_the_polling_grace() -> None:
+    env = _TestEnv()
+    job_id = _start_job_that_looks_stuck(env)
+    _run_unpolled(env, job_id, 10.0)
+    env.clock.advance(70.0)
+    env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+    env.clock.advance(td.EXEC_JOB_ABANDON_S + 1.0)
+
+    env.registry.step_job(job_id)
+    assert env.registry.is_running(job_id)
+
+    _run_unpolled(env, job_id, 50.0)
+    assert env.registry.is_running(job_id)
+    _run_unpolled(env, job_id, 10.0)
+    result = env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+    assert isinstance(result, JobResult)
+    assert result.kill_cause == "stalled"
+
+
+def test_a_poll_just_before_the_stalled_stop_saves_the_job_for_a_full_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = _TestEnv()
+    job_id = _start_job_that_looks_stuck(env)
+    _run_unpolled(env, job_id, td.EXEC_JOB_ABANDON_S + 55.0)
+
+    class _PollAfterTheSample(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            if "sample:" in record.getMessage():
+                env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+
+    log = logging.getLogger("ralph.mcp.tools._exec_jobs")
+    with monkeypatch.context() as patched:
+        patched.setattr(log, "handlers", [_PollAfterTheSample()])
+        patched.setattr(log, "disabled", False)
+        patched.setattr(log, "isEnabledFor", lambda _level: True)
+        _run_unpolled(env, job_id, 5.0)
+    assert env.registry.is_running(job_id)
+
+    _run_unpolled(env, job_id, td.EXEC_JOB_ABANDON_S + 55.0)
+    assert env.registry.is_running(job_id)
+    _run_unpolled(env, job_id, 10.0)
+    assert not env.registry.is_running(job_id)

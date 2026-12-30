@@ -351,6 +351,12 @@ def _idle_unpolled_limit_s(job: _ActiveJob) -> float:
     return td.EXEC_JOB_ABANDON_S if job.max_runtime_ms is None else td.EXEC_JOB_UNPOLLED_MAX_S
 
 
+def _stall_pressure_limit_s(job: _ActiveJob, now: float) -> float:
+    if job.max_runtime_ms is None:
+        return float("inf")
+    return max(0.0, now - job.last_wait_time - td.EXEC_JOB_ABANDON_S)
+
+
 def _is_abandoned(job: _ActiveJob, now: float) -> bool:
     if job.idle_unpolled_s >= _idle_unpolled_limit_s(job):
         return True
@@ -358,20 +364,22 @@ def _is_abandoned(job: _ActiveJob, now: float) -> bool:
 
 
 def _unpolled_limit_text(job: _ActiveJob) -> str:
+    abandon_s = int(td.EXEC_JOB_ABANDON_S)
+    stall_s = job.timeout_ms // 1000
     if job.max_runtime_ms is None:
         limit = f"for up to {int(td.EXEC_JOB_UNPOLLED_MAX_S)} s, because it has no max_runtime_ms"
-        remedy = "start it with max_runtime_ms and a larger timeout_ms"
+        stall = f"its timeout_ms of {stall_s} s limits that even while you poll"
+        remedy = "start it with max_runtime_ms and call"
     else:
         limit = f"until its limit of {job.ceiling_ms // 1000} s"
-        remedy = "start it with a larger timeout_ms"
-    abandon_s = int(td.EXEC_JOB_ABANDON_S)
+        stall = f"its timeout_ms of {stall_s} s limits that once you stop polling for {abandon_s} s"
+        remedy = "call"
     return (
         f"Without any exec_wait call this job keeps running {limit}. It is stopped sooner if it "
         f"shows no work and no exec_wait call arrives for {int(_idle_unpolled_limit_s(job))} s, or "
         f"for {abandon_s} s when a new command needs its slot. Waiting for a lock or a slot counts "
-        f"as no work, and its timeout_ms of {job.timeout_ms // 1000} s limits that even while you "
-        f"poll. If the command has to wait long, {remedy}, and call exec_wait at least every "
-        f"{abandon_s} s."
+        f"as no work, and {stall}. If the command has to wait long, {remedy} exec_wait at least "
+        f"every {abandon_s} s."
     )
 
 
@@ -658,7 +666,10 @@ class ExecJobRegistry:
 
         stall_window_s = job.timeout_ms / 1000.0
         observed_dt = step_dt if window.measures_activity else 0.0
-        new_pressure = job.stall_integrator.step(raw_verdict.score, observed_dt)
+        looks_stuck = raw_verdict.score < job.liveness_config.stall_theta
+        new_pressure = job.stall_integrator.step(
+            raw_verdict.score, observed_dt, limit_s=_stall_pressure_limit_s(job, now)
+        )
 
         job.suspicion_clock.step(strongest_rule=raw_verdict.strongest_rule, dt=observed_dt)
 
@@ -680,9 +691,8 @@ class ExecJobRegistry:
             verdict.signals,
         )
 
-        works = verdict.score >= job.liveness_config.stall_theta
         with self._lock:
-            if works or job.last_wait_time > polled_at:
+            if not looks_stuck or job.last_wait_time > polled_at:
                 job.idle_unpolled_s = 0.0
             else:
                 job.idle_unpolled_s += max(0.0, observed_unpolled_s)
@@ -691,7 +701,7 @@ class ExecJobRegistry:
             return
 
         if job.stall_integrator.should_kill(stall_window_s):
-            self._kill_job(job, cause="stalled")
+            self._kill_job(job, cause="stalled", unless_polled_since=polled_at)
             return
 
         if job.suspicion_clock.streak_s >= td.EXEC_NO_PROGRESS_WINDOW_S:

@@ -245,7 +245,7 @@ def exec_job_guidance_text() -> str:
         f"When no `exec_wait` call arrives for {int(EXEC_JOB_ABANDON_S)}s, a detached job that shows no "
         f"work is stopped; with `max_runtime_ms` it gets {int(EXEC_JOB_UNPOLLED_MAX_S)}s unless a new "
         "command needs its slot. Waiting for a lock or a slot counts as no work, so give such a command "
-        "`max_runtime_ms` and a larger `timeout_ms`. A working job continues up to its "
+        "`max_runtime_ms`: while you poll it, `timeout_ms` does not stop it. A working job continues up to its "
         f"`max_runtime_ms`, or for {int(EXEC_JOB_UNPOLLED_MAX_S)}s without one. A call for any one job "
         "counts for all of them."
     )
