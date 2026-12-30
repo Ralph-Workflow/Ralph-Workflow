@@ -12,7 +12,13 @@ from loguru import logger
 
 from ralph.config.bootstrap import auto_seed_default_git_exclude, auto_seed_default_gitignore
 from ralph.config.models import UnifiedConfig
-from ralph.git.proposal_seal import ProposalPreflightError, preflight, rollback, seal_pending
+from ralph.git.proposal_seal import (
+    ProposalPreflightError,
+    is_the_approved_change,
+    preflight,
+    rollback,
+    seal_pending,
+)
 from ralph.mcp.protocol.capability_mapping import SessionDrain
 from ralph.phases.commit_review import (
     CommitReviewApproved,
@@ -20,7 +26,11 @@ from ralph.phases.commit_review import (
     CommitReviewRejected,
 )
 from ralph.phases.required_artifacts import read_validation_retry_hint, retry_hint_path
-from ralph.pipeline.commit_executor import execute_commit_effect
+from ralph.pipeline.auto_integrate_catchup import (
+    CATCHUP_FAST_FORWARDED,
+    attempt_catchup_fast_forward,
+)
+from ralph.pipeline.commit_executor import execute_commit_effect, get_last_commit_error
 from ralph.pipeline.effect_router import determine_effect_from_policy
 from ralph.pipeline.effects import CommitEffect, CommitReviewRejectEffect, InvokeAgentEffect
 from ralph.pipeline.events import PipelineEvent
@@ -159,6 +169,185 @@ def test_commit_review_gate_approve_creates_sha_bound_commit_and_retains_the_pro
     assert repo.head.commit.message.splitlines()[0] == "feat: approved work"
 
     preflight(tmp_path, seal.ref)
+
+
+def _write(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        (root / name).write_text(text, encoding="utf-8")
+
+
+def _approve_then_land(
+    tmp_path: Path,
+    init_repo: Callable[[Path], Repo],
+    *,
+    reviewed: dict[str, str],
+    landed: dict[str, str],
+) -> tuple[Path, CommitEffect, Repo]:
+    main_root = tmp_path / "main"
+    main_root.mkdir()
+    main = init_repo(main_root)
+    checkout = tmp_path / "wt-feature"
+    main.git.worktree("add", "-q", "-b", "feature", str(checkout))
+    _write(checkout, reviewed)
+    seal = seal_pending(checkout, run_id="run-300", iteration="0")
+    state, _ = reduce(
+        PipelineState(phase="development_commit_review"),
+        CommitReviewApproved(tree_sha=seal.tree_sha, base_sha=seal.base_sha),
+        _policy(),
+    )
+    _create_commit_message_artifact(checkout, "feat: reviewed work")
+    effect = determine_effect_from_policy(
+        state.copy_with(commit=state.commit.model_copy(update={"agent_invoked": True})),
+        _bundle(),
+        WorkspaceScope(checkout),
+    )
+    assert isinstance(effect, CommitEffect)
+
+    _write(main_root, landed)
+    main.git.add("-A")
+    main.git.commit("-q", "-m", "feat: another run lands")
+    return checkout, effect, main
+
+
+def _approve_then_catch_up(
+    tmp_path: Path, init_repo: Callable[[Path], Repo], *, reviewed: dict[str, str]
+) -> tuple[Path, CommitEffect, str]:
+    checkout, effect, main = _approve_then_land(
+        tmp_path, init_repo, reviewed=reviewed, landed={"landed.py": "landed = True\n"}
+    )
+    config = UnifiedConfig.model_validate(
+        {
+            "general": {
+                "auto_integrate_enabled": True,
+                "auto_integrate_remote_enabled": False,
+                "auto_integrate_target": main.active_branch.name,
+            }
+        }
+    )
+    assert attempt_catchup_fast_forward(config, checkout) == CATCHUP_FAST_FORWARDED
+    return checkout, effect, main.head.commit.hexsha
+
+
+def test_an_approved_change_is_committed_after_a_catchup_moved_its_base(
+    tmp_path: Path, init_repo: Callable[[Path], Repo]
+) -> None:
+    checkout, effect, landed = _approve_then_catch_up(
+        tmp_path, init_repo, reviewed={"app.py": "print('reviewed')", "new.py": "new = True\n"}
+    )
+
+    assert execute_commit_effect(effect, checkout) == PipelineEvent.COMMIT_SUCCESS
+
+    head = Repo(checkout).head.commit
+    assert [parent.hexsha for parent in head.parents] == [landed]
+    changed = head.repo.git.diff("--name-only", landed, head.hexsha).splitlines()
+    assert changed == ["app.py", "new.py"]
+
+
+@pytest.mark.parametrize(
+    "unreviewed",
+    [{"extra.py": "extra = True\n"}, {"app.py": "print('changed')"}, {"landed.py": "undone\n"}],
+    ids=["a new file", "a reviewed file", "a landed file"],
+)
+def test_an_unreviewed_change_is_refused_after_a_catchup_moved_the_base(
+    tmp_path: Path, init_repo: Callable[[Path], Repo], unreviewed: dict[str, str]
+) -> None:
+    checkout, effect, landed = _approve_then_catch_up(
+        tmp_path, init_repo, reviewed={"app.py": "print('reviewed')"}
+    )
+    _write(checkout, unreviewed)
+
+    assert execute_commit_effect(effect, checkout) == PipelineEvent.COMMIT_FAILURE
+    assert "COMMIT_TREE_SHA_MISMATCH" in (get_last_commit_error() or "")
+    assert Repo(checkout).head.commit.hexsha == landed
+
+
+def test_an_approval_is_refused_when_the_incoming_commit_changes_a_reviewed_file(
+    tmp_path: Path, init_repo: Callable[[Path], Repo]
+) -> None:
+    landed = {"app.py": "print('landed')", "landed.py": "landed = True\n"}
+    checkout, effect, main = _approve_then_land(
+        tmp_path, init_repo, reviewed={"app.py": "print('reviewed')"}, landed=landed
+    )
+    moved = main.head.commit.hexsha
+    Repo(checkout).git.reset("--soft", moved)
+    _write(checkout, {"landed.py": landed["landed.py"]})
+
+    assert execute_commit_effect(effect, checkout) == PipelineEvent.COMMIT_FAILURE
+    assert "COMMIT_TREE_SHA_MISMATCH" in (get_last_commit_error() or "")
+    assert Repo(checkout).head.commit.hexsha == moved
+
+
+def test_an_approval_is_refused_when_its_commit_would_undo_the_incoming_commit(
+    tmp_path: Path, init_repo: Callable[[Path], Repo]
+) -> None:
+    checkout, effect, main = _approve_then_land(
+        tmp_path,
+        init_repo,
+        reviewed={"app.py": "print('reviewed')"},
+        landed={"landed.py": "landed = True\n"},
+    )
+    moved = main.head.commit.hexsha
+    Repo(checkout).git.reset("--soft", moved)
+
+    assert execute_commit_effect(effect, checkout) == PipelineEvent.COMMIT_FAILURE
+    assert "COMMIT_TREE_SHA_MISMATCH" in (get_last_commit_error() or "")
+    assert Repo(checkout).head.commit.hexsha == moved
+
+
+@pytest.mark.parametrize("base_moves", [False, True], ids=["same base", "moved base"])
+def test_an_unreviewed_submodule_bump_is_refused_whatever_the_git_config_ignores(
+    tmp_path: Path, init_repo: Callable[[Path], Repo], base_moves: bool
+) -> None:
+    repo = init_repo(tmp_path)
+    (tmp_path / "vendor").mkdir()
+    _write(tmp_path, {".gitmodules": '[submodule "vendor"]\n\tpath = vendor\n\turl = ./v\n'})
+    repo.git.add(".gitmodules")
+    repo.git.update_index("--add", "--cacheinfo", f"160000,{'1' * 40},vendor")
+    repo.git.commit("-q", "-m", "chore: vendor a submodule")
+    repo.git.config("submodule.vendor.ignore", "all")
+    repo.git.config("diff.ignoreSubmodules", "all")
+    _write(tmp_path, {"app.py": "print('reviewed')"})
+    seal = seal_pending(tmp_path, run_id="run-400", iteration="0")
+    if base_moves:
+        repo.git.commit("-q", "--allow-empty", "-m", "feat: another run lands")
+    base = repo.head.commit.hexsha
+    repo.git.update_index("--cacheinfo", f"160000,{'2' * 40},vendor")
+
+    event = execute_commit_effect(
+        CommitEffect(
+            message_file=str(_create_commit_message_artifact(tmp_path)),
+            expected_tree_sha=seal.tree_sha,
+            approved_base_sha=seal.base_sha,
+        ),
+        tmp_path,
+    )
+
+    assert event == PipelineEvent.COMMIT_FAILURE
+    assert repo.head.commit.hexsha == base
+
+
+def test_a_name_that_differs_only_in_a_byte_that_is_not_utf8_is_not_the_approved_change(
+    tmp_path: Path, init_repo: Callable[[Path], Repo]
+) -> None:
+    repo = init_repo(tmp_path)
+    base = repo.head.commit.hexsha
+    blob = repo.head.commit.tree["app.py"].hexsha
+    listing = tmp_path / "listing"
+
+    def _tree(name: bytes) -> str:
+        listing.write_bytes(b"100644 blob " + blob.encode() + b"\t" + name + b"\0")
+        with listing.open("rb") as stream:
+            return str(repo.git.mktree("-z", istream=stream))
+
+    approved, renamed = _tree(b"\xe8.txt"), _tree(b"\xe9.txt")
+
+    def _is_approved(tree: str) -> bool:
+        return is_the_approved_change(
+            tmp_path, approved_base=base, approved_tree=approved, base=base, tree=tree
+        )
+
+    assert _is_approved(approved) is True
+    assert _is_approved(renamed) is False
 
 
 def test_a_held_review_transition_names_both_phases_and_the_integration_reason() -> None:

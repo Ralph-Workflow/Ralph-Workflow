@@ -103,6 +103,7 @@ EXPECTED_EXIT_CODES: Final[Mapping[str, frozenset[int]]] = {
     "cursor-login:keychain-read": frozenset({44}),
     "commit-review:landed-revert-log": frozenset({128}),
     "commit-review:lint-bypass-file": frozenset({128}),
+    "git-approved-base-is-ancestor": frozenset({1}),
     "commit-review:landed-revert-reflog": frozenset({128}),
     "commit-review:policy-churn-base": frozenset({128}),
     "commit-review:agent-commit-reflog": frozenset({128}),

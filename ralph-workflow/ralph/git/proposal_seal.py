@@ -16,6 +16,7 @@ from ralph.git.diff_entry import DiffEntry
 from ralph.git.git_command_queue import route_git_method
 from ralph.git.proposal_preflight_error import ProposalPreflightError
 from ralph.git.proposal_seal_error import ProposalSealError
+from ralph.git.subprocess_runner import run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 
 if TYPE_CHECKING:
@@ -40,6 +41,7 @@ class Seal:
     ref: str
     commit_sha: str
     tree_sha: str
+    base_sha: str | None = None
 
 
 def _open_repo(repo_root: Path | str) -> Repo:
@@ -133,7 +135,49 @@ def seal_pending(repo_root: Path | str, run_id: str, iteration: int | str) -> Se
             except (GitCommandError, OSError, RuntimeError, ValueError) as exc:
                 raise ProposalSealError(f"Failed to create proposal commit/ref: {exc}") from exc
 
-        return Seal(ref=ref, commit_sha=commit_sha, tree_sha=tree_sha)
+        return Seal(ref=ref, commit_sha=commit_sha, tree_sha=tree_sha, base_sha=parent_sha)
+
+
+def _changed_entries(repo: Repo, base: str, tree: str) -> object:
+    return route_git_method(
+        repo,
+        "diff_tree",
+        (
+            "-r",
+            "-z",
+            "--raw",
+            "--no-abbrev",
+            "--no-renames",
+            "--no-relative",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--ignore-submodules=none",
+            base,
+            tree,
+        ),
+        {"stdout_as_string": False},
+    )
+
+
+def is_the_approved_change(
+    repo_root: Path,
+    *,
+    approved_base: str,
+    approved_tree: str,
+    base: str,
+    tree: str,
+) -> bool:
+    descends = run_git(
+        ("merge-base", "--is-ancestor", approved_base, base),
+        cwd=repo_root,
+        label="git-approved-base-is-ancestor",
+    )
+    if descends.returncode != 0:
+        return False
+    with _open_repo(repo_root) as repo:
+        return _changed_entries(repo, approved_base, approved_tree) == _changed_entries(
+            repo, base, tree
+        )
 
 
 def _baseline_index_ref(baseline_ref: str) -> str:

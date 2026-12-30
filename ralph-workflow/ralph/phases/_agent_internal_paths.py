@@ -18,6 +18,8 @@ AGENT_INTERNAL_TOP_LEVEL_BASENAMES: frozenset[str] = frozenset(
         "rebase_checkpoint.json",
         "rebase_checkpoint.json.bak",
         "auto_integrate_in_progress.json",
+        "integration_attempt_ledger.json",
+        "integration_attempt_ledger.json.lock",
         "prompt_digest.json",
         "rebase.lock",
         "start_commit",

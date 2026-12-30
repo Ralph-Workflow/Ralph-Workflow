@@ -7,4 +7,5 @@ from dataclasses import dataclass
 class CommitEffect:
     message_file: str
     expected_tree_sha: str | None = None
+    approved_base_sha: str | None = None
     require_approved_tree: bool = False

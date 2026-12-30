@@ -859,7 +859,7 @@ def _evaluate_verdict(
         ]
 
     clear_validation_retry_hint(ctx.workspace, phase_name, pipeline_policy=ctx.pipeline_policy)
-    return [CommitReviewApproved(tree_sha=seal.tree_sha)]
+    return [CommitReviewApproved(tree_sha=seal.tree_sha, base_sha=seal.base_sha)]
 
 
 def _resolve_workspace_root_safe(ctx: PhaseContext) -> tuple[Path | None, str]:

@@ -50,6 +50,7 @@ from ralph.pipeline.agent_retry_intent import (
 )
 from ralph.pipeline.commit_executor import (
     COMMIT_APPROVAL_MISSING_CODE,
+    COMMIT_BASE_KEEPS_MOVING_CODE,
     COMMIT_TREE_SHA_MISMATCH_CODE,
 )
 from ralph.pipeline.cycle_timing import (
@@ -1648,6 +1649,7 @@ def _reduce_commit_review_event(
         target_phase = phase_def.transitions.on_success
         updated_state = state.copy_with(
             approved_tree_sha=event.tree_sha,
+            approved_base_sha=event.base_sha,
             commit_approval_required=True,
             commit_review_rejections=0,
             rejected_work_kept=False,
@@ -1729,7 +1731,14 @@ def _is_repairable_git_failure(reason: str | None) -> bool:
 def _is_commit_approval_signal(reason: str | None) -> bool:
     if not reason:
         return False
-    return COMMIT_TREE_SHA_MISMATCH_CODE in reason or COMMIT_APPROVAL_MISSING_CODE in reason
+    return any(
+        code in reason
+        for code in (
+            COMMIT_TREE_SHA_MISMATCH_CODE,
+            COMMIT_APPROVAL_MISSING_CODE,
+            COMMIT_BASE_KEEPS_MOVING_CODE,
+        )
+    )
 
 
 def _resolve_commit_recovery_phase(

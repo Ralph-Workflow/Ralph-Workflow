@@ -35,6 +35,7 @@ from ralph.git.operations import (
 from ralph.git.operations import (
     stage_files as _stage_files,
 )
+from ralph.git.proposal_seal import is_the_approved_change
 from ralph.git.subprocess_runner import run_git
 from ralph.mcp.artifacts.commit_message import (
     COMMIT_MESSAGE_ARTIFACT,
@@ -282,6 +283,8 @@ def _attempt_repair_git_state(repo_root: Path, **opts: object) -> bool:
 
 COMMIT_TREE_SHA_MISMATCH_CODE = "COMMIT_TREE_SHA_MISMATCH"
 COMMIT_APPROVAL_MISSING_CODE = "COMMIT_APPROVAL_MISSING"
+COMMIT_BASE_KEEPS_MOVING_CODE = "COMMIT_BASE_KEEPS_MOVING"
+MAX_TRIES_ON_A_MOVING_BASE = 5
 
 
 class CommitApprovalError(RuntimeError):
@@ -304,6 +307,64 @@ def _verify_approved_tree(
         )
 
 
+def _staged_approval(
+    repo_root: Path, approved_tree_sha: str, approved_base_sha: str | None, head: str
+) -> tuple[str, str]:
+    if approved_base_sha is None:
+        return approved_tree_sha, head
+    staged = write_tree(repo_root)
+    current_head = get_head_sha(repo_root)
+    if current_head == approved_base_sha:
+        return approved_tree_sha, current_head
+    if not is_the_approved_change(
+        repo_root,
+        approved_base=approved_base_sha,
+        approved_tree=approved_tree_sha,
+        base=current_head,
+        tree=staged,
+    ):
+        raise CommitApprovalError(
+            COMMIT_TREE_SHA_MISMATCH_CODE,
+            f"the base moved from {approved_base_sha} to {current_head} and staged tree SHA "
+            f"{staged} does not match approved tree SHA {approved_tree_sha} on the new base",
+        )
+    logger.info(
+        "The base moved from {} to {} after the approval; the change itself is still exactly "
+        "the approved one",
+        approved_base_sha[:8],
+        current_head[:8],
+    )
+    return staged, current_head
+
+
+def _create_approved_commit(
+    repo_root: Path,
+    message: str,
+    *,
+    approved_tree_sha: str,
+    approved_base_sha: str | None,
+    head: str,
+    stage: Callable[[], None],
+) -> CommitCreationResult:
+    for _ in range(MAX_TRIES_ON_A_MOVING_BASE):
+        expected_tree, parent = _staged_approval(
+            repo_root, approved_tree_sha, approved_base_sha, head
+        )
+        result = create_commit(
+            str(repo_root), message, expected_head=parent, expected_tree_sha=expected_tree
+        )
+        base_moved = result.status is CommitCreationStatus.ALREADY_ADVANCED and result.sha != parent
+        if approved_base_sha is None or not base_moved:
+            return result
+        logger.info("The branch moved from {} during the commit; trying again", parent[:8])
+        stage()
+    raise CommitApprovalError(
+        COMMIT_BASE_KEEPS_MOVING_CODE,
+        f"the branch moved during each of {MAX_TRIES_ON_A_MOVING_BASE} commit tries; nothing "
+        "was committed and the work stays staged for the next review and commit",
+    )
+
+
 def _perform_commit_creation(
     repo_root: Path,
     message: str,
@@ -312,6 +373,7 @@ def _perform_commit_creation(
     stage_all_fn: _StageAllFn,
     repair_opts: Mapping[str, object],
     expected_tree_sha: str | None = None,
+    approved_base_sha: str | None = None,
     require_approved_tree: bool = False,
     write_tree_fn: Callable[[Path | str], str] | None = None,
 ) -> str:
@@ -336,11 +398,13 @@ def _perform_commit_creation(
                 CommitCreationStatus.FAILED, error="unsupported commit function"
             )
         try:
-            return create_commit(
-                str(root),
+            return _create_approved_commit(
+                root,
                 commit_message,
-                expected_head=expected_head,
-                expected_tree_sha=approved_tree_sha,
+                approved_tree_sha=approved_tree_sha,
+                approved_base_sha=approved_base_sha,
+                head=expected_head,
+                stage=lambda: _stage_commit_scope(root, payload, stage_all_fn),
             )
         except CommitTreeMismatchError as exc:
             raise CommitApprovalError(COMMIT_TREE_SHA_MISMATCH_CODE, str(exc)) from exc
@@ -472,6 +536,7 @@ def execute_commit_effect(
             _stage_all_fn,
             opts,
             expected_tree_sha=effect.expected_tree_sha,
+            approved_base_sha=effect.approved_base_sha,
             require_approved_tree=effect.require_approved_tree,
             write_tree_fn=_write_tree_fn,
         )

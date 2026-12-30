@@ -183,6 +183,7 @@ _DYNAMIC_TEST_FILE_WEIGHT_OVERRIDES: Mapping[str, int] = {
     "tests/display/test_generated_scene_catalog.py": 23,
     "tests/display/test_generated_scene_renderer.py": 42,
     "tests/display/test_generated_scene_salience.py": 20,
+    "tests/integration/test_commit_on_a_moving_base_e2e.py": 40,
     "tests/integration/test_commit_review_baseline_e2e.py": 16,
     "tests/integration/test_commit_review_gate_e2e.py": 29,
     "tests/integration/test_commit_review_gate_failure_e2e.py": 16,

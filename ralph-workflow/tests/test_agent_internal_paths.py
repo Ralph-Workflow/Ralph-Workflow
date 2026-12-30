@@ -173,3 +173,10 @@ def test_auto_integrate_record_filename_is_registered() -> None:
         "AGENT_INTERNAL_TOP_LEVEL_BASENAMES or the commit phase's "
         "`git add -A` will land the crash record on the operator's mainline"
     )
+
+
+def test_the_integration_attempt_ledger_files_are_registered() -> None:
+    from ralph.pipeline.integration_attempt_ledger import ATTEMPT_LEDGER_FILENAME
+
+    assert is_agent_internal_path(f".agent/{ATTEMPT_LEDGER_FILENAME}") is True
+    assert is_agent_internal_path(f".agent/{ATTEMPT_LEDGER_FILENAME}.lock") is True
