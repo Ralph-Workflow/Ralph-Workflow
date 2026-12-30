@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -215,6 +216,57 @@ def test_binary_and_large_files_are_left_out(root: Path, engine: FindRg) -> None
     text = _text(root, engine, pattern="needle", max_file_bytes=4000)
     assert text.startswith("No matches.")
     assert "larger than 4000 bytes" in text
+
+
+def test_a_large_file_that_is_named_as_path_is_searched(root: Path, engine: FindRg) -> None:
+    (root / "big.txt").write_text("x" * 5000 + "\nneedle\n")
+
+    found = _places(root, engine, pattern="needle", path="big.txt", max_file_bytes=4000)
+    assert found == [("big.txt", 2)]
+
+
+def test_context_reaches_over_a_large_distance_in_the_file(root: Path, engine: FindRg) -> None:
+    lines = [f"{number} {'x' * 90}" for number in range(1, 40_001)]
+    for number in (10_309, 10_311, 21_000, 40_000):
+        lines[number - 1] = f"needle {number}"
+    (root / "long.txt").write_text("\n".join(lines))
+
+    for around in (0, 1, 12_000):
+        text = _text(root, engine, pattern="needle", context_before=around, context_after=around)
+        numbers = [int(row[1]) for row in re.finditer(r"^(\d+)[:-]", text, re.MULTILINE)]
+        near = {
+            number + distance
+            for number in (10_309, 10_311, 21_000, 40_000)
+            for distance in range(-around, around + 1)
+        }
+        assert numbers == sorted(near & set(range(1, 40_001)))
+
+
+def test_a_nul_byte_far_after_the_first_match_is_mentioned(root: Path, engine: FindRg) -> None:
+    filler = f"{'x' * 90}\n" * 12_000
+    (root / "late.txt").write_text(f"needle\n{filler}\0\n{filler}needle\n")
+
+    text = _text(root, engine, pattern="needle")
+    assert "INCOMPLETE, not fully searched: late.txt (it has a NUL byte" in text
+    assert [row["line"] for row in grep_rows(_grep(root, engine, pattern="needle"))] == [1]
+
+
+def test_the_unread_end_of_an_endless_line_is_mentioned(root: Path) -> None:
+    (root / "big.txt").write_text("needle " + "x" * 17_000_000 + "thread\nthread\n")
+
+    result = _grep(root, _no_rg, pattern="needle|thread", path="big.txt")
+    text = grep_text(result)
+    assert "big.txt (a very long line was not searched or shown to its end)" in text
+    assert [row["line"] for row in grep_rows(result)] == [1, 2]
+
+
+def test_the_description_names_the_size_limit_and_the_way_around_it() -> None:
+    spec = next(
+        spec for spec in tool_specs(McpConfig()) if spec.metadata.definition.name == GREP_FILES_TOOL
+    )
+    assert "larger than max_file_bytes (5 MB) unless path names the file" in " ".join(
+        spec.metadata.definition.description.split()
+    )
 
 
 def test_text_that_is_not_utf_8_is_searched(root: Path, engine: FindRg) -> None:

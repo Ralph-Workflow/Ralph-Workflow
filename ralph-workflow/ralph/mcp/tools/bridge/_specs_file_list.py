@@ -206,7 +206,8 @@ def file_list_specs() -> list[ToolSpec]:
                     "context_after, limit, max_file_bytes. Returns text: a summary line, then per "
                     "file its path and one 'line:text' row per match ('line-text' for context). "
                     "Files excluded by .gitignore, version-control metadata and binary files "
-                    "are left out; set include_ignored=true to search ignored files too. "
+                    "are left out; set include_ignored=true to search ignored files too. So are "
+                    "files larger than max_file_bytes (5 MB) unless path names the file. "
                     "A summary that starts with TRUNCATED says how to narrow the search. "
                     'Example: {"pattern": "def main", "path": "src", "include": ["*.py"]}.'
                 ),

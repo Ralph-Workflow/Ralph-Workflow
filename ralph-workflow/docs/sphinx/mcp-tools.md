@@ -379,7 +379,7 @@ and reopen their handles lazily.
 
 `grep_files` runs [ripgrep](https://github.com/BurntSushi/ripgrep) over the files on disk and returns text: a summary line, then for each file its path and one `line:text` row per match (`line-text` for a context row). Lines over 500 characters are cut around the match.
 
-* Files excluded by `.gitignore` are left out unless `include_ignored=true`. Version-control metadata, binary files, symlinks and files larger than `max_file_bytes` are always left out, and a search without matches says so.
+* Files excluded by `.gitignore` are left out unless `include_ignored=true`. Version-control metadata, binary files, symlinks and files larger than `max_file_bytes` are always left out, and a search without matches says so. A large file that `path` names is searched.
 * When more than `limit` lines match, the summary starts with `TRUNCATED` and says how to narrow the search.
 * A missing path, a path outside the allowed roots, a pattern that spans lines and an unknown argument are errors that say what to pass.
 * Without `rg` on `PATH`, or for a pattern that ripgrep rejects (look-around, backreferences), the same rules run in a Python child process with `re`: slower, with the same output format. Either engine is stopped after 30 s, and the summary then starts with `TRUNCATED`.

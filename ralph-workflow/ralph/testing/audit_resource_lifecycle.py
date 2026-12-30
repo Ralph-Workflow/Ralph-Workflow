@@ -132,7 +132,7 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
         ("ralph/display/subscriber.py", "PipelineSubscriber.__init__", "unbounded_accumulator"),
         ("ralph/display/terminal_restore.py", "_default_tty_stream", "raw_os_fd"),
         ("ralph/git/_git_command_queue_lease.py", "_acquire_lock_file", "raw_os_fd"),
-        ("ralph/mcp/tools/workspace/_line_search_worker.py", "_read_text", "raw_os_fd"),
+        ("ralph/mcp/tools/workspace/_line_search_worker.py", "_read_blocks", "raw_os_fd"),
         ("ralph/git/_lock_recovery.py", "_find_lock_holder", "direct_child_spawn"),
         ("ralph/git/_lock_recovery.py", "_probe_lsof_fuser", "direct_child_spawn"),
         ("ralph/git/_worktree_lease.py", "_takeover_lock_file", "raw_os_fd"),
