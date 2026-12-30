@@ -380,16 +380,21 @@ def _unpolled_limit_text(job: _ActiveJob) -> str:
         limit = f"for up to {int(td.EXEC_JOB_UNPOLLED_MAX_S)} s, because it has no max_runtime_ms"
         stall = f"its timeout_ms of {stall_s} s limits that even while you poll"
         remedy = "start it with max_runtime_ms and call"
+        polled = (
+            f" Even while you poll it, it is stopped after {int(td.EXEC_NO_PROGRESS_WINDOW_S)} s "
+            "without output, file activity or new processes, however busy its CPU is."
+        )
     else:
         limit = f"until its limit of {job.ceiling_ms // 1000} s"
         stall = f"its timeout_ms of {stall_s} s limits that once you stop polling for {abandon_s} s"
         remedy = "call"
+        polled = ""
     return (
         f"Without any exec_wait call this job keeps running {limit}. It is stopped sooner if it "
         f"shows no work and no exec_wait call arrives for {int(_idle_unpolled_limit_s(job))} s, or "
         f"for {abandon_s} s when a new command needs its slot. Waiting for a lock or a slot counts "
         f"as no work, and {stall}. If the command has to wait long, {remedy} exec_wait at least "
-        f"every {abandon_s} s."
+        f"every {abandon_s} s.{polled}"
     )
 
 

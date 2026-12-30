@@ -539,3 +539,17 @@ def test_a_running_job_states_how_long_it_may_run_unpolled(
     assert f"shows no work and no exec_wait call arrives for {idle_limit}" in stated
     assert "Waiting for a lock or a slot counts as no work" in stated
     assert f"its timeout_ms of 90 s limits that {stall_limit}" in stated
+
+
+@pytest.mark.parametrize(("declared", "told"), [(None, True), (900_000, False)])
+def test_a_running_job_without_a_declared_limit_states_that_polling_does_not_save_it(
+    declared: int | None, told: bool
+) -> None:
+    env = _TestEnv()
+    job_id = env.registry.start(["work"], max_runtime_ms=declared, capability="ProcessExecBounded")
+
+    snapshot = env.registry.wait(job_id, wait_ms=0, capability="ProcessExecBounded")
+
+    assert isinstance(snapshot, JobSnapshot)
+    sentence = "Even while you poll it, it is stopped after 900 s without output, file activity"
+    assert (sentence in snapshot.unpolled_limit) is told

@@ -24,6 +24,7 @@ from ralph.timeout_defaults import (
     EXEC_JOB_CEILING_S,
     EXEC_JOB_UNPOLLED_MAX_S,
     EXEC_MAX_TIMEOUT_MS,
+    EXEC_NO_PROGRESS_WINDOW_S,
     EXEC_SOFT_REPLY_BUDGET_MS,
 )
 
@@ -61,6 +62,7 @@ def _max_runtime_ms_property() -> dict[str, object]:
             "Waiting for a lock or a slot counts as no work: with this set, such a job may stay unpolled for "
             f"{int(EXEC_JOB_UNPOLLED_MAX_S)} s, but may be stopped after {int(EXEC_JOB_ABANDON_S)} s when a new command needs "
             f"its slot. While you poll it with exec_wait at least every {int(EXEC_JOB_ABANDON_S)} s, it may wait until this limit. "
+            f"Set it also for silent work: without it, even a polled job ends after {int(EXEC_NO_PROGRESS_WINDOW_S)} s without output, file activity or new processes. "
             "Pass a larger value (e.g. 10800000 for 3 hours, 14400000 for 4 hours) for full test suites or long builds."
         ),
     }

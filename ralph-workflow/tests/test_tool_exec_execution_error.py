@@ -223,6 +223,13 @@ def test_no_progress_kill_names_the_real_progress_window() -> None:
     )
 
 
+def test_no_progress_kill_tells_the_agent_to_declare_a_limit_and_poll() -> None:
+    text = str(ExecutionError(timed_out=True, timeout_cause="no_progress", elapsed_ms=920_000))
+
+    assert "start it again with max_runtime_ms and call exec_wait at least every 120 s" in text
+    assert "split" not in text.lower()
+
+
 def test_abandoned_kill_names_the_abandonment_window_and_the_polling_action() -> None:
     err = ExecutionError(timed_out=True, timeout_cause="abandoned", elapsed_ms=300_000)
 

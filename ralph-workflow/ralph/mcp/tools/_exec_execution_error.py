@@ -160,8 +160,9 @@ class ExecutionError(ToolError):
             return [
                 f"Killed for lack of progress: the strongest liveness rule stayed "
                 f"suspicious for {int(td.EXEC_NO_PROGRESS_WINDOW_S)}s without recovering.",
-                "Check for deadlocks, spins, or blocking calls, or split the work into "
-                f"steps that make measurable progress; {_JOB_ACTIONS}.",
+                "If the command works silently or waits its turn, start it again with "
+                f"max_runtime_ms and call exec_wait at least every {int(td.EXEC_JOB_ABANDON_S)} s; "
+                "otherwise check it for deadlocks, spins, or blocking calls.",
             ]
         if cause == "abandoned":
             return [
