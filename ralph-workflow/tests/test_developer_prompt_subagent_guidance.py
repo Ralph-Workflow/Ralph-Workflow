@@ -146,6 +146,33 @@ def test_rendered_parallel_execution_contracts_match_role(
     )
 
 
+@pytest.mark.parametrize(
+    "template_name",
+    (
+        "developer_iteration.jinja",
+        "developer_iteration_continuation.jinja",
+        "developer_iteration_fallback.jinja",
+    ),
+)
+def test_every_dispatch_states_a_worker_time_limit_from_the_remaining_session(
+    tmp_path: Path, template_name: str
+) -> None:
+    section = " ".join(
+        _extract_parallel_section(
+            _render_raw_with_caps(
+                template_name,
+                tmp_path,
+                session_caps=SessionCapabilities.defaults_for_drain(SessionDrain.DEVELOPMENT),
+            )
+        ).split()
+    )
+
+    assert "set the worker's time limit explicitly on every dispatch" in section
+    assert "`timeoutMs`" in section
+    assert "30 minutes" in section
+    assert "before this session's cut" in section
+
+
 def test_shared_parallel_partial_keeps_sanitization_and_waves() -> None:
     partial = (
         Path(__file__).resolve().parents[1]
