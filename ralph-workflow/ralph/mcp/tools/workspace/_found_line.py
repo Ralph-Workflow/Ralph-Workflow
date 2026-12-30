@@ -8,3 +8,4 @@ class FoundLine(NamedTuple):
     number: int
     text: str
     match_start: int | None
+    cut: str | None = None

@@ -15,8 +15,8 @@ from typing import IO, TYPE_CHECKING
 from ralph.mcp.tools._git_execution_error import ExecutionError
 from ralph.mcp.tools.coordination import InvalidParamsError, ToolError
 from ralph.mcp.tools.git_read import run_git_command_lenient
-from ralph.mcp.tools.workspace._found_line import FoundLine
 from ralph.mcp.tools.workspace._line_search_worker import SearchRequest
+from ralph.mcp.tools.workspace._search_output import SearchResult, read_results
 from ralph.mcp.tools.workspace._search_timed_out_error import SearchTimedOutError
 from ralph.mcp.tools.workspace._unsearched import Unsearched
 from ralph.process.manager import (
@@ -38,24 +38,13 @@ VCS_METADATA_NAMES: frozenset[str] = frozenset({".git", ".hg", ".svn"})
 _WORKER_SCRIPT = Path(__file__).with_name("_line_search_worker.py")
 _COMPLETED_EXITS = frozenset({0, 1})
 _MAX_ERROR_BYTES = 262_144
-_RG_LINE = re.compile(
-    rb"(?P<path>[^\0]+)\0(?P<number>\d+)(?::(?P<column>\d+):|-)(?P<text>.*)", re.DOTALL
-)
-_BINARY_NOTICE = re.compile(
-    rb"(?P<path>.+): (?:WARNING: stopped searching binary file after match|binary file matches)"
-    rb"(?: \(found .*)?"
-)
 _FILE_ERROR = re.compile(
     r"\w+: (?P<path>[./].*?): (?:IO error for operation on .*?: )?(?P<reason>.+)"
 )
 _GIT_DIRECTORY_ERROR = re.compile(
     r"warning: could not open directory '(?P<path>.*)': (?P<reason>.+)"
 )
-_BINARY_REASON = "it has a NUL byte, so matches near or after that byte are not shown"
 _REGEX_TOKEN = re.compile(r"\[(?:\\.|[^\]\\])+\]|\\.|[^\\]", re.DOTALL)
-
-
-type SearchResult = FoundLine | Unsearched
 
 
 class _SearchFailedError(Exception):
@@ -182,13 +171,11 @@ def _run_search(
         error_reader.start()
         try:
             _send(process.stdin, request)
-            for raw_line in process.stdout or ():
-                result = parse_output_line(raw_line)
-                if result is not None:
-                    answered = True
-                    yield result
-                    if enough.is_set():
-                        break
+            for result in read_results(process.stdout) if process.stdout else ():
+                answered = True
+                yield result
+                if enough.is_set():
+                    break
             else:
                 error_reader.join(PROCESS_EXIT_WAIT_SECONDS)
                 returncode = process.wait(timeout=PROCESS_EXIT_WAIT_SECONDS)
@@ -225,24 +212,6 @@ def _send(pipe: IO[bytes] | None, request: bytes | None) -> None:
         pipe.write(request)
     with contextlib.suppress(OSError):
         pipe.close()
-
-
-def parse_output_line(raw_line: bytes) -> SearchResult | None:
-    line = raw_line.rstrip(b"\r\n")
-    parsed = _RG_LINE.fullmatch(line)
-    if parsed is None:
-        notice = _BINARY_NOTICE.fullmatch(line)
-        if notice is None:
-            return None
-        return Unsearched(_shown_path(os.fsdecode(notice["path"])), _BINARY_REASON)
-    column: bytes | None = parsed["column"]
-    text: bytes = parsed["text"]
-    return FoundLine(
-        path=_shown_path(os.fsdecode(parsed["path"])),
-        number=int(parsed["number"]),
-        text=_decode(text),
-        match_start=len(_decode(text[: int(column) - 1])) if column is not None else None,
-    )
 
 
 def parse_file_error(line: str) -> Unsearched | None:

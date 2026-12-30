@@ -20,7 +20,6 @@ from ralph.mcp.tools.workspace._content_search import (
     SEARCH_TIMEOUT_SECONDS,
     VCS_METADATA_NAMES,
     FindRg,
-    SearchResult,
     find_rg,
     search_content,
 )
@@ -40,6 +39,7 @@ from ralph.workspace.fs import allowed_roots_hint
 
 if TYPE_CHECKING:
     from ralph.mcp.tools.workspace._found_line import FoundLine
+    from ralph.mcp.tools.workspace._search_output import SearchResult
     from ralph.workspace import Workspace
 
 _GREP_PARAMS = (
@@ -261,10 +261,11 @@ def _unsearched_notes(unsearched: list[Unsearched]) -> list[str]:
 
 
 def _shown_text(found: FoundLine) -> str:
-    if len(found.text) <= _MAX_SHOWN_LINE_CHARS:
+    if found.cut is None and len(found.text) <= _MAX_SHOWN_LINE_CHARS:
         return found.text
     start = max(0, (found.match_start or 0) - _SHOWN_BEFORE_MATCH_CHARS)
     end = start + _MAX_SHOWN_LINE_CHARS
     prefix = "[...]" if start else ""
     suffix = "[...]" if end < len(found.text) else ""
-    return f"{prefix}{found.text[start:end]}{suffix} [line has {len(found.text)} characters]"
+    size = found.cut or f"line has {len(found.text)} characters"
+    return f"{prefix}{found.text[start:end]}{suffix} [{size}]"

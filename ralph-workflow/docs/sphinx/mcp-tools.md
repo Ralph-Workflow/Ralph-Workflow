@@ -377,7 +377,7 @@ and reopen their handles lazily.
 
 ### `grep_files`
 
-`grep_files` runs [ripgrep](https://github.com/BurntSushi/ripgrep) over the files on disk and returns text: a summary line, then for each file its path and one `line:text` row per match (`line-text` for a context row). Lines over 500 characters are cut around the match.
+`grep_files` runs [ripgrep](https://github.com/BurntSushi/ripgrep) over the files on disk and returns text: a summary line, then for each file its path and one `line:text` row per match (`line-text` for a context row). Lines over 500 characters are cut around the match, and the row says how long the line is; for a line over 64 KB it also gives the byte at which the match starts.
 
 * Files excluded by `.gitignore` are left out unless `include_ignored=true`. Version-control metadata, binary files, symlinks and files larger than `max_file_bytes` are always left out, and a search without matches says so. A large file that `path` names is searched.
 * When more than `limit` lines match, the summary starts with `TRUNCATED` and says how to narrow the search.
