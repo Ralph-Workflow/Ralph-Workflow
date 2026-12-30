@@ -7,8 +7,8 @@ version: 2.2.0
 # submit-policy-remediation-analysis-decision-artifact
 
 Read `.agent/artifact-formats/policy_remediation_analysis_decision.md`.
-Probe every declared policy fact, command, marker, and script, then report
-whether each one holds up.
+Probe the policy's guard rails and commands, then report whether each one
+works, and which facts or markers the repository contradicts.
 
 ## Document Shape
 
@@ -26,16 +26,19 @@ Frontmatter: `type: policy_remediation_analysis_decision` and a closed
 
 ### Deterministic Enforcement
 
-Every `deterministic` Enforcement entry in the guard inventory gets one
-`PR-###` verdict in `## Criterion Verdicts`. Run the enforcer and, where
+Every enforcing command gets one `PR-###` verdict in `## Criterion Verdicts`,
+which covers every `deterministic` Enforcement entry that uses it. Run the enforcer and, where
 feasible, demonstrate it fails on a minimal violating input; the
 gate-script policy requires demonstrated pass and fail behavior. An
 enforcer that cannot fail is reported as `not met`. Never run a full gate
 or whole suite: it is `met` when its wiring runs a guard rail that fails on
 a seeded violation and passes without it.
 
-`met` means no counterexample was found. A criterion that cannot be
-evaluated requires `failed` rather than completion. A gate that exposes a
+`met` means no counterexample was found. A guard rail or command that cannot be
+evaluated requires `failed` rather than completion. A fact gets a
+verdict only when it is vague or contradicted; name the key of one you can neither
+confirm nor contradict in the summary, because a `not evaluable` fact is rejected.
+A gate that exposes a
 product failure is attribution, not a policy shortfall.
 
 ## Submit

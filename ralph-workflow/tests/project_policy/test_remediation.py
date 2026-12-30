@@ -269,3 +269,37 @@ def test_prompt_has_credential_shaped_seeds_assembled_at_run_time() -> None:
 
     assert "assemble it at run time" in prompt
     assert "never write the complete value into a file" in prompt
+
+
+def test_feedback_puts_broken_guards_first_and_says_only_what_is_needed() -> None:
+    def _item(criterion: str, verdict: str, evidence: str) -> str:
+        return (
+            f"Criterion: {criterion}. Expected observation: the seed fails. "
+            f"Verdict: {verdict}. Evidence: {evidence}. Location: tools/audit.sh:3."
+        )
+
+    lines = AnalysisDecision(
+        status="failed",
+        what_came_up_short=[
+            _item("command `run all`", "not evaluable", "no bounded proof"),
+            _item("fact `limits` is not contradicted", "not met", "config says 5"),
+            _item("guard `sh tools/audit.sh`", "not met", "seed `x = eval(y)` exited 0"),
+            "a free-form remark",
+        ],
+    ).feedback_lines()
+
+    assert lines == [
+        "- guard `sh tools/audit.sh`. Expected: the seed fails. "
+        "Evidence: seed `x = eval(y)` exited 0. Location: tools/audit.sh:3.",
+        "- a free-form remark",
+        "- fact `limits` is not contradicted. Expected: the seed fails. "
+        "Evidence: config says 5. Location: tools/audit.sh:3.",
+        "- command `run all`. Expected: the seed fails. "
+        "Evidence: no bounded proof. Location: tools/audit.sh:3.",
+    ]
+
+
+def test_prompt_does_not_ask_descriptions_for_proof_nobody_can_supply() -> None:
+    prompt = remediation.render_remediation_prompt([_stub_finding()])
+
+    assert "immutable subject and run" not in prompt

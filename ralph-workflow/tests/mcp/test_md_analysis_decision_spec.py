@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from ralph.mcp.artifacts.markdown import parse_and_validate
 from ralph.mcp.artifacts.markdown.registry import get_spec
 
@@ -313,3 +315,68 @@ Some body.
     content, diagnostics = parse_and_validate(document, get_spec("development_analysis_decision"))
     assert content == {}
     assert any(diagnostic.severity == "error" for diagnostic in diagnostics)
+
+
+def _policy_decision(status: str, verdict: str, *, shortfall: str = "") -> str:
+    listed = f"## What Came Up Short\n\n- [PR-001] {shortfall}\n\n" if shortfall else ""
+    return (
+        f"---\ntype: policy_remediation_analysis_decision\nstatus: {status}\n---\n\n"
+        f"## Summary\n\n- [SUM-1] Reviewed.\n\n{listed}"
+        f"## Criterion Verdicts\n\n- [PR-001] {verdict}\n"
+    )
+
+
+def _unprovable(criterion: str) -> str:
+    return (
+        f"Criterion: {criterion}. Expected observation: the repository agrees. "
+        "Verdict: not evaluable. Evidence: nothing confirms or contradicts it. "
+        "Location: policy.md:3."
+    )
+
+
+_POLICY_SPEC = "policy_remediation_analysis_decision"
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+@pytest.mark.parametrize(
+    "criterion",
+    [
+        "fact `architecture_style` is not contradicted",
+        "Does the fact declaration for state_ownership satisfy its fixed criterion?",
+        "fact `testing-policy.md:runner` names pytest",
+        "fact `lint_guard` runs `CI=1 make lint`, whose seed exited 0",
+        "RALPH-FACT bypass_audit is `sh tools/a.sh`",
+    ],
+)
+def test_a_fact_is_reported_as_contradicted_or_not_at_all(status: str, criterion: str) -> None:
+    verdict = _unprovable(criterion)
+
+    _content, diagnostics = parse_and_validate(
+        _policy_decision(status, verdict, shortfall=verdict if status == "failed" else ""),
+        get_spec(_POLICY_SPEC),
+    )
+
+    assert {diagnostic.rule_id for diagnostic in diagnostics} == {"ANALYSIS020"}
+    assert all("leave it out" in diagnostic.message for diagnostic in diagnostics)
+
+
+def test_a_contradicted_fact_is_a_shortfall() -> None:
+    verdict = _unprovable("fact `runner` is not contradicted").replace("not evaluable", "not met")
+
+    _content, diagnostics = parse_and_validate(
+        _policy_decision("request_changes", verdict, shortfall=verdict), get_spec(_POLICY_SPEC)
+    )
+
+    assert diagnostics == []
+
+
+@pytest.mark.parametrize("status", ["completed", "request_changes"])
+def test_a_guard_that_could_not_be_judged_still_fails_the_policy(status: str) -> None:
+    verdict = _unprovable("guard `sh tools/audit.sh` rejects a seeded violation")
+    shortfall = verdict if status == "request_changes" else ""
+
+    _content, diagnostics = parse_and_validate(
+        _policy_decision(status, verdict, shortfall=shortfall), get_spec(_POLICY_SPEC)
+    )
+
+    assert "ANALYSIS007" in {diagnostic.rule_id for diagnostic in diagnostics}

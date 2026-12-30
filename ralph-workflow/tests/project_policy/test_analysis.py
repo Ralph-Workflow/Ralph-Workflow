@@ -99,3 +99,28 @@ def test_analysis_prompt_judges_a_full_gate_without_ever_running_it() -> None:
     assert '"product_violation"' in prompt
     assert '"missing_dependency"' in prompt
     assert "is `met` when its wiring runs the guard rails" in prompt
+
+
+def test_analysis_prompt_judges_a_description_only_by_contradiction() -> None:
+    prompt = " ".join(_prompt().split())
+
+    assert "the repository contradicts it" in prompt
+    assert "name its key in the summary and leave it out of the verdicts" in prompt
+    for unattainable in (
+        "immutable subject and run",
+        "independent verdict",
+        "For every declared fact",
+    ):
+        assert unattainable not in prompt
+
+
+def test_analysis_prompt_asks_for_one_short_item_per_defect_guards_first() -> None:
+    prompt = " ".join(_prompt().split())
+
+    assert "one verdict per enforcing command" in prompt
+    assert "a seed for each rule they promise fails" in prompt
+    assert "One defect is one item" in prompt
+    assert "The full gate and the whole suite are exempt" in prompt
+    assert "at most 80 words" in prompt
+    assert "guard rails that let a seed through come first" in prompt
+    assert "the seed that escaped" in prompt

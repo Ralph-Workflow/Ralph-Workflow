@@ -1,8 +1,31 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from typing import Final
 
 from ralph.project_policy.pipeline_graph import DECISION_COMPLETED
+
+_FINDING: Final[re.Pattern[str]] = re.compile(
+    r"Criterion:\s*(.*?)\.?\s*"
+    r"Expected observation:\s*(.*?)\.?\s*"
+    r"Verdict:\s*([^.]*?)\.?\s*"
+    r"Evidence:\s*(.*?)\.?\s*"
+    r"Location:\s*(.*?)\.?\s*$",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def _feedback(item: str) -> tuple[int, str]:
+    match = _FINDING.search(item)
+    if match is None:
+        return 0, f"- {item}"
+    fields: tuple[str | None, ...] = match.groups()
+    criterion, expected, verdict, observed, location = (text or "" for text in fields)
+    line = f"- {criterion}. Expected: {expected}. Evidence: {observed}. Location: {location}."
+    if verdict.casefold() == "not evaluable":
+        return 2, line
+    return int("fact" in criterion.casefold().split()), line
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,7 +40,8 @@ class AnalysisDecision:
         return self.status == DECISION_COMPLETED
 
     def feedback_lines(self) -> list[str]:
-        return [f"- came up short: {item}" for item in self.what_came_up_short]
+        ranked = [_feedback(item) for item in self.what_came_up_short]
+        return [line for wanted in range(3) for rank, line in ranked if rank == wanted]
 
 
 __all__ = ["AnalysisDecision"]

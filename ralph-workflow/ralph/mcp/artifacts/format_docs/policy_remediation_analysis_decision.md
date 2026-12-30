@@ -1,7 +1,7 @@
 # policy_remediation_analysis_decision artifact format
 
-Report whether every declared policy fact, command, marker, and script holds up
-when probed. Submit markdown with `ralph_submit_md_artifact`
+Report whether the policy's guard rails and commands work, and which declared
+facts or markers the repository contradicts. Submit markdown with `ralph_submit_md_artifact`
 (`artifact_type: policy_remediation_analysis_decision`).
 
 ## Completed example
@@ -64,8 +64,13 @@ status: request_changes
   code, or `missing_dependency` to a command the environment cannot run.
 
 `status` is `completed`, `request_changes`, or `failed`. `met` means no
-counterexample was found. `not evaluable` requires `failed` rather than
-completion.
+counterexample was found. A guard rail or command that is `not evaluable`
+requires `failed` rather than completion. A fact gets a verdict only when it is
+vague or contradicted (`not met`). Name the key of a fact you can neither confirm
+nor contradict in the summary; a `not evaluable` fact is rejected.
+
+Write one item per defect, at most 80 words, and put guard rails that let a seed
+through first: name the guard rail, the expected result, and the seed that escaped.
 
 See `.agent/artifact-formats/examples/policy_remediation_analysis_decision.md`
 for the validator-backed complete example.

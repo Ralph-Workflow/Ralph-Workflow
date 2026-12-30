@@ -65,6 +65,19 @@ _VERIFICATION_ID_PATTERNS = {
 }
 
 
+_FACT_CRITERION_PATTERN = re.compile(
+    r"Criterion:(?:(?!Expected observation:).)*\bfact\b", re.IGNORECASE
+)
+
+
+def _is_unproven_policy_fact(artifact_type: str, text: str) -> bool:
+    return (
+        artifact_type == "policy_remediation_analysis_decision"
+        and _extract_verdict(text) == "not evaluable"
+        and _FACT_CRITERION_PATTERN.search(text) is not None
+    )
+
+
 def _item_texts(document: ParsedDocument, section_name: str) -> list[str]:
     section = document.section(section_name)
     if section is None:
@@ -237,6 +250,16 @@ def _validate_verification_verdicts(document: ParsedDocument) -> list[Diagnostic
                     "criterion verdict must cite a non-empty Location:",
                 )
             )
+        if _is_unproven_policy_fact(artifact_type, item.text):
+            diagnostics.append(
+                _validation_diagnostic(
+                    item.line,
+                    "Criterion Verdicts",
+                    "ANALYSIS020",
+                    "a fact is 'not met' when it is vague or contradicted; when you can neither confirm nor contradict it, leave it out and name its key in the Summary; when a guard rail enforces it, judge that guard rail instead",
+                )
+            )
+            continue
         if status == "completed" and verdict != "met":
             diagnostics.append(
                 _validation_diagnostic(
