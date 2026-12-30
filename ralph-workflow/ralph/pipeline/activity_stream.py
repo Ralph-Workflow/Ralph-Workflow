@@ -157,11 +157,14 @@ def stream_parsed_agent_activity(
             if rendered is not None:
                 emit_activity_line(display, None, rendered.plain, display_context=display_context)
             record_on_subscriber = True
-        if (
-            _is_empty_codex_wrapper_event(retained_line)
-            and monotonic() - last_shown_at < _QUIET_SECONDS_BEFORE_AN_EMPTY_EVENT_IS_SHOWN
-        ):
-            continue
+        if _is_empty_codex_wrapper_event(retained_line):
+            quiet_for = monotonic() - last_shown_at
+            if quiet_for < _QUIET_SECONDS_BEFORE_AN_EMPTY_EVENT_IS_SHOWN:
+                continue
+            if rendered is not None and isinstance(display, parallel_display_cls):
+                display.emit(None, f"[activity] {rendered.plain}")
+                last_shown_at = monotonic()
+                continue
         if rendered is not None:
             last_shown_at = monotonic()
         if subscriber is not None and record_on_subscriber:
@@ -231,7 +234,7 @@ def _record_activity_on_subscriber(
         tool_name: str | None = named_tool or None
         if parsed_line.type == "tool_use":
             tool_name = tool_name or parsed_line.content.strip() or None
-        elif parsed_line.type == "tool_result":
+        elif parsed_line.type in {"tool_result", "item_tool_call"}:
             tool_name = None
         own_call_path = metadata.get("tool_path") if tool_call_id(metadata) else None
         path = _format_metadata_value(metadata.get("path") or own_call_path) or None

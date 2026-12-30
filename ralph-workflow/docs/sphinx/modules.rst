@@ -2773,6 +2773,20 @@ ralph.agents.invoke.opencode_subagent_sessions.aborted_subagents
    :members:
    :show-inheritance:
 
+ralph.agents.invoke.missed_workspace_changes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.invoke.missed_workspace_changes
+   :members:
+   :show-inheritance:
+
+ralph.agents.invoke.move_safe_observer
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.invoke.move_safe_observer
+   :members:
+   :show-inheritance:
+
 ralph.agents.invoke.opencode_subagent_sessions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

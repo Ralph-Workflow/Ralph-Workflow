@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+import time
 from io import StringIO
+from itertools import count
 from typing import TYPE_CHECKING
 
+import pytest
 from rich.console import Console
 
 from ralph.display.context import make_display_context
@@ -12,6 +15,7 @@ from ralph.pipeline.activity_stream import stream_parsed_agent_activity
 from ralph.pipeline.state import PipelineState
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 _IMAGE = "ralph://media/a0d79cd5"
@@ -44,15 +48,24 @@ def _wrapper(item_id: str, tool: str) -> list[str]:
     ]
 
 
-def _activity(tmp_path: Path, lines: list[str]) -> list[str]:
+def _display(
+    tmp_path: Path, lines: list[str], monotonic: Callable[[], float] = time.monotonic
+) -> tuple[ParallelDisplay, str]:
     shown = StringIO()
     console = Console(file=shown, force_terminal=False, color_system=None, width=2000)
     context = make_display_context(console=console, env={"CI": "1"})
     display = ParallelDisplay(context, workspace_root=tmp_path)
     display.subscriber.notify(PipelineState(phase="development"))
-    stream_parsed_agent_activity(lines, "codex", "codex/gpt", display, display_context=context)
+    stream_parsed_agent_activity(
+        lines, "codex", "codex/gpt", display, display_context=context, monotonic=monotonic
+    )
     display.stop()
-    return [line for line in shown.getvalue().splitlines() if "[activity]" in line]
+    return display, shown.getvalue()
+
+
+def _activity(tmp_path: Path, lines: list[str]) -> list[str]:
+    _shown_by, output = _display(tmp_path, lines)
+    return [line for line in output.splitlines() if "[activity]" in line]
 
 
 def test_a_call_without_a_path_does_not_show_the_previous_calls_path(tmp_path: Path) -> None:
@@ -88,3 +101,21 @@ def test_a_call_that_really_repeats_is_still_counted(tmp_path: Path) -> None:
     )
 
     assert any("(x2)" in line for line in activity)
+
+
+@pytest.mark.parametrize("tool", ["view_image", "collaborationspawn_agent", "exec", "wait"])
+def test_an_event_that_only_names_a_tool_does_not_replace_the_current_call(
+    tmp_path: Path, tool: str
+) -> None:
+    current = _event(
+        "item.started", "1", "mcp_tool_call", "run_checks", arguments={"command": "make test"}
+    )
+    minutes = count(step=60.0)
+
+    display, _output = _display(
+        tmp_path, [current, *_wrapper("2", tool)], monotonic=lambda: next(minutes)
+    )
+
+    snapshot = display.subscriber.build_snapshot(PipelineState(phase="development"))
+    assert snapshot is not None
+    assert (snapshot.active_tool, snapshot.active_command) == ("run_checks", "make test")
