@@ -269,6 +269,9 @@ def _current_analysis_phase_advance_effect(
 
     if phase_def.role != "analysis":
         return None
+    already_admitted = phase_def.invocation_gate is not None and state.execution_cycle_charged
+    if already_admitted:
+        return None
     bypass = resolve_exhausted_analysis_bypass(state, state.phase, pipeline_policy)
     if not bypass.skipped:
         return None
