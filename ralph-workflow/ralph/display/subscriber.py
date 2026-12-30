@@ -393,6 +393,14 @@ class PipelineSubscriber:
 
     def _record_state_transitions_locked(self, state: PipelineState) -> None:
         previous_state = self._last_state
+        if previous_state is not None and (
+            previous_state.phase != state.phase
+            or previous_state.current_agent() != state.current_agent()
+        ):
+            self._activity = _VisibleActivityState(
+                active_agent=self._activity.active_agent,
+                waiting_status_line=self._activity.waiting_status_line,
+            )
         if (
             previous_state is not None
             and previous_state.last_failure_category == "artifact_validation"
