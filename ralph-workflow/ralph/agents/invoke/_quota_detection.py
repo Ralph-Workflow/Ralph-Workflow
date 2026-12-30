@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from ralph.agents.invoke._pi_retry_ladder import without_recovered_refusals
 from ralph.agents.invoke._quota_exhausted_error import QuotaExhaustedError
 from ralph.agents.parsers.content_channel import (
     _NON_PROVIDER_EVENT_KINDS,
@@ -91,7 +92,7 @@ def raise_if_quota_exhausted(
         text = provider_evidence_text(line)
         if text is not None and provider_quota_stderr_line_matches(text):
             raise QuotaExhaustedError(agent_name, line, parsed_output=output or [line])
-    for source in output:
+    for source in without_recovered_refusals(agent_name, output):
         for line in source.splitlines() or [source]:
             text = provider_text(line)
             if text is not None and provider_quota_output_line_matches(

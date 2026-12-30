@@ -123,6 +123,32 @@ tag exists yet — a link to one would be a dead link.
 
 ### Fixed
 
+- **fix(agents): a brief rate limit no longer ends a working Pi session.** Pi
+  retries a refused request itself, but Ralph stopped it at the first refusal,
+  together with its running subagents. Ralph now waits for Pi to recover or
+  give up, and no longer blames a finished session for a refusal it recovered
+  from. Locked by
+  `tests/agents/invoke/test_pi_finishes_its_own_retries_before_a_rate_limit_stops_it.py`.
+- **fix(recovery): productive work no longer lengthens a rate-limit cooldown.** A
+  cooldown lasts at least as long as the attempt that caused it, so an agent
+  refused after 32 productive minutes was kept out for 32 minutes over a
+  per-minute limit. That minimum no longer applies to a provider refusal after
+  an attempt that changed the workspace; a reset time the provider states still
+  does. Locked by
+  `tests/recovery/test_a_productive_agent_is_not_cooled_for_as_long_as_it_worked.py`.
+- **fix(report): the run summary counts agent calls.** Nothing ever increased the
+  counter, so every summary and run-time report said `agent_calls=0`. Each agent
+  launch now counts, including one that fails or crashes. Locked by
+  `tests/test_the_run_summary_counts_agent_calls.py`.
+- **fix(exec): commands can use `$RALPH_SCRATCH_DIR`.** Prompts tell agents to
+  write temporary files there, but only the agent process had it set. In `exec`
+  it was empty, so `$RALPH_SCRATCH_DIR/file` pointed at the read-only disk root.
+  Locked by `tests/test_exec_provides_the_scratch_directory_prompts_name.py`.
+- **fix(process): a routine stop is no longer logged as an operator cancellation.**
+  When a phase finished, Ralph stopped the agent and its MCP server and logged
+  `operator_cancellation`, as if someone had pressed Ctrl-C. The line now names
+  the part of Ralph that stopped the process. Locked by
+  `tests/process/test_a_stop_is_logged_with_who_asked_for_it.py`.
 - **HOTFIX perf(mcp): a finished command no longer reads the state of every process on the host** — looking for background work that a command left behind read the state of every process, about 30 ms of CPU for each finished `exec` on a host with 860 processes. Ralph now asks the kernel for each process's group and reads the state only of the command's own (`tests/test_exec_jobs.py::test_finished_results_fifo_cap`, `tests/test_exec_says_when_it_stops_background_processes.py`).
 - **fix(exec): waiting on one job no longer gets the others killed as abandoned.**
   Each job had its own 120s polling clock while one `exec_wait` can block for

@@ -252,7 +252,7 @@ The manual record observes acceptance of the exact published ID
 creating the requested file and showing plain-text parser/tool activity without
 a permission prompt. AGY wrote a valid fallback artifact; Ralph validated and
 promoted it and recorded the canonical receipt; because AGY missed the MCP
-completion call, completion evidence is absent and the verdict is
+completion call, completion evidence was absent and the verdict is
 `DEGRADED (absent)` (the host does not synthesize completion evidence). The plain-text
 parser is the smoke default because it retains file and tool visibility.
 Continuation is disabled: `--continue` and `--conversation` accept

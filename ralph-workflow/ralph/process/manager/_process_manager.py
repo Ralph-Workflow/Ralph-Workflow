@@ -2016,6 +2016,7 @@ class ProcessManager:
             new_status=new_status,
             timestamp=datetime.now(tz=UTC),
             terminal_reason=self.original_terminal_reason(record.pid),
+            termination_issuer=self.termination_issuer(record.pid),
         )
         for callback in list(self._listeners.values()):
             try:

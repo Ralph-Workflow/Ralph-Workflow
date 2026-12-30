@@ -70,6 +70,7 @@ from ralph.agents.invoke._errors import (
 from ralph.agents.invoke._invoke_options import report_spawn
 from ralph.agents.invoke._lines_queue_helpers import _pop_queue_line
 from ralph.agents.invoke._opencode_throttle import OpenCodeThrottle
+from ralph.agents.invoke._pi_retry_ladder import PiRetryLadder
 from ralph.agents.invoke._quota_exhausted_error import QuotaExhaustedError
 from ralph.agents.invoke._session import (
     _EXPLICIT_COMPLETION_MARKER,
@@ -659,6 +660,7 @@ class ProcessLineReader:
         "_opencode_subagent_probe",
         "_opencode_throttle",
         "_parser_key",
+        "_pi_retry_ladder",
         "_policy",
         "_pre_output_listener",
         "_probe",
@@ -755,6 +757,9 @@ class ProcessLineReader:
         self._opencode_subagent_probe: OpenCodeSubagentSessionProbe | None = None
         self._opencode_throttle = (
             OpenCodeThrottle(clock) if self._config.transport == AgentTransport.OPENCODE else None
+        )
+        self._pi_retry_ladder = (
+            PiRetryLadder(clock) if self._config.transport == AgentTransport.PI else None
         )
         self._completion_quiesce = CompletionQuiesce(
             window_seconds=ctx.policy.descendant_wait_timeout_seconds
@@ -1091,11 +1096,30 @@ class ProcessLineReader:
             self._opencode_throttle.observe_child_progress()
 
     def _stop_when_provider_stays_throttled(self) -> None:
+        if self._pi_retry_ladder is not None:
+            silent_refusal = self._pi_retry_ladder.silent_refusal()
+            if silent_refusal is not None:
+                self._terminate_for_provider_quota(silent_refusal)
         if self._opencode_throttle is None:
             return
         refusal = self._opencode_throttle.unrelieved_refusal()
         if refusal is not None:
             self._terminate_for_provider_quota(refusal.detail, refusal.error_type)
+
+    def _final_refusal_in(self, line: str) -> str | None:
+        evidence = provider_quota_line_evidence(line, channel=self._quota_channel_for(line))
+        if self._pi_retry_ladder is None:
+            return evidence.text if evidence is not None else None
+        if evidence is not None:
+            self._pi_retry_ladder.hold(evidence.text)
+        return self._pi_retry_ladder.final_refusal(line)
+
+    def _stop_if_output_ended_on_a_refusal(self) -> None:
+        if self._pi_retry_ladder is None:
+            return
+        refusal = self._pi_retry_ladder.refusal_at_end_of_output()
+        if refusal is not None:
+            self._terminate_for_provider_quota(refusal)
 
     def _read_thread(self) -> None:
         stdout_pipe = cast("IO[str] | None", self._handle.stdout)
@@ -1112,9 +1136,9 @@ class ProcessLineReader:
                 with self._lines_lock:
                     self._lines_queue.append(line)
                     self._lines_event.set()
-                evidence = provider_quota_line_evidence(line, channel=self._quota_channel_for(line))
-                if evidence is not None:
-                    self._terminate_for_provider_quota(evidence.text)
+                refusal = self._final_refusal_in(line)
+                if refusal is not None:
+                    self._terminate_for_provider_quota(refusal)
                     break
                 session_id = extract_transport_session_id_from_line(line)
                 if session_id is not None:
@@ -1124,6 +1148,8 @@ class ProcessLineReader:
                     watchdog: IdleWatchdog | None = getattr(self, "_watchdog", None)
                     if watchdog is not None:
                         watchdog.record_session_id_capture(session_id)
+            else:
+                self._stop_if_output_ended_on_a_refusal()
         except UnicodeDecodeError:
             logger.warning(
                 "output reader for {cmd} stopped on an undecodable byte; "

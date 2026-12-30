@@ -17,3 +17,4 @@ class ProcessEvent:
     new_status: ProcessStatus
     timestamp: datetime
     terminal_reason: str | None = None
+    termination_issuer: str | None = None

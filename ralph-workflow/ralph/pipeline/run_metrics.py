@@ -15,6 +15,14 @@ class RunMetrics(RalphBaseModel):
     total_fallbacks: int = 0
     total_retries: int = 0
 
+    def with_agent_call_increment(self) -> RunMetrics:
+        return RunMetrics(
+            total_agent_calls=self.total_agent_calls + 1,
+            total_continuations=self.total_continuations,
+            total_fallbacks=self.total_fallbacks,
+            total_retries=self.total_retries,
+        )
+
     def with_retry_increment(self) -> RunMetrics:
         return RunMetrics(
             total_agent_calls=self.total_agent_calls,

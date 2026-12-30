@@ -648,6 +648,7 @@ class RecoveryController:
         "_phase_cursor",
         "_phase_launch_gates",
         "_policy_bundle",
+        "_productive_attempts",
         "_reset_hint_backend",
         "_total_unproductive_limit",
         "_unavailability_tracker",
@@ -733,6 +734,7 @@ class RecoveryController:
         self._attempt_ordinals: dict[tuple[str, str], int] = {}
         self._attempt_counts: dict[tuple[str, str], int] = {}
         self._attempt_durations: dict[tuple[str, str], int] = {}
+        self._productive_attempts: set[tuple[str, str]] = set()
         self._failures_without_cooldown: dict[tuple[str, str], tuple[int, int, bool]] = {}
         self._cooldown_decisions: dict[str, int] = {}
         if opts.unavailability_store is not None:
@@ -980,6 +982,9 @@ class RecoveryController:
     ) -> AttemptOutcome:
         if attempt_duration_ms is not None and agent is not None:
             self._attempt_durations[(phase, agent)] = max(0, attempt_duration_ms)
+            self._productive_attempts.discard((phase, agent))
+            if facts.workspace_changed is True:
+                self._productive_attempts.add((phase, agent))
         if attempt_key is not None:
             memoized = self._attempt_outcome_memo.get(attempt_key)
             if memoized is not None:
@@ -1704,7 +1709,14 @@ class RecoveryController:
         multiplier: int = pow(2, entry.attempt)
         computed = entry.base_backoff_ms * multiplier
         duration_ms = min(computed, entry.max_backoff_ms)
-        floor_ms = max(self._attempt_durations.get((phase, agent), 0), at_least_ms or 0)
+        refused_while_productive = (
+            reason in PROVIDER_UNAVAILABILITY_REASONS
+            and (phase, agent) in self._productive_attempts
+        )
+        attempt_ms = (
+            0 if refused_while_productive else self._attempt_durations.get((phase, agent), 0)
+        )
+        floor_ms = max(attempt_ms, at_least_ms or 0)
         if floor_ms > duration_ms:
             entry = self._unavailability_tracker.mark_unavailable(
                 phase, agent, reason, duration_ms=floor_ms

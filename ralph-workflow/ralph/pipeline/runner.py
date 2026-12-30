@@ -1155,6 +1155,7 @@ def _prepare_pipeline_step_dispatch(
                     last_agent_session_id=None,
                     agent_retry_intent=cleared_agent_retry_intent(),
                 )
+        state = state.copy_with(metrics=state.metrics.with_agent_call_increment())
     return state, effect
 
 

@@ -46,6 +46,13 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.timeout_seconds(5)
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_run_uses_phase_handler_event_after_agent_execution": (
+        "launching an agent now counts it, so the reducer receives the planning state with one "
+        "agent call recorded; the whole state is still compared, not only its identity"
+    ),
+}
+
 
 INTERRUPT_EXIT_CODE = 130
 
@@ -821,7 +828,9 @@ class TestPipelineRunnerLoop:
         assert result == 0
         assert len(received) == 1
         current, event, policy, kwargs = received[0]
-        assert current is planning_state
+        assert current == planning_state.copy_with(
+            metrics=planning_state.metrics.with_agent_call_increment()
+        )
         assert event == PipelineEvent.AGENT_FAILURE
         assert policy == policy_bundle.pipeline
         assert isinstance(kwargs.get("recovery"), RecoveryController)

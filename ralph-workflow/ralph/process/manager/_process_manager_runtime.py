@@ -8,6 +8,7 @@ from loguru import logger
 
 from ralph._typed_attrs import read_attr
 from ralph.process.manager._process_status import ProcessStatus
+from ralph.process.manager.process_termination_issuer import ProcessTerminationIssuer
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -309,6 +310,14 @@ _INTENTIONAL_STOP_REASONS: frozenset[str | None] = frozenset(
 )
 
 
+def _why_it_was_stopped(event: ProcessEvent) -> str | None:
+    if event.terminal_reason != "operator_cancellation":
+        return event.terminal_reason
+    if event.termination_issuer in (None, ProcessTerminationIssuer.OPERATOR.value):
+        return event.terminal_reason
+    return event.termination_issuer
+
+
 def loguru_event_listener(event: ProcessEvent) -> None:
     record = event.record
     new_status = event.new_status
@@ -349,7 +358,7 @@ def loguru_event_listener(event: ProcessEvent) -> None:
             record.returncode,
             record.label or "<unlabeled>",
             redacted_command(record.command),
-            event.terminal_reason,
+            _why_it_was_stopped(event),
         )
         return
     bound.warning(

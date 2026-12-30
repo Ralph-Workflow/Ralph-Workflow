@@ -403,9 +403,10 @@ def _within(path: Path, roots: tuple[Path, ...]) -> bool:
 
 
 def _boot_time_lost_to_rounding() -> float:
-    if sys.platform != "linux":
+    if sys.platform == "linux":
+        return time.time() - time.clock_gettime(time.CLOCK_BOOTTIME) - psutil.boot_time()
+    else:
         return 0.0
-    return time.time() - time.clock_gettime(time.CLOCK_BOOTTIME) - psutil.boot_time()
 
 
 def _detached_leaks(

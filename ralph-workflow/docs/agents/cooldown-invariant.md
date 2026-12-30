@@ -123,6 +123,10 @@ even when the Pi process exits non-zero. The activity transcript emits a
   counter saturates with it.
 - A custom `RecoveryControllerOptions.unavailability_backoff_policy` may set
   smaller caps; caps above the universal ceiling are clamped to it.
+- A cooldown lasts at least as long as the attempt that caused it, so an
+  agent that fails slowly is not reselected at once. This does not apply to
+  a provider refusal after an attempt that changed the workspace: how long an
+  agent worked says nothing about when its provider limit resets.
 - A later, shorter cooldown never shortens a longer one the agent is
   already on.
 - A successful attempt that produces a valid artifact clears only that
@@ -184,6 +188,10 @@ An attempt is unproductive when it ends without a valid artifact.
 - Typed provider signals (`QuotaExhaustedError`, `MissingCredentialsError`,
   `BrokenAgentExitError` prompt echoes) start their cooldown on the first
   failure without a canary probe.
+- Pi retries a refused provider request itself and reports each step. Ralph
+  holds the refusal while Pi retries, drops it when a retry gets through, and
+  starts the cooldown when Pi gives up, settles, or prints nothing for
+  90 seconds.
 - opencode retries a refused provider request without printing it. Ralph
   reads the lead session's requests and refusals from opencode's log. A
   refusal that lasts 90 seconds with no lead output and no child-session write
