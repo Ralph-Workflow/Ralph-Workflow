@@ -179,6 +179,8 @@ class RebaseState(RalphBaseModel):
 
     last_push_status: str | None = None
 
+    last_pushed_sha: str | None = None
+
     consecutive_conflicts: int = 0
     integration_retry_attempt: int = Field(
         default=0,

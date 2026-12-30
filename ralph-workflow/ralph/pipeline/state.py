@@ -265,6 +265,7 @@ class PipelineState(_FrozenPipelineStateModel):
     pr_created: bool = False
     pr_url: str | None = None
     push_count: int = 0
+    last_counted_push_sha: str | None = None
     last_error: str | None = None
     last_reviewed_sha: str | None = None
     run_id: str = Field(default_factory=lambda: uuid.uuid4().hex)
@@ -592,6 +593,17 @@ class PipelineState(_FrozenPipelineStateModel):
                     updates.get("fallover_history", self.fallover_history),
                     updates.get("recovery_cycle_cap", self.recovery_cycle_cap),
                 ),
+            }
+        record = updates.get("rebase")
+        if (
+            isinstance(record, RebaseState)
+            and record.last_pushed_sha is not None
+            and record.last_pushed_sha != self.last_counted_push_sha
+        ):
+            updates = {
+                **updates,
+                "push_count": self.push_count + 1,
+                "last_counted_push_sha": record.last_pushed_sha,
             }
         return self.model_copy(update=updates)
 

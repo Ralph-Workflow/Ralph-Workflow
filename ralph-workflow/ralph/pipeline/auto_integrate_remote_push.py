@@ -247,6 +247,7 @@ def push_target_after_landing(
             "last_push": typed_result.summary,
             "last_remote": typed_result.remote,
             "last_push_status": typed_result.status.value,
+            "last_pushed_sha": local_sha if typed_result.success else record.last_pushed_sha,
             "last_remote_sync": _remote_sync_status(typed_result.status),
             "last_outcome": outcome,
             "last_reason": (
@@ -382,6 +383,11 @@ def reconcile_after_rejected_push(
                 "last_push": outcome.summary,
                 "last_remote": chosen_remote,
                 "last_push_status": outcome.status.value if outcome.status is not None else None,
+                "last_pushed_sha": (
+                    _safe_target_sha(repo_root, target)
+                    if outcome.success
+                    else final_record.last_pushed_sha
+                ),
                 "last_remote_sync": (
                     _remote_sync_status(outcome.status)
                     if outcome.status is not None
