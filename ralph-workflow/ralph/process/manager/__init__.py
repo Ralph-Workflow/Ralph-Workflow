@@ -5,11 +5,11 @@ import ctypes
 import errno
 import functools
 import os
-import shutil
 import subprocess
 import sys
 import threading
 from pathlib import Path
+from shutil import which
 from typing import TYPE_CHECKING, Final, Protocol, cast
 
 from ralph.process._spawn_env import child_env_for_spawn
@@ -42,6 +42,11 @@ from ralph.process.manager._managed_process_output_limit_exceeded_error import (
     ManagedProcessOutputLimitExceededError,
 )
 from ralph.process.manager._managed_pty_process import ManagedPtyProcess
+from ralph.process.manager._parent_death_launch import (
+    PARENT_DEATH_LAUNCHER,
+    find_parent_death_launcher,
+    parent_death_invocation,
+)
 from ralph.process.manager._process_event import ProcessEvent
 from ralph.process.manager._process_liveness import LivenessResult, verify_process_liveness
 from ralph.process.manager._process_manager import ProcessManager
@@ -174,7 +179,7 @@ def _require_executable(command: Sequence[str], opts: SpawnOptions, env: Mapping
     target = str(Path(opts.cwd or ".", program)) if os.sep in program else program
     path_value = env.get("PATH")
     search_path = path_value if path_value is not None else os.defpath
-    if shutil.which(target, path=str(search_path)) is None:
+    if which(target, path=str(search_path)) is None:
         raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), program)
 
 
@@ -205,12 +210,21 @@ def _default_sync_process_factory(
             errors=opts.errors if opts.text else None,
             pass_fds=opts.pass_fds,
         )
+    launcher = (
+        PARENT_DEATH_LAUNCHER
+        if on_linux and on_main_thread and Path(command[0]).name == "git"
+        else None
+    )
+    if launcher is not None:
+        _require_executable(command, opts, child_env)
     preexec_fn: Callable[[], None] | None = (
-        death_preexec(command) if on_linux and on_main_thread else None
+        death_preexec(command) if on_linux and on_main_thread and launcher is None else None
     )
     popen_ctor: _PopenConstructor = subprocess.Popen
     return popen_ctor(
-        command,
+        command
+        if launcher is None
+        else parent_death_invocation(launcher, command, parent_pid=os.getpid()),
         cwd=opts.cwd,
         env=child_env,
         stdin=opts.stdin,
@@ -315,6 +329,7 @@ __all__ = [
     "default_sync_process_factory",
     "describe_termination_survivors",
     "evaluate_rules",
+    "find_parent_death_launcher",
     "get_process_manager",
     "install_process_manager",
     "io_active",
@@ -322,6 +337,7 @@ __all__ = [
     "is_terminal_status",
     "loguru_event_listener",
     "output_recent",
+    "parent_death_invocation",
     "process_phase_scope",
     "repetitive",
     "reset_process_manager",
