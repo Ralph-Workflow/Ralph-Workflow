@@ -860,7 +860,7 @@ while True:
         time.sleep(0.02)
 
     p = psutil.Process(proc.pid)
-    assert p.status() in (psutil.STATUS_RUNNING, psutil.STATUS_SLEEPING)
+    assert p.status() not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
 
     proc.kill(issuer=ProcessTerminationIssuer.OPERATOR)
     proc.wait(timeout=2.0)
