@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -64,6 +65,12 @@ _FTS_SEARCH_GREP_SQL = """
 """
 
 
+class _ThreadState(threading.local):
+    connection: sqlite3.Connection | None = None
+    epoch: int = -1
+    in_transaction: bool = False
+
+
 class ExploreStore(
     _ContentCacheMethods,
     _FileRowMethods,
@@ -72,10 +79,11 @@ class ExploreStore(
 ):
     __slots__ = (
         "_busy_timeout_ms",
-        "_conn",
+        "_closed",
+        "_connection_epoch",
         "_db_inode",
         "_db_path",
-        "_in_transaction",
+        "_thread_state",
         "index_dir",
     )
 
@@ -117,24 +125,59 @@ class ExploreStore(
         self.index_dir.mkdir(parents=True, exist_ok=True)
         self._db_path = self.index_dir / DEFAULT_INDEX_DB
         self._busy_timeout_ms = busy_timeout_ms
-        self._db_inode: int | None = None
-        self._in_transaction: bool = False
+        self._closed: bool = False
+        self._connection_epoch: int = 0
+        self._thread_state = _ThreadState()
+        self._db_inode = self._current_inode()
+        self._conn = self._connect()
+        self._initialize()
+
+    def _current_inode(self) -> int | None:
         try:
-            self._db_inode = self._db_path.stat().st_ino
+            return self._db_path.stat().st_ino
         except OSError:
-            self._db_inode = None
-        self._conn = sqlite3.connect(
+            return None
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(
             str(self._db_path),
-            timeout=busy_timeout_ms / 1000.0,
+            timeout=self._busy_timeout_ms / 1000.0,
             isolation_level=None,
             check_same_thread=False,
         )
-        self._conn.row_factory = sqlite3.Row
-        self._initialize()
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    @property
+    def _conn(self) -> sqlite3.Connection:
+        state = self._thread_state
+        connection = state.connection
+        if connection is not None and (
+            state.in_transaction or state.epoch == self._connection_epoch
+        ):
+            return connection
+        if self._closed:
+            raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
+        epoch = self._connection_epoch
+        fresh = self._connect()
+        fresh.execute(f"PRAGMA busy_timeout={self._busy_timeout_ms}")
+        fresh.execute("PRAGMA synchronous=NORMAL")
+        fresh.execute("PRAGMA foreign_keys=ON")
+        if connection is not None:
+            connection.close()
+        state.connection = fresh
+        state.epoch = epoch
+        return fresh
+
+    @_conn.setter
+    def _conn(self, connection: sqlite3.Connection) -> None:
+        self._thread_state.connection = connection
+        self._thread_state.epoch = self._connection_epoch
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Cursor]:
-        if self._in_transaction:
+        state = self._thread_state
+        if state.in_transaction:
             cur = self._conn.cursor()
             try:
                 yield cur
@@ -142,8 +185,8 @@ class ExploreStore(
                 cur.close()
             return
 
-        self._in_transaction = True
         cur = self._conn.cursor()
+        state.in_transaction = True
         try:
             cur.execute("BEGIN IMMEDIATE")
             yield cur
@@ -153,7 +196,7 @@ class ExploreStore(
                 cur.execute("ROLLBACK")
             raise
         finally:
-            self._in_transaction = False
+            state.in_transaction = False
             cur.close()
 
     transaction = _transaction
@@ -163,33 +206,32 @@ class ExploreStore(
         return self._db_path
 
     def close(self) -> None:
-        self._conn.close()
+        self._closed = True
+        self._connection_epoch += 1
+        connection = self._thread_state.connection
+        self._thread_state.connection = None
+        if connection is not None:
+            connection.close()
 
     def reopen(self) -> None:
-        with suppress(sqlite3.ProgrammingError):
-            self._conn.close()
-        self._conn = sqlite3.connect(
-            str(self._db_path),
-            timeout=self._busy_timeout_ms / 1000.0,
-            isolation_level=None,
-            check_same_thread=False,
-        )
-        self._conn.row_factory = sqlite3.Row
+        previous = self._thread_state.connection
+        self._connection_epoch += 1
+        self._conn = self._connect()
+        self._closed = False
+        if previous is not None:
+            previous.close()
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute(f"PRAGMA busy_timeout={self._busy_timeout_ms}")
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
-        try:
-            self._db_inode = self._db_path.stat().st_ino
-        except OSError:
-            self._db_inode = None
+        self._db_inode = self._current_inode()
 
     def maybe_reopen_after_swap(self) -> bool:
         try:
             current_inode = self._db_path.stat().st_ino
         except OSError:
             return False
-        if current_inode == self._db_inode:
+        if current_inode == self._db_inode or self._thread_state.in_transaction:
             return False
         self.reopen()
         return True

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import shutil
-import sqlite3
 import uuid
 from collections.abc import Callable
 from contextlib import suppress
@@ -145,8 +144,7 @@ def _swap_staged_index(
     if cancel is not None and cancel():
         raise _ReindexCancelledError("cancelled before swap")
     try:
-        with suppress(sqlite3.ProgrammingError):
-            store._conn.close()
+        store.close()
     except BaseException:
         store.reopen()
         raise

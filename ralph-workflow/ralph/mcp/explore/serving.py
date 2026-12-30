@@ -103,11 +103,15 @@ def _staleness_block(handle: ExploreIndex | None) -> dict[str, object]:
             "tuple[tuple[int, int, float | None, int], dict[str, object]]",
             raw_cached,
         )
+    try:
+        generation = int(store.get_setting("current_generation") or 0)
+    except (sqlite3.Error, OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError):
+        generation = 0
     signature = (
         stale_paths_count,
         int(finished_at) if finished_at is not None else 0,
         finished_at,
-        int(store.get_setting("current_generation") or 0),
+        generation,
     )
     if cached is not None and cached[0] == signature:
         cached_block = dict(cached[1])
