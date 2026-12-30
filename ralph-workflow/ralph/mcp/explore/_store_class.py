@@ -206,15 +206,22 @@ class ExploreStore(
                 while_waiting()
 
         self.maybe_reopen_after_swap()
-        with closing(sqlite3.connect(staged_db)) as staged:
-            staged.backup(self._conn, progress=on_step, sleep=_PUBLISH_RETRY_SECONDS)
+        try:
+            with closing(sqlite3.connect(staged_db)) as staged:
+                staged.backup(self._conn, progress=on_step, sleep=_PUBLISH_RETRY_SECONDS)
+        except sqlite3.Error as exc:
+            self._require_the_published_file(exc)
+            raise
         with suppress(sqlite3.OperationalError):
             self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        self._require_the_published_file(None)
+
+    def _require_the_published_file(self, cause: sqlite3.Error | None) -> None:
         if self._current_inode() != self._db_inode:
             raise RuntimeError(
                 f"{self._db_path} was replaced while the rebuilt index was being published; "
                 "rebuild required"
-            )
+            ) from cause
 
     def maybe_reopen_after_swap(self) -> bool:
         try:

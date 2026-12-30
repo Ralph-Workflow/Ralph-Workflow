@@ -189,6 +189,22 @@ def test_an_index_without_permission_is_left_alone(
     assert "reads the files directly" in warnings[0]
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can open every file")
+def test_a_read_only_index_that_another_session_has_open_is_not_used(
+    workspace: Path, warnings: list[str]
+) -> None:
+    index_file = _build(workspace)
+    with closing(ExploreStore(index_file.parent)) as other_session:
+        assert other_session.get_setting("current_generation") == "1"
+        index_file.chmod(0o400)
+        try:
+            assert open_explore_index(workspace) is None
+        finally:
+            index_file.chmod(0o600)
+    assert len(warnings) == 1
+    assert str(index_file) in warnings[0]
+
+
 def test_an_index_folder_that_cannot_be_made_only_costs_the_index(workspace: Path) -> None:
     (workspace / ".agent").write_text("a file, not a folder")
     assert open_explore_index(workspace) is None

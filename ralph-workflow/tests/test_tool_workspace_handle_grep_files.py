@@ -495,7 +495,7 @@ def test_a_search_that_breaks_off_is_never_complete(root: Path, tmp_path: Path) 
 
 @pytest.mark.parametrize(
     ("ending", "limit", "timeout_s"),
-    [("exec sleep 30", 1, 30.0), ("exec sleep 30", 10, 0.2)],
+    [("exec sleep 30", 1, 30.0), ("exec sleep 30", 10, 1.0)],
 )
 def test_a_cut_off_search_still_names_the_files_it_could_not_read(
     root: Path, tmp_path: Path, ending: str, limit: int, timeout_s: float

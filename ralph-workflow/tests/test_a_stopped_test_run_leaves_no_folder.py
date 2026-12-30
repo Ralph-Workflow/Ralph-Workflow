@@ -111,7 +111,8 @@ def test_a_folder_that_outlived_its_owner_stays_while_a_process_works_in_it(
         return ProcessResult(command=(command, *args), returncode=124, stdout="", stderr="")
 
     worker = subprocess.Popen(
-        ["sleep", "60"], env={**os.environ, "TMPDIR": str(folder / "shard-0-tmp")}
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        env={**os.environ, "TMPDIR": str(folder / "shard-0-tmp")},
     )
     try:
         run_verify(cwd=tmp_path, runner=runner)

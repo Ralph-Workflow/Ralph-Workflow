@@ -170,3 +170,24 @@ def test_a_rebuild_is_not_reported_as_done_when_the_file_is_replaced_while_publi
     assert "was replaced while" in (result.error_summary or "")
     assert _rebuild(store, workspace) == "ok"
     assert _files_a_new_session_sees(store) == _FILES
+
+
+def test_a_publishing_error_after_the_file_was_replaced_names_the_replacement(
+    store: ExploreStore, tmp_path: Path
+) -> None:
+    staged = tmp_path / "staged.sqlite"
+    with closing(sqlite3.connect(staged)) as fresh, fresh:
+        fresh.execute("CREATE TABLE files (path TEXT)")
+    writer = sqlite3.connect(store.db_path, isolation_level=None)
+    writer.execute("BEGIN IMMEDIATE")
+
+    def replaced_while_waiting() -> None:
+        writer.execute("ROLLBACK")
+        writer.close()
+        _repair_from_another_session(store)
+        raise sqlite3.OperationalError("disk I/O error")
+
+    with pytest.raises(RuntimeError, match="was replaced while") as failure:
+        store.publish_from(staged, while_waiting=replaced_while_waiting)
+
+    assert isinstance(failure.value.__cause__, sqlite3.OperationalError)

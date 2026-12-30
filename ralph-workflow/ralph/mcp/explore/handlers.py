@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import sqlite3
 import threading
 import uuid
@@ -82,6 +83,8 @@ def open_explore_index(workspace_root: Path) -> ExploreIndex | None:
     index_dir = _resolve_index_dir(Path(workspace_root).resolve())
     index_file = index_dir / DEFAULT_INDEX_DB
     try:
+        if os.access(index_file, os.R_OK) and not os.access(index_file, os.W_OK):
+            raise PermissionError("the file is read-only")
         was_empty = index_file.is_file() and index_file.stat().st_size == 0
         try:
             handle = build_explore_index(workspace_root)

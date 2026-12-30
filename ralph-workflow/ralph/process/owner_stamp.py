@@ -29,9 +29,9 @@ _OWNER_START: Final[str] = ".ralph-owner-start"
 _OWNER_NAMESPACE: Final[str] = ".ralph-owner-namespace"
 
 
-def pid_namespace() -> str | None:
-    if sys.platform != "linux":
-        return sys.platform
+def pid_namespace(*, platform: str = sys.platform) -> str | None:
+    if platform != "linux":
+        return platform
     try:
         boot = DEFAULT_FILE_BACKEND.read_text(Path("/proc/sys/kernel/random/boot_id")).strip()
         return f"{boot} {Path('/proc/self/ns/pid').readlink()}"
