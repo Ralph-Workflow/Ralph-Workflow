@@ -10,3 +10,4 @@ class PhaseCounters:
     tool_calls: int = 0
     errors: int = 0
     start_time: float = 0.0
+    phase: str = ""

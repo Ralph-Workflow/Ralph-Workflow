@@ -241,3 +241,45 @@ def test_last_phase_counters_updated_by_second_close() -> None:
     assert counters is not None
     assert counters.content_blocks == 1
     assert counters.tool_calls == 0
+
+
+def test_an_open_phase_reports_its_own_figures_not_the_previous_phases() -> None:
+    pd, _buf = _make_display()
+    pd.begin_phase("development")
+    pd.emit_activity_line("u", "tool_use", "bash ls")
+    pd.emit_activity_line("u", "tool_use", "bash pwd")
+    pd.emit_phase_close("development", "done")
+
+    pd.begin_phase("development_commit_review")
+    pd.emit_activity_line("u", "tool_use", "git status")
+
+    counters = pd.last_phase_counters
+    assert counters is not None
+    assert counters.tool_calls == 1
+
+
+def test_beginning_the_phase_already_open_keeps_its_figures() -> None:
+    pd, _buf = _make_display()
+    pd.begin_phase("development_commit")
+    pd.emit_activity_line("u", "tool_use", "git status")
+
+    pd.begin_phase("development_commit")
+
+    counters = pd.last_phase_counters
+    assert counters is not None
+    assert counters.tool_calls == 1
+
+
+def test_an_open_phase_times_itself_from_its_first_beginning() -> None:
+    now = [100.0]
+    console = Console(file=StringIO(), force_terminal=False, color_system=None, width=200)
+    pd = ParallelDisplay(make_display_context(console=console, env={}), monotonic=lambda: now[0])
+    pd.begin_phase("development")
+    now[0] = 931.0
+    pd.emit_phase_close("development", "done")
+    pd.begin_phase("development_commit")
+    now[0] = 972.0
+    pd.begin_phase("development_commit")
+    now[0] = 979.0
+
+    assert pd.last_phase_elapsed_seconds == 48.0

@@ -2622,8 +2622,10 @@ class ParallelDisplay:
     def begin_phase(self, phase: str) -> None:
         if self._is_quiet:
             return
+        if self._phase_counters is not None and self._phase_counters.phase == phase:
+            return
         with contextlib.suppress(Exception):
-            self._phase_counters = _PhaseCounters(start_time=self._monotonic())
+            self._phase_counters = _PhaseCounters(start_time=self._monotonic(), phase=phase)
             self._last_phase_artifact_outcome = ""
             self._phase_close_emitted = False
             if self._run_start_time is None:
@@ -2631,11 +2633,13 @@ class ParallelDisplay:
 
     @property
     def last_phase_elapsed_seconds(self) -> float:
-        return self._last_phase_elapsed_seconds
+        if self._phase_counters is None:
+            return self._last_phase_elapsed_seconds
+        return round(max(0.0, self._monotonic() - self._phase_counters.start_time), 1)
 
     @property
     def last_phase_counters(self) -> _PhaseCounters | None:
-        return self._last_phase_saved_counters
+        return self._phase_counters or self._last_phase_saved_counters
 
     @property
     def last_phase_artifact_outcome(self) -> str:
