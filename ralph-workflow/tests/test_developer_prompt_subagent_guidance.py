@@ -175,6 +175,31 @@ def test_every_dispatch_states_a_worker_time_limit_from_the_remaining_session(
     assert "entries in a `tasks` batch reject it" in section
 
 
+@pytest.mark.parametrize(
+    "template_name",
+    (
+        "developer_iteration.jinja",
+        "developer_iteration_continuation.jinja",
+        "developer_iteration_fallback.jinja",
+    ),
+)
+def test_every_dispatch_forbids_reverting_the_tree_workers_share(
+    tmp_path: Path, template_name: str
+) -> None:
+    section = " ".join(
+        _extract_parallel_section(
+            _render_raw_with_caps(
+                template_name,
+                tmp_path,
+                session_caps=SessionCapabilities.defaults_for_drain(SessionDrain.DEVELOPMENT),
+            )
+        ).split()
+    )
+
+    assert "never to revert or stash files" in section
+    assert "`git worktree`" in section
+
+
 def test_shared_parallel_partial_keeps_sanitization_and_waves() -> None:
     partial = (
         Path(__file__).resolve().parents[1]

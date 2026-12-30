@@ -127,11 +127,36 @@ function guardSession(pi: ExtensionAPI): void {
 }
 """
 
+_SHARED_TREE_GUARD: Final = """const REVERTS_THE_SHARED_TREE = new RegExp(
+  "(?:^|[;&|(\\\\n]|\\\\b(?:do|then|else|xargs))\\\\s*git\\\\s+" +
+  "(?:checkout|restore|clean|stash(?!\\\\s+(?:list|show))|reset\\\\s[^;&|\\\\n]*--hard)\\\\b",
+);
+const KEEP_THE_SHARED_TREE =
+  "Refused: other workers have uncommitted edits in this working tree, and this command would " +
+  "discard or hide them, even for a moment. Undo your own edits by editing, or reset one file " +
+  "that only you changed with `git show HEAD:<file> > <file>`. For a clean version of the tree, use " +
+  "`git worktree add --detach \\"$RALPH_SCRATCH_DIR/<name>\\" HEAD` and run " +
+  "`git -C <that folder> ...` there.";
+
+function keepOtherWorkersEdits(pi: ExtensionAPI): void {
+  pi.on("tool_call", (event) => {
+    if (!isObject(event.input)) return;
+    const { command, code } = event.input;
+    const reverts = [command, code].some(
+      (script) => typeof script === "string" && REVERTS_THE_SHARED_TREE.test(script),
+    );
+    if (reverts) return { block: true, reason: KEEP_THE_SHARED_TREE };
+  });
+}
+"""
+
 _WORKER_EXTENSION: Final = f"""import type {{ ExtensionAPI }} from "@earendil-works/pi-coding-agent";
 
 {_SESSION_GUARDS}
+{_SHARED_TREE_GUARD}
 export default function (pi: ExtensionAPI) {{
   guardSession(pi);
+  keepOtherWorkersEdits(pi);
 }}
 """
 
