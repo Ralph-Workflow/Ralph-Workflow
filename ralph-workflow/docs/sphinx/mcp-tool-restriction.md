@@ -50,6 +50,8 @@ Reference: https://opencode.ai/docs
 
 Codex is configured via a `config.toml` file, and Ralph Workflow points `CODEX_HOME` at a run-scoped directory of its own. Because that replaces the operator's `~/.codex/config.toml` rather than layering on top of it, `prepare_codex_home()` (in `ralph/mcp/transport/codex.py`) has to combine the two: it parses the operator's config with `tomllib`, layers Ralph Workflow's settings over the resulting mapping, and re-serializes the merge with `tomli_w`. Merging mappings rather than splicing text is deliberate -- TOML rejects a duplicate key, and a mapping cannot hold one, so no combination of operator settings can produce a config Codex refuses to load. Every operator key Ralph Workflow does not own is carried through untouched; the keys it does own are `model_instructions_file`, the `[mcp_servers]` table, and the following entries of `[features]` (`CODEX_NATIVE_FEATURE_OVERRIDES` in `ralph/mcp/tools/names.py`):
 
+Login, plugins, skills and other settings are linked from the operator's Codex home. Session history is not: threads, transcripts and Codex's SQLite databases stay in the run-scoped directory and are removed with it, so Ralph Workflow runs never appear in the operator's own thread list.
+
 ```
 features.shell_tool = true
 features.multi_agent = true

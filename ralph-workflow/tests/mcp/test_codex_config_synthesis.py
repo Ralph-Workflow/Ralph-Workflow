@@ -399,3 +399,61 @@ def test_codex_home_regression_a_huge_session_database_is_not_copied_per_invocat
 
     assert (home / "auth.json").read_text(encoding="utf-8") == '{"token": "keep-me"}'
     assert not (home / "logs_2.sqlite").exists()
+
+
+def test_codex_home_regression_runs_do_not_share_the_operators_session_history(
+    tmp_path: Path,
+) -> None:
+    source_home = tmp_path / "operator-codex-home"
+    (source_home / "sessions").mkdir(parents=True)
+    (source_home / "skills").mkdir()
+    history = ("state_5.sqlite", "state_5.sqlite-wal", "thread_history_1.sqlite", "history.jsonl")
+    for name in (*history, "auth.json"):
+        (source_home / name).write_text("operator", encoding="utf-8")
+    (source_home / "config.toml").write_text(
+        f'model = "gpt-test"\nsqlite_home = "{source_home.as_posix()}"\n', encoding="utf-8"
+    )
+
+    home = Path(
+        prepare_codex_home(
+            _ENDPOINT,
+            workspace_path=tmp_path,
+            existing_home=str(source_home),
+            master_prompt_file=None,
+        )
+    )
+    (home / "sessions").mkdir(exist_ok=True)
+    (home / "sessions" / "run.jsonl").write_text("run", encoding="utf-8")
+    for name in history:
+        (home / name).write_text("run", encoding="utf-8")
+
+    assert list((source_home / "sessions").iterdir()) == []
+    assert {(source_home / name).read_text(encoding="utf-8") for name in history} == {"operator"}
+    config = _parse((home / "config.toml").read_text(encoding="utf-8"))
+    assert "sqlite_home" not in config
+    assert config["model"] == "gpt-test"
+    assert (home / "auth.json").read_text(encoding="utf-8") == "operator"
+    assert (home / "skills").is_dir()
+
+
+def test_codex_home_leaves_out_a_huge_plugin_file_it_cannot_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_home = tmp_path / "source-codex-home"
+    source_home.mkdir()
+    (source_home / "small.bin").write_bytes(b"small")
+    with (source_home / "huge.bin").open("wb") as huge:
+        huge.truncate(1024**3)
+    _fail_symlinks(monkeypatch)
+
+    home = Path(
+        prepare_codex_home(
+            _ENDPOINT,
+            workspace_path=tmp_path,
+            existing_home=str(source_home),
+            master_prompt_file=None,
+        )
+    )
+
+    assert (home / "small.bin").read_bytes() == b"small"
+    assert not (home / "huge.bin").exists()

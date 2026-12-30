@@ -112,6 +112,7 @@ def _merge_codex_config(
     unsafe_mode: bool,
 ) -> dict[str, object]:
     merged = dict(base)
+    merged.pop("sqlite_home", None)
     if endpoint:
         merged["features"] = {**_mapping_at(base, "features"), **_ralph_feature_overrides()}
         merged["agents"] = {**_mapping_at(base, "agents"), "enabled": True}
@@ -271,9 +272,28 @@ def _exceeds_copy_budget(entry: Path, budget: int) -> bool:
     return False
 
 
+_OPERATOR_SESSION_STATE: Final[frozenset[str]] = frozenset(
+    {
+        "app-server-control",
+        "app-server-daemon",
+        "history.jsonl",
+        "log",
+        "session_index.jsonl",
+        "session_index.jsonl.lock",
+        "sessions",
+        "shell_snapshots",
+        "thread-writer-locks",
+    }
+)
+
+
+def _is_operator_session_state(name: str) -> bool:
+    return name in _OPERATOR_SESSION_STATE or ".sqlite" in name
+
+
 def _mirror_codex_home(source_home: Path, codex_root: Path) -> None:
     for entry in source_home.iterdir():
-        if entry.name == "config.toml":
+        if entry.name == "config.toml" or _is_operator_session_state(entry.name):
             continue
         destination = codex_root / entry.name
         try:
