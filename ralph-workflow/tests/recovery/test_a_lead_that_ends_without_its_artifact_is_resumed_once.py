@@ -250,6 +250,8 @@ def test_a_message_that_ends_in_a_tool_call_is_recognised(message: str) -> None:
         [_text(f"The model once wrote:\n```\n{_CALL}")],
         [_text(f"The model once wrote `{_CALL}`")],
         [_text(f"The model once wrote {_CALL}")],
+        [_text(f"The model once wrote:\n\n    {_CALL}")],
+        [_text(f"The model once wrote:\n\n\t{_CALL}")],
         [_text(_CALL), _text("Finished after all.", "msg_2")],
         [_text(_CALL), json.dumps({"type": "tool_use", "part": {"tool": "bash"}})],
     ],

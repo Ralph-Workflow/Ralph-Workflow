@@ -217,10 +217,8 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
         )
 
     def _end_native_children(self, registry: ChildLivenessRegistry) -> None:
-        while self._native_children:
-            registry.record_terminal_ack(
-                self._native_children.pop(), terminal_state="ended_with_parent"
-            )
+        for child_id in self._native_children:
+            registry.record_terminal_ack(child_id, terminal_state="ended_with_parent")
 
     def classify_exit(
         self,
@@ -232,18 +230,17 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
         if registry is not None:
             self._end_native_children(registry)
         label_prefix = self._active_label_prefix()
-        if self._scoped_records_seen:
-            return _evidence_precedence(
-                handle,
-                completion_signals,
-                liveness_probe,
-                label_prefix,
-                registry=registry,
-                scoped_evidence_seen=True,
-            )
-        return _evidence_precedence(
-            handle, completion_signals, liveness_probe, label_prefix, registry=registry
+        state = _evidence_precedence(
+            handle,
+            completion_signals,
+            liveness_probe,
+            label_prefix,
+            registry=registry,
+            scoped_evidence_seen=self._scoped_records_seen,
         )
+        if self._native_children and state == AgentExecutionState.RESUMABLE_CONTINUE:
+            return _os_descendant_state(handle, state)
+        return state
 
     def supports_session_continuation(self) -> bool:
         return True

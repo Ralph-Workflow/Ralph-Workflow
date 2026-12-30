@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from ralph.agents.completion_signals import CompletionSignals
 from ralph.agents.execution_state import AgentExecutionState, OpenCodeExecutionStrategy
 from ralph.agents.timeout_clock import FakeClock
 from ralph.process.child_liveness import ChildLivenessRegistry
@@ -60,4 +61,23 @@ def test_without_a_registry_the_seam_is_a_no_op() -> None:
     assert (
         strategy.classify_quiet(_FakeHandle(), FakeLivenessProbe(active=False))
         == AgentExecutionState.ACTIVE
+    )
+
+
+def test_a_detached_process_is_still_waited_for_after_the_native_children_end() -> None:
+    strategy = OpenCodeExecutionStrategy(
+        label_scope="run-1", registry=_registry(FakeClock(start=10.0))
+    )
+    strategy.record_native_child_progress("ses_child")
+    unfinished = CompletionSignals(False, False, ())
+    probe = FakeLivenessProbe(active=False)
+
+    for _poll in range(2):
+        assert (
+            strategy.classify_exit(_FakeHandle(has_descendants=True), unfinished, probe)
+            == AgentExecutionState.WAITING_ON_CHILD
+        )
+    assert (
+        strategy.classify_exit(_FakeHandle(has_descendants=False), unfinished, probe)
+        == AgentExecutionState.RESUMABLE_CONTINUE
     )

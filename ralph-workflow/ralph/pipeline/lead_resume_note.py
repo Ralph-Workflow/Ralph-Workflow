@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 _SEPARATOR: Final = r"\]<\]minimax\[>\["
 _WRAPPER: Final = r"(?:\w+:)?(?:tool_call|function_calls)>"
 _CALL_THAT_ENDS_THE_MESSAGE: Final = re.compile(
-    rf"(?:^|\n|</invoke>)[ \t]*(?:(?:{_SEPARATOR}|<{_WRAPPER})\s*)*"
+    rf"(?:^|\n|</invoke>) {{0,3}}(?:(?:{_SEPARATOR}|<{_WRAPPER})\s*)*"
     r'<(?:\w+:)?invoke name="([\w.-]{1,64})">'
     r"(?:(?!<(?:\w+:)?invoke ).)*</(?:\w+:)?invoke>"
     rf"(?:\s|{_SEPARATOR}|</{_WRAPPER})*\Z",
