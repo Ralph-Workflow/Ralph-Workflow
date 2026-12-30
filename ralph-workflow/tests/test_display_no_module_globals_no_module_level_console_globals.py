@@ -7,6 +7,9 @@ from rich.console import Console
 
 from ralph.display.theme import RALPH_THEME
 
+for _name in ("ralph.pipeline.runner", "ralph.cli.commands.run"):
+    importlib.import_module(_name)
+
 
 def _make_recording_console() -> Console:
     stream = StringIO()
