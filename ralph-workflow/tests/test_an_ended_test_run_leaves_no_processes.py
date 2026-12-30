@@ -129,6 +129,10 @@ class _Run:
         for name in self.survivors():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(self.pids[name], signal.SIGKILL)
+        with contextlib.suppress(psutil.NoSuchProcess):
+            for child in psutil.Process(self.process.pid).children(recursive=True):
+                with contextlib.suppress(psutil.NoSuchProcess):
+                    child.kill()
         self.process.kill()
         self.process.wait(timeout=10)
 
@@ -181,6 +185,19 @@ def test_the_early_stop_ends_everything_the_other_shards_started(tmp_path: Path)
 
         assert run.process.wait(timeout=20) == 1
         assert run.survivors() == []
+
+
+@pytest.mark.subprocess_e2e
+@pytest.mark.timeout_seconds(40)
+def test_cleaning_up_an_unfinished_run_leaves_no_shard_behind(tmp_path: Path) -> None:
+    with _run(tmp_path, "endless", "failing") as run:
+        shards = psutil.Process(run.process.pid).children()
+
+    left = [shard for shard in shards if _is_running(shard.pid)]
+    for shard in left:
+        shard.kill()
+    assert len(shards) == 2
+    assert left == []
 
 
 @pytest.mark.subprocess_e2e
