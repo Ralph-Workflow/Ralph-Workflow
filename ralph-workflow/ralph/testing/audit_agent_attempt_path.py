@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from ralph.testing._audit_scan_scope import python_files
+
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
@@ -245,9 +247,9 @@ def audit_modules(modules: Mapping[str, str]) -> list[Violation]:
 
 def _production_modules(repo_root: Path) -> dict[str, str]:
     modules: dict[str, str] = {}
-    for path in sorted((repo_root / "ralph").rglob("*.py")):
+    for path in python_files(repo_root / "ralph"):
         rel_path = path.relative_to(repo_root).as_posix()
-        if rel_path.startswith("ralph/testing/") or "__pycache__" in path.parts:
+        if rel_path.startswith("ralph/testing/"):
             continue
         modules[rel_path] = path.read_text(encoding="utf-8")
     return modules

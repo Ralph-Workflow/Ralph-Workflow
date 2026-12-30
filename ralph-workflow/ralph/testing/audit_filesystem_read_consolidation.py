@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.testing._audit_scan_scope import python_files, report_too_few_files
 from ralph.testing._audit_scope import build_parent_map_from_nodes, qualified_scope
 
 if TYPE_CHECKING:
@@ -396,9 +397,7 @@ def _read_call_details(
 
 
 def _collect_python_files(root: Path) -> list[Path]:
-    if not root.is_dir():
-        return []
-    return sorted(p for p in root.rglob("*.py") if "__pycache__" not in p.parts)
+    return list(python_files(root)) if root.is_dir() else []
 
 
 def _is_exempt(rel_path: str, exempt: frozenset[str]) -> bool:
@@ -580,6 +579,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stderr.write(f"Package root not found: {package_root}\n")
         return 2
     violations = audit_filesystem_read_consolidation(package_root)
+    if report_too_few_files(package_root, len(_collect_python_files(package_root / "ralph"))):
+        return 2
     if violations:
         sys.stdout.write(f"FILESYSTEM READ CONSOLIDATION VIOLATIONS: {len(violations)}\n")
         sys.stdout.write(str("=" * 72) + "\n")

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from ralph.executor.process import ProcessExecutionError, ProcessRunOptions, run_process
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
+from ralph.testing._audit_scan_scope import skip_root
 from ralph.testing._banned_constructs_model import _AuditInputError
 from ralph.workspace.fs import FsWorkspace
 
@@ -28,8 +29,8 @@ _SKIP_PARTS = frozenset(
 _CONFIG_NAMES = frozenset({"pyproject.toml", "mypy.ini", ".mypy.ini"})
 
 
-def _skip_path(path: Path) -> bool:
-    return any(part in _SKIP_PARTS or part.startswith(".venv") for part in path.parts)
+def _skip_path(relative: Path) -> bool:
+    return any(part in _SKIP_PARTS or part.startswith(".venv") for part in relative.parts)
 
 
 def _resolve_explicit_paths(paths: Sequence[str], base: Path) -> list[Path]:
@@ -39,25 +40,26 @@ def _resolve_explicit_paths(paths: Sequence[str], base: Path) -> list[Path]:
         if not candidate.is_absolute():
             candidate = base / candidate
         candidate = candidate.resolve()
+        root = skip_root(candidate, base)
         workspace = FsWorkspace(base, allowed_roots=(base, candidate))
         if workspace.is_file(str(candidate)):
             if (candidate.suffix == ".py" or candidate.name in _CONFIG_NAMES) and not _skip_path(
-                candidate
+                candidate.relative_to(root)
             ):
                 found[candidate] = None
             continue
         if workspace.is_dir(str(candidate)):
             for nested_name in workspace.iter_files(str(candidate)):
-                nested = Path(nested_name)
+                nested = base / nested_name
                 if (
                     nested.suffix == ".py"
                     and workspace.is_file(str(nested))
-                    and not _skip_path(nested)
+                    and not _skip_path(nested.relative_to(root))
                 ):
                     found[nested.resolve()] = None
             for name in _CONFIG_NAMES:
                 nested = candidate / name
-                if workspace.is_file(str(nested)) and not _skip_path(nested):
+                if workspace.is_file(str(nested)) and not _skip_path(nested.relative_to(root)):
                     found[nested.resolve()] = None
             continue
         raise _AuditInputError(f"--paths entry is neither a file nor directory: {raw}")

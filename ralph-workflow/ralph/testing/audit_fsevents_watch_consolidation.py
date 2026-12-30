@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.testing._audit_scan_scope import python_files
 from ralph.testing._audit_scope import is_assign_binding, is_function_def, is_loop
 
 if TYPE_CHECKING:
@@ -14,7 +15,6 @@ if TYPE_CHECKING:
 
 _WORKSPACE_MONITOR_MODULE: str = "agents/invoke/_workspace.py"
 
-_EXCLUDED_DIRECTORY_NAMES: frozenset[str] = frozenset({"__pycache__"})
 _GETATTR_ATTRIBUTE_POSITION: int = 1
 _MIN_GETATTR_ARGUMENTS: int = _GETATTR_ATTRIBUTE_POSITION + 1
 
@@ -377,11 +377,9 @@ def _wrong_enclosing_function_violation(
 
 def _unowned_schedule_violations(package_root: Path) -> list[FseventsWatchViolation]:
     violations: list[FseventsWatchViolation] = []
-    for module_path in sorted(package_root.rglob("*.py")):
+    for module_path in python_files(package_root):
         rel_path = module_path.relative_to(package_root).as_posix()
         if rel_path == _WORKSPACE_MONITOR_MODULE:
-            continue
-        if any(part in _EXCLUDED_DIRECTORY_NAMES for part in module_path.parts):
             continue
         try:
             source = module_path.read_text(encoding="utf-8")

@@ -706,7 +706,7 @@ def audit_tests_directory(
         if py_file.name in ("test_process_audit.py", "audit_test_policy.py"):
             collector.existing_paths.add(_baseline_key(py_file, tests_root))
             continue
-        if "/fixtures/" in py_file.as_posix():
+        if "fixtures" in py_file.relative_to(tests_root).parts:
             collector.existing_paths.add(_baseline_key(py_file, tests_root))
             continue
         work.append((py_file, _baseline_key(py_file, tests_root)))

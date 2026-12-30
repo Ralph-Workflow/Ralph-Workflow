@@ -758,7 +758,7 @@ def _documentation_files(project_root: Path) -> list[tuple[Path, str]]:
             found.extend(
                 (path, prefix + path.relative_to(root).as_posix())
                 for path in sorted(docs_dir.rglob("*.md"))
-                if "_build" not in path.parts
+                if "_build" not in path.relative_to(docs_dir).parts
             )
         found.extend(
             (root / name, prefix + name)

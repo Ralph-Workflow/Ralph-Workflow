@@ -7,6 +7,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from ralph.testing._audit_scan_scope import python_files, report_too_few_files
 from ralph.testing._repo_structure_allowlists import (
     _LEGACY_LARGE_FILE_ALLOWLIST,
     _LEGACY_MULTIPLE_CLASS_ALLOWLIST,
@@ -17,13 +18,13 @@ from ralph.testing.repo_structure_boundary_rules import collect_boundary_violati
 from ralph.testing.repo_structure_git_plumbing import collect_git_plumbing_violations
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-RALPH_DIR = REPO_ROOT / "ralph"
-TESTS_DIR = REPO_ROOT / "tests"
-_REPO_ROOT_STANDALONE_FILES: tuple[Path, ...] = (REPO_ROOT / "conftest.py",)
+_SCANNED_DIRS = ("ralph", "tests")
+_MIN_FILES_PER_SCANNED_DIR = 1_000
+_REPO_ROOT_STANDALONE_FILES = ("conftest.py",)
 _SKIP_DIRS = frozenset({"__pycache__", ".venv", "tmp"})
 _TYPE_IGNORE_MARKER = "# type:" + " ignore"
 _NOQA_MARKER = "# no" + "qa"
-_PYPROJECT_PATH = REPO_ROOT / "pyproject.toml"
+_PYPROJECT_NAME = "pyproject.toml"
 _SDIST_ROOT_SHIM_ENTRY = "/_sitecustomize_shim.py"
 
 
@@ -44,13 +45,7 @@ _ANALYSIS_CACHE: dict[Path, _Analysis] = {}
 def _all_py_files(base: Path) -> tuple[Path, ...]:
     cached = _PY_FILE_CACHE.get(base)
     if cached is None:
-        cached = tuple(
-            sorted(
-                path
-                for path in base.rglob("*.py")
-                if not any(part in _SKIP_DIRS for part in path.parts)
-            )
-        )
+        cached = python_files(base, _SKIP_DIRS)
         _PY_FILE_CACHE[base] = cached
     return cached
 
@@ -186,11 +181,11 @@ def _analysis(path: Path) -> _Analysis:
     return cached
 
 
-def _collect_source_violations() -> list[str]:
+def _collect_source_violations(repo_root: Path) -> list[str]:
     violations: list[str] = []
-    for base in (RALPH_DIR, TESTS_DIR):
-        for path in _all_py_files(base):
-            rel = str(path.relative_to(REPO_ROOT))
+    for name in _SCANNED_DIRS:
+        for path in _all_py_files(repo_root / name):
+            rel = str(path.relative_to(repo_root))
             data = _analysis(path)
             line_count = data.line_count
             if rel not in _LEGACY_LARGE_FILE_ALLOWLIST and line_count > _MAX_FILE_LINES:
@@ -199,7 +194,7 @@ def _collect_source_violations() -> list[str]:
             if len(classes) > 1 and rel not in _LEGACY_MULTIPLE_CLASS_ALLOWLIST:
                 violations.append(f"multiple top-level classes: {rel}: {classes[:5]}")
             for module, names in data.private_ralph_imports:
-                if not path.is_relative_to(TESTS_DIR):
+                if name != "tests":
                     continue
                 key = (rel, module, tuple(names))
                 if key in _LEGACY_PRIVATE_IMPORT_ALLOWLIST:
@@ -207,19 +202,19 @@ def _collect_source_violations() -> list[str]:
                 violations.append(f"private ralph import: {rel}: from {module} import {names}")
             for lineno, line in data.bypass_comments:
                 violations.append(f"bypass comment: {rel}:{lineno}: {line}")
-            if path.is_relative_to(RALPH_DIR):
+            if name == "ralph":
                 for lineno, outer, inner in data.nested_classes:
                     violations.append(f"nested class: {rel}:{lineno}: {outer}.{inner}")
     return violations
 
 
-def _collect_repo_root_violations() -> list[str]:
+def _collect_repo_root_violations(repo_root: Path) -> list[str]:
     violations: list[str] = []
-    for path in _REPO_ROOT_STANDALONE_FILES:
+    for rel in _REPO_ROOT_STANDALONE_FILES:
+        path = repo_root / rel
         if not path.exists():
-            violations.append(f"expected file not found: {path.relative_to(REPO_ROOT)}")
+            violations.append(f"expected file not found: {rel}")
             continue
-        rel = str(path.relative_to(REPO_ROOT))
         data = _analysis(path)
         line_count = data.line_count
         if line_count > _MAX_FILE_LINES:
@@ -268,54 +263,60 @@ def _sdist_include_entries(pyproject: dict[str, object]) -> list[str] | None:
     return entries
 
 
-def _collect_packaging_config_violations() -> list[str]:
+def _collect_packaging_config_violations(repo_root: Path) -> list[str]:
     violations: list[str] = []
-    pyproject = _load_toml_root(_PYPROJECT_PATH)
+    pyproject = _load_toml_root(repo_root / _PYPROJECT_NAME)
     if pyproject is None:
-        violations.append(f"packaging config unreadable: {_PYPROJECT_PATH.name}")
+        violations.append(f"packaging config unreadable: {_PYPROJECT_NAME}")
         return violations
     entries = _sdist_include_entries(pyproject)
     if entries is None:
         violations.append(
             "packaging config missing sdist include list: "
-            f"{_PYPROJECT_PATH.name}: [tool.hatch.build.targets.sdist] include"
+            f"{_PYPROJECT_NAME}: [tool.hatch.build.targets.sdist] include"
         )
         return violations
     if _SDIST_ROOT_SHIM_ENTRY not in entries:
         violations.append(
             "packaging config sdist include missing root shim: "
-            f"{_PYPROJECT_PATH.name}: {_SDIST_ROOT_SHIM_ENTRY}"
+            f"{_PYPROJECT_NAME}: {_SDIST_ROOT_SHIM_ENTRY}"
         )
     return violations
 
 
-def collect_violations() -> list[str]:
+def collect_violations(repo_root: Path = REPO_ROOT) -> list[str]:
+    package_files = _all_py_files(repo_root / "ralph")
     boundary_violations = [
         violation
-        for path in _all_py_files(RALPH_DIR)
+        for path in package_files
         for violation in collect_boundary_violations(
-            str(path.relative_to(REPO_ROOT)), _read_path(path)
+            str(path.relative_to(repo_root)), _read_path(path)
         )
     ]
     git_plumbing_violations = [
         violation
-        for path in _all_py_files(RALPH_DIR)
+        for path in package_files
         for violation in collect_git_plumbing_violations(
-            str(path.relative_to(REPO_ROOT)), _read_path(path)
+            str(path.relative_to(repo_root)), _read_path(path)
         )
     ]
     return (
-        _collect_source_violations()
-        + _collect_repo_root_violations()
-        + _collect_packaging_config_violations()
+        _collect_source_violations(repo_root)
+        + _collect_repo_root_violations(repo_root)
+        + _collect_packaging_config_violations(repo_root)
         + boundary_violations
         + git_plumbing_violations
     )
 
 
-def main(argv: list[str] | None = None) -> int:
-    _ = argv
-    violations = collect_violations()
+def main(argv: list[str] | None = None, *, minimum_files: int = _MIN_FILES_PER_SCANNED_DIR) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    repo_root = Path(args[0]) if args else REPO_ROOT
+    for name in _SCANNED_DIRS:
+        base = repo_root / name
+        if report_too_few_files(base, len(_all_py_files(base)), minimum_files):
+            return 2
+    violations = collect_violations(repo_root)
     if violations:
         sys.stdout.write("Repo-structure policy violations:\n")
         for violation in sorted(violations):

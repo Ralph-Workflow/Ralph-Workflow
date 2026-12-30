@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from ralph.testing._audit_scan_scope import python_files
 from ralph.testing._integration_invariants_rules import (
     GITLINK_POLICY_MODULE,
     GITLINK_RESOLUTION_MODULE,
@@ -98,8 +99,6 @@ _WARNING_METHODS: Final[frozenset[str]] = frozenset(
         "warning",
     }
 )
-
-_SKIP_DIRS: Final[frozenset[str]] = frozenset({"__pycache__"})
 
 AGENT_ELIGIBILITY_OWNER_MODULE: Final = "ralph/recovery/agent_failure_ledger.py"
 
@@ -575,14 +574,7 @@ def audit_modules(modules: Mapping[str, str]) -> list[Violation]:
 
 
 def _module_paths(repo_root: Path) -> tuple[Path, ...]:
-    base = repo_root / "ralph"
-    return tuple(
-        sorted(
-            path
-            for path in base.rglob("*.py")
-            if not any(part in _SKIP_DIRS for part in path.parts)
-        )
-    )
+    return python_files(repo_root / "ralph")
 
 
 def load_modules(repo_root: Path) -> dict[str, str]:

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from ralph._typed_attrs import read_attr
 from ralph.checked_accessors import as_str_list
 from ralph.process.parent_bound_pool import parent_bound_pool
+from ralph.testing._audit_scan_scope import lies_in_skipped_dir, skip_root
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -663,7 +664,7 @@ def _script_files(repo_root: Path) -> list[Path]:
         for path in entries:
             if not path.is_file():
                 continue
-            if any(part in SKIP_DIRS for part in path.parts):
+            if lies_in_skipped_dir(path, repo_root, SKIP_DIRS):
                 continue
             found.append(path)
     return found
@@ -782,13 +783,19 @@ def _slice_files(paths: Sequence[str], base: Path) -> list[Path]:
         candidate = Path(raw)
         if not candidate.is_absolute():
             candidate = base / candidate
+        root = skip_root(candidate, base)
         if candidate.is_dir():
             try:
-                found.extend(sorted(path for path in candidate.rglob("*") if path.is_file()))
+                found.extend(
+                    path
+                    for path in sorted(candidate.rglob("*"))
+                    if path.is_file() and not lies_in_skipped_dir(path, root, SKIP_DIRS)
+                )
             except OSError as error:
                 raise _InputError(f"cannot enumerate --paths directory {raw}: {error}") from error
         elif candidate.is_file():
-            found.append(candidate)
+            if not lies_in_skipped_dir(candidate, root, SKIP_DIRS):
+                found.append(candidate)
         else:
             raise _InputError(f"--paths entry is neither an existing file nor directory: {raw}")
     unique: dict[Path, Path] = {}
@@ -806,8 +813,6 @@ def audit_paths(
     resolved_excludes = _resolve_excludes(excludes, root)
     findings: list[Finding] = []
     for path in _slice_files(paths, root):
-        if any(part in SKIP_DIRS for part in path.parts):
-            continue
         if _is_excluded(path, root, resolved_excludes):
             continue
         mode = _comment_mode(path)
