@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from ralph.mcp.artifacts.policy_outcomes import is_policy_approved
 from ralph.mcp.tools.workspace._grep_handlers import handle_grep_files
-from ralph.mcp.tools.workspace._list_ops import list_dir_flat, match_glob
+from ralph.mcp.tools.workspace._list_ops import list_dir_flat
 from ralph.mcp.tools.workspace._media_capture import handle_media_capture_tool
 from ralph.mcp.tools.workspace._media_handlers import (
     handle_read_image,
     handle_read_media,
     persist_upstream_media_artifacts,
 )
+from ralph.mcp.tools.workspace._path_patterns import match_glob
 from ralph.mcp.tools.workspace._read_handlers import (
     handle_directory_tree,
     handle_list_allowed_roots,

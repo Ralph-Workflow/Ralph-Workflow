@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import fnmatch
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
+from ralph.mcp.tools.workspace._path_patterns import match_glob
 from ralph.mcp.tools.workspace._utils import join_path, list_dir_entries, normalize_relative_path
 from ralph.workspace.skip import RECURSIVE_SKIP_DIRECTORY_NAMES
 
@@ -75,37 +75,6 @@ def _list_dir_recursive_output(workspace: Workspace, path: str) -> str:
     return "".join(output_lines)
 
 
-def _match_parts_with_doublestar(path_parts: list[str], pat_parts: list[str]) -> bool:
-    if not pat_parts:
-        return not path_parts
-    if pat_parts[0] == "**":
-        remaining = pat_parts[1:]
-        if not remaining:
-            return True
-        for i in range(len(path_parts) + 1):
-            if _match_parts_with_doublestar(path_parts[i:], remaining):
-                return True
-        return False
-    if not path_parts:
-        return False
-    return fnmatch.fnmatchcase(path_parts[0], pat_parts[0]) and _match_parts_with_doublestar(
-        path_parts[1:], pat_parts[1:]
-    )
-
-
-def match_glob(rel_path: str, pattern: str) -> bool:
-    path_parts = rel_path.split("/")
-    pat_parts = pattern.split("/")
-    if "**" in pat_parts:
-        return _match_parts_with_doublestar(path_parts, pat_parts)
-    if len(pat_parts) == 1:
-        return any(fnmatch.fnmatchcase(seg, pattern) for seg in path_parts)
-    if len(path_parts) < len(pat_parts):
-        return False
-    tail = path_parts[-len(pat_parts) :]
-    return all(fnmatch.fnmatchcase(p, q) for p, q in zip(tail, pat_parts, strict=False))
-
-
 def _collect_files_recursive(workspace: Workspace, base_path: str) -> list[str]:
     results: list[str] = []
     _collect_files_recursive_bounded(workspace, base_path, results, 0)
@@ -136,7 +105,7 @@ def _collect_matching_files(
     workspace: Workspace,
     base_path: str,
     pattern: str,
-    exclude: list[str] | None = None,
+    exclude: list[str],
 ) -> list[str]:
     try:
         all_files: list[str] = list(workspace.iter_files(base_path))
@@ -147,7 +116,7 @@ def _collect_matching_files(
     for file_path in all_files:
         if not match_glob(file_path, pattern):
             continue
-        if exclude and any(match_glob(file_path, ex) for ex in exclude):
+        if any(match_glob(file_path, ex) for ex in exclude):
             continue
         matches.append(file_path)
 

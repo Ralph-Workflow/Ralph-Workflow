@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from ralph._typed_attrs import read_attr
-from ralph.checked_accessors import as_object_list
 from ralph.mcp.tools.coordination import (
     CoordinationSessionLike,
     InvalidParamsError,
@@ -23,7 +22,7 @@ from ralph.mcp.tools.workspace._content_search import (
     find_rg,
     search_content,
 )
-from ralph.mcp.tools.workspace._list_ops import match_glob
+from ralph.mcp.tools.workspace._path_patterns import match_glob, path_patterns_param
 from ralph.mcp.tools.workspace._search_timed_out_error import SearchTimedOutError
 from ralph.mcp.tools.workspace._unsearched import Unsearched
 from ralph.mcp.tools.workspace._utils import (
@@ -90,8 +89,8 @@ def handle_grep_files(
         root,
         enough,
         limit=limit,
-        include=_glob_list_param(params, "include"),
-        exclude=_glob_list_param(params, "exclude"),
+        include=path_patterns_param(params, "include"),
+        exclude=path_patterns_param(params, "exclude"),
     )
     return ToolResult(
         content=[ToolContent.text_content(_render(outcome, query, limit, timeout_s))],
@@ -128,17 +127,6 @@ def _bounded_int_param(params: dict[str, object], name: str, default: int, *, mi
     if value < minimum:
         raise InvalidParamsError(f"'{name}' must be at least {minimum}, got {value}")
     return value
-
-
-def _glob_list_param(params: dict[str, object], name: str) -> list[str]:
-    value = params.get(name)
-    if value is None:
-        return []
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, list):
-        return [str(item) for item in as_object_list(value)]
-    raise InvalidParamsError(f"'{name}' must be a list of glob patterns")
 
 
 def _resolve_target(workspace: Workspace, path: str) -> tuple[Path, Path]:

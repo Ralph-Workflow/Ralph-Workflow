@@ -109,7 +109,7 @@ def file_list_specs() -> list[ToolSpec]:
                     "exclude (list of glob patterns), limit (default 1000). "
                     "Returns JSON with pattern, base, matches array, and truncated flag. "
                     "A path that does not exist is an error. "
-                    "Supports ** for any-depth, * for single segment, ? for single char. "
+                    "Supports *, ?, ** (any depth), [abc] and {a,b}. "
                     'Example: {"pattern": "**/*.py", "path": "."} matches Python files recursively.'
                 ),
                 input_schema={
@@ -120,7 +120,7 @@ def file_list_specs() -> list[ToolSpec]:
                             "description": (
                                 "Glob pattern as a string to match file names "
                                 "(example values: '*.py', '**/*.md', 'test_*.py', "
-                                "'config/*.toml', '**/test_*.py')."
+                                "'config/*.toml', '**/*.{py,md}')."
                             ),
                         },
                         "path": {
@@ -134,7 +134,7 @@ def file_list_specs() -> list[ToolSpec]:
                         "exclude": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "List of glob patterns to exclude from results.",
+                            "description": "List of glob patterns to exclude from results, such as '*.{png,svg}'.",
                         },
                         "limit": {
                             "type": "integer",
@@ -242,12 +242,12 @@ def file_list_specs() -> list[ToolSpec]:
                         "include": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "Search only files that match one of these globs.",
+                            "description": "Search only files that match one of these globs, such as 'src/**/*.{ts,tsx}'.",
                         },
                         "exclude": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "Leave out files that match one of these globs.",
+                            "description": "Leave out files that match one of these globs, such as '*.{png,svg}'.",
                         },
                         "include_ignored": {
                             "type": "boolean",
@@ -343,7 +343,7 @@ def file_list_specs() -> list[ToolSpec]:
                         "exclude_patterns": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "Glob patterns to exclude from the tree.",
+                            "description": "Glob patterns to exclude from the tree, such as '{build,dist}'.",
                         },
                         "view": {
                             "type": "string",

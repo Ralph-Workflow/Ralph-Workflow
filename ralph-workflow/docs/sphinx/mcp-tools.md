@@ -29,7 +29,7 @@ The table below uses a few drain groupings:
 | `list_directory` | `workspace.read` | all | List entries in a directory |
 | `list_directory_recursive` | `workspace.read` | all | Recursive directory listing (text dump) |
 | `directory_tree` | `workspace.read` | all | Structured JSON tree with max_depth and exclude_patterns support |
-| `search_files` | `workspace.read` | all | True glob-pattern file search (**, *, ?, exclude, limit) |
+| `search_files` | `workspace.read` | all | File search by path pattern (`*`, `?`, `**`, `[abc]`, `{a,b}`), with exclude and limit |
 | `grep_files` | `workspace.read` | all | Content search through ripgrep (regex/literal, case/whole-word, context lines, include/exclude, `include_ignored`), returned as compact text |
 | `edit_file` | `workspace.edit` | write drains | Structured edit with dry_run preview and unified diff; `replaceAll` in an edit replaces every match |
 | `append_file` | `workspace.edit` | write drains | Append content to a file |
@@ -382,6 +382,7 @@ and reopen their handles lazily.
 `grep_files` runs [ripgrep](https://github.com/BurntSushi/ripgrep) over the files on disk and returns text: a summary line, then for each file its path and one `line:text` row per match (`line-text` for a context row). Lines over 500 characters are cut around the match, and the row says how long the line is; for a line over 64 KB it also gives the byte at which the match starts.
 
 * Files excluded by `.gitignore` are left out unless `include_ignored=true`. Version-control metadata, binary files, symlinks and files larger than `max_file_bytes` are always left out, and a search without matches says so. A large file that `path` names is searched.
+* Path patterns (`include` and `exclude` here, `pattern` and `exclude` in `search_files`, `exclude_patterns` in `directory_tree`) support `*`, `?`, `**`, `[abc]` and `{a,b}`; a backslash takes the next character literally. A pattern without `**` applies at any depth, so `docs/*.md` also covers `x/docs/a.md`; one with `**` starts at the workspace root. A pattern that cannot work is an error that says why.
 * When more than `limit` lines match, the summary starts with `TRUNCATED` and says how to narrow the search.
 * A missing path, a path outside the allowed roots, a pattern that spans lines and an unknown argument are errors that say what to pass.
 * Without `rg` on `PATH`, or for a pattern that ripgrep rejects (look-around, backreferences), the same rules run in a Python child process with `re`: slower, with the same output format. Either engine is stopped after 30 s, and the summary then starts with `TRUNCATED`.

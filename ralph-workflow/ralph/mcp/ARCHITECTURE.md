@@ -547,6 +547,7 @@ per metric per workload.
 │       ├── _grep_handlers.py
 │       ├── _write_handlers.py
 │       ├── _list_ops.py
+│       ├── _path_patterns.py  # path globs of search_files, grep_files and directory_tree
 │       ├── _media_handlers.py
 │       ├── _media_blocks.py
 │       ├── _media_io.py

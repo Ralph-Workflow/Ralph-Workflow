@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import json
 import sqlite3
@@ -39,6 +38,11 @@ from ralph.mcp.tools.workspace._list_ops import (
     _collect_matching_files,
     _list_dir_recursive_output,
     list_dir_flat,
+)
+from ralph.mcp.tools.workspace._path_patterns import (
+    match_glob,
+    path_patterns_param,
+    require_usable_pattern,
 )
 from ralph.mcp.tools.workspace._utils import (
     _GREP_DEFAULT_LIMIT,
@@ -1220,23 +1224,22 @@ def handle_list_directory_recursive(
     return ToolResult(content=[ToolContent.text_content(output)], is_error=False)
 
 
+def _is_excluded(name: str, path: str, patterns: list[str]) -> bool:
+    return any(
+        match_glob(name, pattern) or ("/" in pattern and match_glob(path, pattern))
+        for pattern in patterns
+    )
+
+
 def _build_directory_tree(
     workspace: Workspace,
     path: str,
     current_depth: int,
     max_depth: int | None,
-    exclude_patterns: list[str] | None,
+    exclude_patterns: list[str],
 ) -> dict[str, object]:
     normalized = normalize_relative_path(path)
     name = normalized.split("/")[-1] if normalized else path
-
-    def should_exclude(entry_name: str, entry_path: str) -> bool:
-        if not exclude_patterns:
-            return False
-        for pat in exclude_patterns:
-            if fnmatch.fnmatchcase(entry_name, pat) or fnmatch.fnmatchcase(entry_path, pat):
-                return True
-        return False
 
     is_dir = workspace.is_dir(normalized)
     if not is_dir:
@@ -1253,7 +1256,7 @@ def _build_directory_tree(
 
     for entry in sorted(dir_entries):
         entry_path = join_path(normalized, entry)
-        if should_exclude(entry, entry_path):
+        if _is_excluded(entry, entry_path, exclude_patterns):
             continue
         if entry in RECURSIVE_SKIP_DIRECTORY_NAMES:
             continue
@@ -1273,11 +1276,7 @@ def handle_directory_tree(
     require_capability(session, WORKSPACE_READ_CAPABILITY, "Directory tree")
     path = required_string_param(params, "path")
     max_depth = _int_opt_param(params, "max_depth")
-    exclude_patterns = params.get("exclude_patterns")
-    if exclude_patterns and isinstance(exclude_patterns, list):
-        exclude_patterns = [str(p) for p in exclude_patterns]
-    else:
-        exclude_patterns = None
+    exclude_patterns = path_patterns_param(params, "exclude_patterns")
     view = str(params.get("view", "raw"))
     if view not in {"raw", "compact", "ranked", "outline"}:
         raise InvalidParamsError(
@@ -1551,12 +1550,8 @@ def handle_search_files(
     if normalized:
         _require_searchable_directory(workspace, path, normalized)
 
-    exclude_param = params.get("exclude")
-    exclude = (
-        [str(p) for p in exclude_param]
-        if exclude_param and isinstance(exclude_param, list)
-        else None
-    )
+    require_usable_pattern("pattern", pattern)
+    exclude = path_patterns_param(params, "exclude")
     limit = _int_param(params, "limit", _GREP_DEFAULT_LIMIT)
     ranked = bool(params.get("ranked", False))
     role = str(params.get("role", "any"))
