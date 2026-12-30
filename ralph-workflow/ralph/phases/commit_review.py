@@ -724,13 +724,34 @@ def _render_surviving_unsafe_reason(findings: tuple[Finding, ...]) -> str:
 
 def _proposal_lint_bypasses(repo_root: Path, base: str, seal: Seal) -> tuple[str, ...]:
     result = run_git(
-        ("diff", "-U0", "--no-color", "--no-ext-diff", base, seal.tree_sha),
+        (
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "-U0",
+            "--no-color",
+            "--no-ext-diff",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            base,
+            seal.tree_sha,
+        ),
         cwd=repo_root,
         label="commit-review:lint-bypass-diff",
     )
     if result.returncode != 0:
         return ()
-    return tuple(added_lint_bypasses(result.stdout))
+
+    def reader(tree: str) -> Callable[[str], str | None]:
+        def read(path: str) -> str | None:
+            shown = run_git(
+                ("show", f"{tree}:{path}"), cwd=repo_root, label="commit-review:lint-bypass-file"
+            )
+            return shown.stdout if shown.returncode == 0 else None
+
+        return read
+
+    return tuple(added_lint_bypasses(result.stdout, reader(base), reader(seal.tree_sha)))
 
 
 _SHOWN_BYPASSES = 10
@@ -759,15 +780,13 @@ def _engine_rejection_reason(
     reverts: tuple[str, ...] = (),
 ) -> str | None:
     surviving = _surviving_unsafe_findings(diff_entries, phase_name, ctx)
-    if surviving:
-        return _render_surviving_unsafe_reason(surviving)
-    if bypasses:
-        return _render_lint_bypass_reason(bypasses)
-    if churn:
-        return render_policy_churn_reason(churn)
-    if reverts:
-        return render_landed_revert_reason(reverts)
-    return None
+    reasons = (
+        _render_surviving_unsafe_reason(surviving) if surviving else "",
+        _render_lint_bypass_reason(bypasses) if bypasses else "",
+        render_policy_churn_reason(churn) if churn else "",
+        render_landed_revert_reason(reverts) if reverts else "",
+    )
+    return "\n\n".join(reason for reason in reasons if reason) or None
 
 
 def _evaluate_verdict(

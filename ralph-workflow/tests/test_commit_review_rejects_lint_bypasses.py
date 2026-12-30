@@ -94,3 +94,34 @@ def test_an_approved_proposal_without_a_bypass_is_still_approved(tmp_git_repo: P
     events = _run_phase(tmp_git_repo)
 
     assert [type(event) for event in events] == [CommitReviewApproved]
+
+
+def test_a_detector_and_a_newly_enabled_threshold_are_approved(tmp_git_repo: Path) -> None:
+    config = _tracked(
+        tmp_git_repo, ".rubocop.yml", "inherit_gem:\n  rubocop-rails-omakase: rubocop.yml\n"
+    )
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + "\nMetrics/ClassLength:\n  Enabled: true\n  Max: 500\n",
+        encoding="utf-8",
+    )
+    detector = _tracked(tmp_git_repo, "script/audit.py", "import re\n")
+    detector.write_text('import re\n\nBAD = re.compile(r"eslint-disable")\n', encoding="utf-8")
+    _approve(tmp_git_repo)
+
+    assert [type(event) for event in _run_phase(tmp_git_repo)] == [CommitReviewApproved]
+
+
+def test_one_rejection_names_every_reason(tmp_git_repo: Path) -> None:
+    source = _tracked(tmp_git_repo, "src/app.ts", "export const a = 1;\n")
+    source.write_text("// @ts-ignore\nexport const a: number = 'x';\n", encoding="utf-8")
+    (tmp_git_repo / "src/keys.py").write_text(
+        'KEY = "' + "AKIA" + "Q3EGRZ7XK2MPLW5T" + '"\n', encoding="utf-8"
+    )
+    _approve(tmp_git_repo)
+
+    (event,) = _run_phase(tmp_git_repo)
+
+    assert isinstance(event, CommitReviewRejected)
+    assert "secret at 'src/keys.py'" in event.reason
+    assert "src/app.ts: // @ts-ignore" in event.reason

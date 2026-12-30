@@ -51,6 +51,7 @@ dependencies = [
   "psutil>=5.9",
   "sentry-sdk>=2.0,<3",
   "tomli-w>=1.0",
+  "pyyaml>=6.0.1",
 ]
 
 [project.optional-dependencies]
@@ -356,6 +357,10 @@ dev = [
 
 [tool.ralph.dependency-evidence.bandit]
 publisher = "PyCQA"
+registry = "https://pypi.org/simple"
+
+[tool.ralph.dependency-evidence.pyyaml]
+publisher = "yaml/pyyaml (author Kirill Simonov)"
 registry = "https://pypi.org/simple"
 
 [tool.ralph.dependency-evidence.primp]
