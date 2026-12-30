@@ -5,6 +5,7 @@ from typing import cast
 
 _PI_CONTEXT_EXHAUSTED_STOP_REASON = "length"
 _PI_PROVIDER_FAILURE_STOP_REASON = "error"
+_PI_COMPLETED_STOP_REASONS = frozenset({"stop", "tooluse"})
 _PI_PROVIDER_FAILURE_FALLBACK_REASON = "provider reported an unspecified failure"
 
 
@@ -84,39 +85,44 @@ def _exhausted_retry_ladder_reason(obj: dict[str, object]) -> str | None:
     return _PI_PROVIDER_FAILURE_FALLBACK_REASON
 
 
-def _messages_provider_failure_reason(obj: dict[str, object]) -> str | None:
-    reason = _message_provider_failure_reason(obj.get("message"))
-    if reason is not None:
-        return reason
+def _turn_messages(obj: dict[str, object]) -> list[object]:
     messages = obj.get("messages")
-    if not isinstance(messages, list):
-        return None
-    for message in cast("list[object]", messages):
-        reason = _message_provider_failure_reason(message)
-        if reason is not None:
-            return reason
-    return None
+    return [
+        obj.get("message"),
+        *(cast("list[object]", messages) if isinstance(messages, list) else ()),
+    ]
 
 
-def _line_provider_failure_reason(line: str) -> str | None:
+def _turn_completed(message: object) -> bool:
+    if not isinstance(message, dict):
+        return False
+    stop_reason = cast("dict[str, object]", message).get("stopReason")
+    return isinstance(stop_reason, str) and stop_reason.casefold() in _PI_COMPLETED_STOP_REASONS
+
+
+def _provider_failure_after_line(line: str, pending: str | None) -> str | None:
     try:
         parsed = cast("object", json.loads(line))
     except json.JSONDecodeError:
-        return None
+        return pending
     if not isinstance(parsed, dict):
-        return None
+        return pending
     obj = cast("dict[str, object]", parsed)
-    return _exhausted_retry_ladder_reason(obj) or _messages_provider_failure_reason(obj)
+    for message in _turn_messages(obj):
+        if _turn_completed(message):
+            pending = None
+        else:
+            pending = pending or _message_provider_failure_reason(message)
+    return pending or _exhausted_retry_ladder_reason(obj)
 
 
 def pi_provider_failure_reason(agent_name: str, output: list[str]) -> str | None:
     if not _is_pi_agent(agent_name):
         return None
+    failure: str | None = None
     for line in output:
-        reason = _line_provider_failure_reason(line)
-        if reason is not None:
-            return reason
-    return None
+        failure = _provider_failure_after_line(line, failure)
+    return failure
 
 
 def _line_is_pi_settle(line: str) -> bool:
