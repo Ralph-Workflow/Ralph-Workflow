@@ -148,7 +148,7 @@ def representative_calls() -> dict[str, ScriptedCall]:
     return {
         "search_files": ScriptedCall(
             tool="search_files",
-            params={"pattern": "**/*.py", "path": ".", "use_index": "auto"},
+            params={"pattern": "**/*.py", "path": "."},
         ),
         "grep_files": ScriptedCall(
             tool="grep_files",
@@ -157,7 +157,6 @@ def representative_calls() -> dict[str, ScriptedCall]:
                 "path": ".",
                 "regex": False,
                 "case_sensitive": False,
-                "use_index": "auto",
             },
         ),
         "read_file": ScriptedCall(

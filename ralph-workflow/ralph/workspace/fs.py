@@ -28,6 +28,10 @@ def _normalize_absolute_path(base: Path, candidate_path: Path) -> Path:
     return Path(os.path.normpath(joined))
 
 
+def _real_path(path: Path) -> Path:
+    return Path(os.path.realpath(path))
+
+
 def _ensure_regular_mode(mode_bits: int, path: Path) -> None:
     if S_ISDIR(mode_bits):
         raise IsADirectoryError(errno.EISDIR, f"Is a directory: {path}")
@@ -92,22 +96,28 @@ class FsWorkspace:
         self._backend = backend
         self.explore_index: object | None = None
 
-    def _resolve_candidate(self, path: str) -> Path:
+    def _is_allowed(self, path: Path) -> bool:
+        return any(path.is_relative_to(allowed_root) for allowed_root in self._allowed_roots)
+
+    def _leads_outside(self, entry: Path) -> bool:
+        return entry.is_symlink() and not self._is_allowed(_real_path(entry))
+
+    def _lexical_path(self, path: str) -> Path:
         candidate_path = Path(path)
         base = self._root if not candidate_path.is_absolute() else Path("/")
-        candidate = _normalize_absolute_path(base, candidate_path)
-        for allowed_root in self._allowed_roots:
-            try:
-                candidate.relative_to(allowed_root)
-            except ValueError:
-                continue
-            else:
-                return candidate
-        msg = f"Path '{path}' resolves outside workspace root"
-        raise ValueError(msg)
+        return _normalize_absolute_path(base, candidate_path)
 
     def _abs(self, path: str) -> Path:
-        return self._resolve_candidate(path)
+        candidate = self._lexical_path(path)
+        if self._is_allowed(candidate) and self._is_allowed(_real_path(candidate)):
+            return candidate
+        raise ValueError(f"Path '{path}' resolves outside workspace root")
+
+    def _abs_entry(self, path: str) -> Path:
+        candidate = self._lexical_path(path)
+        if candidate.is_symlink():
+            return self._abs(str(candidate.parent)) / candidate.name
+        return self._abs(path)
 
     def read(self, path: str) -> str:
         abs_path = self._abs(path)
@@ -168,13 +178,13 @@ class FsWorkspace:
         return self._abs(path).exists()
 
     def remove(self, path: str) -> None:
-        self._backend.unlink(self._abs(path), missing_ok=True)
+        self._backend.unlink(self._abs_entry(path), missing_ok=True)
 
     def list_dir(self, path: str) -> list[str]:
         p = self._abs(path)
         if not p.is_dir():
             return []
-        return [str(item.relative_to(p)) for item in p.iterdir()]
+        return [item.name for item in p.iterdir() if not self._leads_outside(item)]
 
     def is_dir(self, path: str) -> bool:
         return self._abs(path).is_dir()
@@ -355,7 +365,7 @@ class FsWorkspace:
         self._backend.mkdir(self._abs(path), parents=True, exist_ok=True)
 
     def move(self, src: str, dest: str, *, overwrite: bool = False) -> None:
-        src_abs = self._abs(src)
+        src_abs = self._abs_entry(src)
         dest_abs = self._abs(dest)
         if dest_abs.exists() and not overwrite:
             raise FileExistsError(f"Destination '{dest}' already exists")
@@ -373,8 +383,8 @@ class FsWorkspace:
             shutil.copy2(str(src_abs), str(dest_abs))
 
     def delete(self, path: str, *, recursive: bool = False) -> None:
-        p = self._abs(path)
-        if p.is_dir():
+        p = self._abs_entry(path)
+        if p.is_dir() and not p.is_symlink():
             if not recursive:
                 raise IsADirectoryError(f"Path '{path}' is a directory, use recursive=True")
             shutil.rmtree(str(p))
@@ -406,7 +416,8 @@ class FsWorkspace:
             ]
             rel_root = Path(root).relative_to(self._root)
             for f in files:
-                yield str(rel_root / f)
+                if not self._leads_outside(Path(root) / f):
+                    yield str(rel_root / f)
 
     def _is_skipped_traversal_base(self, base_abs: Path) -> bool:
         try:

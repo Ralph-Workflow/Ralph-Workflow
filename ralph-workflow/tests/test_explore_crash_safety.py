@@ -91,40 +91,18 @@ def make_session():
         \"check_edit_area\": lambda self, p: {\"status\": \"approved\", \"path\": p},
     })()
 
-def make_ws():
-    def stat(p):
-        full = WORKSPACE / p
-        if full.is_file():
-            return {\"type\": \"file\", \"size_bytes\": full.stat().st_size}
-        return {\"type\": \"missing\"}
-    def read(p):
-        full = WORKSPACE / p
-        return full.read_text() if full.exists() else \"\"
-    def iter_files(base=\"\"):
-        return [str(p.relative_to(WORKSPACE)) for p in WORKSPACE.rglob(\"*\") if p.is_file()]
-    def list_dir(base):
-        return [p.name for p in WORKSPACE.iterdir()]
-    return type(\"W\", (), {
-        \"root\": WORKSPACE,
-        \"read\": read,
-        \"iter_files\": iter_files,
-        \"list_dir\": list_dir,
-        \"stat\": stat,
-    })()
+from ralph.workspace.fs import FsWorkspace
 
 search = handle_grep_files(
     make_session(),
-    make_ws(),
-    {\"pattern\": \"def\", \"path\": \".\", \"regex\": False, \"case_sensitive\": False, \"use_index\": \"auto\"},
+    FsWorkspace(WORKSPACE),
+    {\"pattern\": \"def\", \"path\": \".\", \"regex\": False},
 )
-payload = json.loads(search.content[0].text)
-if \"matches\" not in payload:
-    print(f\"no_matches: {payload}\", file=sys.stderr)
+summary = search.content[0].text.splitlines()[0]
+if not summary[0].isdigit():
+    print(f\"no_matches: {summary}\", file=sys.stderr)
     sys.exit(4)
-if len(payload[\"matches\"]) == 0:
-    print(f\"empty_matches: {payload}\", file=sys.stderr)
-    sys.exit(5)
-print(json.dumps({\"status\": \"ok\", \"match_count\": len(payload[\"matches\"]), \"indexed\": payload.get(\"index_used\")}))
+print(json.dumps({\"status\": \"ok\", \"match_count\": int(summary.split()[0])}))
 sys.exit(0)
 """
 

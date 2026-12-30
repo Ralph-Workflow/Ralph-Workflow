@@ -4,6 +4,12 @@ from pathlib import Path
 
 import pytest
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_no_fd_leak_after_reindex_and_search": (
+        "grep_files returns a text summary instead of JSON"
+    ),
+}
+
 pytestmark = pytest.mark.timeout_seconds(2.0)
 
 EXPLORE_ROOT = Path(__file__).resolve().parents[1] / "ralph" / "mcp" / "explore"
@@ -134,10 +140,9 @@ def test_no_fd_leak_after_reindex_and_search(tmp_path: Path) -> None:
                 "path": ".",
                 "regex": False,
                 "case_sensitive": False,
-                "use_index": "auto",
             },
         )
-        assert "matches" in result.content[0].text
+        assert " matches in " in result.content[0].text
     store2.close()
     fds_after = _count_fds()
     assert fds_after <= fds_before + 2, f"FD leak: before={fds_before}, after={fds_after}"
@@ -180,7 +185,6 @@ def test_no_fd_leak_under_concurrent_searches(tmp_path: Path) -> None:
                 "path": ".",
                 "regex": False,
                 "case_sensitive": False,
-                "use_index": "auto",
             },
         )
     store2.close()

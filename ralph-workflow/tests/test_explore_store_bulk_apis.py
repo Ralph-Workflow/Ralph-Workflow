@@ -10,6 +10,15 @@ from ralph.mcp.explore.store import (
     sha256_text,
 )
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_bulk_size_mtime_for_paths_skips_removed_rows": (
+        "bulk_size_mtime_for_paths is removed with staleness_probe, its only caller"
+    ),
+    "test_bulk_size_mtime_for_paths_empty_input_is_noop": (
+        "bulk_size_mtime_for_paths is removed with staleness_probe, its only caller"
+    ),
+}
+
 pytestmark = pytest.mark.timeout_seconds(5)
 
 
@@ -108,35 +117,5 @@ def test_upsert_manifest_many_rejects_mismatched_lengths(tmp_path: Path) -> None
                 mtimes=[100, 200],
                 last_seen_generation=1,
             )
-    finally:
-        store.close()
-
-
-def test_bulk_size_mtime_for_paths_skips_removed_rows(tmp_path: Path) -> None:
-    store = _build_store(tmp_path)
-    try:
-        store.upsert_file_many(
-            [
-                _make_file_row("a.py", size_bytes=10, mtime_ns=100),
-                _make_file_row("b.py", size_bytes=20, mtime_ns=200),
-                _make_file_row("c.py", size_bytes=30, mtime_ns=300),
-            ]
-        )
-        store.delete_file_rows("b.py")
-
-        fetched = store.bulk_size_mtime_for_paths(["a.py", "b.py", "c.py", "missing.py"])
-        assert fetched == {
-            "a.py": (10, 100),
-            "c.py": (30, 300),
-        }
-    finally:
-        store.close()
-
-
-def test_bulk_size_mtime_for_paths_empty_input_is_noop(tmp_path: Path) -> None:
-    store = _build_store(tmp_path)
-    try:
-        store.upsert_file(_make_file_row("a.py"))
-        assert store.bulk_size_mtime_for_paths([]) == {}
     finally:
         store.close()

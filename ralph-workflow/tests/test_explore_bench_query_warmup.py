@@ -6,6 +6,12 @@ from typing import Final
 
 from ralph.mcp.explore._bench_r6_query_sampler import sample_query_latencies
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "_FakeGrepHandler": (
+        "the sampler takes one callable per query instead of a handler with a use_index mode"
+    ),
+}
+
 _COLD_SPIKE_SECONDS: Final[float] = 0.01
 _STEADY_SECONDS: Final[float] = 0.000_05
 _RAW_OVERHEAD_P50: Final[float] = 0.0
@@ -33,26 +39,14 @@ class _FakeClock:
         self._t += by
 
 
-class _FakeGrepHandler:
-    def __init__(self, *, cold: float, steady: float, clock: _FakeClock) -> None:
-        self._cold = cold
-        self._steady = steady
+class _FakeQuery:
+    def __init__(self, clock: _FakeClock) -> None:
         self._clock = clock
-        self._first_call_per_mode: dict[str, bool] = {"auto": True, "never": True}
+        self._is_first = True
 
-    def __call__(
-        self,
-        session: object,
-        workspace: object,
-        params: dict[str, object],
-    ) -> object:
-        use_index_raw = params["use_index"]
-        assert isinstance(use_index_raw, str)
-        use_index = use_index_raw
-        is_first = self._first_call_per_mode[use_index]
-        self._first_call_per_mode[use_index] = False
-        self._clock.advance(self._cold if is_first else self._steady)
-        return None
+    def __call__(self) -> None:
+        self._clock.advance(_COLD_SPIKE_SECONDS if self._is_first else _STEADY_SECONDS)
+        self._is_first = False
 
 
 def _assert_only_steady_metrics(metrics: Mapping[str, float]) -> None:
@@ -74,12 +68,10 @@ def _assert_only_steady_metrics(metrics: Mapping[str, float]) -> None:
 
 def test_sample_query_latencies_excludes_first_call_cold_spike() -> None:
     clock = _FakeClock()
-    handler = _FakeGrepHandler(cold=_COLD_SPIKE_SECONDS, steady=_STEADY_SECONDS, clock=clock)
 
     metrics = sample_query_latencies(
-        grep_handler=handler,
-        session=None,
-        workspace=None,
+        indexed_query=_FakeQuery(clock),
+        live_query=_FakeQuery(clock),
         perf_counter=clock,
         raw_overhead_p50=_RAW_OVERHEAD_P50,
         samples=_SAMPLES,

@@ -161,7 +161,6 @@ def install_media_backend(
     for module in (media_blocks, media_handlers, media_io):
         monkeypatch.setattr(module, "DEFAULT_FILE_BACKEND", backend)
         monkeypatch.setattr(module, "write_durable_media_cache", write_cache)
-    media_io._reset_media_prune_counter()
 
 
 def make_in_process_post_fn(

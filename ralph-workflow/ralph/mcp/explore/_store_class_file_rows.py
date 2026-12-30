@@ -69,37 +69,6 @@ class _FileRowMethods:
             result[file_row.path] = file_row
         return result
 
-    def bulk_size_mtime_for_paths(self, paths: Sequence[str]) -> dict[str, tuple[int, int]]:
-        if not paths:
-            return {}
-        placeholders = ",".join("?" for _ in paths)
-        cur = self._conn.execute(
-            f"SELECT path, size_bytes, mtime_ns FROM files "
-            f"WHERE is_deleted = 0 AND path IN ({placeholders})",
-            tuple(paths),
-        )
-        all_rows = rows_from_cursor(cur)
-        result: dict[str, tuple[int, int]] = {}
-        for row in all_rows:
-            try:
-                size_raw: object = row["size_bytes"]
-                mtime_raw: object = row["mtime_ns"]
-                path_raw: object = row["path"]
-            except (KeyError, IndexError):
-                continue
-            if not isinstance(path_raw, str):
-                continue
-            size = (
-                int(size_raw) if isinstance(size_raw, int) and not isinstance(size_raw, bool) else 0
-            )
-            mtime = (
-                int(mtime_raw)
-                if isinstance(mtime_raw, int) and not isinstance(mtime_raw, bool)
-                else 0
-            )
-            result[path_raw] = (size, mtime)
-        return result
-
     def upsert_file_many(self, rows: Sequence[FileRow]) -> None:
         if not rows:
             return

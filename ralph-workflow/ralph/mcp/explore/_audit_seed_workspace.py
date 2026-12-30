@@ -75,10 +75,10 @@ _SEED_WORKSPACE: tuple[AuditEntry, ...] = (
         family=AuditFamily.WORKSPACE_READ,
         outcome=AuditOutcome.ADD_ARGUMENT,
         rationale=(
-            "Add use_index + rank_by + return_evidence_ids + dedupe_by_symbol "
-            "+ max_snippet_lines so indexed literal/phrase queries return "
-            "ranked evidence handles. Eligibility contract preserves live "
-            "grep semantics for regex/lookaround/backreferences."
+            "Add include_ignored, since ignored files are left out by default. "
+            "Matches come from ripgrep, or from the same rules in process where "
+            "ripgrep is missing, as compact text grouped by file; the explore "
+            "index is not used."
         ),
         counters=_counters(
             transcript_tokens=288,

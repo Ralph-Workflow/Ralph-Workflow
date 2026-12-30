@@ -84,7 +84,7 @@ from ralph.process.manager._singleton import (
     reset_process_manager,
     shutdown_process_manager,
 )
-from ralph.process.manager._spawn_options import SpawnOptions
+from ralph.process.manager._spawn_options import DEVNULL, PIPE, SpawnOptions
 from ralph.process.manager._termination_survivors import describe_termination_survivors
 from ralph.process.manager.liveness_verifier import LivenessVerifier
 from ralph.process.manager.process_termination_issuer import ProcessTerminationIssuer
@@ -292,6 +292,8 @@ default_sync_process_factory = _default_sync_process_factory
 SubprocessError = subprocess.SubprocessError
 
 __all__ = [
+    "DEVNULL",
+    "PIPE",
     "AsyncProcessLike",
     "DeadlineTimeoutExpired",
     "LivenessConfig",

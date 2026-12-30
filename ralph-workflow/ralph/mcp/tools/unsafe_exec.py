@@ -19,7 +19,7 @@ from ralph.mcp.tools._exec_jobs import (
 from ralph.mcp.tools._exec_output_spill import format_or_spill
 from ralph.mcp.tools._exec_vcs_scanner import (
     _VCS_COMMANDS,
-    _scan_text_for_vcs_violation,
+    check_version_control,
     exec_usage_hints,
     find_vcs_usage_in_scripts,
 )
@@ -54,7 +54,7 @@ PROCESS_EXEC_UNBOUNDED_CAPABILITY: Final = "ProcessExecUnbounded"
 def _enforce_vcs_blacklist(command: str, workspace: object) -> str | None:
     segments = _shell_command_segments(command)
     for segment_command, segment_args in segments:
-        reason = _scan_text_for_vcs_violation(" ".join([segment_command, *segment_args]))
+        reason = check_version_control(segment_command, segment_args)
         if reason is not None:
             raise CapabilityDeniedError(f"Command '{segment_command}': {reason}")
     script_hit = find_vcs_usage_in_scripts(segments, _workspace_root(workspace))

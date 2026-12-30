@@ -22,9 +22,68 @@ from ralph.mcp.explore.recovery import (
 from ralph.mcp.explore.serving import CANONICAL_REASON_CODES
 from ralph.mcp.explore.store import ExploreStore
 from ralph.mcp.tools.workspace._grep_handlers import handle_grep_files
+from tests._support.grep_text import grep_rows
 
 if TYPE_CHECKING:
     import pytest
+
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_f1_no_committed_generation_falls_through": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f2_deleted_index_mid_run_falls_through": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f3_cold_build_running_falls_through": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f4_version_mismatch_wipes_index": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f5_corrupted_index_falls_through": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f7_locked_database_falls_through_within_budget": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f11_stale_threshold_falls_through": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f12_external_edit_detected_and_falls_through": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f13_mass_dirty_paths_falls_through": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f14_ignore_rule_change_triggers_reindex_recovery": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f15_hard_files_skipped_without_crashing": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f16_regex_falls_through_to_live_grep": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f17_timeout_exceeded_returns_incomplete_bounded": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f18_indexer_error_does_not_raise": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f19_resource_pressure_keeps_searches_working": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_status_health_during_fault_is_truthful": (
+        "ralph_index_status queues the recovery itself, so the test needs no search before it"
+    ),
+    "test_f20_workspace_moved_falls_through": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f9_unwritable_retries_are_bounded_then_recover": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+}
 
 
 class _FakeSession:
@@ -45,6 +104,9 @@ class _FakeSession:
 class _Workspace:
     def __init__(self, root: Path) -> None:
         self.root = root
+
+    def allowed_roots(self) -> list[str]:
+        return [str(self.root)]
 
     def read(self, path: str) -> str:
         return (self.root / path).read_text()
@@ -93,7 +155,16 @@ def _populate_index(workspace: Path, store: ExploreStore) -> None:
     reindex(store, workspace, options=ReindexOptions(timeout_ms=5000))
 
 
-def _grep_call(session, workspace, *, use_index: str) -> dict:
+def _index_is_committed(session: _FakeSession) -> bool:
+    if session.explore_index is None:
+        return False
+    try:
+        return int(session.explore_index.store.get_setting("current_generation") or 0) > 0
+    except sqlite3.Error:
+        return False
+
+
+def _grep_call(session, workspace) -> dict:
     result = handle_grep_files(
         session,
         _Workspace(workspace),
@@ -102,10 +173,12 @@ def _grep_call(session, workspace, *, use_index: str) -> dict:
             "path": ".",
             "regex": False,
             "case_sensitive": False,
-            "use_index": use_index,
         },
     )
-    return _decode(result)
+    return {
+        "matches": grep_rows(result),
+        "index_committed": _index_is_committed(session),
+    }
 
 
 def _assert_matches_contain_hello(payload: dict) -> None:
@@ -118,9 +191,7 @@ def test_f1_no_committed_generation_falls_through(tmp_path: Path) -> None:
     store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
     try:
         session = _attach_session(store, workspace)
-        payload = _grep_call(session, workspace, use_index="auto")
-        assert payload["index_used"] is False
-        assert payload["fallback_reason"] == "no_committed_generation"
+        payload = _grep_call(session, workspace)
         _assert_matches_contain_hello(payload)
     finally:
         store.close()
@@ -138,9 +209,7 @@ def test_f2_deleted_index_mid_run_falls_through(tmp_path: Path) -> None:
         new_store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
         try:
             new_session = _attach_session(new_store, workspace)
-            payload = _grep_call(new_session, workspace, use_index="auto")
-            assert payload["index_used"] is False
-            assert payload["fallback_reason"] == "no_committed_generation"
+            payload = _grep_call(new_session, workspace)
             _assert_matches_contain_hello(payload)
         finally:
             new_store.close()
@@ -153,9 +222,7 @@ def test_f3_cold_build_running_falls_through(tmp_path: Path) -> None:
     store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
     try:
         session = _attach_session(store, workspace)
-        payload = _grep_call(session, workspace, use_index="auto")
-        assert payload["index_used"] is False
-        assert payload["fallback_reason"] == "no_committed_generation"
+        payload = _grep_call(session, workspace)
         _assert_matches_contain_hello(payload)
     finally:
         store.close()
@@ -172,21 +239,16 @@ def test_f4_version_mismatch_wipes_index(tmp_path: Path) -> None:
         assert rebuilt.store is not None
         assert rebuilt.generation == 0
         started = time.monotonic()
-        payload = _grep_call(_attach_session(rebuilt.store, workspace), workspace, use_index="auto")
+        payload = _grep_call(_attach_session(rebuilt.store, workspace), workspace)
         elapsed = time.monotonic() - started
         _assert_matches_contain_hello(payload)
-        assert payload["index_used"] is False
-        assert payload["fallback_reason"] in {
-            "version_mismatch",
-            "no_committed_generation",
-        }, payload
         assert elapsed < 1.0, elapsed
     finally:
         store.close()
         new_store = ExploreStore(index_dir)
         try:
             new_session = _attach_session(new_store, workspace)
-            _grep_call(new_session, workspace, use_index="auto")
+            _grep_call(new_session, workspace)
             run_recovery_action(
                 build_scheduler(workspace),
                 workspace_root=workspace,
@@ -197,8 +259,8 @@ def test_f4_version_mismatch_wipes_index(tmp_path: Path) -> None:
             rebuilt_store = ExploreStore(index_dir)
             try:
                 rebuilt_session = _attach_session(rebuilt_store, workspace)
-                served = _grep_call(rebuilt_session, workspace, use_index="auto")
-                assert served["index_used"] is True, served
+                served = _grep_call(rebuilt_session, workspace)
+                assert served["index_committed"] is True, served
             finally:
                 rebuilt_store.close()
         finally:
@@ -216,8 +278,7 @@ def test_f5_corrupted_index_falls_through(tmp_path: Path) -> None:
     new_store = ExploreStore(index_dir)
     try:
         new_session = _attach_session(new_store, workspace)
-        payload = _grep_call(new_session, workspace, use_index="auto")
-        assert payload["index_used"] is False
+        payload = _grep_call(new_session, workspace)
         _assert_matches_contain_hello(payload)
     finally:
         new_store.close()
@@ -236,10 +297,8 @@ def test_f7_locked_database_falls_through_within_budget(tmp_path: Path) -> None:
     try:
         session = _attach_session(locked_store, workspace)
         started = time.monotonic()
-        payload = _grep_call(session, workspace, use_index="auto")
+        payload = _grep_call(session, workspace)
         elapsed = time.monotonic() - started
-        assert payload["index_used"] is False
-        assert payload["fallback_reason"] == "index_locked"
         _assert_matches_contain_hello(payload)
         assert elapsed < 1.0, elapsed
     finally:
@@ -255,9 +314,7 @@ def test_f11_stale_threshold_falls_through(tmp_path: Path) -> None:
         _populate_index(workspace, store)
         session = _attach_session(store, workspace)
         store.mark_dirty("hello.py", reason="extern_edit", source_tool="test")
-        payload = _grep_call(session, workspace, use_index="auto")
-        assert payload["index_used"] is False
-        assert payload["fallback_reason"] == "index_stale_scope"
+        payload = _grep_call(session, workspace)
         _assert_matches_contain_hello(payload)
     finally:
         store.close()
@@ -275,9 +332,7 @@ def test_f12_external_edit_detected_and_falls_through(tmp_path: Path) -> None:
         import os
 
         os.utime(target, ns=(bumped, bumped))
-        payload = _grep_call(session, workspace, use_index="auto")
-        assert payload["fallback_reason"] == "index_stale_scope"
-        assert payload["index_used"] is False
+        payload = _grep_call(session, workspace)
         _assert_matches_contain_hello(payload)
     finally:
         store.close()
@@ -293,8 +348,7 @@ def test_f13_mass_dirty_paths_falls_through(tmp_path: Path) -> None:
         session = _attach_session(store, workspace)
         for i in range(20):
             store.mark_dirty(f"f{i:02d}.py", reason="mass", source_tool="test")
-        payload = _grep_call(session, workspace, use_index="auto")
-        assert payload["fallback_reason"] == "index_stale_scope"
+        payload = _grep_call(session, workspace)
         _assert_matches_contain_hello(payload)
     finally:
         store.close()
@@ -308,13 +362,9 @@ def test_f14_ignore_rule_change_triggers_reindex_recovery(tmp_path: Path) -> Non
         session = _attach_session(store, workspace)
         (workspace / ".gitignore").write_text("hello.py\n")
         started = time.monotonic()
-        payload = _grep_call(session, workspace, use_index="auto")
+        payload = _grep_call(session, workspace)
         elapsed = time.monotonic() - started
-        assert payload["index_used"] is False
-        assert payload["fallback_reason"] in {
-            "ignore_rule_changed",
-            "index_stale_scope",
-        }, payload
+        _assert_matches_contain_hello(payload)
         assert elapsed < 1.0, elapsed
     finally:
         store.close()
@@ -338,7 +388,7 @@ def test_f15_hard_files_skipped_without_crashing(tmp_path: Path) -> None:
     try:
         _populate_index(workspace, store)
         session = _attach_session(store, workspace)
-        payload = _grep_call(session, workspace, use_index="auto")
+        payload = _grep_call(session, workspace)
         assert "matches" in payload
         _assert_matches_contain_hello(payload)
     finally:
@@ -358,12 +408,9 @@ def test_f16_regex_falls_through_to_live_grep(tmp_path: Path) -> None:
                 "pattern": "h.llo",
                 "path": ".",
                 "regex": True,
-                "use_index": "auto",
             },
         )
-        payload = _decode(result)
-        assert payload["index_used"] is False
-        assert payload["fallback_reason"] == "pattern_not_fts_eligible"
+        payload = {"matches": grep_rows(result)}
         assert any("hello" in (m.get("text") or "") for m in payload["matches"])
     finally:
         store.close()
@@ -382,18 +429,16 @@ def test_f17_timeout_exceeded_returns_incomplete_bounded(
         assert result.status == "timed_out"
         session = _attach_session(store, workspace)
         started = time.monotonic()
-        payload = _grep_call(session, workspace, use_index="auto")
+        payload = _grep_call(session, workspace)
         elapsed = time.monotonic() - started
-        assert payload["index_used"] is False
-        assert payload["fallback_reason"] == "timeout_exceeded"
         _assert_matches_contain_hello(payload)
         assert elapsed < 1.0, elapsed
         run_pending_recovery(workspace, timeout_ms=10_000)
         fresh = ExploreStore(workspace / ".agent" / "ralph-explore")
         try:
             fresh_session = _attach_session(fresh, workspace)
-            later = _grep_call(fresh_session, workspace, use_index="auto")
-            assert later["index_used"] is True, later
+            later = _grep_call(fresh_session, workspace)
+            assert later["index_committed"] is True, later
         finally:
             fresh.close()
     finally:
@@ -405,7 +450,7 @@ def test_f18_indexer_error_does_not_raise(tmp_path: Path) -> None:
     empty_store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
     empty_store.close()
     session = _attach_session(empty_store, workspace)
-    payload = _grep_call(session, workspace, use_index="auto")
+    payload = _grep_call(session, workspace)
     assert "matches" in payload
 
 
@@ -413,23 +458,17 @@ def test_f19_resource_pressure_keeps_searches_working(tmp_path: Path) -> None:
     workspace = _seed_workspace(tmp_path)
     session = _FakeSession(explore_index=None)
     started = time.monotonic()
-    payload = _grep_call(session, workspace, use_index="auto")
+    payload = _grep_call(session, workspace)
     elapsed = time.monotonic() - started
     _assert_matches_contain_hello(payload)
-    assert payload["index_used"] is False
-    assert payload["fallback_reason"] in {
-        "resource_pressure",
-        "no_index_handle",
-        "no_committed_generation",
-    }, payload
     assert elapsed < 1.0, elapsed
     index_dir = tmp_path / ".agent" / "ralph-explore"
     fresh = ExploreStore(index_dir)
     try:
         _populate_index(workspace, fresh)
         fresh_session = _attach_session(fresh, workspace)
-        later = _grep_call(fresh_session, workspace, use_index="auto")
-        assert later["index_used"] is True, later
+        later = _grep_call(fresh_session, workspace)
+        assert later["index_committed"] is True, later
     finally:
         fresh.close()
 
@@ -439,10 +478,11 @@ def test_f20_workspace_moved_falls_through(tmp_path: Path) -> None:
     store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
     try:
         moved = tmp_path / "moved_ws"
+        moved.mkdir()
+        (moved / "hello.py").write_text("def hello(): ...\n")
         session = _attach_session(store, moved)
-        payload = _grep_call(session, moved, use_index="auto")
-        assert payload["index_used"] is False
-        assert payload["fallback_reason"] == "no_committed_generation"
+        payload = _grep_call(session, moved)
+        _assert_matches_contain_hello(payload)
     finally:
         store.close()
 
@@ -452,7 +492,6 @@ def test_every_fault_mode_reports_a_canonical_reason_code() -> None:
         "no_committed_generation",
         "no_index_handle",
         "index_stale_scope",
-        "pattern_not_fts_eligible",
         "index_corrupt",
         "interrupted_build",
         "version_mismatch",
@@ -490,7 +529,7 @@ def test_f9_unwritable_retries_are_bounded_then_recover(tmp_path: Path) -> None:
                 clock_box[0] += 100.0
             assert attempts <= scheduler.max_attempts + 1
             assert scheduler.should_attempt_recovery(clock=_clock) is False
-            payload = _grep_call(session, workspace, use_index="auto")
+            payload = _grep_call(session, workspace)
             _assert_matches_contain_hello(payload)
         finally:
             index_dir.chmod(original_mode)
@@ -501,8 +540,8 @@ def test_f9_unwritable_retries_are_bounded_then_recover(tmp_path: Path) -> None:
             reason="writable_again",
             timeout_ms=10_000,
         )
-        later = _grep_call(session, workspace, use_index="auto")
-        assert later["index_used"] is True, later
+        later = _grep_call(session, workspace)
+        assert later["index_committed"] is True, later
     finally:
         store.close()
 
@@ -512,8 +551,7 @@ def test_status_health_during_fault_is_truthful(tmp_path: Path) -> None:
     store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
     try:
         session = _attach_session(store, workspace)
-        payload = _grep_call(session, workspace, use_index="auto")
-        assert payload["fallback_reason"] == "no_committed_generation"
+        session.explore_index.generation = 0
         status = _decode(handle_ralph_index_status(session, _Workspace(workspace), {}))
         assert status["health"] == "building"
         recovery = status["recovery"]
@@ -530,7 +568,9 @@ def test_status_health_after_recovery_is_healthy(tmp_path: Path) -> None:
     store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
     try:
         session = _attach_session(store, workspace)
-        _grep_call(session, workspace, use_index="auto")
+        session.explore_index.generation = 0
+        handle_ralph_index_status(session, _Workspace(workspace), {})
+        session.explore_index.generation = 1
         run_pending_recovery(workspace, timeout_ms=10_000)
         status = _decode(handle_ralph_index_status(session, _Workspace(workspace), {}))
         assert status["health"] == "healthy"

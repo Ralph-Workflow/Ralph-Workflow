@@ -356,9 +356,9 @@ _PYPROJECT_IGNORE_ALLOWLIST: dict[str, dict[str, object]] = {
             "ralph/pipeline/plumbing/smoke_plumbing.py",
         ],
         "reason": (
-            "Indexed grep_files handler statements grew with the "
-            "eligibility/fallback/evidence-id plumbing; per-branch "
-            "control flow stays local."
+            "Indexed search and read handler statements grew with the "
+            "fallback/evidence-id plumbing; per-branch control flow "
+            "stays local."
         ),
     },
     "RUF012": {

@@ -5,9 +5,10 @@ MCP explore substrate must handle per `PRODUCT_CRITERIA.md` (R1, R2,
 R4). The matrix below is the single source for the reason-code
 vocabulary wired into `ralph.mcp.explore.serving` and the
 `fallback_reason` field surfaced on every index-capable MCP tool
-response (`grep_files`, `search_files`, `read_file`,
-`read_multiple_files`, `list_directory`, `directory_tree`,
-`ralph_graph`, `ralph_index_status`, `ralph_reindex`).
+response (`search_files`, `read_file`, `read_multiple_files`, `list_directory`,
+`directory_tree`, `ralph_graph`, `ralph_index_status`,
+`ralph_reindex`). `grep_files` reads the files themselves and never the
+index, so it returns the same matches in every mode below.
 
 ## Failure-mode matrix
 
@@ -20,7 +21,7 @@ are stable identifiers; their meaning is the contract.
 
 | # | Failure | Current handling | Required auto-mode behaviour | Recovery | Reason code |
 |---|---|---|---|---|---|
-| F1 | Index directory or DB does not exist (first run, new worktree) | `_grep_handlers.py` falls through to live grep when `current_generation == 0`; `_read_handlers.py` returns `indexed_selector_unavailable` for indexed selectors | Auto: live fall-through; `use_index="always"` fails closed | Build the index in the background | `no_committed_generation` |
+| F1 | Index directory or DB does not exist (first run, new worktree) | `_read_handlers.py` returns `indexed_selector_unavailable` for indexed selectors | Auto: live fall-through; `use_index="always"` fails closed | Build the index in the background | `no_committed_generation` |
 | F2 | Index deleted mid-run | Reopen detects missing files; subsequent calls return cold-store | Auto: live fall-through | Rebuild in the background | `no_committed_generation` |
 | F3 | Index empty / cold build running | Cold-store guard above catches it | Auto: live fall-through | Build continues; index serves queries once it covers them | `no_committed_generation` |
 | F4 | Schema / extractor version mismatch | `build_explore_index` wipes the store when `schema_version`/`extractor_version` settings disagree | Auto: live fall-through after wipe | Discard old index and rebuild | `version_mismatch` |
@@ -30,12 +31,12 @@ are stable identifiers; their meaning is the contract.
 | F8 | Several sessions share one workspace's index at once | `ReindexWriter.claim` coalesces via a per-db-path active map; tests pin the contract | Correct results for every session; one rebuild at a time | Single-writer lock; readers pick up the new generation | (n/a — silent coalesce) |
 | F9 | Disk full / index directory unwritable (permissions, RO mount) | Writes raise OSError; current handlers don't fall back | Auto: live fall-through | Bounded exponential backoff; self-recover when writable | `index_unwritable` |
 | F10 | Index read-only (RO mount) | Reads succeed; writes raise | Serve from index while fresh; otherwise fall through | Report the degraded state | `index_read_only` |
-| F11 | Index stale past threshold (R4) | `staleness_probe` compares the store's dirty paths, deleted-file count and manifest drift against `DEFAULT_STALENESS_THRESHOLD` (`ralph/mcp/explore/serving.py:35`); a stale probe sets `fallback_reason = "index_stale_scope"` (`ralph/mcp/tools/workspace/_grep_handlers.py:463-469`) | Auto: live fall-through | Changed-files refresh | `index_stale_scope` |
-| F12 | External edits (shell, editor, other processes) | The staleness probe compares each indexed file's persisted size/mtime against the current workspace manifest, so an externally edited file counts as a stale path (`ralph/mcp/explore/serving.py:180-196`) | Never return content no longer in the files; never miss added content | Detect + refresh | `index_stale_scope` |
-| F13 | Mass git change (checkout, rebase, merge, reset, stash, pull) | The staleness probe reads the store's dirty paths (`ralph/mcp/explore/serving.py:164`), so a mass git change marks the affected scope stale | Fall through until the index catches up | Changed-files or full refresh, whichever is cheaper | `index_stale_scope` |
+| F11 | Index stale past threshold (R4) | `serving_metadata` compares the store's dirty paths and deleted-file count against `DEFAULT_STALENESS_THRESHOLD` (`ralph/mcp/explore/serving.py`) and reports `recovery_willfallback`; `ralph_graph` applies its own `freshness` policy | Auto: live fall-through | Changed-files refresh | `index_stale_scope` |
+| F12 | External edits (shell, editor, other processes) | The staleness probe compares each indexed file's persisted size/mtime against the current workspace manifest, so an externally edited file counts as a stale path (`ralph/mcp/explore/serving.py`) | Never return content no longer in the files; never miss added content | Detect + refresh | `index_stale_scope` |
+| F13 | Mass git change (checkout, rebase, merge, reset, stash, pull) | The staleness probe reads the store's dirty paths (`ralph/mcp/explore/serving.py`), so a mass git change marks the affected scope stale | Fall through until the index catches up | Changed-files or full refresh, whichever is cheaper | `index_stale_scope` |
 | F14 | Ignore rules changed (`.gitignore` edited) | `_gitignore_coverage(workspace_root)` reports the managed ignore-rule coverage of the workspace (`ralph/mcp/explore/handlers.py:132`), and the affected paths are re-checked on the next query | Results honour the current ignore rules | Re-check affected paths | `ignore_rule_changed` |
 | F15 | Hard files (binary, huge, invalid encoding, long lines, symlink loops, unreadable, odd names) | Existing chunker skips/records without crashing; tests pin this | Same results as live search under same rules; never crash the build | Skip / record such files without stopping | `hard_file_skipped` |
-| F16 | Query not FTS-eligible (regex, multiline) | `is_fts_eligible` short-circuits; live grep runs | Fall through | None needed | `pattern_not_fts_eligible` |
+| F16 | Regex query | `grep_files` runs ripgrep, or the same rules in process | Same matches with and without an index | None needed | (n/a — no index involved) |
 | F17 | Index / query call goes over its timeout budget | Per-call budgets are bounded (1-N ms); live fall-through | Live-search results, or bounded partial result clearly marked incomplete | Build continues in the background | `timeout_exceeded` |
 | F18 | Indexer throws an unexpected error | Currently surfaced as exception; the prompt forbids empty success | Fall through; tool call still succeeds | Log with diagnostics; retry with backoff; mark unhealthy after repeated failures | `indexer_error` |
 | F19 | Memory / CPU pressure (low-memory host, many sessions) | Existing tests pin no-progress on tiny concurrency budgets | Searches keep working | Indexing slows down or pauses | `resource_pressure` |
@@ -57,7 +58,6 @@ must not introduce new codes without updating this table.
 * `index_stale_scope` — the staleness probe (R4) found stale paths inside the query scope.
 * `ignore_rule_changed` — `.gitignore` / managed ignore rule changed; affected paths need a re-check.
 * `hard_file_skipped` — a hard file (binary, oversize, invalid encoding, symlink loop, unreadable, odd name) was skipped or recorded without stopping the build.
-* `pattern_not_fts_eligible` — the query pattern contains regex metacharacters or is otherwise unrepresentable in FTS5.
 * `timeout_exceeded` — the indexed or live call exceeded its timeout budget; the response is bounded and clearly marked incomplete.
 * `indexer_error` — the indexer threw an unexpected exception; the call falls through to live search and recovery is retried with backoff.
 * `resource_pressure` — memory or CPU pressure; indexing paused or slowed down to keep the agent responsive.
@@ -68,8 +68,8 @@ must not introduce new codes without updating this table.
 
 * **Recovery is automatic.** No failure mode requires the agent or
   user to delete files, run a command, or restart the session.
-* **Background cold build.** When any index-capable tool detects that no
-  committed generation exists, a single-writer background build is
+* **Background cold build.** When `ralph_index_status` finds no
+  committed generation, or a cold build times out, a single-writer background build is
   scheduled under an advisory file lock (`.agent/ralph-explore/.lock`).
   The status handler reports `health: "building"` while the background
   reindex runs.
@@ -101,12 +101,12 @@ must not introduce new codes without updating this table.
 
 The acceptance contract for each failure mode F1–F20 has five axes:
 
-* (a) parity — `auto`-mode results equal live-search results;
-* (b) reason — the response reports the canonical `fallback_reason`
-  from the table above;
+* (a) parity — `grep_files` finds the same lines as without an index;
+* (b) reason — the reason code recorded for the fault is one from the
+  table above;
 * (c) budget — the call returns inside the 1 s per-call budget;
 * (d) recovery — after the fault, the index recovers automatically
-  and a LATER query is served from the index again;
+  and a LATER query finds a committed generation again;
 * (e) status — `ralph_index_status` reports the truthful health
   state, last failure, and recovery state during and after the
   fault.
@@ -169,10 +169,9 @@ The coverage map is the mechanical proof of acceptance criterion
 1 (failure-mode coverage); every row traces to a test file and
 test name. The late slice test functions
 (`test_f15_hard_files_skip_without_crashing` and
-`test_f16_regex_falls_through_to_live`) carry the full
-four/five-part acceptance contract — parity (a), reason code (b),
-budget (c), later-query recovery (d), and `ralph_index_status`
-truthfulness (e). The legacy per-mode minimum contract lives in
+`test_f16_regex_falls_through_to_live`) carry
+parity (a), budget (c), the committed generation (d), and
+`ralph_index_status` truthfulness (e). The legacy per-mode minimum contract lives in
 the `test_explore_fault_matrix.py` rows for F15/F16; the
 comprehensive suite's F15/F16 status remains clean because the
 comprehensive suite never carried an F15/F16 row (those failure

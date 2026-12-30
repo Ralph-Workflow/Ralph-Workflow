@@ -7,7 +7,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from ralph.mcp.explore._narrowing import fetch_all_rows, fetch_many_rows, fetch_one_row
+from ralph.mcp.explore._narrowing import fetch_all_rows, fetch_one_row
 from ralph.mcp.explore._store_class_content_cache import _ContentCacheMethods
 from ralph.mcp.explore._store_class_file_rows import _FileRowMethods
 from ralph.mcp.explore._store_class_init import _InitializeMethods
@@ -31,38 +31,6 @@ from ralph.mcp.explore._store_types import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-_FTS_GLOB_PAGE_ROWS = 256
-
-_FTS_SEARCH_SQL = """
-    SELECT path, chunk_id, snippet(chunks_fts, 0, '', '', '...', 8) AS snippet
-    FROM chunks_fts
-    WHERE chunks_fts MATCH ?
-      AND (? = '' OR path = ? OR substr(path, 1, ?) = ?)
-    ORDER BY bm25(chunks_fts)
-    LIMIT ?
-"""
-
-_FTS_SEARCH_GREP_SQL = """
-    SELECT
-        fts.path AS path,
-        fts.chunk_id AS chunk_id,
-        fts.text AS text,
-        c.start_line AS start_line,
-        c.end_line AS end_line,
-        c.text_hash AS text_hash,
-        c.generation AS generation,
-        f.content_hash AS file_content_hash
-    FROM chunks_fts AS fts
-    JOIN chunks AS c ON c.chunk_id = fts.chunk_id
-    JOIN files AS f ON f.path = fts.path
-    WHERE fts.chunks_fts MATCH ?
-      AND f.is_deleted = 0
-      AND (? = '' OR fts.path = ? OR substr(fts.path, 1, ?) = ?)
-    ORDER BY bm25(chunks_fts)
-    LIMIT ?
-"""
 
 
 class _ThreadState(threading.local):
@@ -95,7 +63,6 @@ class ExploreStore(
     upsert_file = _FileRowMethods.upsert_file
     get_file = _FileRowMethods.get_file
     get_file_many = _FileRowMethods.get_file_many
-    bulk_size_mtime_for_paths = _FileRowMethods.bulk_size_mtime_for_paths
     upsert_file_many = _FileRowMethods.upsert_file_many
     upsert_manifest_many = _FileRowMethods.upsert_manifest_many
     iter_files = _FileRowMethods.iter_files
@@ -296,90 +263,6 @@ class ExploreStore(
             )
             cur.execute("DELETE FROM chunks WHERE path = ?", (path,))
 
-    def fts_search(
-        self,
-        query: str,
-        *,
-        limit: int = 100,
-        path_prefix: str | None = None,
-        include_globs: Sequence[str] | None = None,
-        exclude_globs: Sequence[str] | None = None,
-    ) -> list[sqlite3.Row]:
-        return self._scoped_fts_rows(
-            _FTS_SEARCH_SQL,
-            query,
-            limit=limit,
-            path_prefix=path_prefix,
-            include_globs=include_globs,
-            exclude_globs=exclude_globs,
-        )
-
-    def fts_search_grep(
-        self,
-        query: str,
-        *,
-        limit: int = 100,
-        path_prefix: str | None = None,
-        include_globs: Sequence[str] | None = None,
-        exclude_globs: Sequence[str] | None = None,
-    ) -> list[sqlite3.Row]:
-        return self._scoped_fts_rows(
-            _FTS_SEARCH_GREP_SQL,
-            query,
-            limit=limit,
-            path_prefix=path_prefix,
-            include_globs=include_globs,
-            exclude_globs=exclude_globs,
-        )
-
-    def _scoped_fts_rows(
-        self,
-        sql: str,
-        query: str,
-        *,
-        limit: int,
-        path_prefix: str | None,
-        include_globs: Sequence[str] | None,
-        exclude_globs: Sequence[str] | None,
-    ) -> list[sqlite3.Row]:
-        from ralph.mcp.explore.path_filter import (
-            compile_path_filter,
-        )
-
-        prefix = (path_prefix or "").rstrip("/")
-        glob_filter = compile_path_filter(
-            path_prefix=None,
-            include_globs=include_globs,
-            exclude_globs=exclude_globs,
-        )
-        dir_prefix = prefix + "/"
-        params = (
-            query,
-            prefix,
-            prefix,
-            len(dir_prefix),
-            dir_prefix,
-            limit if glob_filter is None else -1,
-        )
-        cur = self._conn.execute(sql, params)
-        try:
-            if glob_filter is None:
-                return fetch_all_rows(cur)
-            selected: list[sqlite3.Row] = []
-            while len(selected) < limit:
-                page = fetch_many_rows(cur, _FTS_GLOB_PAGE_ROWS)
-                if not page:
-                    break
-                for row in page:
-                    path_obj: object = row["path"]
-                    if glob_filter(str(path_obj) if path_obj is not None else ""):
-                        selected.append(row)
-                        if len(selected) >= limit:
-                            break
-            return selected
-        finally:
-            cur.close()
-
     def insert_evidence(self, row: EvidenceRow) -> None:
         with self._transaction() as cur:
             cur.execute(
@@ -416,50 +299,6 @@ class ExploreStore(
                     row.chunk_id,
                     row.span_id,
                 ),
-            )
-
-    def insert_evidence_batch(self, rows: Sequence[EvidenceRow]) -> None:
-        if not rows:
-            return
-        payload: list[tuple[object, ...]] = [
-            (
-                row.evidence_id,
-                row.path,
-                row.start_line,
-                row.end_line,
-                row.content_hash,
-                row.generation,
-                row.source_tool,
-                row.evidence_kind,
-                row.created_at,
-                1 if row.is_stale else 0,
-                row.chunk_id,
-                row.span_id,
-            )
-            for row in rows
-        ]
-        with self._transaction() as cur:
-            cur.executemany(
-                """
-                INSERT INTO evidence (
-                    evidence_id, path, start_line, end_line, content_hash,
-                    generation, source_tool, evidence_kind, created_at, is_stale,
-                    chunk_id, span_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(evidence_id) DO UPDATE SET
-                    path=excluded.path,
-                    start_line=excluded.start_line,
-                    end_line=excluded.end_line,
-                    content_hash=excluded.content_hash,
-                    generation=excluded.generation,
-                    source_tool=excluded.source_tool,
-                    evidence_kind=excluded.evidence_kind,
-                    created_at=excluded.created_at,
-                    is_stale=excluded.is_stale,
-                    chunk_id=excluded.chunk_id,
-                    span_id=excluded.span_id
-                """,
-                payload,
             )
 
     def get_evidence(self, evidence_id: str) -> EvidenceRow | None:

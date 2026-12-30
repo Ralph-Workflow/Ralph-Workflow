@@ -72,9 +72,9 @@ for _ in range(5):
             "path": ".",
             "regex": False,
             "case_sensitive": False,
-            "use_index": "auto",
         },
     )
+    store2.find_symbols(name="sample")
 store2.close()
 
 fd_dir = Path("/proc/self/fd")

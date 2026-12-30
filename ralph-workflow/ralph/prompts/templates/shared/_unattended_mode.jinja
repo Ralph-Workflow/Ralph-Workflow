@@ -18,5 +18,9 @@ separate cargo `--target-dir`) under `$RALPH_SCRATCH_DIR`, not under `/tmp`,
 not in your home directory, and not as new folders in the project's build
 output. Ralph Workflow deletes scratch nothing has written to for two hours,
 including `/tmp` folders you create.
-Search with `git grep` or `rg`, which skip build output; a recursive
-`grep -r` over the tree can block forever on a named pipe.
+{% if GREP_FILES_TOOL_REFERENCE|default('') -%}
+Search file contents with {{ GREP_FILES_TOOL_REFERENCE }}: it leaves out
+ignored files and says when its results are cut off.
+{% endif -%}
+In a shell, search with `git grep` or `rg`, which skip build output; a
+recursive `grep -r` over the tree can block forever on a named pipe.

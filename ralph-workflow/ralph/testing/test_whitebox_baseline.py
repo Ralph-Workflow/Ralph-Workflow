@@ -120,7 +120,7 @@ tests/display/test_generated_scene_renderer.py|0,1,5
 tests/display/test_generated_scene_salience.py|0,1,0
 tests/display/test_operator_display_labels.py|0,2,0
 tests/git/test_git_output_limit_bytes.py|0,1,0
-tests/integration/_multimodal_e2e_fixtures.py|0,4,1
+tests/integration/_multimodal_e2e_fixtures.py|0,4,0
 tests/integration/test_cli_plumbing_uses_factory.py|0,1,4
 tests/integration/test_codex_home_cap_eviction.py|0,0,11
 tests/integration/test_codex_home_cleanup.py|0,3,23
@@ -226,6 +226,7 @@ tests/mcp/test_wire_ledger_lock_contention.py|0,5,0
 tests/mcp/websearch/test_brave_backend.py|0,0,1
 tests/pipeline/_terminal_mcp_error_seams.py|0,2,1
 tests/pipeline/test_attempt_runner.py|0,1,0
+tests/pipeline/test_baseline_seal_failure.py|0,0,1
 tests/pipeline/test_development_phase_missing_plan_handoff_status_bar_visible.py|1,3,2
 tests/pipeline/test_integration_log_dedupe.py|2,1,5
 tests/pipeline/test_integration_resolution_dispatch_inventory.py|0,0,10
@@ -239,7 +240,6 @@ tests/pipeline/test_reducer_lock_retry.py|0,1,0
 tests/pipeline/test_run_loop_cleanup_shutdown.py|0,2,0
 tests/pipeline/test_run_loop_cycle_timebox_wiring.py|2,0,1
 tests/pipeline/test_run_loop_interrupt.py|2,2,0
-tests/pipeline/test_baseline_seal_failure.py|0,0,1
 tests/pipeline/test_run_loop_phase_entry_prefers_available_agent.py|0,0,11
 tests/pipeline/test_run_loop_recovery_surface.py|0,3,0
 tests/pipeline/test_run_loop_resume_prefers_available_agent.py|33,0,32
@@ -495,19 +495,18 @@ tests/test_explore_fault_matrix_full.py|0,1,0
 tests/test_explore_fault_matrix_full_late.py|0,1,0
 tests/test_explore_freshness_guard.py|0,1,0
 tests/test_explore_graph.py|0,1,0
-tests/test_explore_grep_indexed.py|0,1,0
 tests/test_explore_handlers.py|0,0,22
 tests/test_explore_legacy_shape_regressions.py|0,1,0
 tests/test_explore_localized_change_invariant.py|0,1,0
 tests/test_explore_perf_regression_gate.py|0,14,0
 tests/test_explore_pipeline.py|0,0,2
-tests/test_explore_real_codebase.py|0,6,0
+tests/test_explore_real_codebase.py|0,5,0
 tests/test_explore_rebuild_equivalence.py|0,2,0
 tests/test_explore_reindex_bench.py|0,5,0
 tests/test_explore_resource_lifecycle.py|0,2,0
 tests/test_explore_search_read_indexed.py|0,1,0
-tests/test_explore_serving_metadata.py|0,2,0
-tests/test_explore_store.py|0,2,0
+tests/test_explore_serving_metadata.py|0,1,0
+tests/test_explore_store.py|0,1,0
 tests/test_explore_tool_descriptions.py|0,1,0
 tests/test_failure_marker_single_source_of_truth.py|0,0,4
 tests/test_failure_origin_causal_chain.py|0,7,0
@@ -624,7 +623,6 @@ tests/test_mcp_wire_ledger.py|0,5,0
 tests/test_md_artifact_editing.py|0,1,0
 tests/test_md_artifact_staging.py|0,1,0
 tests/test_media_degradation_warning.py|0,1,2
-tests/test_media_io_periodic_prune.py|0,4,0
 tests/test_media_manifest_retention.py|0,2,8
 tests/test_media_tools_read_the_corrected_profile.py|0,1,0
 tests/test_model_flag_parser.py|0,1,0
@@ -838,7 +836,7 @@ tests/test_tool_spec_capability_consistency.py|0,4,0
 tests/test_tool_spec_default_consistency.py|0,9,0
 tests/test_tool_specs_timeout_advertised.py|0,2,0
 tests/test_tool_unsafe_exec_handle.py|0,3,0
-tests/test_tool_workspace_handle_read_media.py|0,1,1
+tests/test_tool_workspace_handle_read_media.py|0,1,0
 tests/test_transport_breaker_false_positives.py|0,6,0
 tests/test_transport_multimodal_status.py|0,3,0
 tests/test_u4_landed_predicate.py|0,10,0

@@ -364,17 +364,39 @@ def _build_multiple_read_preview(
     return Group(*blocks) if blocks else None
 
 
-def _search_record_lines(content: str) -> list[str] | None:
+_GREP_ROW = re.compile(r"(?P<line>\d+)(?P<kind>[:-])(?P<text>.*)", re.DOTALL)
+
+
+def _search_matches(content: str) -> list[object] | None:
     try:
         envelope: object = json.loads(content)
     except (TypeError, ValueError):
+        return _grep_text_matches(content)
+    if not isinstance(envelope, dict):
         return None
-    if not isinstance(envelope, dict) or not isinstance(envelope.get("matches"), list):
+    matches: object = envelope.get("matches")
+    return matches if isinstance(matches, list) else None
+
+
+def _grep_text_matches(content: str) -> list[object] | None:
+    matches: list[object] = []
+    path: str | None = None
+    for line in content.split("\n")[1:]:
+        row = _GREP_ROW.fullmatch(line) if path is not None else None
+        if row is not None:
+            fields: dict[str, str] = row.groupdict()
+            if fields["kind"] == ":":
+                matches.append({"path": path, "line": int(fields["line"]), "text": fields["text"]})
+        else:
+            path = line or None
+    return matches or None
+
+
+def _search_record_lines(content: str) -> list[str] | None:
+    matches = _search_matches(content)
+    if matches is None:
         return None
     lines: list[str] = []
-    matches = envelope.get("matches")
-    if not isinstance(matches, list):
-        return None
     for match in matches:
         if isinstance(match, str):
             lines.append(f"  {strip_terminal_control(match)}")
@@ -396,14 +418,8 @@ def _build_search_result_preview(
     glyphs_enabled: bool,
     overflow_ref: str | None,
 ) -> RenderableType | None:
-    try:
-        envelope: object = json.loads(content)
-    except (TypeError, ValueError):
-        return None
-    if not isinstance(envelope, dict):
-        return None
-    matches: object = envelope.get("matches")
-    if not isinstance(matches, list):
+    matches = _search_matches(content)
+    if matches is None:
         return None
     blocks: list[RenderableType] = []
     omitted = 0

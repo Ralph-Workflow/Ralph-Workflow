@@ -36,12 +36,15 @@ _GUARD_ALLOWLIST: dict[str, str] = {
         "is safe to keep."
     ),
     "ralph/mcp/explore/probe_profile_check.py": (
-        "in-process cProfile probe; staleness_probe/serving_metadata run "
+        "in-process cProfile probe; serving_metadata runs "
         "inside the current process (no subprocess spawn), so the guard "
         "is safe to keep."
     ),
     "ralph/process/manager/_supervisor.py": (
         "internal stdlib-only supervisor subprocess entry point; does not import process spawn seam"
+    ),
+    "ralph/mcp/tools/workspace/_line_search_worker.py": (
+        "stdlib-only worker that grep_files starts; it matches lines and starts no process"
     ),
     **dict.fromkeys(
         (

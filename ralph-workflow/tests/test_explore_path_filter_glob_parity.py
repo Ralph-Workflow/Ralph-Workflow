@@ -2,8 +2,14 @@ from __future__ import annotations
 
 import pytest
 
-from ralph.mcp.explore.path_filter import compile_path_filter
 from ralph.mcp.tools.workspace import match_glob
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_indexed_glob_filter_matches_live_grep": (
+        "compile_path_filter is removed with fts_search, its only caller; the cases still pin "
+        "match_glob, which filters grep_files results"
+    ),
+}
 
 _CASES = [
     ("include", "**/*.py", "setup.py", True),
@@ -22,15 +28,8 @@ _CASES = [
 def test_indexed_glob_filter_matches_live_grep(
     kind: str, pattern: str, path: str, returned: bool
 ) -> None:
-    path_filter = compile_path_filter(
-        path_prefix=None,
-        include_globs=[pattern] if kind == "include" else None,
-        exclude_globs=[pattern] if kind == "exclude" else None,
-    )
-    assert path_filter is not None
     live_returned = (
         match_glob(path, pattern) if kind == "include" else not match_glob(path, pattern)
     )
 
-    assert path_filter(path) is returned
     assert live_returned is returned

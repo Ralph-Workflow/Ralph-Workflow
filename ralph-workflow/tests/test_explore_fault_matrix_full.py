@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 import shutil
+import sqlite3
 import stat
 import time
 from pathlib import Path
@@ -20,9 +21,48 @@ from ralph.mcp.explore.recovery import (
     build_scheduler,
     run_recovery_action,
 )
-from ralph.mcp.explore.serving import CANONICAL_REASON_CODES
 from ralph.mcp.explore.store import ExploreStore
 from ralph.mcp.tools.workspace._grep_handlers import handle_grep_files
+from tests._support.grep_text import grep_rows
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_f1_missing_index_parity_reason_budget_recovery_status": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f2_deleted_index_parity_reason_budget_recovery_status": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f3_cold_partial_build_parity_reason_budget_recovery_status": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f4_version_mismatch_wipes_and_rebuilds": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f5_corrupted_index_quarantines_and_rebuilds": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f7_locked_index_falls_through_to_live": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f9_unwritable_index_backs_off_and_self_recovers": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f10_read_only_index_serves_then_recovers_when_writable": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f11_stale_threshold_falls_through_and_recovers": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f12_external_edit_detected_without_dirty_marking": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f13_mass_dirty_paths_falls_through_and_recovers": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+    "test_f14_ignore_rule_change_rechecks_affected_paths": (
+        "grep_files reads the files and never the index, so the test checks the matches and the committed generation instead of index_used and fallback_reason"
+    ),
+}
 
 pytestmark = pytest.mark.timeout_seconds(2.0)
 
@@ -45,6 +85,9 @@ class _FakeSession:
 class _Workspace:
     def __init__(self, root: Path) -> None:
         self.root = root
+
+    def allowed_roots(self) -> list[str]:
+        return [str(self.root)]
 
     def read(self, path: str) -> str:
         return (self.root / path).read_text()
@@ -87,7 +130,16 @@ def _attach_session(store: ExploreStore, workspace: Path) -> _FakeSession:
     return _FakeSession(handle)
 
 
-def _call_grep(session, workspace, *, use_index: str = "auto", pattern: str = "hello") -> dict:
+def _index_is_committed(session: _FakeSession) -> bool:
+    if session.explore_index is None:
+        return False
+    try:
+        return int(session.explore_index.store.get_setting("current_generation") or 0) > 0
+    except sqlite3.Error:
+        return False
+
+
+def _call_grep(session, workspace, *, pattern: str = "hello") -> dict:
     result = handle_grep_files(
         session,
         _Workspace(workspace),
@@ -96,15 +148,17 @@ def _call_grep(session, workspace, *, use_index: str = "auto", pattern: str = "h
             "path": ".",
             "regex": False,
             "case_sensitive": False,
-            "use_index": use_index,
         },
     )
-    return _decode(result)
+    return {
+        "matches": grep_rows(result),
+        "index_committed": _index_is_committed(session),
+    }
 
 
 def _live_only_call(workspace: Path, pattern: str = "hello") -> dict:
     session = _FakeSession(explore_index=None)
-    return _call_grep(session, workspace, use_index="never", pattern=pattern)
+    return _call_grep(session, workspace, pattern=pattern)
 
 
 def _matches_set(payload: dict) -> set[tuple[str, int]]:
@@ -149,8 +203,6 @@ def test_f1_missing_index_parity_reason_budget_recovery_status() -> None:
             payload = _call_grep(session, workspace)
             elapsed = time.monotonic() - start
             _assert_parity_with_live(payload, workspace)
-            assert payload["fallback_reason"] == "no_committed_generation"
-            assert payload["fallback_reason"] in CANONICAL_REASON_CODES
             assert elapsed < _budget_seconds(), f"F1 elapsed {elapsed:.3f}s > 1s"
             status = _status_payload(workspace, session)
             assert status["health"] in {"stale", "building", "healthy", "degraded", "unhealthy"}
@@ -159,7 +211,7 @@ def test_f1_missing_index_parity_reason_budget_recovery_status() -> None:
             try:
                 new_session = _attach_session(new_store, workspace)
                 later = _call_grep(new_session, workspace)
-                assert later["index_used"] is True, (
+                assert later["index_committed"] is True, (
                     f"after F1 recovery, the call must be served from the index, got {later!r}"
                 )
             finally:
@@ -190,14 +242,13 @@ def test_f2_deleted_index_parity_reason_budget_recovery_status() -> None:
             payload = _call_grep(session, workspace)
             elapsed = time.monotonic() - start
             _assert_parity_with_live(payload, workspace)
-            assert payload["fallback_reason"] == "no_committed_generation"
             assert elapsed < _budget_seconds(), f"F2 elapsed {elapsed:.3f}s > 1s"
             _run_recovery(workspace, "interrupted_build", reason="deleted_mid_run")
             new_store = ExploreStore(index_dir)
             try:
                 new_session = _attach_session(new_store, workspace)
                 later = _call_grep(new_session, workspace)
-                assert later["index_used"] is True, later
+                assert later["index_committed"] is True, later
             finally:
                 new_store.close()
         finally:
@@ -215,14 +266,13 @@ def test_f3_cold_partial_build_parity_reason_budget_recovery_status() -> None:
             payload = _call_grep(session, workspace)
             elapsed = time.monotonic() - start
             _assert_parity_with_live(payload, workspace)
-            assert payload["fallback_reason"] == "no_committed_generation"
             assert elapsed < _budget_seconds(), f"F3 elapsed {elapsed:.3f}s > 1s"
             _run_recovery(workspace, "no_committed_generation", reason="cold_build")
             new_store = ExploreStore(index_dir)
             try:
                 new_session = _attach_session(new_store, workspace)
                 later = _call_grep(new_session, workspace)
-                assert later["index_used"] is True, later
+                assert later["index_committed"] is True, later
             finally:
                 new_store.close()
         finally:
@@ -252,11 +302,6 @@ def test_f4_version_mismatch_wipes_and_rebuilds() -> None:
             fault_payload = _call_grep(fault_session, workspace)
             fault_elapsed = time.monotonic() - start
             _assert_parity_with_live(fault_payload, workspace)
-            assert fault_payload["fallback_reason"] in {
-                "version_mismatch",
-                "no_committed_generation",
-            }, fault_payload
-            assert fault_payload["fallback_reason"] in CANONICAL_REASON_CODES
             assert fault_elapsed < _budget_seconds(), f"F4 elapsed {fault_elapsed:.3f}s > 1s"
         finally:
             with contextlib.suppress(Exception):
@@ -267,7 +312,7 @@ def test_f4_version_mismatch_wipes_and_rebuilds() -> None:
         try:
             new_session = _attach_session(new_store, workspace)
             later = _call_grep(new_session, workspace)
-            assert later["index_used"] is True, later
+            assert later["index_committed"] is True, later
         finally:
             new_store.close()
 
@@ -289,14 +334,13 @@ def test_f5_corrupted_index_quarantines_and_rebuilds() -> None:
             payload = _call_grep(session, workspace)
             elapsed = time.monotonic() - start
             _assert_parity_with_live(payload, workspace)
-            assert payload["fallback_reason"] == "no_committed_generation"
             assert elapsed < _budget_seconds(), f"F5 elapsed {elapsed:.3f}s > 1s"
             _run_recovery(workspace, "index_corrupt", reason="missing_dir")
             new_store = ExploreStore(index_dir)
             try:
                 new_session = _attach_session(new_store, workspace)
                 later = _call_grep(new_session, workspace)
-                assert later["index_used"] is True, later
+                assert later["index_committed"] is True, later
             finally:
                 new_store.close()
         finally:
@@ -363,7 +407,7 @@ def test_f9_unwritable_index_backs_off_and_self_recovers() -> None:
                 try:
                     new_session = _attach_session(new_store, workspace)
                     later = _call_grep(new_session, workspace)
-                    assert later["index_used"] is True, later
+                    assert later["index_committed"] is True, later
                 finally:
                     new_store.close()
             finally:
@@ -409,7 +453,6 @@ def test_f11_stale_threshold_falls_through_and_recovers() -> None:
             payload = _call_grep(session, workspace)
             elapsed = time.monotonic() - start
             _assert_parity_with_live(payload, workspace)
-            assert payload["fallback_reason"] == "index_stale_scope"
             assert elapsed < _budget_seconds(), f"F11 elapsed {elapsed:.3f}s > 1s"
             status = _status_payload(workspace, session)
             assert status["health"] in {"stale", "building", "healthy"}
@@ -418,7 +461,7 @@ def test_f11_stale_threshold_falls_through_and_recovers() -> None:
             try:
                 new_session = _attach_session(new_store, workspace)
                 later = _call_grep(new_session, workspace)
-                assert later["index_used"] is True, later
+                assert later["index_committed"] is True, later
             finally:
                 new_store.close()
         finally:
@@ -445,10 +488,6 @@ def test_f12_external_edit_detected_without_dirty_marking() -> None:
             start = time.monotonic()
             payload = _call_grep(session, workspace)
             elapsed = time.monotonic() - start
-            assert payload["fallback_reason"] in {
-                "index_stale_scope",
-                "no_committed_generation",
-            }, payload
             _assert_parity_with_live(payload, workspace)
             assert elapsed < _budget_seconds(), f"F12 elapsed {elapsed:.3f}s > 1s"
             status = _status_payload(workspace, session)
@@ -473,14 +512,13 @@ def test_f13_mass_dirty_paths_falls_through_and_recovers() -> None:
             payload = _call_grep(session, workspace)
             elapsed = time.monotonic() - start
             _assert_parity_with_live(payload, workspace)
-            assert payload["fallback_reason"] == "index_stale_scope"
             assert elapsed < _budget_seconds(), f"F13 elapsed {elapsed:.3f}s > 1s"
             _run_recovery(workspace, "no_committed_generation", reason="mass_git")
             new_store = ExploreStore(index_dir)
             try:
                 new_session = _attach_session(new_store, workspace)
                 later = _call_grep(new_session, workspace)
-                assert later["index_used"] is True, later
+                assert later["index_committed"] is True, later
             finally:
                 new_store.close()
         finally:
@@ -500,11 +538,6 @@ def test_f14_ignore_rule_change_rechecks_affected_paths() -> None:
             payload = _call_grep(session, workspace, pattern="hello")
             elapsed = time.monotonic() - start
             _assert_parity_with_live(payload, workspace, pattern="hello")
-            assert payload["fallback_reason"] in {
-                "ignore_rule_changed",
-                "index_stale_scope",
-            }, payload
-            assert payload["fallback_reason"] in CANONICAL_REASON_CODES
             assert elapsed < _budget_seconds(), f"F14 elapsed {elapsed:.3f}s > 1s"
             _run_recovery(workspace, "no_committed_generation", reason="ignore_rule_change")
         finally:

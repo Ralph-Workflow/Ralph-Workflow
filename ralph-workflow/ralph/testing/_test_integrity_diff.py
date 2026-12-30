@@ -12,6 +12,23 @@ if TYPE_CHECKING:
 TEST_REASON_CONSTANT = "RALPH_TEST_CHANGE_REASONS"
 
 DELETED_TEST_MODULES: dict[str, str] = {
+    "ralph-workflow/tests/test_explore_store_fts_scope.py": (
+        "fts_search is removed because no tool queries it; grep_files path and glob scoping is "
+        "pinned by tests/test_tool_workspace_handle_grep_files.py"
+    ),
+    "ralph-workflow/tests/test_media_io_periodic_prune.py": (
+        "the counter-gated prune restarted with every process and never bounded the registry; "
+        "tests/test_media_registry_stays_bounded.py pins the bound and one row per handle"
+    ),
+    "ralph-workflow/tests/test_explore_grep_indexed.py": (
+        "grep_files no longer reads the explore index; its behaviour is pinned by "
+        "tests/test_tool_workspace_handle_grep_files.py and the search_files ranking by "
+        "tests/test_explore_ranking.py"
+    ),
+    "ralph-workflow/tests/test_explore_store_fts_grep.py": (
+        "fts_search_grep and insert_evidence_batch are removed with the index-served grep, "
+        "their only caller"
+    ),
     "ralph-workflow/tests/project_policy/test_policy_skill_technique_ownership.py": (
         "the test encoded an editorial prose judgment as a machine constant; the "
         "structural policy audits and human review remain the safeguards"

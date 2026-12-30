@@ -42,10 +42,6 @@ def question_register_tool() -> BenchmarkFixture:
                 params={
                     "pattern": "file_read_specs",
                     "path": "ralph/mcp/tools/bridge",
-                    "regex": False,
-                    "case_sensitive": False,
-                    "use_index": "auto",
-                    "return_evidence_ids": True,
                 },
                 expected_evidence_ids=("ev:register/registry",),
             ),
@@ -155,10 +151,6 @@ def question_estimate_rename_impact() -> BenchmarkFixture:
                 params={
                     "pattern": "open_index",
                     "path": ".",
-                    "regex": False,
-                    "case_sensitive": False,
-                    "use_index": "auto",
-                    "return_evidence_ids": True,
                 },
                 expected_evidence_ids=(
                     "ev:ref/open_index/pipeline",

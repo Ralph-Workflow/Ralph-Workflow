@@ -51,6 +51,7 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
         ),
         ("ralph/config/_toml_fallback.py", "load_optional_toml", "raw_path_read_bytes"),
         ("ralph/files/operations.py", "calculate_checksum", "raw_path_open"),
+        ("ralph/mcp/tools/workspace/_content_search.py", "_walk_files", "raw_walk"),
         ("ralph/files/operations.py", "capture_file_snapshot", "raw_path_exists"),
         ("ralph/files/operations.py", "capture_file_snapshot", "raw_path_stat"),
         ("ralph/git/_lock_liveness.py", "_not_host_pid_namespace", "raw_path_exists"),

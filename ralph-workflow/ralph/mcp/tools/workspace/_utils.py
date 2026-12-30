@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import posixpath
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import PurePath, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -44,6 +44,21 @@ def required_string_param(params: dict[str, object], name: str) -> str:
     if not isinstance(value, str):
         raise InvalidParamsError(f"Missing '{name}' parameter")
     return value
+
+
+def search_path_param(params: dict[str, object]) -> str:
+    return "." if params.get("path") is None else required_string_param(params, "path")
+
+
+def reject_unknown_params(
+    params: Mapping[str, object], tool_name: str, accepted: Sequence[str]
+) -> None:
+    unknown = [name for name in params if name not in accepted]
+    if unknown:
+        raise InvalidParamsError(
+            f"{tool_name} does not accept: {', '.join(unknown)}. "
+            f"Accepted arguments: {', '.join(accepted)}."
+        )
 
 
 def _tool_json(data: Mapping[str, object]) -> str:

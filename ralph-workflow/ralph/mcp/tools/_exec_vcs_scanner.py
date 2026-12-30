@@ -61,6 +61,23 @@ _GIT_DIFF_EXTERNAL_HELPER_FLAGS: tuple[str, ...] = (
     "--textconv",
     "--convience-diff",
 )
+_GIT_BRANCH_LIST_MODE_FLAG = re.compile(r"--(?:show-current|list|contains(?:=.*)?)")
+_GIT_BRANCH_DISPLAY_FLAG = re.compile(r"--(?:all|remotes|verbose)|-v{0,2}[ar]v{0,2}|-v{1,2}")
+_HARMLESS_REDIRECT = re.compile(
+    r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\""""
+    r"|(?<![ \t])([ \t]*)(?<![^\s;|&(])(?<!\\.)[\d&]?(>(?:&\d|[ \t]*/dev/null))(?![^\s;|&)`])",
+    re.DOTALL,
+)
+_OPERATOR_TEXT = re.compile(r"[|&;<>\n]+")
+_SUBCOMMAND = re.compile(r"[^\s;|&<>()`\"']+")
+_COMMAND_END = re.compile(r"[;)`\"']")
+_SEARCH_COMMANDS: frozenset[str] = frozenset({"rg", "grep", "egrep", "fgrep"})
+_SEARCH_FLAGS_THAT_RUN_A_PROGRAM: tuple[str, ...] = ("--pre", "--hostname-bin")
+_SEARCH_VALUE_FLAGS: frozenset[str] = frozenset(
+    {"-A", "-B", "-C", "-d", "-g", "-m", "-t", "-T", "--glob", "--iglob", "--type", "--max-count"}
+)
+_SEARCH_PATTERN_FLAG = re.compile(r"-[A-Za-z]*e|--regexp")
+_EVALUATED_SHELL_TEXT = re.compile(r"""[`\n]|\$[({'"]|[<>]\(|<<""")
 _SHELL_INTERPRETERS: frozenset[str] = frozenset({"sh", "bash", "zsh", "dash", "ksh", "source", "."})
 _SCRIPT_EXTENSIONS = (".sh", ".bash", ".zsh", ".ksh")
 _SCRIPT_SCAN_LIMIT_BYTES = 256 * 1024
@@ -75,6 +92,7 @@ def _extract_git_subcommand_and_args(remainder: str) -> tuple[str | None, str]:
             pos += 1
         if pos >= length:
             return None, remainder
+        token_start = pos
         token_end = pos
         while token_end < length and not remainder[token_end].isspace():
             token_end += 1
@@ -95,7 +113,10 @@ def _extract_git_subcommand_and_args(remainder: str) -> tuple[str | None, str]:
             continue
         if token.startswith("-"):
             continue
-        return token.lower(), remainder[pos:]
+        subcommand = _SUBCOMMAND.match(token)
+        if subcommand is None:
+            return token.lower(), remainder[pos:]
+        return subcommand.group().lower(), remainder[token_start + subcommand.end() :]
     return None, remainder
 
 
@@ -129,6 +150,46 @@ def _scan_diff_flags_for_writes(args_text: str) -> str | None:
     return None
 
 
+def _only_lists_branches(args_text: str) -> bool:
+    if args_text.startswith((";", "|", "&", ")", "`")):
+        return True
+    list_mode = False
+    for token in args_text.split():
+        parts: list[str] = _COMMAND_END.split(token.lstrip("\"'\\$"), maxsplit=1)
+        flag = parts[0]
+        if not flag.startswith("-"):
+            if not list_mode:
+                return False
+            continue
+        if _GIT_BRANCH_LIST_MODE_FLAG.fullmatch(flag):
+            list_mode = True
+        elif not _GIT_BRANCH_DISPLAY_FLAG.fullmatch(flag):
+            return False
+        if len(parts) > 1:
+            break
+    return True
+
+
+def prepare_shell_text_for_policy(command: str) -> str:
+    def replacement(match: re.Match[str]) -> str:
+        blanks, operation = match.groups()
+        if operation is not None:
+            return f"{blanks}{operation}"
+        literal = match.group().strip("\\'\"")
+        if _OPERATOR_TEXT.fullmatch(literal):
+            return f"' {literal}'"
+        return match.group()
+
+    return _HARMLESS_REDIRECT.sub(replacement, command)
+
+
+def _drop_harmless_redirects(shell_text: str) -> str:
+    def without_redirect(match: re.Match[str]) -> str:
+        return match.group() if match.group(2) is None else ""
+
+    return _HARMLESS_REDIRECT.sub(without_redirect, shell_text)
+
+
 def _scan_text_for_vcs_violation(text: str) -> str | None:
     pos = 0
     while True:
@@ -143,7 +204,15 @@ def _scan_text_for_vcs_violation(text: str) -> str | None:
                 "pipeline's commit phase."
             )
         subcommand, args_text = _extract_git_subcommand_and_args(text[match.end() :])
-        if subcommand in _GIT_BLOCKED_SUBCOMMANDS:
+        if subcommand == "branch":
+            if not _only_lists_branches(args_text):
+                return (
+                    "git branch may only list branches via exec: git branch "
+                    "--show-current, or git branch --list with -a, -r, -vv, "
+                    "--contains <commit> or a pattern. Ralph Workflow creates, "
+                    "moves and deletes branches itself."
+                )
+        elif subcommand in _GIT_BLOCKED_SUBCOMMANDS:
             return (
                 f"git subcommand '{subcommand}' is a high-risk version-control "
                 "operation and is not allowed via exec. Commits go through "
@@ -161,7 +230,52 @@ def _scan_text_for_vcs_violation(text: str) -> str | None:
 
 
 def check_version_control(command: str, args: list[str]) -> str | None:
-    return _scan_text_for_vcs_violation(" ".join([command, *args]))
+    words = [_drop_harmless_redirects(arg) if len(arg.split()) > 1 else arg for arg in args]
+    return _scan_text_for_vcs_violation(" ".join([command, *words]))
+
+
+def _search_pattern_positions(args: list[str]) -> list[int]:
+    named: list[int] = []
+    operands: list[int] = []
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg == "--":
+            operands.extend(range(index + 1, len(args)))
+            break
+        if _SEARCH_PATTERN_FLAG.fullmatch(arg):
+            index += 1
+            named.append(index)
+        elif arg.startswith(("-e", "--regexp=")):
+            named.append(index)
+        elif arg in _SEARCH_VALUE_FLAGS:
+            index += 1
+        elif not arg.startswith("-"):
+            operands.append(index)
+        index += 1
+    return named or operands[:1]
+
+
+def _mask_search_pattern(command: str, args: list[str]) -> list[str]:
+    if command.rsplit("/", 1)[-1] not in _SEARCH_COMMANDS or any(
+        arg.startswith(_SEARCH_FLAGS_THAT_RUN_A_PROGRAM) for arg in args
+    ):
+        return args
+    positions = _search_pattern_positions(args)
+    return [
+        _VCS_USAGE_PATTERN.sub("vcs", arg)
+        if index in positions and _EVALUATED_SHELL_TEXT.search(arg) is None
+        else arg
+        for index, arg in enumerate(args)
+    ]
+
+
+def mask_search_patterns(
+    shell_text: str | None, segments: list[tuple[str, list[str]]]
+) -> list[tuple[str, list[str]]]:
+    if shell_text is not None and _EVALUATED_SHELL_TEXT.search(shell_text) is not None:
+        return segments
+    return [(head, _mask_search_pattern(head, args)) for head, args in segments]
 
 
 def _script_candidate_tokens(segments: list[tuple[str, list[str]]]) -> list[str]:
@@ -192,7 +306,7 @@ def find_vcs_usage_in_scripts(
         if not (token.endswith(_SCRIPT_EXTENSIONS) or head_bytes.startswith(_SHEBANG_PREFIX)):
             continue
         script_text = head_bytes.decode("utf-8", errors="replace").replace("\x00", "")
-        reason = _scan_text_for_vcs_violation(script_text)
+        reason = _scan_text_for_vcs_violation(_drop_harmless_redirects(script_text))
         if reason is not None:
             return token, "git/hg/svn"
     return None
@@ -221,10 +335,9 @@ def exec_usage_hints(segments: list[tuple[str, list[str]]]) -> list[str]:
         )
     if saw_grep:
         hints.append(
-            "Note: the MCP explore endpoint (grep_files, indexed "
-            "search) is more efficient than spawning a grep process "
-            "for workspace-wide content searches — prefer it unless "
-            "shell-level post-processing is required."
+            "Note: the MCP tool grep_files searches file contents with "
+            "ripgrep, leaves out ignored files and never blocks on a named "
+            "pipe — prefer it unless shell-level post-processing is required."
         )
     return hints
 
@@ -235,4 +348,6 @@ __all__ = [
     "check_version_control",
     "exec_usage_hints",
     "find_vcs_usage_in_scripts",
+    "mask_search_patterns",
+    "prepare_shell_text_for_policy",
 ]

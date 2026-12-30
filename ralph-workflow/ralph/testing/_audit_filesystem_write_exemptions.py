@@ -58,6 +58,7 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
             "_seeded_probe_workspace",
             "raw_write_text",
         ),
+        ("ralph/mcp/tools/workspace/_line_search_worker.py", "_read_text", "raw_open"),
         ("ralph/mcp/explore/_bench_r6_metrics.py", "_measure_changed_refresh", "raw_rmtree"),
         ("ralph/mcp/explore/_bench_r6_metrics.py", "_measure_operational", "raw_rmtree"),
         ("ralph/mcp/explore/_bench_r6_metrics.py", "_measure_operational", "raw_write_text"),

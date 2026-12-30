@@ -37,6 +37,10 @@ DEFAULT_MAX_INLINE_BYTES = 5_242_880
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_resource_reference_prunes_old_media_cache_when_budget_exceeded": (
+        "a row whose cache is evicted still opens from its source, so the registry keeps it "
+        "up to its bound and only the session list drops it"
+    ),
     "test_resource_reference_to_dict_shape": (
         "resource_reference and the bare media names are not MCP content types, so "
         "every client rejected the whole result; the MCP specification defines "
@@ -359,22 +363,17 @@ class TestHandleReadMedia:
         assert cache_files[0].read_bytes() == b"b" * 20
         assert sum(path.stat().st_size for path in cache_files) <= 32
 
+        session_file = tmp_path / ".agent" / "tmp" / "development_media_session.json"
+        listed = json.loads(session_file.read_text(encoding="utf-8"))["artifacts"]
+        assert [artifact["title"] for artifact in listed] == ["b.pdf"]
+
         registry_path = tmp_path / ".agent" / "tmp" / "media_registry.json"
-
-        for i in range(media_io._MEDIA_PRUNE_INTERVAL):
-            extra_path = tmp_path / f"extra_{i}.pdf"
-            extra_path.write_bytes(b"x" * 20 + i.to_bytes(1, "big"))
-            handle_read_media(session, ws, {"path": f"extra_{i}.pdf"})
-
-        registry = json.loads(registry_path.read_text(encoding="utf-8"))
-        artifacts = registry["artifacts"]
-        titles = [artifact["title"] for artifact in artifacts]
-        assert "a.pdf" not in titles, (
-            f"periodic prune should drop the stale a.pdf entry; got titles={titles!r}"
+        rows = json.loads(registry_path.read_text(encoding="utf-8"))["artifacts"]
+        assert [row["title"] for row in rows] == ["a.pdf", "b.pdf"]
+        replay = handle_read_media(
+            SessionWithDrain(MEDIA_READ_CAPABILITY), ws, {"path": rows[0]["uri"]}
         )
-        assert any(t.startswith("extra_") for t in titles), (
-            f"recent extra_N.pdf entries must remain after prune; got titles={titles!r}"
-        )
+        assert replay.is_error is False
 
     def test_resource_reference_repeated_same_file_replaces_live_session_entry(
         self, tmp_path: Path

@@ -17,7 +17,6 @@ from ralph.mcp.explore.serving import (
     serving_metadata,
 )
 from ralph.mcp.explore.store import ExploreStore
-from ralph.mcp.tools.workspace._grep_handlers import handle_grep_files
 from ralph.mcp.tools.workspace._read_handlers import (
     handle_directory_tree,
     handle_list_directory,
@@ -25,6 +24,18 @@ from ralph.mcp.tools.workspace._read_handlers import (
     handle_read_multiple_files,
     handle_search_files,
 )
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_grep_files_carries_serving_metadata": (
+        "grep_files returns text and never uses the index, so it has no serving metadata and pattern_not_fts_eligible has no emitter"
+    ),
+    "test_grep_files_use_index_always_failure_reports_reason": (
+        "grep_files returns text and never uses the index, so it has no serving metadata and pattern_not_fts_eligible has no emitter"
+    ),
+    "test_canonical_reason_codes_cover_all_f1_f20": (
+        "grep_files returns text and never uses the index, so it has no serving metadata and pattern_not_fts_eligible has no emitter"
+    ),
+}
 
 pytestmark = pytest.mark.timeout_seconds(5)
 
@@ -47,6 +58,9 @@ class _FakeSession:
 class _Workspace:
     def __init__(self, root: Path) -> None:
         self.root = root
+
+    def allowed_roots(self) -> list[str]:
+        return [str(self.root)]
 
     def write(self, path: str, content: str) -> None:
         target = self.root / path
@@ -143,7 +157,6 @@ def test_canonical_reason_codes_cover_all_f1_f20() -> None:
         "index_stale_scope",
         "ignore_rule_changed",
         "hard_file_skipped",
-        "pattern_not_fts_eligible",
         "timeout_exceeded",
         "indexer_error",
         "resource_pressure",
@@ -170,54 +183,6 @@ def test_serving_metadata_block_shape() -> None:
         "last_refresh_age",
         "recovery_willfallback",
     }
-
-
-def test_grep_files_carries_serving_metadata(tmp_path: Path) -> None:
-    workspace = _seed_workspace(tmp_path)
-    store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
-    try:
-        _populate_index(workspace, store)
-        result = handle_grep_files(
-            _attach_session(store, workspace),
-            _Workspace(workspace),
-            {
-                "pattern": "hello",
-                "path": ".",
-                "regex": False,
-                "case_sensitive": False,
-                "use_index": "auto",
-            },
-        )
-        payload = _decode(result)
-        assert "index_used" in payload
-        assert "fallback_reason" in payload
-        assert "index_staleness" in payload
-        assert payload["index_used"] is True
-        assert payload["fallback_reason"] is None
-    finally:
-        store.close()
-
-
-def test_grep_files_use_index_always_failure_reports_reason(tmp_path: Path) -> None:
-    workspace = _seed_workspace(tmp_path)
-    store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
-    try:
-        _populate_index(workspace, store)
-        from ralph.mcp.tools.coordination import InvalidParamsError
-
-        with pytest.raises(InvalidParamsError):
-            handle_grep_files(
-                _attach_session(store, workspace),
-                _Workspace(workspace),
-                {
-                    "pattern": "h.llo",
-                    "path": ".",
-                    "regex": True,
-                    "use_index": "always",
-                },
-            )
-    finally:
-        store.close()
 
 
 def test_read_file_carries_serving_metadata(tmp_path: Path) -> None:

@@ -41,6 +41,7 @@ EXPECTED_EXIT_CODES: Final[Mapping[str, frozenset[int]]] = {
     "git-detached-head-branch-tip": frozenset({128}),
     "publication-gate-tree": frozenset({128}),
     "publication-gate-syntax": frozenset({2}),
+    "rg-mcp-search": frozenset({1, 2}),
     "git-is-ancestor": frozenset({1}),
     "git-merge-progress:git-dir": frozenset({128}),
     "git-observe-target-sha": frozenset({1}),

@@ -113,9 +113,9 @@ and build artifacts). The in-budget regression gate
 value against its numeric target at check time, so a stale or
 scaled-down capture cannot pass the gate. The R6.4
 `indexed_vs_live_speed_ratio >= 1.0` invariant is enforced across all
-reference workloads including `ralph_self`, where pre-joined FTS5 metadata
-and batch evidence insertions keep indexed queries consistently faster than
-live search.
+reference workloads including `ralph_self`. The indexed query is the symbol
+lookup behind `search_files(contains_symbol)`; the live query is `grep_files`
+over the same workspace.
 
 ## S-2 / S-3 measured evidence (warm-refresh batching + ``os.scandir``)
 

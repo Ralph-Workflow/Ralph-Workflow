@@ -446,7 +446,7 @@ ralph/mcp/
 │   ├── handlers.py       # ralph_index_status / ralph_reindex / ralph_graph MCP handlers
 │   ├── lifecycle.py      # Before/after dev-fix session refresh hooks
 │   ├── pipeline.py       # Manifest/hash/generation lifecycle, idempotent reindex
-│   ├── ranking.py        # Deterministic score components for search_files and grep_files
+│   ├── ranking.py        # Deterministic score components for search_files
 │   ├── recovery.py       # Per-workspace recovery scheduler (S-4): bounded backoff, cross-process lock, health states
 │   ├── serving.py        # Canonical serving metadata shared by every index-capable tool (S-2): index_used, fallback_reason, index_staleness
 │   ├── store.py          # SQLite + FTS5 schema, manifest, evidence, tombstones, dirty_paths, jobs, settings
@@ -455,7 +455,7 @@ ralph/mcp/
 
 ### Indexed exploration serving contract (R1)
 
-Every index-capable tool response (`grep_files`, `search_files`,
+Every index-capable tool response (`search_files`,
 `read_file`, `read_multiple_files`, `list_directory`,
 `directory_tree`, `ralph_graph`, `ralph_index_status`,
 `ralph_reindex`) carries the same three machine-readable fields
@@ -484,11 +484,9 @@ without guessing.
 
 ### Staleness threshold (R4)
 
-`DEFAULT_STALENESS_THRESHOLD = 0.05` (5% stale share). The probe
-fires when EITHER any dirty path is in scope OR the stale share
-exceeds the threshold. The freshness guard falls through to live
-search with reason `index_stale_scope`; `use_index="always"`
-fail-closes with the reason code rather than erroring.
+`DEFAULT_STALENESS_THRESHOLD = 0.05` (5% stale share).
+`serving_metadata` sets `index_staleness.recovery_willfallback` when the
+dirty paths and deleted files exceed that share of the indexed files.
 
 ### Performance (R6)
 
@@ -542,6 +540,8 @@ per metric per workload.
 │   └── workspace/         # handle_read_file, handle_write_file, etc., split into:
 │       ├── __init__.py
 │       ├── _read_handlers.py
+│       ├── _content_search.py  # grep_files engines: ripgrep, or the same rules in a worker
+│       ├── _line_search_worker.py  # stdlib-only child process that matches lines without rg
 │       ├── _grep_handlers.py
 │       ├── _write_handlers.py
 │       ├── _list_ops.py

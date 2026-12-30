@@ -3,7 +3,6 @@ from __future__ import annotations
 import contextlib
 import sqlite3
 import time
-from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 
 from ralph.mcp.explore.handlers import ExploreIndex
@@ -24,7 +23,6 @@ CANONICAL_REASON_CODES: Final[frozenset[str]] = frozenset(
         "index_stale_scope",
         "ignore_rule_changed",
         "hard_file_skipped",
-        "pattern_not_fts_eligible",
         "timeout_exceeded",
         "indexer_error",
         "resource_pressure",
@@ -160,101 +158,9 @@ def attach_serving_metadata(
     return payload
 
 
-def staleness_probe(
-    session: object,
-    *,
-    workspace_root: Path | None = None,
-    threshold: float = DEFAULT_STALENESS_THRESHOLD,
-) -> dict[str, object]:
-    raw_handle: object = getattr(session, "explore_index", None)
-    handle: ExploreIndex | None = raw_handle if isinstance(raw_handle, ExploreIndex) else None
-    if handle is None or workspace_root is None:
-        return {
-            "stale": False,
-            "reason": None,
-            "stale_paths_count": 0,
-            "stale_share": 0.0,
-            "scope_affected": False,
-            "manifest_drift_paths": 0,
-        }
-    store: ExploreStore = handle.store
-    try:
-        dirty_paths = list(store.peek_dirty_paths())
-    except (sqlite3.Error, OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError):
-        dirty_paths = []
-    try:
-        deleted_count = int(store.count_deleted_files())
-    except (sqlite3.Error, OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError):
-        deleted_count = 0
-    stale_paths_count = len(dirty_paths) + deleted_count
-
-    manifest_drift_paths = 0
-    try:
-        committed_raw = store.get_setting("current_generation") or "0"
-        try:
-            committed_int = int(committed_raw)
-        except (TypeError, ValueError):
-            committed_int = 0
-        if committed_int > 0:
-            from ralph.mcp.explore._store_types import collect_workspace_files
-
-            current_manifest = collect_workspace_files(Path(workspace_root))
-            current_paths = [rel for rel, _size, _mtime in current_manifest]
-            try:
-                persisted = store.bulk_size_mtime_for_paths(current_paths)
-            except (
-                sqlite3.Error,
-                OSError,
-                RuntimeError,
-                ValueError,
-                KeyError,
-                AttributeError,
-                TypeError,
-            ):
-                persisted = {}
-            for rel, size, mtime_ns in current_manifest:
-                row_tuple = persisted.get(rel)
-                if row_tuple is None:
-                    manifest_drift_paths += 1
-                    continue
-                row_size, row_mtime = row_tuple
-                if row_size != size or row_mtime != mtime_ns:
-                    manifest_drift_paths += 1
-    except (sqlite3.Error, OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError):
-        manifest_drift_paths = 0
-
-    if stale_paths_count == 0 and manifest_drift_paths == 0:
-        return {
-            "stale": False,
-            "reason": None,
-            "stale_paths_count": 0,
-            "stale_share": 0.0,
-            "scope_affected": False,
-            "manifest_drift_paths": 0,
-        }
-    try:
-        total_files = int(store.count_files())
-    except (sqlite3.Error, OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError):
-        total_files = 0
-    effective_stale = stale_paths_count + manifest_drift_paths
-    stale_share: float = (effective_stale / max(1, total_files)) if total_files else 1.0
-    scope_affected = bool(dirty_paths) or manifest_drift_paths > 0
-    stale = scope_affected or (stale_share > threshold)
-    probe_result: dict[str, object] = {
-        "stale": stale,
-        "reason": "index_stale_scope" if stale else None,
-        "stale_paths_count": effective_stale,
-        "stale_share": stale_share,
-        "scope_affected": scope_affected,
-        "manifest_drift_paths": manifest_drift_paths,
-    }
-    return probe_result
-
-
 __all__ = [
     "CANONICAL_REASON_CODES",
     "DEFAULT_STALENESS_THRESHOLD",
     "attach_serving_metadata",
     "serving_metadata",
-    "staleness_probe",
 ]

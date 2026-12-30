@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING
 from ralph.config.enums import AgentTransport
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.mcp.tools.names import RalphToolName
 from ralph.pro_support.prompt import resolve_effective_prompt_path
 from ralph.prompts._mcp_dispatcher_hint import agy_dispatcher_hint_text
+from ralph.prompts.materialize import tool_name_prefix_for_transport
 from ralph.prompts.prompt_digest import record_prompt_digest
 from ralph.prompts.template_engine import render_template
 from ralph.prompts.template_registry import _packaged_template_cache, packaged_template_root
@@ -184,7 +186,7 @@ def build_master_prompt(
     current_plan_path: str | None = None,
     transport: AgentTransport | None = None,
 ) -> str:
-    unattended = _unattended_mode_text().strip()
+    unattended = _unattended_mode_text(transport).strip()
     preamble = (
         "This is the session's master prompt. Its instructions remain binding for the "
         "entire session.\n\n"
@@ -251,12 +253,21 @@ def exec_job_guidance_text() -> str:
     )
 
 
-def _unattended_mode_text() -> str:
+def _unattended_mode_text(transport: AgentTransport | None = None) -> str:
+    variables = (
+        {
+            "GREP_FILES_TOOL_REFERENCE": RalphToolName.GREP_FILES.prompt_reference(
+                tool_name_prefix=tool_name_prefix_for_transport(transport)
+            )
+        }
+        if transport is not None
+        else {}
+    )
     return render_template(
         _packaged_template_cache.get(
             "shared/_unattended_mode.jinja", root=packaged_template_root()
         ),
-        {},
+        variables,
         {},
     )
 

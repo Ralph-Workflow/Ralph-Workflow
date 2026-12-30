@@ -3804,8 +3804,7 @@ ralph.mcp.explore.probe_profile_check
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. Note: ralph.mcp.explore.probe_profile_check is a standalone ``python -m``
-   ``cProfile`` probe for the ``staleness_probe``/``serving_metadata`` hot
-   path; using :no-members: keeps autodoc from introspecting the
+   ``cProfile`` probe for the ``serving_metadata`` hot path; using :no-members: keeps autodoc from introspecting the
    ``argparse`` ``main`` entry point, which is callable but not a public class.
 
 .. automodule:: ralph.mcp.explore.probe_profile_check
@@ -3829,13 +3828,6 @@ ralph.mcp.explore.graph
 ~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.mcp.explore.graph
-   :members:
-   :show-inheritance:
-
-ralph.mcp.explore.path_filter
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. automodule:: ralph.mcp.explore.path_filter
    :members:
    :show-inheritance:
 

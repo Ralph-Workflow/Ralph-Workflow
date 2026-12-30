@@ -40,10 +40,11 @@ from ralph.mcp.tools._exec_stringified_argv import decode_stringified_argv, requ
 from ralph.mcp.tools._exec_vcs_scanner import (
     _GIT_BLOCKED_SUBCOMMANDS,
     _VCS_COMMANDS,
-    _scan_text_for_vcs_violation,
     check_version_control,
     exec_usage_hints,
     find_vcs_usage_in_scripts,
+    mask_search_patterns,
+    prepare_shell_text_for_policy,
 )
 from ralph.mcp.tools.coordination import (
     CapabilityDeniedError,
@@ -272,7 +273,7 @@ def _is_operator_token(token: str) -> bool:
 
 
 def _shell_command_segments(command: str) -> list[tuple[str, list[str]]]:
-    tokens = _parse_shell_words(command, field_name="command")
+    tokens = _parse_shell_words(prepare_shell_text_for_policy(command), field_name="command")
     segments: list[tuple[str, list[str]]] = []
     current: list[str] = []
     skip_next = False
@@ -293,7 +294,7 @@ def _shell_command_segments(command: str) -> list[tuple[str, list[str]]]:
         current.append(token)
     if current:
         segments.append((current[0], current[1:]))
-    return segments
+    return mask_search_patterns(command, segments)
 
 
 def _env_wrapped_segment(args: list[str]) -> tuple[str, list[str]] | None:
@@ -359,9 +360,8 @@ def _expand_env_split_options(args: list[str]) -> list[str] | None:
 
 
 def _enforce_exec_policy(parsed: ExecParams, workspace: object) -> str | None:
-    if parsed.shell_command is None:
-        segments: list[tuple[str, list[str]]] = [(parsed.command, parsed.args)]
-    else:
+    segments = mask_search_patterns(None, [(parsed.command, parsed.args)])
+    if parsed.shell_command is not None:
         segments = _shell_command_segments(parsed.shell_command)
     inspected: list[tuple[str, list[str]]] = []
     for segment_command, segment_args in segments:
@@ -708,7 +708,6 @@ __all__ = [
     "WorkspaceWithRoot",
     "_CompletedProcessAdapter",
     "_format_exec_error",
-    "_scan_text_for_vcs_violation",
     "apply_exec_policy",
     "check_command",
     "check_container_escape",

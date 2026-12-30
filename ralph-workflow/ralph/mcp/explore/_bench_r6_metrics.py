@@ -195,6 +195,9 @@ def _measure_changed_refresh(
     return {wall_field: payload["wall"], rss_field: payload["peak_rss"]}
 
 
+_LATENCY_QUERY_LIMIT: Final[int] = 1000
+
+
 def _measure_query_latency(
     workspace: Path,
     *,
@@ -235,9 +238,18 @@ def _measure_query_latency(
             raw_samples.append(time.perf_counter() - start)
         raw_p50 = sorted(raw_samples)[len(raw_samples) // 2]
         return sample_query_latencies(
-            grep_handler=handle_grep_files,
-            session=session,
-            workspace=ws,
+            indexed_query=lambda: store.find_symbols(name="hello"),
+            live_query=lambda: handle_grep_files(
+                session,
+                ws,
+                {
+                    "pattern": "hello",
+                    "path": ".",
+                    "regex": False,
+                    "case_sensitive": False,
+                    "limit": _LATENCY_QUERY_LIMIT,
+                },
+            ),
             perf_counter=time.perf_counter,
             raw_overhead_p50=raw_p50,
         )
@@ -400,22 +412,16 @@ def _measure_operational(workspace: Path, *, parent_dir: Path) -> dict[str, floa
     }
 
 
-def _exercise_multi_session(workspace: Path, index_dir: Path, processes: int) -> None:
+def _exercise_multi_session(index_dir: Path, processes: int) -> None:
     import subprocess
 
     from ralph.process.manager import SpawnOptions, get_process_manager
 
     script = (
         "from pathlib import Path\n"
-        "from ralph.mcp.explore.handlers import ExploreIndex\n"
         "from ralph.mcp.explore.store import ExploreStore\n"
-        "from ralph.mcp.explore._bench_product_baseline import _BaselineSession\n"
-        "from ralph.mcp.tools.workspace._grep_handlers import handle_grep_files\n"
-        "from ralph.workspace.fs import FsWorkspace\n"
         f"store = ExploreStore(Path({str(index_dir)!r}))\n"
-        f"session = _BaselineSession(ExploreIndex(workspace_root=Path({str(workspace)!r}), index_root=Path({str(index_dir)!r}), store=store))\n"
-        f"handle_grep_files(session, FsWorkspace(Path({str(workspace)!r})), "
-        "{'pattern': 'hello', 'path': '.', 'regex': False, 'case_sensitive': False, 'use_index': 'auto'})\n"
+        "store.find_symbols(name='hello')\n"
         "store.close()\n"
     )
     running = [
@@ -472,7 +478,7 @@ def _capture_workload_metrics(
     metrics.update(_measure_query_latency(workspace, parent_dir=parent_dir))
     print(f"capture query {workspace.name}", flush=True)
     if session_processes > 1:
-        _exercise_multi_session(workspace, parent_dir / "index_cold_build", session_processes)
+        _exercise_multi_session(parent_dir / "index_cold_build", session_processes)
         print(f"capture sessions {workspace.name} {session_processes}", flush=True)
     metrics.update(_measure_operational(workspace, parent_dir=parent_dir))
     print(f"capture operational {workspace.name}", flush=True)

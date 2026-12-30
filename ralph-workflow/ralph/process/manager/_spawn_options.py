@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import subprocess
 from dataclasses import dataclass
+from typing import Final
+
+PIPE: Final = subprocess.PIPE
+DEVNULL: Final = subprocess.DEVNULL
 
 
 @dataclass(frozen=True)

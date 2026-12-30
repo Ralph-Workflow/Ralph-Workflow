@@ -221,10 +221,13 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "54772357cc6e1b480f163286f81b04ac2d4bcad78893f2d42f624b00e1e000bd"
+    "5e0ce7963620af9f0f1f3d14b18f66c5c578af2a8f3d9179be9cf9e2dbde124f"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
-    "The reviewed inventory adds git-ls-remote-target-{remote} (ls-remote of the target "
+    "The reviewed inventory drops the two report labels of the explore index profiler, which "
+    "never named a process, and adds rg-mcp-search (ripgrep for grep_files; rc=1 is the answer that nothing matches and rc=2 that it rejects the pattern or cannot read a file, which the result names), "
+    "python-mcp-search (the search worker used without ripgrep; a failure is a real error), "
+    "git-ls-remote-target-{remote} (ls-remote of the target "
     "branch before a catch-up fetch; a non-zero exit means the remote is unreachable, a real "
     "error), commit-review:lint-bypass-file (show of a changed file in the base or proposed "
     "tree; rc=128 is git's answer that the file does not exist there), "

@@ -12,9 +12,14 @@ from ralph.mcp.explore.pipeline import ReindexOptions, reindex
 from ralph.mcp.explore.store import ExploreStore
 from ralph.mcp.tools.workspace._grep_handlers import handle_grep_files
 from ralph.mcp.tools.workspace._read_handlers import handle_search_files
+from tests._support.grep_text import grep_rows
 
 if TYPE_CHECKING:
     from ralph.mcp.tools.tool_result import ToolResult
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "_capture_grep_spans": ("grep_files returns text, so the helper parses rows instead of JSON"),
+}
 
 _SENTINEL = "rebuild_equivalence_sentinel"
 
@@ -33,6 +38,9 @@ class _FakeSession:
 class _Workspace:
     def __init__(self, root: Path) -> None:
         self.root = root
+
+    def allowed_roots(self) -> list[str]:
+        return [str(self.root)]
 
     def read(self, path: str) -> str:
         return (self.root / path).read_text()
@@ -88,10 +96,7 @@ def _capture_grep_spans(session: _FakeSession, ws: _Workspace) -> set[tuple[str,
         ws,
         {"pattern": _SENTINEL, "path": ".", "regex": False, "case_sensitive": True},
     )
-    payload = _decode(result)
-    matches = payload["matches"]
-    assert isinstance(matches, list)
-    return {(str(m["path"]), int(m["line"])) for m in matches}
+    return {(str(row["path"]), int(str(row["line"]))) for row in grep_rows(result)}
 
 
 @pytest.mark.timeout_seconds(5)

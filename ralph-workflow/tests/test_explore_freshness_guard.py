@@ -7,10 +7,40 @@ from ralph.mcp.explore.handlers import ExploreIndex
 from ralph.mcp.explore.pipeline import ReindexOptions, reindex
 from ralph.mcp.explore.serving import (
     DEFAULT_STALENESS_THRESHOLD,
-    staleness_probe,
+    serving_metadata,
 )
 from ralph.mcp.explore.store import ExploreStore
 from ralph.mcp.tools.workspace._grep_handlers import handle_grep_files
+from tests._support.grep_text import grep_rows
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_staleness_probe_default_threshold_is_5_percent": (
+        "staleness_probe is removed because no tool calls it; the threshold is pinned on the "
+        "staleness block that tools return"
+    ),
+    "test_staleness_probe_no_handle_is_not_stale": (
+        "staleness_probe is removed because no tool calls it; the threshold is pinned on the "
+        "staleness block that tools return"
+    ),
+    "test_staleness_probe_fresh_index_is_not_stale": (
+        "staleness_probe is removed because no tool calls it; the threshold is pinned on the "
+        "staleness block that tools return"
+    ),
+    "test_staleness_probe_dirty_path_falls_through": (
+        "staleness_probe is removed because no tool calls it; the threshold is pinned on the "
+        "staleness block that tools return"
+    ),
+    "test_staleness_probe_custom_threshold": (
+        "staleness_probe is removed because no tool calls it; the threshold is pinned on the "
+        "staleness block that tools return"
+    ),
+    "test_grep_files_falls_through_when_stale": (
+        "grep_files reads the files and never the index, so staleness changes nothing and use_index is gone"
+    ),
+    "test_grep_files_use_index_always_returns_structured_error_when_stale": (
+        "grep_files reads the files and never the index, so staleness changes nothing and use_index is gone"
+    ),
+}
 
 
 class _FakeSession:
@@ -31,6 +61,9 @@ class _FakeSession:
 class _Workspace:
     def __init__(self, root: Path) -> None:
         self.root = root
+
+    def allowed_roots(self) -> list[str]:
+        return [str(self.root)]
 
     def read(self, path: str) -> str:
         return (self.root / path).read_text()
@@ -76,61 +109,29 @@ def _attach_session(store: ExploreStore, workspace: Path) -> _FakeSession:
     return _FakeSession(handle)
 
 
-def test_staleness_probe_default_threshold_is_5_percent() -> None:
+def test_the_staleness_block_warns_above_five_percent(tmp_path: Path) -> None:
+    store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
+    try:
+        workspace = tmp_path / "ws"
+        workspace.mkdir()
+        for number in range(20):
+            (workspace / f"module_{number}.py").write_text(f"value = {number}\n")
+        reindex(store, workspace, options=ReindexOptions(timeout_ms=5000))
+        session = _attach_session(store, workspace)
+
+        store.mark_dirty("module_0.py", reason="test_extern", source_tool="test")
+        at_threshold = serving_metadata(session, index_used=True, fallback_reason=None)
+        store.mark_dirty("module_1.py", reason="test_extern", source_tool="test")
+        above_threshold = serving_metadata(session, index_used=True, fallback_reason=None)
+    finally:
+        store.close()
+
     assert DEFAULT_STALENESS_THRESHOLD == 0.05
+    assert at_threshold["index_staleness"]["recovery_willfallback"] is False
+    assert above_threshold["index_staleness"]["recovery_willfallback"] is True
 
 
-def test_staleness_probe_no_handle_is_not_stale() -> None:
-    probe = staleness_probe(_FakeSession(), workspace_root=None)
-    assert probe["stale"] is False
-    assert probe["reason"] is None
-    assert probe["stale_paths_count"] == 0
-
-
-def test_staleness_probe_fresh_index_is_not_stale(tmp_path: Path) -> None:
-    workspace = _seed_workspace(tmp_path)
-    store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
-    try:
-        reindex(store, workspace, options=ReindexOptions(timeout_ms=5000))
-        session = _attach_session(store, workspace)
-        probe = staleness_probe(session, workspace_root=workspace)
-        assert probe["stale"] is False
-        assert probe["reason"] is None
-    finally:
-        store.close()
-
-
-def test_staleness_probe_dirty_path_falls_through(tmp_path: Path) -> None:
-    workspace = _seed_workspace(tmp_path)
-    store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
-    try:
-        reindex(store, workspace, options=ReindexOptions(timeout_ms=5000))
-        session = _attach_session(store, workspace)
-        (workspace / "hello.py").write_text("def hello():\n    return 'changed'\n")
-        store.mark_dirty("hello.py", reason="test_extern", source_tool="test")
-        probe = staleness_probe(session, workspace_root=workspace)
-        assert probe["stale"] is True
-        assert probe["reason"] == "index_stale_scope"
-        assert probe["stale_paths_count"] >= 1
-    finally:
-        store.close()
-
-
-def test_staleness_probe_custom_threshold(tmp_path: Path) -> None:
-    workspace = _seed_workspace(tmp_path)
-    store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
-    try:
-        reindex(store, workspace, options=ReindexOptions(timeout_ms=5000))
-        session = _attach_session(store, workspace)
-        probe_high = staleness_probe(session, workspace_root=workspace, threshold=0.5)
-        assert probe_high["stale"] is False
-        probe_low = staleness_probe(session, workspace_root=workspace, threshold=0.01)
-        assert probe_low["stale"] is False
-    finally:
-        store.close()
-
-
-def test_grep_files_falls_through_when_stale(tmp_path: Path) -> None:
+def test_grep_files_finds_matches_when_the_index_is_stale(tmp_path: Path) -> None:
     workspace = _seed_workspace(tmp_path)
     store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
     try:
@@ -145,42 +146,8 @@ def test_grep_files_falls_through_when_stale(tmp_path: Path) -> None:
                 "path": ".",
                 "regex": False,
                 "case_sensitive": False,
-                "use_index": "auto",
             },
         )
-        payload = _decode(result)
-        assert payload["index_used"] is False
-        assert payload["fallback_reason"] == "index_stale_scope"
-        assert any("hello" in (m.get("text") or "") for m in payload["matches"])
-        assert payload["stale_paths_count"] >= 1
-    finally:
-        store.close()
-
-
-def test_grep_files_use_index_always_returns_structured_error_when_stale(tmp_path: Path) -> None:
-    import pytest
-
-    from ralph.mcp.tools.coordination import InvalidParamsError
-
-    workspace = _seed_workspace(tmp_path)
-    store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
-    try:
-        reindex(store, workspace, options=ReindexOptions(timeout_ms=5000))
-        session = _attach_session(store, workspace)
-        store.mark_dirty("hello.py", reason="test_extern", source_tool="test")
-        with pytest.raises(InvalidParamsError) as excinfo:
-            handle_grep_files(
-                session,
-                _Workspace(workspace),
-                {
-                    "pattern": "hello",
-                    "path": ".",
-                    "regex": False,
-                    "case_sensitive": False,
-                    "use_index": "always",
-                },
-            )
-        assert "index_stale_scope" in str(excinfo.value)
-        assert "reason_code" in str(excinfo.value)
+        assert [row["path"] for row in grep_rows(result)] == ["hello.py"]
     finally:
         store.close()

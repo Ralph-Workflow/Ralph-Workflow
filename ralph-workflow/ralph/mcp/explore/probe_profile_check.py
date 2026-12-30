@@ -13,21 +13,13 @@ from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_bytes_if_changed, write_text_if_changed
 from ralph.mcp.explore.handlers import ExploreIndex
 from ralph.mcp.explore.pipeline import ReindexOptions, reindex
-from ralph.mcp.explore.serving import (
-    serving_metadata,
-    staleness_probe,
-)
+from ralph.mcp.explore.serving import serving_metadata
 from ralph.mcp.explore.store import DEFAULT_INDEX_ROOT, ExploreStore
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-_REQUIRED_PROBE_ENTRIES: tuple[str, ...] = (
-    "collect_workspace_files",
-    "bulk_size_mtime_for_paths",
-)
-_FORBIDDEN_PROBE_ENTRIES: tuple[str, ...] = ("store.get_file",)
 _REQUIRED_METADATA_ENTRIES: tuple[str, ...] = (
     "peek_dirty_paths",
     "count_deleted_files",
@@ -36,7 +28,7 @@ _REQUIRED_METADATA_ENTRIES: tuple[str, ...] = (
 _MAX_RELATIVE_DEPTH: Final[int] = 4
 
 
-def _build_indexed_workspace(tmp: Path) -> tuple[Path, Path, ExploreIndex]:
+def _build_indexed_workspace(tmp: Path) -> ExploreIndex:
     package_root = Path(__file__).resolve().parents[3]
     workspace_copy = tmp / "workspace"
     workspace_copy.mkdir(parents=True, exist_ok=True)
@@ -56,13 +48,12 @@ def _build_indexed_workspace(tmp: Path) -> tuple[Path, Path, ExploreIndex]:
         workspace_root=workspace_copy,
         options=ReindexOptions(mode="full", timeout_ms=120_000),
     )
-    handle = ExploreIndex(
+    return ExploreIndex(
         workspace_root=workspace_copy,
         index_root=index_dir,
         store=store,
         generation=int(store.get_setting("current_generation") or 0),
     )
-    return workspace_copy, index_dir, handle
 
 
 def _run_profile(callable_: Callable[[], object]) -> cProfile.Profile:
@@ -91,25 +82,13 @@ def _qualname(func: tuple[str, int, str]) -> str:
     return f"{path}:{line}({name})"
 
 
-def _assert_entries_present(
-    rows: Sequence[tuple[str, float]],
-    required: Sequence[str],
-    forbidden: Sequence[str],
-    *,
-    label: str,
-) -> list[str]:
+def _missing_entries(rows: Sequence[tuple[str, float]], required: Sequence[str]) -> list[str]:
     joined = "\n".join(name for name, _ in rows)
-    missing = [
-        f"{label}: required entry {needle!r} missing from profile"
+    return [
+        f"serving_metadata: required entry {needle!r} missing from profile"
         for needle in required
         if needle not in joined
     ]
-    forbidden_hits = [
-        f"{label}: forbidden entry {needle!r} present in profile"
-        for needle in forbidden
-        if needle in joined
-    ]
-    return [*missing, *forbidden_hits]
 
 
 class _ProfileArguments(argparse.Namespace):
@@ -141,7 +120,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     with tempfile.TemporaryDirectory(prefix="ralph-probe-profile-") as raw_tmp:
         tmp = Path(raw_tmp)
-        workspace, _index_dir, handle = _build_indexed_workspace(tmp)
+        handle = _build_indexed_workspace(tmp)
 
         class _Session:
             __slots__ = ("explore_index",)
@@ -151,43 +130,18 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         session: object = _Session(handle)
 
-        def _run_probe() -> object:
-            return staleness_probe(session, workspace_root=workspace)
-
         def _run_metadata() -> object:
             return serving_metadata(session, index_used=True, fallback_reason=None)
 
-        probe_profiler: cProfile.Profile = _run_profile(_run_probe)
         metadata_profiler: cProfile.Profile = _run_profile(_run_metadata)
-        probe_rows: list[tuple[str, float]] = _table_rows(probe_profiler, top=top_n)
         metadata_rows: list[tuple[str, float]] = _table_rows(metadata_profiler, top=top_n)
 
-    print(f"=== staleness_probe cumulative-time (top {top_n}) ===")
-    for name, cumtime in probe_rows:
-        print(f"  {cumtime:8.6f}  {name}")
-    print()
     print(f"=== serving_metadata cumulative-time (top {top_n}) ===")
     for name, cumtime in metadata_rows:
         print(f"  {cumtime:8.6f}  {name}")
     print()
 
-    failures: list[str] = []
-    failures.extend(
-        _assert_entries_present(
-            probe_rows,
-            _REQUIRED_PROBE_ENTRIES,
-            _FORBIDDEN_PROBE_ENTRIES,
-            label="staleness_probe",
-        )
-    )
-    failures.extend(
-        _assert_entries_present(
-            metadata_rows,
-            _REQUIRED_METADATA_ENTRIES,
-            (),
-            label="serving_metadata",
-        )
-    )
+    failures = _missing_entries(metadata_rows, _REQUIRED_METADATA_ENTRIES)
     if failures:
         print("FAIL")
         for f in failures:
@@ -198,7 +152,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "top": top_n,
-            "probe": [{"name": name, "cumtime": cumtime} for name, cumtime in probe_rows],
             "metadata": [{"name": name, "cumtime": cumtime} for name, cumtime in metadata_rows],
         }
         write_text_if_changed(

@@ -104,9 +104,11 @@ def file_list_specs() -> list[ToolSpec]:
                 name=SEARCH_FILES_TOOL,
                 description=(
                     "Search for files matching a true glob pattern within a directory. "
-                    "Required params: pattern (string, glob style) and path (string). "
-                    "Optional params: exclude (list of glob patterns), limit (default 1000). "
+                    "Required: pattern (string, glob style). "
+                    "Optional: path (a directory, default the whole workspace), "
+                    "exclude (list of glob patterns), limit (default 1000). "
                     "Returns JSON with pattern, base, matches array, and truncated flag. "
+                    "A path that does not exist is an error. "
                     "Supports ** for any-depth, * for single segment, ? for single char. "
                     'Example: {"pattern": "**/*.py", "path": "."} matches Python files recursively.'
                 ),
@@ -125,7 +127,7 @@ def file_list_specs() -> list[ToolSpec]:
                             "type": "string",
                             "description": (
                                 "Directory path as a string to search inside, relative or "
-                                "absolute inside the workspace "
+                                "absolute inside the workspace; default the whole workspace "
                                 "(example values: '.', 'ralph', 'tests')."
                             ),
                         },
@@ -185,7 +187,7 @@ def file_list_specs() -> list[ToolSpec]:
                             "default": False,
                         },
                     },
-                    "required": ["pattern", "path"],
+                    "required": ["pattern"],
                 },
                 required_capability=McpCapability.WORKSPACE_READ.value,
             ),
@@ -196,14 +198,16 @@ def file_list_specs() -> list[ToolSpec]:
             metadata=_metadata(
                 name=GREP_FILES_TOOL,
                 description=(
-                    "Native content search (grep/regex). Required: pattern (string), "
-                    "path (string, base directory). Optional: regex (bool, default True), "
-                    "case_sensitive (bool), whole_word (bool), include/exclude (glob patterns), "
-                    "context_before/after (int), limit (int, default 1000), "
-                    "max_file_bytes (int). "
-                    "Returns JSON: matches (path, line, text, context_before/after), "
-                    "truncated, skipped_files. "
-                    'Example: {"pattern": "def main", "path": ".", "case_sensitive": false}.'
+                    "Search file contents with a regex or literal text. Required: pattern. "
+                    "Optional: path (one file or directory, default the whole workspace), regex, "
+                    "case_sensitive, "
+                    "whole_word, include/exclude (globs), include_ignored, context_before, "
+                    "context_after, limit, max_file_bytes. Returns text: a summary line, then per "
+                    "file its path and one 'line:text' row per match ('line-text' for context). "
+                    "Files excluded by .gitignore, version-control metadata and binary files "
+                    "are left out; set include_ignored=true to search ignored files too. "
+                    "A summary that starts with TRUNCATED says how to narrow the search. "
+                    'Example: {"pattern": "def main", "path": "src", "include": ["*.py"]}.'
                 ),
                 input_schema={
                     "type": "object",
@@ -214,7 +218,9 @@ def file_list_specs() -> list[ToolSpec]:
                         },
                         "path": {
                             "type": "string",
-                            "description": "Base directory to search under.",
+                            "description": (
+                                "One existing file or directory to search; default the whole workspace."
+                            ),
                         },
                         "regex": {
                             "type": "boolean",
@@ -234,12 +240,17 @@ def file_list_specs() -> list[ToolSpec]:
                         "include": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "Glob patterns to include files from.",
+                            "description": "Search only files that match one of these globs.",
                         },
                         "exclude": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "Glob patterns to exclude files from.",
+                            "description": "Leave out files that match one of these globs.",
+                        },
+                        "include_ignored": {
+                            "type": "boolean",
+                            "description": "Also search files excluded by .gitignore (default False).",
+                            "default": False,
                         },
                         "context_before": {
                             "type": "integer",
@@ -261,66 +272,8 @@ def file_list_specs() -> list[ToolSpec]:
                             "description": "Skip files larger than this (default 5_000_000).",
                             "default": 5000000,
                         },
-                        "use_index": {
-                            "type": "string",
-                            "enum": ["auto", "always", "never"],
-                            "description": (
-                                "Indexed search selector. 'auto' uses FTS5 for "
-                                "eligible patterns and falls back to live grep; "
-                                "'always' fails closed for non-eligible patterns; "
-                                "'never' is the legacy live grep behavior."
-                            ),
-                            "default": "auto",
-                        },
-                        "rank_by": {
-                            "type": "string",
-                            "enum": ["match", "symbol", "graph", "changed", "hybrid"],
-                            "description": (
-                                "Ranking strategy. 'match' is the baseline; "
-                                "'symbol' adds a bonus when the match is inside "
-                                "a definition body; 'graph' adds a bonus for "
-                                "caller/importer/test neighbors; 'changed' adds "
-                                "the git-changed bonus; 'hybrid' combines them "
-                                "with explicit score-reason lines."
-                            ),
-                            "default": "match",
-                        },
-                        "return_evidence_ids": {
-                            "type": "boolean",
-                            "description": (
-                                "Attach evidence_id handles to each match so the "
-                                "caller can resolve the exact span with "
-                                "read_file(evidence_id=...)."
-                            ),
-                            "default": False,
-                        },
-                        "max_snippet_lines": {
-                            "type": "integer",
-                            "description": (
-                                "Cap the snippet length per indexed match. "
-                                "Default 8 lines; set 0 to disable."
-                            ),
-                            "default": 8,
-                        },
-                        "dedupe_by_symbol": {
-                            "type": "boolean",
-                            "description": (
-                                "Collapse repeated hits inside the same chunk/"
-                                "evidence span when symbol context is available."
-                            ),
-                            "default": False,
-                        },
-                        "include_graph_context": {
-                            "type": "boolean",
-                            "description": (
-                                "Include caller/importer/test hints in the "
-                                "response when the explore index has "
-                                "symbol/graph rows for the matched paths."
-                            ),
-                            "default": False,
-                        },
                     },
-                    "required": ["pattern", "path"],
+                    "required": ["pattern"],
                 },
                 required_capability=McpCapability.WORKSPACE_READ.value,
             ),

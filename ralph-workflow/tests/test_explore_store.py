@@ -25,12 +25,38 @@ from ralph.mcp.explore.store import (
     sha256_text,
 )
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_chunk_upsert_and_fts_search": (
+        "fts_search is removed because no tool queries it; the test reads the table instead"
+    ),
+    "test_fts_search_returns_empty_for_unknown_term": (
+        "fts_search is removed; test_chunk_upsert_and_fts_search checks an unknown term"
+    ),
+    "test_delete_file_rows_clears_state": (
+        "fts_search is removed because no tool queries it; the test reads the table instead"
+    ),
+    "test_indexed_grep_evidence_round_trip_resolves_via_read_file": (
+        "grep_files no longer writes evidence, so the round trip runs through search_files"
+    ),
+}
+
 pytestmark = pytest.mark.timeout_seconds(5)
 
 
 def _build_store(tmp_path: Path) -> ExploreStore:
     index_dir = tmp_path / ".agent" / "ralph-explore"
     return ExploreStore(index_dir)
+
+
+def _chunk_ids_matching(store: ExploreStore, term: str) -> list[str]:
+    connection = sqlite3.connect(str(store.db_path))
+    try:
+        rows = connection.execute(
+            "SELECT chunk_id FROM chunks_fts WHERE chunks_fts MATCH ?", (term,)
+        ).fetchall()
+    finally:
+        connection.close()
+    return [str(row[0]) for row in rows]
 
 
 def test_store_creates_index_dir(tmp_path: Path) -> None:
@@ -230,19 +256,8 @@ def test_chunk_upsert_and_fts_search(tmp_path: Path) -> None:
             generation=1,
         )
         store.upsert_chunk(chunk, "def hello(): return 1\n")
-        rows = store.fts_search("hello", limit=10)
-        assert rows, "expected at least one FTS match"
-        chunk_ids = [row["chunk_id"] for row in rows]
-        assert chunk.chunk_id in chunk_ids
-    finally:
-        store.close()
-
-
-def test_fts_search_returns_empty_for_unknown_term(tmp_path: Path) -> None:
-    store = _build_store(tmp_path)
-    try:
-        rows = store.fts_search("nonexistent", limit=10)
-        assert rows == []
+        assert _chunk_ids_matching(store, "hello") == [chunk.chunk_id]
+        assert _chunk_ids_matching(store, "nonexistent") == []
     finally:
         store.close()
 
@@ -566,8 +581,7 @@ def test_delete_file_rows_clears_state(tmp_path: Path) -> None:
         )
         store.delete_file_rows("a.py")
         assert store.get_file("a.py") is None
-        rows = store.fts_search("hello", limit=10)
-        assert rows == []
+        assert _chunk_ids_matching(store, "hello") == []
     finally:
         store.close()
 
@@ -661,12 +675,11 @@ def test_pipeline_re_extract_path_rejects_sibling_prefix_escape(tmp_path) -> Non
         store.close()
 
 
-def test_indexed_grep_evidence_round_trip_resolves_via_read_file(tmp_path) -> None:
+def test_search_evidence_round_trip_resolves_via_read_file(tmp_path) -> None:
     from ralph.mcp.explore.dirty_paths import build_sqlite_index_handle
     from ralph.mcp.explore.pipeline import ReindexOptions, reindex
     from ralph.mcp.explore.store import ExploreStore
-    from ralph.mcp.tools.workspace._grep_handlers import handle_grep_files
-    from ralph.mcp.tools.workspace._read_handlers import handle_read_file
+    from ralph.mcp.tools.workspace._read_handlers import handle_read_file, handle_search_files
 
     workspace = tmp_path / "ws"
     workspace.mkdir()
@@ -674,16 +687,14 @@ def test_indexed_grep_evidence_round_trip_resolves_via_read_file(tmp_path) -> No
     store = ExploreStore(tmp_path / ".agent" / "ralph-explore")
     try:
         reindex(store, workspace, options=ReindexOptions(timeout_ms=5000))
-        session = _FakeGrepSession(build_sqlite_index_handle(store))
-        result = handle_grep_files(
+        session = _FakeSearchSession(build_sqlite_index_handle(store))
+        result = handle_search_files(
             session,
-            _GrepWorkspace(workspace),
+            _SearchWorkspace(workspace),
             {
-                "pattern": "hello",
+                "pattern": "*.py",
                 "path": ".",
-                "regex": False,
-                "case_sensitive": False,
-                "use_index": "auto",
+                "contains_symbol": "hello",
                 "return_evidence_ids": True,
             },
         )
@@ -692,7 +703,7 @@ def test_indexed_grep_evidence_round_trip_resolves_via_read_file(tmp_path) -> No
             assert isinstance(ev_id, str) and ev_id
         read_result = handle_read_file(
             session,
-            _GrepWorkspace(workspace),
+            _SearchWorkspace(workspace),
             {"evidence_id": payload["evidence_ids"][0]},
         )
         assert read_result.is_error is False
@@ -703,7 +714,7 @@ def test_indexed_grep_evidence_round_trip_resolves_via_read_file(tmp_path) -> No
         store.close()
 
 
-class _FakeGrepSession:
+class _FakeSearchSession:
     def __init__(self, explore_index=None) -> None:
         self.explore_index = explore_index
 
@@ -714,9 +725,12 @@ class _FakeGrepSession:
         return {"status": "approved", "path": path}
 
 
-class _GrepWorkspace:
+class _SearchWorkspace:
     def __init__(self, root: Path) -> None:
         self.root = root
+
+    def allowed_roots(self) -> list[str]:
+        return [str(self.root)]
 
     def read(self, path: str) -> str:
         return (self.root / path).read_text()

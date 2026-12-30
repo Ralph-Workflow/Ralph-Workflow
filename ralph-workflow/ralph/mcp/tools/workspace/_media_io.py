@@ -3,9 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 from collections import OrderedDict
-from collections.abc import Iterator
 from functools import partial
-from itertools import count
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -40,42 +38,7 @@ if TYPE_CHECKING:
 _MEDIA_SESSION_SCHEMA_VERSION = "2"
 MEDIA_CACHE_MAX_TOTAL_BYTES = 256 * 1024 * 1024
 
-_MEDIA_PRUNE_INTERVAL: int = 32
-
-
-class _MediaPruneCounter:
-    __slots__ = ("_counter", "_workspace_key")
-
-    def __init__(self, counter: Iterator[int] | int | None = None) -> None:
-        self._counter = count(1) if counter is None else counter
-        self._workspace_key: str | None = None
-
-    def advance(self, workspace_key: str) -> bool:
-        if workspace_key != self._workspace_key:
-            self._workspace_key = workspace_key
-            self._counter = count(1)
-        counter = self._counter
-        if isinstance(counter, int):
-            next_count = counter + 1
-            self._counter = next_count
-        else:
-            next_count = next(counter)
-        return next_count % _MEDIA_PRUNE_INTERVAL == 0
-
-    def reset(self, counter: Iterator[int] | int | None = None) -> None:
-        self._counter = count(1) if counter is None else counter
-        self._workspace_key = None
-
-
-_media_prune_counter = _MediaPruneCounter()
-
-
-def _advance_media_prune_counter(workspace: Workspace) -> bool:
-    return _media_prune_counter.advance(workspace.absolute_path(media_registry_path()))
-
-
-def _reset_media_prune_counter(counter: Iterator[int] | int | None = None) -> None:
-    _media_prune_counter.reset(counter)
+MEDIA_REGISTRY_MAX_ENTRIES = 256
 
 
 def _media_session_identity(entry: dict[str, str]) -> str:
@@ -146,7 +109,6 @@ def _persist_media_registry_entry(
 ) -> None:
     path = media_registry_path()
     artifact_id = entry["artifact_id"]
-    run_prune = _advance_media_prune_counter(workspace)
     with contextlib.suppress(
         TypeError, OSError, RuntimeError, ValueError, KeyError, AttributeError
     ):
@@ -165,13 +127,11 @@ def _persist_media_registry_entry(
             json.JSONDecodeError,
         ):
             artifacts = []
-        if run_prune:
-            artifacts = _drop_evicted_cache_entries(workspace, artifacts)
         artifacts = [a for a in artifacts if a.get("artifact_id") != artifact_id]
         artifacts.append(entry)
         payload: dict[str, object] = {
             "schema_version": _MEDIA_SESSION_SCHEMA_VERSION,
-            "artifacts": artifacts,
+            "artifacts": artifacts[-MEDIA_REGISTRY_MAX_ENTRIES:],
         }
         workspace.write(path, json.dumps(payload, indent=2))
 
@@ -252,7 +212,6 @@ def _persist_media_session_entry(
         "failure_kind": meta.get("failure_kind", ""),
         "identity_key": meta.get("identity_key", ""),
     }
-    run_prune = _advance_media_prune_counter(workspace)
     with contextlib.suppress(
         TypeError, OSError, RuntimeError, ValueError, KeyError, AttributeError
     ):
@@ -272,8 +231,7 @@ def _persist_media_session_entry(
             json.JSONDecodeError,
         ):
             artifacts = []
-        if run_prune:
-            artifacts = _drop_evicted_cache_entries(workspace, artifacts)
+        artifacts = _drop_evicted_cache_entries(workspace, artifacts)
 
         new_identity = _media_session_identity(new_entry)
         ordered: OrderedDict[str, dict[str, str]] = OrderedDict()
@@ -284,7 +242,7 @@ def _persist_media_session_entry(
         payload: dict[str, object] = {
             "schema_version": _MEDIA_SESSION_SCHEMA_VERSION,
             "phase": phase,
-            "artifacts": list(ordered.values()),
+            "artifacts": list(ordered.values())[-MEDIA_REGISTRY_MAX_ENTRIES:],
         }
         workspace.write(path, json.dumps(payload, indent=2))
     _persist_media_registry_entry(workspace, new_entry)

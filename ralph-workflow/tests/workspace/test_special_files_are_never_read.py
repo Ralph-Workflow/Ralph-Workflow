@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 import re
 from pathlib import Path
@@ -11,10 +10,17 @@ import pytest
 from ralph.mcp.tools.workspace import WORKSPACE_READ_CAPABILITY, handle_grep_files
 from ralph.workspace import fs as fs_module
 from ralph.workspace.fs import FsWorkspace
+from tests._support.grep_text import grep_rows
 from tests.mock_session import MockSession
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_grep_over_the_workspace_skips_special_files": (
+        "grep_files returns text, so the test parses rows instead of JSON"
+    ),
+}
 
 pytestmark = pytest.mark.timeout_seconds(5)
 
@@ -45,11 +51,10 @@ def test_grep_over_the_workspace_skips_special_files(tmp_path: Path) -> None:
     result = handle_grep_files(
         MockSession(WORKSPACE_READ_CAPABILITY),
         workspace,
-        {"pattern": "^<<<<<<<", "path": ".", "use_index": "never"},
+        {"pattern": "^<<<<<<<", "path": "."},
     )
 
-    payload = json.loads(result.content[0].text)
-    assert [m["path"] for m in payload["matches"]] == ["notes.md"]
+    assert [row["path"] for row in grep_rows(result)] == ["notes.md"]
 
 
 @pytest.mark.parametrize(

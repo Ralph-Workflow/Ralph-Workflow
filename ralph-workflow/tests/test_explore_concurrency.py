@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -9,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+from tests._support.grep_text import grep_rows
 
 pytestmark = [pytest.mark.timeout_seconds(60)]
 
@@ -75,16 +76,12 @@ def _search(workspace: Path) -> dict[str, Any]:
                 "path": ".",
                 "regex": False,
                 "case_sensitive": False,
-                "use_index": "auto",
             },
         )
-        payload = json.loads(getattr(result.content[0], "text", ""))
-        match_paths = sorted({match.get("path") for match in payload.get("matches", [])})
+        match_paths = sorted({str(row["path"]) for row in grep_rows(result)})
         return {
             "match_paths": match_paths,
             "live_paths": _live_paths(workspace),
-            "index_used": payload.get("index_used"),
-            "fallback_reason": payload.get("fallback_reason"),
             "match_count": len(match_paths),
         }
     finally:

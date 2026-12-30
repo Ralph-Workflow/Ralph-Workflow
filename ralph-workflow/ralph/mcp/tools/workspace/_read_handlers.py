@@ -40,7 +40,9 @@ from ralph.mcp.tools.workspace._utils import (
     _tool_json,
     join_path,
     normalize_relative_path,
+    reject_unknown_params,
     required_string_param,
+    search_path_param,
 )
 from ralph.workspace.skip import RECURSIVE_SKIP_DIRECTORY_NAMES
 
@@ -1478,15 +1480,46 @@ def handle_directory_tree(
     return ToolResult(content=[ToolContent.text_content(_tool_json(payload))], is_error=False)
 
 
+_SEARCH_PARAMS = (
+    "pattern",
+    "path",
+    "exclude",
+    "limit",
+    "ranked",
+    "role",
+    "contains_symbol",
+    "changed_only",
+    "return_evidence_ids",
+)
+
+
+def _require_searchable_directory(workspace: Workspace, path: str, normalized: str) -> None:
+    try:
+        exists = workspace.exists(normalized)
+        is_file = workspace.is_file(normalized)
+    except ValueError as exc:
+        raise InvalidParamsError(str(exc)) from exc
+    if not exists:
+        raise InvalidParamsError(
+            f"Path {path!r} does not exist. Pass one existing directory per call; "
+            "use pattern to select files by glob."
+        )
+    if is_file:
+        raise InvalidParamsError(f"Path {path!r} is a file. Pass the directory that holds it.")
+
+
 def handle_search_files(
     session: CoordinationSessionLike,
     workspace: Workspace,
     params: dict[str, object],
 ) -> ToolResult:
     require_capability(session, WORKSPACE_READ_CAPABILITY, "File search")
+    reject_unknown_params(params, "search_files", _SEARCH_PARAMS)
     pattern = required_string_param(params, "pattern")
-    path = required_string_param(params, "path")
+    path = search_path_param(params)
     normalized = normalize_relative_path(path)
+    if normalized:
+        _require_searchable_directory(workspace, path, normalized)
 
     exclude_param = params.get("exclude")
     exclude = (

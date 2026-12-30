@@ -5,15 +5,24 @@ import pytest
 from ralph.mcp.explore.ranking import (
     INDEXED_COMPONENT_NOT_AVAILABLE,
     RankedItem,
-    fts_query_for,
-    is_fts_eligible,
     is_generated_path,
     is_source_role,
     is_test_role,
-    score_grep_match,
     score_search_file,
     sort_ranked,
 )
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_score_grep_match_returns_missing_indexed_data_for_symbol_components": (
+        "the grep ranking and FTS query helpers are removed with the index-served grep, their only caller"
+    ),
+    "test_is_fts_eligible_accepts_literal": (
+        "the grep ranking and FTS query helpers are removed with the index-served grep, their only caller"
+    ),
+    "test_fts_query_for_uses_phrase_quotes": (
+        "the grep ranking and FTS query helpers are removed with the index-served grep, their only caller"
+    ),
+}
 
 
 def test_exact_basename_outranks_subdir_match() -> None:
@@ -132,37 +141,6 @@ def test_score_search_file_to_dict_includes_reasons() -> None:
     assert payload["path"] == "a.py"
     assert payload["score"] >= 100
     assert isinstance(payload["score_reasons"], list)
-
-
-def test_score_grep_match_returns_missing_indexed_data_for_symbol_components() -> None:
-    item = score_grep_match(path="a.py", line=1, evidence_id="ev-1")
-    joined = " ".join(item.reasons)
-    assert "bare_match" in joined
-    assert INDEXED_COMPONENT_NOT_AVAILABLE in joined
-
-
-def test_score_grep_match_git_changed_adds_bonus() -> None:
-    base = score_grep_match(path="a.py", line=1, evidence_id="ev-1")
-    changed = score_grep_match(path="a.py", line=1, evidence_id="ev-1", is_git_changed=True)
-    assert changed.score > base.score
-
-
-def test_is_fts_eligible_accepts_literal() -> None:
-    assert is_fts_eligible("hello", is_regex=False, whole_word=False) is True
-
-
-def test_is_fts_eligible_rejects_regex() -> None:
-    assert is_fts_eligible("foo.*", is_regex=False, whole_word=False) is False
-    assert is_fts_eligible("foo.*", is_regex=True, whole_word=False) is False
-
-
-def test_fts_query_for_uses_phrase_quotes() -> None:
-    assert fts_query_for("hello", whole_word=False) == '"hello"'
-    assert fts_query_for("hello", whole_word=True) == '"hello"'
-
-
-def test_fts_query_for_escapes_internal_quotes() -> None:
-    assert fts_query_for('he"llo', whole_word=False) == '"he""llo"'
 
 
 def test_is_generated_path_detects_vendor() -> None:

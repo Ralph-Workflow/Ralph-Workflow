@@ -30,7 +30,7 @@ The table below uses a few drain groupings:
 | `list_directory_recursive` | `workspace.read` | all | Recursive directory listing (text dump) |
 | `directory_tree` | `workspace.read` | all | Structured JSON tree with max_depth and exclude_patterns support |
 | `search_files` | `workspace.read` | all | True glob-pattern file search (**, *, ?, exclude, limit) |
-| `grep_files` | `workspace.read` | all | Native content search (regex/literal, case/whole-word, context lines, include/exclude) |
+| `grep_files` | `workspace.read` | all | Content search through ripgrep (regex/literal, case/whole-word, context lines, include/exclude, `include_ignored`), returned as compact text |
 | `edit_file` | `workspace.edit` | write drains | Structured edit with dry_run preview and unified diff |
 | `append_file` | `workspace.edit` | write drains | Append content to a file |
 | `create_directory` | `workspace.edit` | write drains | Create a directory and all parents |
@@ -320,7 +320,7 @@ Reports the live index health:
   "files_indexed": 12,
   "files_stale": 0,
   "last_job": {...},
-  "capabilities": ["evidence_lookup", "fts_search"],
+  "capabilities": ["evidence_lookup"],
   "graph_backend": "sqlite",
   "dirty_paths_count": 0,
   "cold_index_required": false,
@@ -374,11 +374,20 @@ staging directory so that interrupted or timed-out builds resume rather than
 restarting from scratch. Readers detect committed generation swaps on disk
 and reopen their handles lazily.
 
+### `grep_files`
+
+`grep_files` runs [ripgrep](https://github.com/BurntSushi/ripgrep) over the files on disk and returns text: a summary line, then for each file its path and one `line:text` row per match (`line-text` for a context row). Lines over 500 characters are cut around the match.
+
+* Files excluded by `.gitignore` are left out unless `include_ignored=true`. Version-control metadata, binary files, symlinks and files larger than `max_file_bytes` are always left out, and a search without matches says so.
+* When more than `limit` lines match, the summary starts with `TRUNCATED` and says how to narrow the search.
+* A missing path, a path outside the allowed roots, a pattern that spans lines and an unknown argument are errors that say what to pass.
+* Without `rg` on `PATH`, or for a pattern that ripgrep rejects (look-around, backreferences), the same rules run in a Python child process with `re`: slower, with the same output format. Either engine is stopped after 30 s, and the summary then starts with `TRUNCATED`.
+* A line that starts with `INCOMPLETE` names files that were not searched to the end and why: a NUL byte after the first matches, a missing read permission, or a regex that exceeded a match limit.
+
 ### Indexed arguments on existing tools
 
 The shipped indexed exploration adds optional indexed arguments to existing read/search tools; the legacy behavior is preserved when the argument is absent or set to `use_index="never"`. `span_id`, `symbol`, `contains_symbol`, `return_evidence_ids`, `ranked`, `role`, and `changed_only` are backed by the live spans/symbols/edges tables and never return `disabled:phase2` for shipped capabilities:
 
-* `grep_files(use_index, rank_by, return_evidence_ids, max_snippet_lines, dedupe_by_symbol, include_graph_context)`. Eligibility: literal, whole-word literal, simple token, phrase. Non-eligible (regex, multiline, lookaround, backreferences, byte-oriented) falls back to live grep in `auto` and fails closed in `always`. `rank_by` accepts `match`, `symbol`, `graph`, `changed`, or `hybrid`. The symbol and graph components add their bonus only when the explore index has the relevant rows; when context is absent the reason line records `+0 component:no_indexed_data` so callers see why a component did not contribute.
 * `search_files(ranked, role, contains_symbol, changed_only, return_evidence_ids)`. `contains_symbol` awards the indexed `SEARCH_SYMBOL_MENTION` score component when the index has symbol rows; otherwise the rank degrades to deterministic path/role scoring with an explicit `+0 component:no_indexed_data` reason.
 * `read_file(evidence_id, span_id, symbol, context_lines, expected_content_hash, return_metadata)`. `span_id` and `symbol` resolve via the explore index when present; missing span/symbol lookups return `unknown_evidence` (or `ambiguous_symbol` when multiple candidates match). `expected_content_hash` fails closed before any mutation.
 * `read_multiple_files(items, per_item_max_bytes, return_metadata, fail_fast)`. Items may mix `{"path": ...}`, `{"path": ..., "line_start": ..., "line_end": ...}`, `{"evidence_id": ...}`, `{"span_id": ...}`, or `{"symbol": ...}`. Per-item metadata reports truncation, freshness, and fallback reason.
@@ -409,7 +418,7 @@ Every successful `write_file`, `edit_file`, `append_file`, `move_file`, `copy_fi
 
 Every indexed response includes `index_used`, `index_generation`, `is_stale`, `stale_paths_count`, `dirty_paths_count`, `fallback_reason`. When `index_used=false`, the response came from live behavior; the caller can decide whether to retry.
 
-`fallback_reason` carries one of the canonical reason codes defined in `docs/agents/explore-index-fault-matrix.md` (`no_committed_generation`, `version_mismatch`, `index_corrupt`, `interrupted_build`, `index_locked`, `index_unwritable`, `index_read_only`, `index_stale_scope`, `ignore_rule_changed`, `hard_file_skipped`, `pattern_not_fts_eligible`, `timeout_exceeded`, `indexer_error`, `resource_pressure`, `workspace_moved`, `no_index_handle`). Each reason code identifies exactly one failure mode so the caller can route recovery (or refuse to retry) deterministically. The reason code is `None` when `index_used=true`; any other value is a closed set the server validates at the response boundary.
+`fallback_reason` carries one of the canonical reason codes defined in `docs/agents/explore-index-fault-matrix.md` (`no_committed_generation`, `version_mismatch`, `index_corrupt`, `interrupted_build`, `index_locked`, `index_unwritable`, `index_read_only`, `index_stale_scope`, `ignore_rule_changed`, `hard_file_skipped`, `timeout_exceeded`, `indexer_error`, `resource_pressure`, `workspace_moved`, `no_index_handle`). Each reason code identifies exactly one failure mode so the caller can route recovery (or refuse to retry) deterministically. The reason code is `None` when `index_used=true`; any other value is a closed set the server validates at the response boundary.
 
 The freshness/staleness block also reports `stale_paths_count`, `last_refresh_age` (seconds since the most recent committed generation), and `recovery_willfallback` (the soft signal the freshness guard will fall through on the next query in this scope). The default staleness threshold (5% of the indexed file count) is documented in `ralph/mcp/explore/serving.py:DEFAULT_STALENESS_THRESHOLD` and in the fault matrix; raising it requires updating both the constant and the docs together.
 

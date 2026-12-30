@@ -33,7 +33,6 @@ _BOUNDARY_HELPERS: frozenset[tuple[str, str]] = frozenset(
         ("_typed_attrs", "is_callable_obj"),
         ("_narrowing", "as_sqlite_rows"),
         ("_narrowing", "fetch_all_rows"),
-        ("_narrowing", "fetch_many_rows"),
         ("_narrowing", "fetch_one_row"),
         ("_narrowing", "_sqlite_row_type"),
         ("_types", "as_tool_handler"),

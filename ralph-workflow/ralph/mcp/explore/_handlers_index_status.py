@@ -202,7 +202,7 @@ def _build_status_payload(
         "files_indexed": files_indexed,
         "files_stale": stale_paths,
         "last_job": last_job_dict,
-        "capabilities": ["evidence_lookup", "fts_search"],
+        "capabilities": ["evidence_lookup"],
         "graph_backend": "sqlite",
         "dirty_paths_count": len(dirty_paths),
         "cold_index_required": cold_index_required,
