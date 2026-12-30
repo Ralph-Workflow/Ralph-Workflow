@@ -3,7 +3,7 @@ Produce an executor-ready plan from the request and repository evidence.
 
 You are in PLANNING MODE.
 
-{% from 'shared/_payload_section.j2' import render_payload_section %}
+{% from 'shared/_payload_section.j2' import render_payload_section with context %}
 {% include 'shared/_planning_thinking.j2' %}
 {% include 'shared/_unattended_mode.j2' %}
 {% include 'shared/_session_capabilities.j2' %}

@@ -1,10 +1,15 @@
+{% macro _part_reader() -%}
+{% if READ_FILE_TOOL_NAME|default('') %}`{{ READ_FILE_TOOL_NAME }}`{% else %}Ralph Workflow's file-reading tool{% endif %}
+{%- endmacro %}
+
 {% macro _render_payload_file_reference(label, path) -%}
 Read the complete {{ label|lower }} from file at `{{ path }}` before continuing.
 This file is the authoritative source for {{ label|lower }} in this prompt.
 Do not ask the user to paste it again, and do not claim the {{ label|lower }} is missing.
 If a reply comes back cut, shortened, or replaced by a search hint, you have not read
-the whole file. Read it in parts with Ralph's `read_file` tool: pass `offset` 0, 3000,
-6000 and so on with `limit` 3000, several parts in one turn, until `truncated` is false.
+the whole file. Read it in parts with {{ _part_reader() }}: pass `offset` 0, 3000,
+6000 and so on with `limit` 3000, both in bytes, several parts in one turn, until
+`truncated` is false.
 {%- endmacro %}
 
 {% macro render_payload_section(label, content, path) -%}

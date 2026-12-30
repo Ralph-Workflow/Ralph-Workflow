@@ -5,7 +5,7 @@ not as a stopping point.
 You are in IMPLEMENTATION MODE.
 
 {% from 'shared/_artifact_submission.j2' import render_artifact_submission %}
-{% from 'shared/_payload_section.j2' import render_payload_section %}
+{% from 'shared/_payload_section.j2' import render_payload_section with context %}
 {% if LAST_RETRY_ERROR %}
 IMPORTANT: The previous attempt did not complete successfully.
 

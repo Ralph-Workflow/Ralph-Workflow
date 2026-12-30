@@ -3,7 +3,7 @@ Produce and submit one valid `commit_message` artifact for the pending diff.
 
 {% from 'shared/_artifact_submission.j2' import render_artifact_submission %}
 {% from 'shared/_optional_artifact_skill_pointer.j2' import render_optional_artifact_skill_pointer %}
-{% from 'shared/_payload_section.j2' import render_payload_section %}
+{% from 'shared/_payload_section.j2' import render_payload_section with context %}
 
 {% include 'shared/_unattended_mode.j2' %}
 

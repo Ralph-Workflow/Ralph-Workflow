@@ -3,7 +3,7 @@ Classify only the pending diff's unsafe or machine-local files, evaluate pending
 
 {% from 'shared/_artifact_submission.j2' import render_artifact_submission %}
 {% from 'shared/_optional_artifact_skill_pointer.j2' import render_optional_artifact_skill_pointer %}
-{% from 'shared/_payload_section.j2' import render_payload_section %}
+{% from 'shared/_payload_section.j2' import render_payload_section with context %}
 
 {% include 'shared/_unattended_mode.j2' %}
 

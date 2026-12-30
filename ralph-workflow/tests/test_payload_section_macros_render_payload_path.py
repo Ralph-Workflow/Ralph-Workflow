@@ -56,6 +56,15 @@ class TestRenderPayloadPath:
         assert "`limit` 3000" in result
         assert "`truncated` is false" in result
 
+    def test_cut_file_guidance_names_the_reader_as_the_client_does(self) -> None:
+        template = _IMPORT_MACROS.replace(" %}", " with context %}")
+        result = render_template(
+            template + "{{ render_payload_path('PLAN', PLAN_PATH) }}",
+            {"PLAN_PATH": ".agent/PLAN.md", "READ_FILE_TOOL_NAME": "mcp__ralph__read_file"},
+            _payload_section_partial(),
+        )
+        assert "in parts with `mcp__ralph__read_file`" in result
+
     def test_raises_when_path_is_empty_string(self) -> None:
         with pytest.raises(TemplateRenderingError, match="path must not be empty"):
             _render(
