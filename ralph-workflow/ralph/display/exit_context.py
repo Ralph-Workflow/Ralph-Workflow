@@ -14,5 +14,6 @@ class ExitContext:
     artifact_outcome: str = ""
     review_issues_found: bool | None = None
     routing_note: str | None = None
+    project_check_note: str | None = None
     waiting_status_line: str | None = None
     last_failure_category: str | None = None

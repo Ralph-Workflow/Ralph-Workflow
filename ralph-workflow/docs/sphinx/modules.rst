@@ -1816,6 +1816,13 @@ ralph.pipeline.publication_gate
    :members:
    :show-inheritance:
 
+ralph.project_policy.verify_command
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.verify_command
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_declaration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

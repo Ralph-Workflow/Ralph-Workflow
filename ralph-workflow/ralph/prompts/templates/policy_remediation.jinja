@@ -89,6 +89,8 @@ RALPH-PENDING: pytest (assumed 2026-07-12); review trigger: once test deps are i
 RALPH-FACT: secret_scan_command: RALPH-PENDING (assumed 2026-07-12); review trigger: once a scanner is chosen
 ```
 
+`authoritative_verify_command` holds ONLY the runnable command (`RALPH-FACT: authoritative_verify_command: make verify`): the runtime runs that line after every landing, so explanations belong in the surrounding prose.
+
 Start each `RALPH-COMMAND` with an approved tool. A truthful `RALPH-PENDING` entry is an explicit accepted deferral, not an unresolved placeholder. Use `RALPH-INAPPLICABLE` for a permanently irrelevant requirement. For each applicable lint or typecheck language, add `RALPH-LANG: <Language>` and its command, inapplicability declaration, or deferral.
 
 ## Complete the corpus

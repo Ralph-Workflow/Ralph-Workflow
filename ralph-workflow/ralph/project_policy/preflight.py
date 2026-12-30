@@ -23,6 +23,7 @@ from ralph.project_policy import (
 )
 from ralph.project_policy._auto_commit import commit_policy_writes
 from ralph.project_policy.models import PolicyFinding, ReadinessResult, ReadinessStatus
+from ralph.project_policy.verify_command import check_workspace_verify_command
 
 if TYPE_CHECKING:
     from ralph.language_detector.models import ProjectStack
@@ -51,6 +52,16 @@ def run_policy_readiness_preflight(
 
     if cache.read_cached_ready(workspace, stack):
         cached_assessment, cached_outcomes = cache.read_cached_assessment(workspace, stack)
+        unrunnable = check_workspace_verify_command(workspace)
+        if unrunnable:
+            emit(f"project-policy-readiness: remediation-required ({len(unrunnable)} findings)")
+            return ReadinessResult(
+                status=ReadinessStatus.REMEDIATION_REQUIRED,
+                findings=unrunnable,
+                command_outcomes=cached_outcomes,
+                assessment=cached_assessment,
+                report_lines=_render_findings_report(unrunnable),
+            )
         return ReadinessResult(
             status=ReadinessStatus.READY,
             command_outcomes=cached_outcomes,

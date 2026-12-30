@@ -2654,6 +2654,10 @@ class ParallelDisplay:
                 self._run_start_time = self._monotonic()
 
     @property
+    def workspace_root(self) -> Path:
+        return self._workspace_root
+
+    @property
     def last_phase_elapsed_seconds(self) -> float:
         if self._phase_counters is None:
             return self._last_phase_elapsed_seconds
@@ -3237,11 +3241,12 @@ class ParallelDisplay:
             if review_line is not None:
                 c.print(review_line)
 
-            if exit_model.routing_note is not None:
-                routing_line = Text()
-                routing_line.append(f"  {arrow} ", style="theme.text.muted")
-                routing_line.append(exit_model.routing_note, style="theme.level.warn")
-                c.print(routing_line)
+            for note in (exit_model.routing_note, exit_model.project_check_note):
+                if note is not None:
+                    note_line = Text()
+                    note_line.append(f"  {arrow} ", style="theme.text.muted")
+                    note_line.append(note, style="theme.level.warn")
+                    c.print(note_line)
 
             debug_line = self._build_debug_line(exit_model)
             if debug_line is not None:

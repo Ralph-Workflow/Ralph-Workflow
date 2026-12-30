@@ -45,6 +45,7 @@ from ralph.project_policy._volatile_evidence import (
 from ralph.project_policy.capture_failure_record import check_recorded_capture_failure
 from ralph.project_policy.models import PolicyFinding, PortfolioError
 from ralph.project_policy.portfolio import parse_portfolio_toml
+from ralph.project_policy.verify_command import check_verify_command_fact
 from ralph.workspace.memory import MemoryWorkspace
 
 if TYPE_CHECKING:
@@ -364,6 +365,7 @@ def _validate_existing_policy_file(
     findings.extend(_check_pending_facts(content, path, filename))
     findings.extend(_check_required_fact_keys(content, path, filename))
     findings.extend(_check_capture_command_fact(content, path, filename))
+    findings.extend(check_verify_command_fact(content, path, filename))
     findings.extend(_check_commands(content, path, filename))
     findings.extend(_check_template_banner(content, path, filename))
     findings.extend(check_fixed_time_caps(content, path, filename))

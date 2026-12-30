@@ -304,6 +304,9 @@ project evolves.
 
 <!-- REPLACE-ME: record one verified, machine-checkable value per fact
 below (commands, paths, names, versions — not adjectives or aspirations).
+`authoritative_verify_command` holds ONLY the runnable command, for example
+`make verify`: Ralph Workflow runs that line after every landing, and an
+explanation in parentheses behind it stops it from running.
 `none` IS a legal resolved value when the project genuinely has no such
 mechanism: write it plainly with the reason, for example
 `gate_parallelism_mechanism: none — gate steps run serially`. Do NOT invent

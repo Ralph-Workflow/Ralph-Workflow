@@ -6,7 +6,6 @@ import os
 import re
 import threading
 import time
-from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
@@ -44,7 +43,10 @@ from ralph.pipeline.publication_block import PublicationBlock
 from ralph.pipeline.publication_gate_run import PublicationGateRun
 from ralph.pipeline.publication_gate_slots import publication_gate_slot
 from ralph.process.session_orphan_reaper import reaped_process_scope
-from ralph.project_policy.markers import CANONICAL_DIR, FACT_MARKER
+from ralph.project_policy.verify_command import (
+    declared_verify_command,
+    unrunnable_command_planning_notice,
+)
 from ralph.verify_budget import contended_step_timeout, host_load_share
 
 if TYPE_CHECKING:
@@ -55,19 +57,14 @@ MIN_PUBLICATION_GATE_TIMEOUT_SECONDS: Final[float] = 300.0
 PASS_TIME_TIMEOUT_MULTIPLIER: Final[float] = 10.0
 MAX_PUBLICATION_GATE_FAILURES: Final[int] = 5
 MAX_INCONCLUSIVE_GATE_RUNS: Final[int] = 3
-_GATE_FACT_KEY: Final[str] = "authoritative_verify_command"
-_GATE_POLICY_FILE: Final[str] = "verification-policy.md"
-_UNRESOLVED_FACT: Final[str] = "PROJECT-FACT-UNRESOLVED"
 _RECORD_PATH: Final[str] = ".agent/publication_gate.json"
 _OUTPUT_TAIL_CHARS: Final[int] = 6000
 _TIMEOUT_EXIT_CODE: Final[int] = 124
 _TREE_LOOKUP_TIMEOUT_SECONDS: Final[float] = 30.0
-_BACKTICK_COMMAND = re.compile(r"`([^`]+)`")
 _VOLATILE_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _SHELL_DIAGNOSTIC = re.compile(r"^(?:/bin/)?sh: .*(?:syntax error|not found|unexpected)", re.I)
 _INVOCATION_EXIT_CODES: Final[frozenset[int]] = frozenset({2, 127})
 _NO_SLOT_EXIT_CODE: Final[int] = -1
-_SYNTAX_CHECK_TIMEOUT_SECONDS: Final[float] = 10.0
 _INVOCATION_EXIT_CODE: Final[int] = 2
 _SIGNATURE_FALLBACK_LINES: Final[int] = 5
 _NOTICE_LINES: Final[int] = 3
@@ -287,75 +284,8 @@ def publication_gate_record_path(root: Path) -> Path:
     return root / _RECORD_PATH
 
 
-_PARSEABLE_COMMANDS: deque[str] = deque(maxlen=64)
-_UNPARSEABLE_COMMANDS: deque[str] = deque(maxlen=64)
-_WARNED_PROSE: deque[tuple[str, str]] = deque(maxlen=64)
-
-
-def _parses_as_shell(command: str) -> bool:
-    if command in _PARSEABLE_COMMANDS:
-        return True
-    if command in _UNPARSEABLE_COMMANDS:
-        return False
-    try:
-        verdict = (
-            run_process(
-                "sh",
-                ("-n", "-c", command),
-                options=ProcessRunOptions(
-                    timeout=_SYNTAX_CHECK_TIMEOUT_SECONDS, label="publication-gate-syntax"
-                ),
-            ).returncode
-            == 0
-        )
-    except ProcessExecutionError:
-        return False
-    (_PARSEABLE_COMMANDS if verdict else _UNPARSEABLE_COMMANDS).append(command)
-    return verdict
-
-
-def _warn_dropped_prose(source: str, command: str, prose: str) -> None:
-    if (source, prose) in _WARNED_PROSE:
-        return
-    _WARNED_PROSE.append((source, prose))
-    logger.warning(
-        "Publication gate declared at {} mixes a command with prose; running `{}` and dropped {!r}",
-        source,
-        command,
-        prose,
-    )
-
-
-def _resolve_declared_command(value: str, source: str) -> GateDeclaration:
-    quoted = _BACKTICK_COMMAND.search(value)
-    if quoted:
-        return GateDeclaration(value, source, as_str(quoted.group(1), field="gate command").strip())
-    if _parses_as_shell(value):
-        return GateDeclaration(value, source, value)
-    head = value.split(";", 1)[0].strip()
-    if head and head != value and _parses_as_shell(head):
-        _warn_dropped_prose(source, head, value[len(head) :].lstrip("; "))
-        return GateDeclaration(value, source, head)
-    return GateDeclaration(
-        value, source, None, f"`{value}` is not a shell command the gate can run"
-    )
-
-
 def resolve_publication_gate(root: Path) -> GateDeclaration | None:
-    policy = root / CANONICAL_DIR / _GATE_POLICY_FILE
-    try:
-        lines = policy.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return None
-    prefix = f"{FACT_MARKER} {_GATE_FACT_KEY}:"
-    for number, line in enumerate(lines, start=1):
-        if not line.startswith(prefix):
-            continue
-        value = line[len(prefix) :].strip()
-        if not value or value.startswith(_UNRESOLVED_FACT):
-            return None
-        return _resolve_declared_command(value, f"{policy}:{number}")
-    return None
+    return declared_verify_command(root)
 
 
 def declared_publication_gate(root: Path) -> str | None:
@@ -601,7 +531,7 @@ def check_publication_gate(
     ):
         return previous
     if declaration.command is None:
-        return _record_misconfigured_gate(root, declaration, tree_sha, previous)
+        return _record_misconfigured_gate(root, declaration, tree_sha)
     if previous is not None and previous.command != command:
         previous = _without_counts(previous)
     if timeout_seconds is None:
@@ -725,6 +655,7 @@ def _without_counts(result: PublicationGateResult) -> PublicationGateResult:
         time_rounds=0,
         failure_signature="",
         inconclusive_runs=0,
+        pass_seconds=0.0,
     )
 
 
@@ -766,16 +697,15 @@ def _record_misconfigured_gate(
     root: Path,
     declaration: GateDeclaration,
     tree_sha: str,
-    previous: PublicationGateResult | None,
 ) -> PublicationGateResult:
     problem = (
         f"publication gate declared at {declaration.source} is misconfigured: {declaration.problem}"
     )
-    if previous is None or previous.invocation_error != problem:
-        logger.error(
-            "{}; the run's commits stay unpublished until the policy declares a runnable command",
-            problem,
-        )
+    logger.error(
+        "project check did not run: {}; the commits landed unchecked, and so will later ones "
+        "until that line declares a runnable command",
+        problem,
+    )
     result = PublicationGateResult(
         command=declaration.gate_key,
         tree_sha=tree_sha,
@@ -806,6 +736,9 @@ def red_publication_gate(
 
 def red_gate_planning_notice(root: Path, *, tree_of: TreeLookup | None = None) -> str:
     try:
+        unrunnable = unrunnable_command_planning_notice(root)
+        if unrunnable:
+            return unrunnable
         result = red_publication_gate(root, tree_of=tree_of)
     except (OSError, RuntimeError, ValueError) as exc:
         logger.warning("The publication gate record could not be checked for planning: {}", exc)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import suppress
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
 from ralph.config.enums import Verbosity
@@ -24,6 +25,7 @@ from ralph.pipeline.handoffs import (
     resolve_next_phase,
 )
 from ralph.pipeline.phase_rendering import VERBOSITY_RANK, verbosity_rank
+from ralph.project_policy.verify_command import project_check_note
 from ralph.prompts.debug_dump import multimodal_sidecar_path, prompt_dump_path
 
 if TYPE_CHECKING:
@@ -387,6 +389,11 @@ def _skipped_exhausted_analysis_info(
     return (skipped_phase, _bypass_info_message(skipped_phase))
 
 
+def _project_check_note(display: ParallelDisplay) -> str | None:
+    root: object = getattr(display, "workspace_root", None)
+    return project_check_note(root) if isinstance(root, Path) else None
+
+
 def _build_phase_change_render_data(
     display: ParallelDisplay,
     previous_phase: str,
@@ -450,6 +457,7 @@ def _build_phase_change_render_data(
                 else None
             ),
             routing_note=routing_note,
+            project_check_note=_project_check_note(display),
             waiting_status_line=waiting_status_line,
             last_failure_category=state.last_failure_category,
         ),

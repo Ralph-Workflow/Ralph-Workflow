@@ -496,7 +496,15 @@ continues them, and the warning then names the earlier rounds.
 While the checked-out tree is the one the gate refused, a planning prompt says
 in a few lines that the gate is red and why.
 A project whose policy declares no resolved verify command publishes the same
-way. Gate runs from every Ralph Workflow
+way, and policy readiness says once at the start of the run that there is no
+project check; a value of `none` or `RALPH-PENDING` counts as undeclared. A
+declared value that is not a runnable shell command, such as
+`make verify (runs the checks)`, is never cut down to a guess: the gate does not
+run, every landing logs that, every phase close shows `project check did not
+run: …`, and every planning prompt asks for the repair of that line, whatever
+the tree. Policy readiness refuses the value at a fresh start or when a run
+resumes in its entry phase; a run resumed in the middle of a cycle only shows
+the notice. Write the bare command, or put the command in backticks. Gate runs from every Ralph Workflow
 process on the host share a limiter: a file-lock semaphore in
 `$XDG_RUNTIME_DIR/ralph-workflow/publication-gate-slots` (or
 `$XDG_STATE_HOME/ralph-workflow/publication-gate-slots`, overridable with

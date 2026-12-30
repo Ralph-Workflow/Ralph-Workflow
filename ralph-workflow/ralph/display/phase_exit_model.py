@@ -28,6 +28,7 @@ class PhaseExitModel:
     artifact_outcome: str = ""
     review_issues_found: bool | None = None
     routing_note: str | None = None
+    project_check_note: str | None = None
     waiting_status_line: str | None = None
     last_failure_category: str | None = None
 
@@ -63,6 +64,7 @@ class PhaseExitModel:
             artifact_outcome=effective_context.artifact_outcome,
             review_issues_found=effective_context.review_issues_found,
             routing_note=effective_context.routing_note,
+            project_check_note=effective_context.project_check_note,
             waiting_status_line=effective_context.waiting_status_line,
             last_failure_category=effective_context.last_failure_category,
         )

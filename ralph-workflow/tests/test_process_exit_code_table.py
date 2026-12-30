@@ -80,6 +80,11 @@ _NEW_ANSWER_LABELS = (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_every_emitted_label_has_an_exit_code_decision.verify_command_module": (
+        "publication-gate-syntax is emitted from project_policy/verify_command.py instead of "
+        "pipeline/publication_gate.py, because policy readiness now uses the same check; no "
+        "label is added, removed or decided differently, and the digest covers the module path"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.plumbing_only_commits": (
         "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
         "run repository commit hooks; retired git-hook-*, git-hooks-path, git-commit, and "
@@ -221,7 +226,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "59cf6478140256ac55d19e9e23f8ee07d7c01ccda39000e5894aade4eb73cd94"
+    "fbcfe17313b328511f3b4cb19eddac88bd4cba3705c9599b2ca6d6b96bf00ee7"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "

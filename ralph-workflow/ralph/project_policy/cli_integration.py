@@ -77,6 +77,11 @@ from ralph.project_policy.status_bar import (
     push_remediation_status_bar,
     remediation_status_bar_session,
 )
+from ralph.project_policy.verify_command import (
+    defer_verify_command_repair,
+    emit_missing_project_check,
+    readiness_line,
+)
 from ralph.recovery.attempt_outcome_kind import AttemptOutcomeKind
 from ralph.workspace.fs import FsWorkspace
 
@@ -627,6 +632,7 @@ def _dispatch_preflight_result(
     refusals = _publish_policy_work(
         commit_policy_updates, workspace, workspace_scope, user_owned, working_tree_snapshot, emit
     )
+    emit_missing_project_check(workspace, emit)
     if final.is_ready() and not refusals:
         _emit_and_push_readiness_assessment(
             emit,
@@ -892,6 +898,8 @@ def _run_policy_readiness(
 
     stack = get_project_stack(workspace)
     result = run_policy_readiness_preflight(workspace, stack, emit=emit)
+    if not mode.is_explicit():
+        result = defer_verify_command_repair(result, load_result.initial_state, emit)
 
     if result.is_skipped() and not mode.is_explicit():
         emit("project-policy-readiness: skipped (opt-out marker present)")
@@ -920,7 +928,8 @@ def _run_policy_readiness(
             emit,
         )
     if result.is_ready() and not mode.is_explicit() and not refusals:
-        emit(f"project-policy-readiness: ready ({len(result.changed_files)} files updated)")
+        emit(readiness_line(result))
+        emit_missing_project_check(workspace, emit)
         _emit_and_push_readiness_assessment(
             emit,
             display,
