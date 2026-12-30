@@ -372,6 +372,8 @@ Transcript and completion
 - ``emit_status_line`` — emit a per-unit durable status line.
 - ``emit_warn_line`` — emit a per-unit durable warning line.
 - ``emit_snapshot`` — emit the pipeline snapshot surface.
+- ``emit_sign_of_life`` — emit one ``[activity]`` line during a long wait without changing
+  the current call.
 - ``emit_completion_summary_panel`` — emit the final standalone completion panel.
 - ``emit_renderable`` — emit a shared arbitrary renderable through the display seam.
 

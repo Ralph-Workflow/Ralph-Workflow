@@ -455,6 +455,7 @@ class ParallelDisplay:
                 str | None,
                 str | None,
                 str | None,
+                str | None,
                 int,
             ]
             | None
@@ -1434,7 +1435,7 @@ class ParallelDisplay:
         repeat = snapshot.active_tool_repeat
         is_repeat = repeat >= _MIN_COALESCE_REPEAT
 
-        if not is_repeat and snapshot.active_tool and snapshot.active_path:
+        if repeat == 1 and snapshot.active_tool and snapshot.active_path:
             tool_sig = self._last_emitted_tool_signature.get(snapshot.active_unit_id or "")
             if tool_sig is not None:
                 last_tool, last_path, _last_pattern, _last_line_start = tool_sig
@@ -1451,6 +1452,7 @@ class ParallelDisplay:
             snapshot.last_activity_line
             if snapshot.active_tool is None and snapshot.active_path is None
             else None,
+            snapshot.last_activity_path,
             structured_text,
             repeat,
         )
@@ -1476,8 +1478,8 @@ class ParallelDisplay:
         suffix = f" (x{repeat})" if is_repeat else ""
         if snapshot.last_activity_line:
             line_text = _sanitize(snapshot.last_activity_line)
-            if snapshot.active_path:
-                sanitized_path = _sanitize(snapshot.active_path)
+            if snapshot.last_activity_path:
+                sanitized_path = _sanitize(snapshot.last_activity_path)
                 if sanitized_path not in line_text:
                     line_text = f"{line_text} (path={sanitized_path})"
             return [self._build_line(timestamp, "INFO", "META", f"[activity] {line_text}{suffix}")]
@@ -1563,6 +1565,13 @@ class ParallelDisplay:
                 self._build_line(timestamp, "SUCCESS", "META", f"[pr] {_sanitize(snapshot.pr_url)}")
             )
         return texts
+
+    def emit_sign_of_life(self, line: str) -> None:
+        if self._is_quiet:
+            return
+        timestamp = self._format_timestamp(self._clock())
+        text = self._build_line(timestamp, "INFO", "META", f"[activity] {_sanitize(line)}")
+        self._console.print(text, markup=False, highlight=False, no_wrap=True)
 
     def emit_snapshot(self, snapshot: PipelineSnapshot) -> None:
         for text in self._snapshot_texts(snapshot):

@@ -221,6 +221,7 @@ def test_generated_scene_catalog_exercises_public_emitters_that_have_stable_scen
         "emit_activity_line": "[output][pi]",
         "emit_completion_summary_panel": "[run-completion]",
         "emit_log_line": "[output][pi] raw transcript carrier remains available",
+        "emit_sign_of_life": "[activity] INFO (tool=wait)",
         "emit_status_line": "[status][pi] waiting for an external review response",
         "emit_warn_line": "[warning][pi] waiting for an external review response",
         "emit_skill_failure_warning": "Skills auto-install reported: docs-mcp unavailable.",

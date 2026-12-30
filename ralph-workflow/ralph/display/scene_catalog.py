@@ -309,6 +309,7 @@ def _drive_failure(display: ParallelDisplay) -> None:
     )
     display.emit_warning("recover raw machine detail from .agent/raw/reviewer.log")
     display.emit_snapshot(_scene_snapshot(failed=True))
+    display.emit_sign_of_life("INFO (tool=wait)")
     display.emit_completion_summary_panel(
         _scene_snapshot(failed=True), options=CompletionSummaryOptions(elapsed_seconds=123.0)
     )

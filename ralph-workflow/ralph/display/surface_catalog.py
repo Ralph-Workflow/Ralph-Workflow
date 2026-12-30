@@ -299,7 +299,7 @@ SURFACE_CATALOG: Final[tuple[SurfaceSpec, ...]] = (
         "parallel_display",
         format="grid: phase, state, recovery",
         scene="failure",
-        entry_points=("emit_snapshot",),
+        entry_points=("emit_snapshot", "emit_sign_of_life"),
         production_entry_points=("ParallelDisplay.emit_snapshot",),
     ),
     SurfaceSpec(

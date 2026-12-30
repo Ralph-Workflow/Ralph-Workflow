@@ -42,6 +42,7 @@ class PipelineSnapshot:
     active_pattern: str | None = None
     active_tool_repeat: int = 0
     last_activity_line: str | None = None
+    last_activity_path: str | None = None
     waiting_status_line: str | None = None
     analysis_phase: str | None = None
     analysis_decision: str | None = None

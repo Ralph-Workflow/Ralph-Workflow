@@ -162,7 +162,7 @@ def stream_parsed_agent_activity(
             if quiet_for < _QUIET_SECONDS_BEFORE_AN_EMPTY_EVENT_IS_SHOWN:
                 continue
             if rendered is not None and isinstance(display, parallel_display_cls):
-                display.emit(None, f"[activity] {rendered.plain}")
+                display.emit_sign_of_life(rendered.plain)
                 last_shown_at = monotonic()
                 continue
         if rendered is not None:

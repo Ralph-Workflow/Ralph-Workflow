@@ -47,6 +47,7 @@ class _VisibleActivityState:
     last_tool_identity: tuple[str | None, ...] | None = None
     last_tool_repeat: int = 0
     last_activity_line: str | None = None
+    last_activity_path: str | None = None
     waiting_status_line: str | None = None
 
 
@@ -393,7 +394,9 @@ class PipelineSubscriber:
             self._activity.active_agent = agent_name or self._activity.active_agent
             if tool_name is not None:
                 self._activity.active_tool = tool_name
-            self._activity.active_path = path or None
+            self._activity.last_activity_path = path or None
+            if tool_name is not None or self._activity.active_tool is None:
+                self._activity.active_path = path or None
             if workdir or tool_name is not None:
                 self._activity.active_workdir = workdir or None
             if command or tool_name is not None:
@@ -655,6 +658,7 @@ class PipelineSubscriber:
                 active_workdir=self._activity.active_workdir,
                 active_command=self._activity.active_command,
                 active_pattern=self._activity.active_pattern,
+                last_activity_path=self._activity.last_activity_path,
                 active_tool_repeat=self._activity.active_tool_repeat,
                 last_activity_line=self._activity.last_activity_line,
                 waiting_status_line=self._activity.waiting_status_line,

@@ -99,3 +99,4 @@ def test_a_long_wait_still_shows_that_the_agent_is_active(tmp_path: Path) -> Non
     lines, _raw = _shown(tmp_path, _TEXT, *waits, seconds_apart=10.0)
 
     assert len([line for line in lines if "tool=wait" in line]) == 4
+    assert not [line for line in lines if "[output]" in line]

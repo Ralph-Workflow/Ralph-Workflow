@@ -383,6 +383,7 @@ def test_activity_appends_path_when_missing() -> None:
         run_id=None,
         created_at=datetime.now(UTC),
         active_path="ralph-workflow/ralph/x.py",
+        last_activity_path="ralph-workflow/ralph/x.py",
         last_activity_line="claude/sonnet tool: mcp__ralph__read_file",
     )
     pd.emit_snapshot(snapshot)
