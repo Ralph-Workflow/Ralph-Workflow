@@ -36,12 +36,15 @@ def spill_output(text: str, spill_dir: Path | None) -> Path:
     return path
 
 
-def build_spill_preview(text: str, path: Path, total_bytes: int, *, truncated: bool) -> str:
+def build_spill_preview(
+    text: str, path: Path, total_bytes: int, *, truncated: bool, returncode: int = 0
+) -> str:
+    failure = f"Exit code {returncode}. " if returncode != 0 else ""
     truncation_note = " (truncated at the capture cap)" if truncated else ""
     head = text[:PREVIEW_HEAD_CHARS]
     tail = text[-PREVIEW_TAIL_CHARS:]
     return (
-        f"Output was {total_bytes} bytes{truncation_note} — too large to inline. "
+        f"{failure}Output was {total_bytes} bytes{truncation_note} — too large to inline. "
         f"Full output written to: {path}\n"
         f"Read it with the read tools or exec, e.g. `sed -n '1,200p' {path}`.\n\n"
         f"--- HEAD (first {PREVIEW_HEAD_CHARS} chars) ---\n{head}\n"
@@ -81,7 +84,9 @@ def format_or_spill(
 
     if truncated or encoded_len > INLINE_OUTPUT_LIMIT_BYTES:
         spill_path = spill_output(text, spill_dir)
-        preview = build_spill_preview(text, spill_path, encoded_len, truncated=truncated)
+        preview = build_spill_preview(
+            text, spill_path, encoded_len, truncated=truncated, returncode=returncode
+        )
         if not summary:
             return ToolResult(content=[ToolContent.text_content(preview)], is_error=is_error)
         if has_split_streams:

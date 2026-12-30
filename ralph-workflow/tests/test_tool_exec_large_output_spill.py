@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from functools import lru_cache
 from pathlib import Path
 
@@ -55,6 +56,57 @@ def test_large_output_spills_to_file_with_preview(tmp_path: Path) -> None:
     contents = spilled.read_text()
     assert _FIRST_LINE in contents
     assert _LAST_LINE in contents
+
+
+@pytest.mark.parametrize(
+    ("returncode", "truncated", "start"),
+    [
+        (2, True, "Exit code 2. Output was "),
+        (-9, False, "Exit code -9. Output was "),
+        (0, True, "Output was "),
+        (0, False, "Output was "),
+    ],
+)
+def test_a_cut_output_names_a_failed_exit_before_its_size(
+    tmp_path: Path, returncode: int, truncated: bool, start: str
+) -> None:
+    def fake_runner(
+        _argv: list[str], _cwd: Path, _timeout: float | None
+    ) -> _CompletedProcessAdapter:
+        return _CompletedProcessAdapter(
+            stdout=_large_body(), stderr=b"", returncode=returncode, truncated=truncated
+        )
+
+    result = handle_exec_command(
+        MockSession({"ProcessExecBounded"}),
+        MockWorkspaceRoot(tmp_path),
+        {"command": "make verify"},
+        deps=ExecRunDeps(runner=fake_runner),
+    )
+
+    content = result.content[0]
+    assert isinstance(content, ToolContent)
+    assert content.text.startswith(start)
+    assert result.is_error is (returncode != 0)
+
+
+def test_a_timeout_with_a_long_partial_output_starts_with_the_timeout(tmp_path: Path) -> None:
+    def fake_runner(
+        argv: list[str], _cwd: Path, _timeout: float | None
+    ) -> _CompletedProcessAdapter:
+        raise subprocess.TimeoutExpired(argv, 30.0, output=_large_body())
+
+    result = handle_exec_command(
+        MockSession({"ProcessExecBounded"}),
+        MockWorkspaceRoot(tmp_path),
+        {"command": "make verify", "timeout_ms": 30_000},
+        deps=ExecRunDeps(runner=fake_runner),
+    )
+
+    content = result.content[0]
+    assert isinstance(content, ToolContent)
+    assert content.text.startswith("Command timed out after 30000ms")
+    assert _LAST_LINE in content.text
 
 
 def test_large_output_spills_inside_workspace_when_no_spill_dir_injected(
