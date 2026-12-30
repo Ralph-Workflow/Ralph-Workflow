@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import errno
+import re
 import socket
 import urllib.error
 from importlib import import_module
@@ -364,11 +365,26 @@ def _frame_status_unavailability_reason(
     )
 
 
+_MISSING_PROVIDER_KEY = re.compile(r"^\s*missing environment variable: `?\w+`?", re.IGNORECASE)
+
+
+def _frame_credential_unavailability_reason(
+    texts: tuple[str, ...],
+) -> UnavailabilityReason | None:
+    if any(_MISSING_PROVIDER_KEY.match(text) for text in texts):
+        return UnavailabilityReason.AUTH_CONFIG
+    return None
+
+
 def transport_frame_unavailability_reason(
     exc: BaseException | None,
 ) -> UnavailabilityReason | None:
     texts = transport_failure_messages(exc)
-    return provider_text_unavailability_reason(texts) or _frame_status_unavailability_reason(texts)
+    return (
+        _frame_credential_unavailability_reason(texts)
+        or provider_text_unavailability_reason(texts)
+        or _frame_status_unavailability_reason(texts)
+    )
 
 
 def terminal_transport_unavailability_reason(lines: list[str]) -> UnavailabilityReason | None:
