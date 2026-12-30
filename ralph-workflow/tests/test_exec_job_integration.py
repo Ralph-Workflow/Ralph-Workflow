@@ -44,6 +44,13 @@ if TYPE_CHECKING:
 
     from ralph.process.manager._liveness_sampler import LivenessProc
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_exec_job_e2e_quiet_waiting_survives_45_minutes_at_production_defaults": (
+        "stdout and stderr each have their own output file now, so both paths are checked "
+        "instead of the former shared one"
+    ),
+}
+
 _PIPE_POLL_S: float = 0.05
 _PIPE_ACK_TIMEOUT_S: float = 0.5
 _PIPE_EOF_TIMEOUT_S: float = 0.5
@@ -734,7 +741,8 @@ def test_exec_job_e2e_quiet_waiting_survives_45_minutes_at_production_defaults()
     assert isinstance(stdout_text, str)
     assert first_line in stdout_text and last_line in stdout_text
     assert final_output["stderr"] == "" and final_output["truncated"] is False
-    assert final_output["spill_path"] is None
+    assert final_output["stdout_spill_path"] is None
+    assert final_output["stderr_spill_path"] is None
 
     final_result = harness.registry.wait(job_id, wait_ms=0, capability="ProcessExecBounded")
     assert isinstance(final_result, JobResult)

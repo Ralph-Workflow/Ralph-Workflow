@@ -6,13 +6,13 @@ from typing import TYPE_CHECKING, Final
 from ralph.mcp.server.exec_sse_streaming import get_current_progress_subscription
 from ralph.mcp.tools._exec_completed_process import _CompletedProcessAdapter, result_head
 from ralph.mcp.tools._exec_execution_error import ExecutionError
+from ralph.mcp.tools._exec_job_output import job_snapshot_payload
 from ralph.mcp.tools._exec_job_text import stopped_background_note
 from ralph.mcp.tools._exec_job_tools import get_exec_job_registry
 from ralph.mcp.tools._exec_jobs import (
     ExecJobError,
     ExecJobRegistry,
     JobSnapshot,
-    job_snapshot_payload,
     serialize_liveness_verdict,
 )
 from ralph.mcp.tools._exec_output_spill import format_or_spill
@@ -83,6 +83,7 @@ def handle_unsafe_exec(
     if "\x00" in command:
         raise InvalidParamsError("'command' must not contain an embedded NUL")
     background_note: str | None = None
+    job_output: Mapping[str, object] | None = None
     directory = requested_directory(workspace, params, deps)
     script_warning = _enforce_vcs_blacklist(command, directory.path)
 
@@ -104,7 +105,6 @@ def handle_unsafe_exec(
             if registry is not None
             else get_exec_job_registry(
                 process_manager=deps.process_manager if deps else None,
-                spill_dir=resolve_spill_dir(workspace, deps),
             )
         )
         failed = f"Failed to execute '{command}'{directory.suffix}"
@@ -120,6 +120,7 @@ def handle_unsafe_exec(
                 capability=PROCESS_EXEC_UNBOUNDED_CAPABILITY,
                 progress=current_sub,
                 slot_wait_ms=EXEC_SLOT_WAIT_MS,
+                spill_dir=resolve_spill_dir(workspace, deps),
             )
             res = effective_registry.wait(
                 job_id,
@@ -149,9 +150,7 @@ def handle_unsafe_exec(
                 elapsed_ms=int(res.elapsed_s * 1000),
                 ceiling_ms=res.ceiling_ms,
                 job_id=res.job_id,
-                partial_output=str(res.output.get("stdout", ""))
-                or str(res.output.get("stderr", ""))
-                or None,
+                partial_output=str(res.output.get("preview", "")) or None,
                 diagnostics=verdict_str,
             )
             return ToolResult(
@@ -159,14 +158,8 @@ def handle_unsafe_exec(
                 is_error=True,
             )
 
-        stdout_bytes = str(res.output.get("stdout", "")).encode("utf-8")
-        stderr_bytes = str(res.output.get("stderr", "")).encode("utf-8")
-        output = _CompletedProcessAdapter(
-            stdout=stdout_bytes,
-            stderr=stderr_bytes,
-            returncode=res.returncode or 0,
-            truncated=bool(res.output.get("truncated", False)),
-        )
+        job_output = res.output
+        output = _CompletedProcessAdapter.from_job(job_output, res.returncode)
         background_note = stopped_background_note(res)
 
     stdout = output.stdout.decode("utf-8", errors="replace")
@@ -187,6 +180,7 @@ def handle_unsafe_exec(
         returncode=output.returncode,
         truncated=output.truncated,
         found_nothing=found_nothing,
+        job_output=job_output,
         spill_dir=resolve_spill_dir(workspace, deps),
     )
 

@@ -25,6 +25,13 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_unsafe_exec_runs_via_bounded_sh_path_and_spills_truncated": (
+        "a cut output is no longer called full, so the reply now says that earlier output is missing"
+    ),
+}
+
+
 def _runner(
     *,
     stdout: bytes = b"",
@@ -420,4 +427,5 @@ def test_unsafe_exec_runs_via_bounded_sh_path_and_spills_truncated(tmp_path: Pat
     spill_files = list(spill_dir.iterdir())
     assert len(spill_files) == 1
     assert str(spill_files[0]) in content.text
-    assert "truncated at the capture cap" in content.text
+    assert "the earlier output is missing" in content.text
+    assert "Full output" not in content.text

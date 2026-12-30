@@ -93,6 +93,17 @@ A result with a non-zero exit code is an error, with one exception: when the who
 
 `cwd` names the folder the command starts in, absolute or relative to the workspace root, for `exec`, `unsafe_exec` and `raw_exec` (`ralph/mcp/tools/_exec_directory.py`). Without it the command starts in the workspace root. The folder must lie inside a folder that `list_allowed_roots` names, after symlinks and `..` are resolved. The command policy, the script check and the host gate slot use this folder. The result names it when it is not the workspace root.
 
+### Long command output
+
+When stdout or stderr is longer than 128 KiB, `exec`, `unsafe_exec`, `raw_exec` and `exec_wait` show the first and the last 8192 characters of it and name a file in `.agent/tmp` (`ralph-exec-*.txt`) with the rest. stdout and stderr have separate files.
+
+- Up to 4 MiB per stream the file holds the complete output, and `read_file` can read it whole.
+- Beyond that the file holds the start and the end, with a line in between that says how many bytes are missing. The reply gives the same number.
+- While the command runs, the file grows with it, up to the first 2 MiB. The end is added when the command finishes.
+- If a process still holds the output open after the command ended, the reply says that later output may be missing.
+- Each byte that is not valid UTF-8 is replaced by `?`, so a saved file is always readable text and keeps its size. The reply says so, for short output too.
+- Ralph Workflow keeps at most 40 of these files and 64 MiB in total, and removes the oldest first. It never removes a file that a running command still writes.
+
 ### exec vs unsafe_exec / raw_exec
 
 `exec` interprets shell operators (`&&`, `|`, `||`, `;`, `>`, `<`) in a command string, but keeps its command blacklist enforced against every command in the pipeline. Reach for `unsafe_exec` (or its alias `raw_exec`) only when you need a command the blacklist forbids on the bounded path — those tools run the command directly with **no** command blacklist (the only policy enforcement left is the VCS policy: `hg` / `svn` are NEVER allowed; `git` is allowed only for a fixed read-only subcommand whitelist — `status`, `diff`, `log`, `show`, `grep`, `blame`, `shortlog`, `describe`, `rev-parse`, `rev-list`, `ls-files`, `ls-tree`, `cat-file`, `whatchanged`, `name-rev`, `for-each-ref`, `show-ref`, `count-objects`, `var`; any state-mutating subcommand — `push`, `stash`, `checkout`, `commit`, `apply`, `tag`, ... — is denied) and require the separate `process.exec_unbounded` capability. For repository-state reads, prefer the dedicated `git_status`, `git_diff`, `git_log`, and `git_show` MCP tools regardless of which exec surface you choose. Use with caution.

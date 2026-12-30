@@ -18,13 +18,13 @@ from ralph.mcp.tools._exec_job_default_registry import (
 from ralph.mcp.tools._exec_job_default_registry import (
     set_exec_job_registry as _set_exec_job_registry_from_jobs,
 )
+from ralph.mcp.tools._exec_job_output import job_snapshot_payload, reply_output
 from ralph.mcp.tools._exec_job_text import directory_entry, stopped_background_note
 from ralph.mcp.tools._exec_jobs import (
     ExecJobError,
     ExecJobRegistry,
     JobResult,
     JobSnapshot,
-    job_snapshot_payload,
     serialize_liveness_verdict,
 )
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
@@ -39,7 +39,6 @@ from ralph.timeout_defaults import EXEC_SOFT_REPLY_BUDGET_MS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-    from pathlib import Path
 
     from ralph.process.manager import ProcessManager
 
@@ -54,10 +53,9 @@ def get_exec_job_registry(
     *,
     process_manager: ProcessManager | None = None,
     clock: Callable[[], float] | None = None,
-    spill_dir: Path | None = None,
     sample_interval_s: float = td.EXEC_LIVENESS_SAMPLE_INTERVAL_S,
 ) -> ExecJobRegistry:
-    del spill_dir, sample_interval_s
+    del sample_interval_s
     return _get_exec_job_registry_from_jobs(
         process_manager=process_manager,
         clock=clock,
@@ -167,9 +165,7 @@ def handle_exec_wait(
             elapsed_ms=int(res.elapsed_s * 1000),
             ceiling_ms=res.ceiling_ms,
             job_id=job_id,
-            partial_output=str(res.output.get("stdout", ""))
-            or str(res.output.get("stderr", ""))
-            or None,
+            partial_output=str(res.output.get("preview", "")) or None,
             diagnostics=verdict_str,
         )
         return ToolResult(content=[ToolContent.text_content(str(exec_err))], is_error=True)
@@ -180,7 +176,7 @@ def handle_exec_wait(
             "cancelled": True,
             "elapsed_s": res.elapsed_s,
             "returncode": res.returncode,
-            "output": res.output,
+            "output": reply_output(res.output),
         }
         return ToolResult(content=[ToolContent.json_content(cancel_payload)], is_error=False)
 
@@ -189,7 +185,7 @@ def handle_exec_wait(
         "running": False,
         "returncode": res.returncode,
         "elapsed_s": res.elapsed_s,
-        "output": res.output,
+        "output": reply_output(res.output),
         "verdict": serialize_liveness_verdict(res.verdict),
         **directory_entry(res),
     }
@@ -220,12 +216,18 @@ def handle_exec_cancel(
     except ExecJobError as exc:
         return ToolResult(content=[ToolContent.text_content(str(exc))], is_error=True)
 
+    if isinstance(res, JobSnapshot):
+        return ToolResult(
+            content=[ToolContent.json_content(job_snapshot_payload(res))],
+            is_error=False,
+        )
+
     cancel_payload: dict[str, object] = {
         "job_id": res.job_id,
         "cancelled": True,
         "elapsed_s": res.elapsed_s,
         "returncode": res.returncode,
-        "output": res.output,
+        "output": reply_output(res.output),
     }
     return ToolResult(content=[ToolContent.json_content(cancel_payload)], is_error=False)
 

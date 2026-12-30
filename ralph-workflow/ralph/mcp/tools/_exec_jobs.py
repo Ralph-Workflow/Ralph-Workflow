@@ -21,9 +21,9 @@ from ralph.agents.invoke.agent_temp_dir import create_private_tmpdir, remove_pri
 from ralph.mcp.tools._exec_child_env import exec_child_env
 from ralph.mcp.tools._exec_directory import directory_label
 from ralph.mcp.tools._exec_job_output import (
-    _append_tail_buffer,
-    _format_job_output,
-    _merge_stream_buffers,
+    drain_readers,
+    format_job_output,
+    lost_job_output,
     serialize_liveness_verdict,
 )
 from ralph.mcp.tools._exec_job_psutil_module import DEFAULT_PSUTIL_MODULE
@@ -36,9 +36,11 @@ from ralph.mcp.tools._exec_job_stop import (
     stop_escaped_groups,
     was_sampled_recently,
 )
-from ralph.mcp.tools._exec_job_text import command_label, directory_entry, unpolled_limit_text
+from ralph.mcp.tools._exec_job_text import command_label, unpolled_limit_text
+from ralph.mcp.tools._exec_output_spill import open_output_file
 from ralph.mcp.tools._exec_quick_reads import is_quick_read
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
+from ralph.mcp.tools.exec_stream_capture import StreamCapture
 from ralph.process.manager import (
     ProcessManager,
     SpawnOptions,
@@ -70,8 +72,9 @@ KillCause = Literal[
 ]
 _MAX_UNTERMINATED_LINE_BYTES = 1000
 _READER_DRAIN_TIMEOUT_S = 1.0
+_READER_DRAIN_ROUNDS = 5
 _SLOT_POLL_S = 0.05
-_ENDING_JOB_WAIT_S = 3.0
+_ENDING_JOB_WAIT_S = _READER_DRAIN_ROUNDS * _READER_DRAIN_TIMEOUT_S + 2.0
 
 _HookRegistrar = Callable[[Callable[[], None]], None]
 
@@ -181,17 +184,13 @@ class _ActiveJob:
         "spill_dir",
         "stall_integrator",
         "start_time",
-        "stderr_head",
-        "stderr_tail",
-        "stdout_head",
-        "stdout_tail",
+        "stderr",
+        "stdout",
         "stopped_background_processes",
         "suspicion_clock",
         "suspicious_started_at",
         "timeout_ms",
         "tmpdir",
-        "total_stderr_bytes",
-        "total_stdout_bytes",
         "tree_sampler",
         "uncharged_slot_wait_s",
         "watcher_thread",
@@ -257,13 +256,8 @@ class _ActiveJob:
         )
         self.suspicion_clock = SuspicionClock(threshold_s=td.EXEC_SUSPICIOUS_REPORT_S)
 
-        self.stdout_head = bytearray()
-        self.stdout_tail = bytearray()
-        self.total_stdout_bytes = 0
-
-        self.stderr_head = bytearray()
-        self.stderr_tail = bytearray()
-        self.total_stderr_bytes = 0
+        self.stdout = StreamCapture()
+        self.stderr = StreamCapture()
 
         self.output_lines: collections.deque[OutputEvidence] = collections.deque(maxlen=1000)
         self.stall_integrator = StallIntegrator(theta=liveness_config.stall_theta)
@@ -273,24 +267,12 @@ class _ActiveJob:
         self.reader_threads: tuple[threading.Thread, ...] = ()
 
 
-def job_snapshot_payload(snapshot: JobSnapshot) -> dict[str, object]:
-    return {
-        "job_id": snapshot.job_id,
-        "running": snapshot.running,
-        "elapsed_s": snapshot.elapsed_s,
-        "output": snapshot.output,
-        "verdict": serialize_liveness_verdict(snapshot.verdict),
-        "instruction": snapshot.instruction,
-        "unpolled_limit": snapshot.unpolled_limit,
-        **directory_entry(snapshot),
-    }
-
-
 class ExecJobRegistry:
     __slots__ = (
         "_background_sampler",
         "_clock",
         "_delivered_job_ids",
+        "_ending_job_wait_s",
         "_finished_capabilities",
         "_finished_results",
         "_liveness_config",
@@ -319,6 +301,7 @@ class ExecJobRegistry:
         background_sampler: bool = True,
         spill_dir: Path | None = None,
         reader_drain_timeout_s: float = _READER_DRAIN_TIMEOUT_S,
+        ending_job_wait_s: float = _ENDING_JOB_WAIT_S,
         slot_pause: Callable[[float], object] | None = None,
     ) -> None:
         self._pm = process_manager if process_manager is not None else get_process_manager()
@@ -333,6 +316,7 @@ class ExecJobRegistry:
         self._background_sampler = background_sampler
         self._spill_dir = spill_dir
         self._reader_drain_timeout_s = reader_drain_timeout_s
+        self._ending_job_wait_s = ending_job_wait_s
         self._slot_pause = slot_pause if slot_pause is not None else time.sleep
         self._shutdowns = 0
 
@@ -375,23 +359,26 @@ class ExecJobRegistry:
 
     def _render_job_output(self, job: _ActiveJob) -> dict[str, object]:
         with job.lock:
-            stdout_bytes, stdout_cut = _merge_stream_buffers(
-                job.stdout_head, job.stdout_tail, job.total_stdout_bytes
-            )
-            stderr_bytes, stderr_cut = _merge_stream_buffers(
-                job.stderr_head, job.stderr_tail, job.total_stderr_bytes
-            )
-            total_stdout = job.total_stdout_bytes
-            total_stderr = job.total_stderr_bytes
+            self._save_long_output(job)
+            return format_job_output(job.stdout, job.stderr)
 
-        return _format_job_output(
-            stdout_bytes,
-            stderr_bytes,
-            total_stdout_len=total_stdout,
-            total_stderr_len=total_stderr,
-            truncated=stdout_cut or stderr_cut,
-            spill_dir=job.spill_dir,
-        )
+    def _save_long_output(self, job: _ActiveJob) -> None:
+        streams = (job.stdout, job.stderr)
+        if not any(stream.is_long for stream in streams):
+            return
+        for stream in streams:
+            if not stream.fits_preview:
+                stream.ensure_file(partial(open_output_file, job.spill_dir))
+            stream.flush()
+
+    def _finish_output(self, job: _ActiveJob) -> None:
+        open_streams = [reader.is_alive() for reader in job.reader_threads] or [False, False]
+        if any(open_streams):
+            logger.warning("Exec job %s: output is still open; it may be partial", job.job_id)
+        with job.lock:
+            self._save_long_output(job)
+            for stream, still_open in zip((job.stdout, job.stderr), open_streams, strict=True):
+                stream.finish(still_open=still_open)
 
     def _dispatch_progress_for_job(self, job: _ActiveJob) -> None:
         with self._lock:
@@ -429,24 +416,42 @@ class ExecJobRegistry:
             for req_id in to_remove:
                 self._subscriptions.pop(req_id, None)
 
-    def _settle_job(self, job: _ActiveJob, returncode: int | None, cause: KillCause | None) -> None:
+    def _stop_leftovers(self, job: _ActiveJob) -> None:
         if job.handle is not None:
             with contextlib.suppress(Exception):
                 self._pm.cleanup_orphans(job.handle)
                 stop_escaped_groups(self._pm, job.handle)
-        deadline = time.monotonic() + self._reader_drain_timeout_s
-        for reader in job.reader_threads:
-            reader.join(timeout=max(0.0, deadline - time.monotonic()))
-        if any(reader.is_alive() for reader in job.reader_threads):
-            logger.warning(
-                "Exec job %s: detached process holds its pipes; output may be partial", job.job_id
-            )
-        self._publish_finished_result(
-            job,
-            self._build_job_result(
-                job, returncode=returncode, kill_cause=cause, cancelled=job.cancelled
-            ),
+
+    def _settle_job(self, job: _ActiveJob, returncode: int | None, cause: KillCause | None) -> None:
+        self._stop_leftovers(job)
+        drain_readers(
+            job.reader_threads,
+            (job.stdout, job.stderr),
+            round_s=self._reader_drain_timeout_s,
+            rounds=_READER_DRAIN_ROUNDS,
         )
+        self._finish_job(job, returncode, cause)
+
+    def _finish_job(self, job: _ActiveJob, returncode: int | None, cause: KillCause | None) -> None:
+        try:
+            self._finish_output(job)
+            result = self._build_job_result(
+                job, returncode=returncode, kill_cause=cause, cancelled=job.cancelled
+            )
+        except Exception as error:
+            logger.exception("Exec job %s: its output could not be collected", job.job_id)
+            result = JobResult(
+                job_id=job.job_id,
+                returncode=returncode,
+                output=lost_job_output(error),
+                kill_cause=cause,
+                verdict=job.latest_verdict,
+                elapsed_s=max(0.0, job.last_sample_time - job.start_time),
+                cancelled=job.cancelled,
+                ceiling_ms=job.ceiling_ms,
+                directory=job.directory,
+            )
+        self._publish_finished_result(job, result)
         job.done_event.set()
 
     def _build_job_result(
@@ -473,7 +478,8 @@ class ExecJobRegistry:
 
     def _publish_finished_result(self, job: _ActiveJob, result: JobResult) -> None:
         if job.tmpdir is not None:
-            remove_private_tmpdir(job.tmpdir)
+            with contextlib.suppress(OSError):
+                remove_private_tmpdir(job.tmpdir)
             job.tmpdir = None
         with self._lock:
             self._running_jobs.pop(job.job_id, None)
@@ -493,11 +499,17 @@ class ExecJobRegistry:
         *,
         unless_polled_since: float | None = None,
     ) -> None:
+        if self._stop_command(job, cause, unless_polled_since):
+            self._settle_job(job, job.returncode, cause)
+
+    def _stop_command(
+        self, job: _ActiveJob, cause: KillCause | None, unless_polled_since: float | None = None
+    ) -> bool:
         with self._lock:
             if not job.running:
-                return
+                return False
             if unless_polled_since is not None and job.last_wait_time > unless_polled_since:
-                return
+                return False
             job.running = False
             job.kill_cause = cause
 
@@ -508,7 +520,7 @@ class ExecJobRegistry:
                     grace_period_s=0.0,
                     issuer=kill_issuer_for_cause(cause),
                 )
-        self._settle_job(job, job.returncode, cause)
+        return True
 
     def _stop_unless_polled(self, job: _ActiveJob, cause: KillCause, polled_at: float) -> None:
         logger.info("Exec job %s is stopped as %s unless it is polled now", job.job_id, cause)
@@ -628,12 +640,8 @@ class ExecJobRegistry:
                 now = self._clock()
                 with job.lock:
                     job.last_output_at = now
-                    if is_stdout:
-                        job.total_stdout_bytes += len(chunk)
-                        _append_tail_buffer(job.stdout_head, job.stdout_tail, chunk)
-                    else:
-                        job.total_stderr_bytes += len(chunk)
-                        _append_tail_buffer(job.stderr_head, job.stderr_tail, chunk)
+                    capture = job.stdout if is_stdout else job.stderr
+                    capture.append(chunk, partial(open_output_file, job.spill_dir))
 
                     buffer_line.extend(chunk)
                     while b"\n" in buffer_line:
@@ -745,7 +753,7 @@ class ExecJobRegistry:
                 longest_idle = max(idle, key=idle_unpolled_s, default=None)
                 polled_at = longest_idle.last_wait_time if longest_idle is not None else 0.0
             if ending is not None:
-                return ending.done_event.wait(timeout=_ENDING_JOB_WAIT_S)
+                return ending.done_event.wait(timeout=self._ending_job_wait_s)
             if longest_idle is None:
                 return False
             self._stop_unless_polled(longest_idle, "abandoned", polled_at)
@@ -762,6 +770,7 @@ class ExecJobRegistry:
         capability: str,
         progress: ProgressSubscription | None = None,
         slot_wait_ms: int = 0,
+        spill_dir: Path | None = None,
     ) -> str:
         folder = Path(cwd) if cwd else Path.cwd()
         root = Path(workspace_root) if workspace_root else folder
@@ -777,7 +786,7 @@ class ExecJobRegistry:
             clock=self._clock,
             liveness_config=self._liveness_config,
             psutil_module=self._psutil_module,
-            spill_dir=self._spill_dir,
+            spill_dir=spill_dir if spill_dir is not None else self._spill_dir,
         )
 
         active = self._claim_slot(create, slot_wait_ms, quick_read=is_quick_read(command))
@@ -881,32 +890,10 @@ class ExecJobRegistry:
             active.done_event.wait(timeout=wait_s)
 
             with self._lock:
-                if not active.running or active.done_event.is_set():
-                    for res in reversed(self._finished_results):
-                        if res.job_id == job_id:
-                            return self._deliver_finished_locked(res)
-                    return self._deliver_finished_locked(
-                        self._build_job_result(
-                            active,
-                            returncode=active.returncode,
-                            kill_cause=active.kill_cause,
-                            cancelled=active.cancelled,
-                        )
-                    )
-                else:
-                    now = self._clock()
-                    return JobSnapshot(
-                        job_id=active.job_id,
-                        running=True,
-                        elapsed_s=max(0.0, now - active.start_time),
-                        output=self._render_job_output(active),
-                        verdict=active.latest_verdict,
-                        instruction=name_tools_for_connected_client(
-                            "call exec_wait; do not re-run"
-                        ),
-                        unpolled_limit=unpolled_limit_text(active),
-                        directory=active.directory,
-                    )
+                outcome = self._outcome_locked(active, "call exec_wait; do not re-run")
+                if isinstance(outcome, JobSnapshot):
+                    return outcome
+                return self._deliver_finished_locked(outcome)
         finally:
             with self._lock:
                 self._note_session_is_polling_locked()
@@ -925,7 +912,7 @@ class ExecJobRegistry:
         self._delivered_job_ids.add(result.job_id)
         return result
 
-    def cancel(self, job_id: str, *, capability: str) -> JobResult:
+    def cancel(self, job_id: str, *, capability: str) -> JobSnapshot | JobResult:
         with self._lock:
             found = self._lookup_job_locked(job_id, capability)
             if isinstance(found, JobResult):
@@ -934,20 +921,48 @@ class ExecJobRegistry:
             active.cancelled = True
 
         self._kill_job(active, cause=None)
+        active.done_event.wait(timeout=self._ending_job_wait_s)
 
         with self._lock:
-            for res in reversed(self._finished_results):
-                if res.job_id == job_id:
-                    return res
-        return self._build_job_result(active, returncode=None, kill_cause=None, cancelled=True)
+            return self._outcome_locked(
+                active, "the command is being stopped; call exec_wait for its result"
+            )
+
+    def _outcome_locked(self, job: _ActiveJob, instruction: str) -> JobSnapshot | JobResult:
+        if not job.done_event.is_set():
+            return JobSnapshot(
+                job_id=job.job_id,
+                running=True,
+                elapsed_s=max(0.0, self._clock() - job.start_time),
+                output=self._render_job_output(job),
+                verdict=job.latest_verdict,
+                instruction=name_tools_for_connected_client(instruction),
+                unpolled_limit=unpolled_limit_text(job) if job.running else "",
+                directory=job.directory,
+            )
+        for result in reversed(self._finished_results):
+            if result.job_id == job.job_id:
+                return result
+        return self._build_job_result(
+            job, returncode=job.returncode, kill_cause=job.kill_cause, cancelled=job.cancelled
+        )
 
     def shutdown_all(self, cause: KillCause = "session_end") -> None:
         with self._lock:
             self._shutdowns += 1
             active_list = list(self._running_jobs.values())
 
-        for active in active_list:
-            self._kill_job(active, cause=cause)
+        stopped = [job for job in active_list if self._stop_command(job, cause)]
+        for job in stopped:
+            self._stop_leftovers(job)
+        drain_readers(
+            [reader for job in stopped for reader in job.reader_threads],
+            [stream for job in stopped for stream in (job.stdout, job.stderr)],
+            round_s=self._reader_drain_timeout_s,
+            rounds=1,
+        )
+        for job in stopped:
+            self._finish_job(job, job.returncode, cause)
 
         with contextlib.suppress(Exception):
             self._pm.shutdown_all_for_label("exec_job:")
@@ -979,6 +994,5 @@ __all__ = [
     "KillCause",
     "ProgressSubscription",
     "attach_progress_subscription",
-    "job_snapshot_payload",
     "serialize_liveness_verdict",
 ]

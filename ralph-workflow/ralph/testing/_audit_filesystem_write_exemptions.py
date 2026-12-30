@@ -118,7 +118,7 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
         ("ralph/mcp/server/lifecycle.py", "_create_session_file", "raw_fdopen_write"),
         ("ralph/mcp/server/lifecycle.py", "_create_session_file", "raw_unlink"),
         ("ralph/mcp/server/lifecycle.py", "_spawn_process", "raw_open"),
-        ("ralph/mcp/tools/_exec_output_spill.py", "spill_output", "raw_fdopen_write"),
+        ("ralph/mcp/tools/_exec_output_spill.py", "open_spill_file", "raw_fdopen_write"),
         ("ralph/mcp/tools/_exec_output_spill.py", "spill_output", "raw_unlink"),
         ("ralph/mcp/transport/codex.py", "_copy_codex_home_entry", "raw_copy2"),
         ("ralph/mcp/transport/codex.py", "_copy_codex_home_entry", "raw_copytree"),

@@ -3509,6 +3509,13 @@ ralph.mcp.tools.exec
    :members:
    :show-inheritance:
 
+ralph.mcp.tools.exec_stream_capture
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.tools.exec_stream_capture
+   :members:
+   :show-inheritance:
+
 ralph.mcp.tools.unsafe_exec
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from ralph.mcp.tools import ExecJobRegistry, JobResult
+from ralph.mcp.tools import ExecJobRegistry, JobResult, JobSnapshot
 from ralph.process.manager import ProcessManager, ProcessManagerPolicy
 from ralph.testing.fake_process import FakePsutil, ProcessState, ProcessStreams
 from ralph.timeout_defaults import EXEC_JOB_ABANDON_S, EXEC_SOFT_REPLY_BUDGET_MS
@@ -22,11 +22,14 @@ if TYPE_CHECKING:
 
 _CAP = "ProcessExecBounded"
 _CAPTURE_BYTES = 65_536
-_MARKER = "\n... [truncated] ...\n"
+_MARKER = "\n... [{} bytes left out] ...\n"
 _HANG_CAP_S = 3.0
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_captured_output_is_never_duplicated": (
+        "the mark where output was left out now says how many bytes are missing"
+    ),
     "test_abandon_clock_restarts_when_wait_returns": (
         "a jump without samples no longer counts as idle time, so the job is sampled every second"
     ),
@@ -73,6 +76,26 @@ class _WaitAwareClock:
         return self.now
 
 
+class _BreakableClock:
+    def __init__(self) -> None:
+        self.broken = False
+
+    def __call__(self) -> float:
+        if self.broken and threading.current_thread() is threading.main_thread():
+            raise RuntimeError("the clock is broken")
+        return 1000.0
+
+
+class _StoppableProc(_ControllableFakePopen):
+    def __init__(self, pid: int, *, state: ProcessState, streams: ProcessStreams) -> None:
+        super().__init__(pid, state=state, streams=streams)
+        self.stopped = threading.Event()
+
+    def terminate(self) -> None:
+        super().terminate()
+        self.stopped.set()
+
+
 class _Env:
     __test__ = False
 
@@ -80,30 +103,38 @@ class _Env:
         self,
         *,
         stdout: io.BytesIO | None = None,
+        stdouts: Sequence[io.BytesIO] = (),
         clock: Callable[[], float] | None = None,
         spill_dir: Path | None = None,
         reader_drain_timeout_s: float = 1.0,
+        ending_job_wait_s: float = _HANG_CAP_S,
     ) -> None:
-        self.procs: list[_ControllableFakePopen] = []
+        self.procs: list[_StoppableProc] = []
+        self.ending = threading.Event()
         pids = itertools.count(FIRST_FAKE_PID)
+        pipes = iter(stdouts)
         sampler_procs: dict[int, FakeSamplerProc] = {}
 
         def sync_factory(command: Sequence[str], opts: SpawnOptions) -> SyncProcessLike:
             pid = next(pids)
-            proc = _ControllableFakePopen(
+            proc = _StoppableProc(
                 pid=pid,
                 state=ProcessState(returncode=None),
-                streams=ProcessStreams(stdout=stdout),
+                streams=ProcessStreams(stdout=next(pipes, stdout)),
             )
             self.procs.append(proc)
             sampler_procs[pid] = FakeSamplerProc(pid=pid)
             return proc
 
+        def look_for_left_behind(wanted: int, id_of: Callable[[int], int]) -> list[int]:
+            self.ending.set()
+            return no_other_processes(wanted, id_of)
+
         pm = ProcessManager(
             policy=ProcessManagerPolicy(default_grace_period_s=0.0),
             sync_process_factory=sync_factory,
             psutil=FakePsutil(),
-            pids_with=no_other_processes,
+            pids_with=look_for_left_behind,
         )
         self.registry = ExecJobRegistry(
             process_manager=pm,
@@ -113,6 +144,7 @@ class _Env:
             background_sampler=False,
             spill_dir=spill_dir,
             reader_drain_timeout_s=reader_drain_timeout_s,
+            ending_job_wait_s=ending_job_wait_s,
         )
 
 
@@ -178,9 +210,138 @@ def test_captured_output_is_never_duplicated(total_bytes: int, tmp_path: Path) -
         assert stdout == data.decode()
         assert result.output["truncated"] is False
     else:
-        expected = data[:_CAPTURE_BYTES].decode() + _MARKER + data[-_CAPTURE_BYTES:].decode()
+        marker = _MARKER.format(total_bytes - 2 * _CAPTURE_BYTES)
+        expected = data[:_CAPTURE_BYTES].decode() + marker + data[-_CAPTURE_BYTES:].decode()
         assert stdout == expected
         assert result.output["truncated"] is True
+
+
+class _SlowPipe(io.BytesIO):
+    def __init__(self, payload: bytes) -> None:
+        super().__init__(payload)
+        self._arrival = threading.Event()
+
+    def read1(self, size: int | None = -1, /) -> bytes:
+        self._arrival.wait(timeout=0.05)
+        return super().read1(size)
+
+
+def test_output_that_is_still_arriving_is_read_to_its_end(tmp_path: Path) -> None:
+    data = _numbered_lines(8 * 8192)
+    env = _Env(stdout=_SlowPipe(data), spill_dir=tmp_path, reader_drain_timeout_s=0.3)
+    job_id = env.registry.start(["emit"], capability=_CAP)
+    _finish_root(env, job_id)
+
+    result = env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+    assert isinstance(result, JobResult)
+    assert result.output["stdout_bytes"] == len(data)
+
+
+def test_the_end_of_the_session_collects_all_jobs_in_one_time_limit() -> None:
+    data = _numbered_lines(20 * 8192)
+    pipes = [_SlowPipe(data) for _ in range(4)]
+    env = _Env(stdouts=pipes, reader_drain_timeout_s=0.3)
+    job_ids = [env.registry.start(["emit"], capability=_CAP) for _ in pipes]
+
+    env.registry.shutdown_all()
+
+    for job_id in job_ids:
+        result = env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+        assert isinstance(result, JobResult)
+        assert result.kill_cause == "session_end"
+        assert "may be missing" in str(result.output["preview"])
+
+
+def test_the_end_of_the_session_stops_every_command_before_it_collects_output() -> None:
+    pipes = [_HeldPipe(b"") for _ in range(3)]
+    env = _Env(stdouts=pipes, reader_drain_timeout_s=_HANG_CAP_S)
+    for pipe in pipes:
+        env.registry.start(["sleep"], capability=_CAP)
+        assert pipe.parked.wait(timeout=_HANG_CAP_S)
+    ending = threading.Thread(target=env.registry.shutdown_all, daemon=True)
+    ending.start()
+    try:
+        for proc in env.procs:
+            assert proc.stopped.wait(timeout=1.0)
+        assert ending.is_alive()
+    finally:
+        for pipe in pipes:
+            pipe.release.set()
+        ending.join(timeout=_HANG_CAP_S)
+    assert not ending.is_alive()
+
+
+def test_a_cancel_that_runs_out_of_time_leaves_the_result_to_wait() -> None:
+    stdout = _HeldPipe(b"")
+    env = _Env(stdout=stdout, reader_drain_timeout_s=_HANG_CAP_S, ending_job_wait_s=0.05)
+    job_id = env.registry.start(["emit"], capability=_CAP)
+    assert stdout.parked.wait(timeout=_HANG_CAP_S)
+    finisher = threading.Thread(target=_finish_root, args=(env, job_id), daemon=True)
+    finisher.start()
+    assert env.ending.wait(timeout=_HANG_CAP_S)
+
+    early = env.registry.cancel(job_id, capability=_CAP)
+    stdout.release.set()
+    finisher.join(timeout=_HANG_CAP_S)
+    final = env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+
+    assert isinstance(early, JobSnapshot)
+    assert early.running
+    assert "exec_wait for its result" in early.instruction
+    assert isinstance(final, JobResult)
+    assert final.returncode == 0
+    assert env.registry.cancel(job_id, capability=_CAP) == final
+
+
+def test_a_job_whose_result_cannot_be_built_still_ends() -> None:
+    clock = _BreakableClock()
+    env = _Env(stdout=io.BytesIO(b"done\n"), clock=clock)
+    job_id = env.registry.start(["emit"], capability=_CAP)
+    clock.broken = True
+    _cancel(env, job_id)
+    clock.broken = False
+
+    result = env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+    assert isinstance(result, JobResult)
+    assert "clock is broken" in str(result.output["preview"])
+    assert not env.registry.is_running(job_id)
+
+
+@pytest.mark.parametrize("ask", ["wait", "cancel"])
+def test_no_final_result_before_the_output_is_read(ask: str, tmp_path: Path) -> None:
+    stdout = _HeldPipe(b"x" * 100)
+    env = _Env(stdout=stdout, spill_dir=tmp_path, reader_drain_timeout_s=0.4)
+    job_id = env.registry.start(["emit"], capability=_CAP)
+    assert stdout.parked.wait(timeout=_HANG_CAP_S)
+    finisher = threading.Thread(target=_finish_root, args=(env, job_id), daemon=True)
+    finisher.start()
+    assert env.ending.wait(timeout=_HANG_CAP_S)
+
+    result = (
+        env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+        if ask == "wait"
+        else env.registry.cancel(job_id, capability=_CAP)
+    )
+    stdout.release.set()
+    finisher.join(timeout=_HANG_CAP_S)
+
+    assert isinstance(result, JobSnapshot) or "may be missing" in str(result.output["preview"])
+
+
+@pytest.mark.parametrize("size", [100, 200_000])
+def test_output_that_stayed_open_is_not_called_complete(size: int, tmp_path: Path) -> None:
+    stdout = _HeldPipe(b"x" * size)
+    env = _Env(stdout=stdout, spill_dir=tmp_path, reader_drain_timeout_s=0.05)
+    job_id = env.registry.start(["emit"], capability=_CAP)
+    assert stdout.parked.wait(timeout=_HANG_CAP_S)
+    _finish_root(env, job_id)
+
+    result = env.registry.wait(job_id, wait_ms=0, capability=_CAP)
+    stdout.release.set()
+    assert isinstance(result, JobResult)
+    preview = str(result.output["preview"])
+    assert "Complete" not in preview
+    assert "may be missing" in preview
 
 
 @pytest.mark.timeout_seconds(_HANG_CAP_S)

@@ -1,16 +1,16 @@
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING
 
-from ralph.mcp.tools._exec_output_spill import (
-    INLINE_OUTPUT_LIMIT_BYTES,
-    build_spill_preview,
-    spill_output,
-)
+from ralph.mcp.tools._exec_job_text import directory_entry
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    import threading
+    from collections.abc import Mapping, Sequence
 
+    from ralph.mcp.tools._exec_jobs import JobSnapshot
+    from ralph.mcp.tools.exec_stream_capture import StreamCapture
     from ralph.process.manager._liveness_assessor import LivenessVerdict
 
 
@@ -29,59 +29,75 @@ def serialize_liveness_verdict(verdict: LivenessVerdict | None) -> dict[str, obj
     }
 
 
-def _append_tail_buffer(
-    head: bytearray, tail: bytearray, chunk: bytes, max_bytes: int = 65_536
-) -> None:
-    head_capacity = max(0, max_bytes - len(head))
-    head.extend(chunk[:head_capacity])
-    tail.extend(chunk[head_capacity:])
-    if len(tail) > max_bytes:
-        del tail[:-max_bytes]
+def reply_output(output: Mapping[str, object]) -> dict[str, object]:
+    left_out = {"stdout_shown", "stderr_shown"}
+    if output.get("truncated"):
+        left_out |= {"stdout", "stderr"}
+    return {key: value for key, value in output.items() if key not in left_out}
 
 
-def _merge_stream_buffers(head: bytearray, tail: bytearray, total_bytes: int) -> tuple[bytes, bool]:
-    if total_bytes > len(head) + len(tail):
-        return bytes(head) + b"\n... [truncated] ...\n" + bytes(tail), True
-    return bytes(head) + bytes(tail), False
-
-
-def _format_job_output(
-    stdout_bytes: bytes,
-    stderr_bytes: bytes,
-    *,
-    total_stdout_len: int,
-    total_stderr_len: int,
-    truncated: bool,
-    spill_dir: Path | None = None,
-) -> dict[str, object]:
-    stdout_text = stdout_bytes.decode("utf-8", errors="replace")
-    stderr_text = stderr_bytes.decode("utf-8", errors="replace")
-    combined_len = total_stdout_len + total_stderr_len
-
-    preview_text = ""
-    spill_path: str | None = None
-
-    if combined_len > INLINE_OUTPUT_LIMIT_BYTES or truncated:
-        combined_text = (
-            f"Stdout:\n{stdout_text}\nStderr:\n{stderr_text}" if stderr_text else stdout_text
-        )
-        path = spill_output(combined_text, spill_dir)
-        spill_path = str(path)
-        preview_text = build_spill_preview(combined_text, path, combined_len, truncated=truncated)
-    else:
-        preview_parts: list[str] = []
-        if stdout_text:
-            preview_parts.append(f"Stdout:\n{stdout_text}")
-        if stderr_text:
-            preview_parts.append(f"Stderr:\n{stderr_text}")
-        preview_text = "\n\n".join(preview_parts)
-
+def job_snapshot_payload(snapshot: JobSnapshot) -> dict[str, object]:
     return {
-        "stdout": stdout_text,
-        "stderr": stderr_text,
-        "stdout_bytes": total_stdout_len,
-        "stderr_bytes": total_stderr_len,
-        "truncated": truncated,
-        "spill_path": spill_path,
-        "preview": preview_text,
+        "job_id": snapshot.job_id,
+        "running": snapshot.running,
+        "elapsed_s": snapshot.elapsed_s,
+        "output": reply_output(snapshot.output),
+        "verdict": serialize_liveness_verdict(snapshot.verdict),
+        "instruction": snapshot.instruction,
+        "unpolled_limit": snapshot.unpolled_limit,
+        **directory_entry(snapshot),
+    }
+
+
+def drain_readers(
+    readers: Sequence[threading.Thread],
+    streams: Sequence[StreamCapture],
+    *,
+    round_s: float,
+    rounds: int,
+) -> None:
+    give_up_at = time.monotonic() + rounds * round_s
+    read_bytes = -1
+    while (
+        any(reader.is_alive() for reader in readers)
+        and read_bytes != (read_bytes := sum(stream.total_bytes for stream in streams))
+        and time.monotonic() < give_up_at
+    ):
+        round_ends_at = time.monotonic() + round_s
+        for reader in readers:
+            reader.join(timeout=max(0.0, round_ends_at - time.monotonic()))
+
+
+def lost_job_output(error: Exception) -> dict[str, object]:
+    lost = f"[The command ended, but its output could not be collected: {error}]"
+    return {
+        "stdout": lost,
+        "stderr": "",
+        "stdout_bytes": 0,
+        "stderr_bytes": 0,
+        "truncated": False,
+        "stdout_spill_path": None,
+        "stderr_spill_path": None,
+        "preview": lost,
+    }
+
+
+def format_job_output(stdout: StreamCapture, stderr: StreamCapture) -> dict[str, object]:
+    stdout_shown = stdout.reply_text("stdout")
+    stderr_shown = stderr.reply_text("stderr")
+    return {
+        "stdout": stdout.shown_text(),
+        "stderr": stderr.shown_text(),
+        "stdout_shown": stdout_shown,
+        "stderr_shown": stderr_shown,
+        "stdout_bytes": stdout.total_bytes,
+        "stderr_bytes": stderr.total_bytes,
+        "truncated": stdout.is_long or stderr.is_long,
+        "stdout_spill_path": None if stdout.path is None else str(stdout.path),
+        "stderr_spill_path": None if stderr.path is None else str(stderr.path),
+        "preview": "\n\n".join(
+            f"{label}:\n{shown}"
+            for label, shown in (("Stdout", stdout_shown), ("Stderr", stderr_shown))
+            if shown
+        ),
     }

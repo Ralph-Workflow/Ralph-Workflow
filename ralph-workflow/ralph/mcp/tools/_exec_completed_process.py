@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Self
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 @dataclass(frozen=True)
@@ -9,6 +13,15 @@ class _CompletedProcessAdapter:
     stderr: bytes
     returncode: int
     truncated: bool = False
+
+    @classmethod
+    def from_job(cls, output: Mapping[str, object], returncode: int | None) -> Self:
+        return cls(
+            stdout=str(output.get("stdout_shown", output.get("stdout", ""))).encode("utf-8"),
+            stderr=str(output.get("stderr_shown", output.get("stderr", ""))).encode("utf-8"),
+            returncode=returncode or 0,
+            truncated=bool(output.get("truncated")),
+        )
 
 
 def result_head(

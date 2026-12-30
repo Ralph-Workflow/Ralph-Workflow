@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
     from pathlib import Path
 
 
@@ -26,19 +26,24 @@ def prune_cache_files(
     files: Iterable[Path],
     *,
     max_total_bytes: int,
+    max_files: int | None = None,
     keep_paths: Iterable[Path] = (),
+    is_in_use: Callable[[Path], bool] | None = None,
 ) -> CachePruneResult:
     entries = _read_cache_entries(files)
     total_bytes = sum(entry.size_bytes for entry in entries)
-    if total_bytes <= max_total_bytes:
+    excess_files = 0 if max_files is None else len(entries) - max_files
+    if total_bytes <= max_total_bytes and excess_files <= 0:
         return CachePruneResult(removed_paths=(), retained_bytes=total_bytes)
 
     keep_resolved = {_resolve_path(path) for path in keep_paths}
     removed: list[Path] = []
     for entry in sorted(entries, key=_cache_entry_sort_key):
-        if total_bytes <= max_total_bytes:
+        if total_bytes <= max_total_bytes and len(removed) >= excess_files:
             break
         if entry.resolved_path in keep_resolved:
+            continue
+        if is_in_use is not None and is_in_use(entry.path):
             continue
         try:
             entry.path.unlink()
