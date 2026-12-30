@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from itertools import count
 from typing import TYPE_CHECKING
 
 from ralph.agents.idle_watchdog._evidence_tier import (
@@ -13,6 +14,7 @@ from ralph.agents.idle_watchdog._evidence_tier import (
 )
 from ralph.agents.idle_watchdog._sanitize import _sanitize_subagent_description
 from ralph.agents.idle_watchdog._workspace_change_kind import WorkspaceChangeKind
+from ralph.agents.idle_watchdog.waiting_status_kind import WaitingStatusKind
 from ralph.process.child_liveness import AliveBy
 
 KNOWN_TOOL_CALL_VERBS: frozenset[str] = frozenset(
@@ -47,6 +49,7 @@ def parse_tool_call_from_description(description: str | None) -> str | None:
 if TYPE_CHECKING:
     from ralph.agents.idle_watchdog.idle_watchdog import IdleWatchdog
 
+_INVOCATION_IDS = count(1)
 _MAX_SUBAGENT_OUTPUT_CAPTURES: int = 128
 _MAX_EVICTED_TOMBSTONES: int = _MAX_SUBAGENT_OUTPUT_CAPTURES
 
@@ -54,6 +57,7 @@ _MAX_EVICTED_TOMBSTONES: int = _MAX_SUBAGENT_OUTPUT_CAPTURES
 def record_invocation_start(self: IdleWatchdog) -> None:
     now = self._clock.monotonic()
     self._last_activity = now
+    self._invocation_id = next(_INVOCATION_IDS)
     self._invocation_started_at = now
     self._last_meaningful_output_at = now
     self._has_meaningful_output = False
@@ -102,11 +106,16 @@ def record_invocation_start(self: IdleWatchdog) -> None:
 
 def record_invocation_end(self: IdleWatchdog) -> None:
     now = self._clock.monotonic()
-    self._set_stall(
-        active=False,
-        now=now,
-        idle_elapsed=max(0.0, now - self._last_activity),
-    )
+    idle_elapsed = max(0.0, now - self._last_activity)
+    waiting_since = self._waiting_on_child_started_at
+    if waiting_since is not None:
+        self._emit(
+            WaitingStatusKind.EXITED,
+            current_run_seconds=now - waiting_since,
+            idle_elapsed=idle_elapsed,
+        )
+        self._waiting_on_child_started_at = None
+    self._set_stall(active=False, now=now, idle_elapsed=idle_elapsed)
 
 
 def diagnostic_snapshot(self: IdleWatchdog, now: float | None = None) -> dict[str, object]:

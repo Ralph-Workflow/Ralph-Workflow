@@ -59,6 +59,7 @@ from ralph.display._salience import (
 )
 from ralph.display._streaming_ctx import _StreamingCtx
 from ralph.display._tool_correlation import tool_call_id
+from ralph.display._waiting_words import IS_STOPPED, MAY_BE_STUCK, STOP_NEAR
 from ralph.display.activity_model import ActivityEventKind
 from ralph.display.activity_router import ActivityRouter
 from ralph.display.agent_event_renderer import _format_timestamp as _format_iso_timestamp_hh_mm_ss
@@ -1426,9 +1427,9 @@ class ParallelDisplay:
             return []
         self._last_waiting_signature = line
         sanitized = _sanitize(line)
-        if "hit hard ceiling" in sanitized:
+        if IS_STOPPED in sanitized:
             level = "ERROR"
-        elif "may be frozen" in sanitized:
+        elif MAY_BE_STUCK in sanitized or STOP_NEAR in sanitized:
             level = "WARN"
         else:
             level = "INFO"
@@ -1617,6 +1618,10 @@ class ParallelDisplay:
     def watchdog_attention(self) -> str | None:
         with self._watchdog_attention_lock:
             return self._watchdog_attention
+
+    @property
+    def watchdog_attention_detail(self) -> str | None:
+        return self._subscriber.waiting_detail
 
     def set_watchdog_attention(self, value: str | None) -> None:
         with self._watchdog_attention_lock:

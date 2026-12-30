@@ -4,7 +4,7 @@ import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from queue import Full, Queue
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING
 
 from loguru import logger
 
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from ralph.display._waiting_report import WaitingReport
     from ralph.pipeline.state import PipelineState
     from ralph.policy.models import PipelinePolicy
 
@@ -49,163 +50,6 @@ class _VisibleActivityState:
     last_activity_line: str | None = None
     last_activity_path: str | None = None
     waiting_status_line: str | None = None
-
-
-class _WaitingEventLike(Protocol):
-    cumulative_seconds: float
-    ceiling_seconds: float
-    current_run_seconds: float
-    idle_elapsed_seconds: float
-    diagnostic: dict[str, object]
-    subagent_activity: str | None
-    stall_active: bool
-    kind: _WaitingKindLike
-
-
-class _WaitingKindLike(Protocol):
-    ENTERED: object
-    PROGRESS: object
-    SUSPECTED_FROZEN: object
-    HARD_STOP: object
-    EXITED: object
-    SUBAGENT_PROGRESS: object
-    STALLED: object
-    STALL_RESUMED: object
-    name: str
-
-
-def _resolve_waiting_types() -> tuple[type[_WaitingEventLike], type[_WaitingKindLike]]:
-    from ralph.agents.idle_watchdog import WaitingStatusEvent, WaitingStatusKind
-
-    event_cls = cast("type[_WaitingEventLike]", WaitingStatusEvent)
-    kind_cls = cast("type[_WaitingKindLike]", WaitingStatusKind)
-    return event_cls, kind_cls
-
-
-def _format_waiting_status_line(event: object) -> str:
-    waiting_event_cls, waiting_kind_cls = _resolve_waiting_types()
-    if not isinstance(event, waiting_event_cls):
-        raise TypeError(f"Expected {waiting_event_cls}, got {type(event)}")
-    cast_event = event
-    cum = f"{cast_event.cumulative_seconds:.0f}"
-    ceil = f"{cast_event.ceiling_seconds:.0f}"
-    run = f"{cast_event.current_run_seconds:.0f}"
-    kind = cast_event.kind
-    if kind == waiting_kind_cls.ENTERED:
-        return f"Background child work started waiting (cumulative={cum}s, ceiling={ceil}s)"
-    if kind == waiting_kind_cls.PROGRESS:
-        return _format_waiting_progress_line(cast_event, cum, ceil, run)
-    if kind == waiting_kind_cls.SUSPECTED_FROZEN:
-        return _format_waiting_frozen_line(cast_event, cum, ceil)
-    if kind == waiting_kind_cls.EXITED:
-        return f"Background child work resumed activity (run={run}s, cumulative={cum}s)"
-    if kind == waiting_kind_cls.SUBAGENT_PROGRESS:
-        return _format_waiting_subagent_progress_line(cast_event, cum, ceil)
-    return _format_waiting_terminal_line(cast_event, waiting_kind_cls)
-
-
-def _format_waiting_progress_line(
-    event: _WaitingEventLike,
-    cum: str,
-    ceil: str,
-    run: str,
-) -> str:
-    delta = event.diagnostic.get("workspace_event_delta")
-    alive_by = event.diagnostic.get("alive_by")
-    parts = [f"run={run}s", f"cumulative={cum}s", f"ceiling={ceil}s"]
-    if delta is not None:
-        parts.append(f"workspace_events_since_wait={delta}")
-    if alive_by is not None:
-        parts.append(f"alive_by={alive_by}")
-    base = f"Background child work still active ({', '.join(parts)})"
-    return base + _format_subagent_activity_suffix(event.subagent_activity)
-
-
-def _format_waiting_frozen_line(
-    event: _WaitingEventLike,
-    cum: str,
-    ceil: str,
-) -> str:
-    evidence = str(event.diagnostic.get("evidence", "unknown"))
-    alive_by = event.diagnostic.get("alive_by")
-    suffix = f", alive_by={alive_by}" if alive_by is not None else ""
-    base = (
-        f"Background child work may be frozen"
-        f" (cumulative={cum}s, ceiling={ceil}s, evidence={evidence}{suffix})"
-    )
-    return base + _format_subagent_activity_suffix(event.subagent_activity)
-
-
-def _format_waiting_subagent_progress_line(
-    event: _WaitingEventLike,
-    cum: str,
-    ceil: str,
-) -> str:
-    live_count = event.diagnostic.get("live_subagent_count")
-    live_label = f"{live_count} alive" if isinstance(live_count, int) and live_count > 0 else "live"
-    base = (
-        f"Background child work: subagent progress"
-        f" (cumulative={cum}s, ceiling={ceil}s, {live_label})"
-    )
-    return base + _format_subagent_activity_suffix(event.subagent_activity)
-
-
-def _format_waiting_terminal_line(
-    event: _WaitingEventLike,
-    waiting_kind_cls: type[_WaitingKindLike],
-) -> str:
-    kind = event.kind
-    if kind == waiting_kind_cls.STALLED:
-        idle_secs = f"{event.idle_elapsed_seconds:.0f}"
-        return f"Agent stalled (idle_elapsed={idle_secs}s, watchdog assessment)"
-    if kind == waiting_kind_cls.STALL_RESUMED:
-        idle_secs = f"{event.idle_elapsed_seconds:.0f}"
-        return f"Agent resumed after stall (idle_elapsed={idle_secs}s)"
-    cum = f"{event.cumulative_seconds:.0f}"
-    ceil = f"{event.ceiling_seconds:.0f}"
-    scoped = event.diagnostic.get("scoped_child_active", "?")
-    oldest_val = event.diagnostic.get("oldest_child_seconds")
-    oldest_part = (
-        f", oldest_child_seconds={float(_oldest_child_seconds(oldest_val)):.0f}s"
-        if oldest_val is not None
-        else ""
-    )
-    base = (
-        f"Background child work hit hard ceiling"
-        f" (cumulative={cum}s, ceiling={ceil}s,"
-        f" scoped_child_active={scoped}{oldest_part})"
-    )
-    return base + _format_subagent_activity_suffix(event.subagent_activity)
-
-
-def _oldest_child_seconds(value: object) -> float:
-    if isinstance(value, str):
-        return float(value)
-    if isinstance(value, int | float):
-        return float(value)
-    msg = "oldest_child_seconds must be numeric"
-    raise TypeError(msg)
-
-
-_SUBAGENT_ACTIVITY_MAX = 80
-_SUBAGENT_ACTIVITY_TRUNCATE_CELL_WIDTH: int = _SUBAGENT_ACTIVITY_MAX
-
-
-def _format_subagent_activity_suffix(text: str | None) -> str:
-    if not text or not text.strip():
-        return ""
-    cleaned = text.strip()
-    if len(cleaned) > _SUBAGENT_ACTIVITY_MAX:
-        cleaned = cleaned[:_SUBAGENT_ACTIVITY_MAX] + "..."
-    return f", subagent={cleaned}"
-
-
-def _with_agent_visibility(line: str, agent_name: str | None) -> str:
-    if not agent_name or f"agent={agent_name}" in line:
-        return line
-    if line.endswith(")"):
-        return f"{line[:-1]}, agent={agent_name})"
-    return f"{line} (agent={agent_name})"
 
 
 def _now_iso() -> str:
@@ -254,6 +98,8 @@ class PipelineSubscriber:
 
         self._previous_phase: str | None = None
         self._activity = _VisibleActivityState()
+        self._waiting_reports: dict[int, WaitingReport] = {}
+        self._waiting_detail: str | None = None
         self._analysis_phase: str | None = None
         self._analysis_decision: str | None = None
         self._analysis_reason: str | None = None
@@ -312,6 +158,11 @@ class PipelineSubscriber:
     def waiting_status_line(self) -> str | None:
         with self._lock:
             return self._activity.waiting_status_line
+
+    @property
+    def waiting_detail(self) -> str | None:
+        with self._lock:
+            return self._waiting_detail
 
     @property
     def _active_agent(self) -> str | None:
@@ -432,10 +283,11 @@ class PipelineSubscriber:
         unit_id: str | None = None,
         agent_name: str | None = None,
     ) -> None:
-        waiting_event_cls, waiting_kind_cls = _resolve_waiting_types()
-        if not isinstance(event, waiting_event_cls):
+        from ralph.agents.idle_watchdog import WaitingStatusEvent, WaitingStatusKind
+        from ralph.display._waiting_report import WaitingReport
+
+        if not isinstance(event, WaitingStatusEvent):
             return
-        cast_event = event
         snapshots_to_publish: list[PipelineSnapshot] = []
         sink_value: str | None = None
         with self._lock:
@@ -444,35 +296,51 @@ class PipelineSubscriber:
                 self._activity.active_unit_id = unit_id
             if agent_name is not None:
                 self._activity.active_agent = agent_name
-            line = _with_agent_visibility(
-                _format_waiting_status_line(event),
-                self._activity.active_agent,
-            )
-            self._activity.waiting_status_line = line
-            if cast_event.kind in (waiting_kind_cls.SUSPECTED_FROZEN, waiting_kind_cls.HARD_STOP):
+            report = self._waiting_reports.setdefault(event.invocation_id, WaitingReport())
+            line = report.line_for(event, self._activity.active_agent)
+            if line is not None:
+                self._activity.waiting_status_line = line
+            sink_value = report.attention(event)
+            self._waiting_detail = report.status_detail
+            if line is not None and (
+                event.kind == WaitingStatusKind.HARD_STOP
+                or (event.kind == WaitingStatusKind.SUSPECTED_FROZEN and sink_value == "stalled")
+            ):
                 self._append_decision_log_locked(
                     phase=self._previous_phase or "unknown",
-                    decision=cast_event.kind.name,
+                    decision=event.kind.name,
                     reason=line,
                 )
-            sink_value = "stalled" if cast_event.stall_active else None
             snapshot = self._build_snapshot_locked(self._last_state)
             if snapshot is not None:
                 snapshots_to_publish.append(snapshot)
-            if cast_event.kind == waiting_kind_cls.EXITED:
+            if report.is_done_after(event):
+                del self._waiting_reports[event.invocation_id]
+            if event.kind == WaitingStatusKind.EXITED and not report.stopped:
                 self._activity.waiting_status_line = None
                 cleared = self._build_snapshot_locked(self._last_state)
                 if cleared is not None:
                     snapshots_to_publish.append(cleared)
-        if self._watchdog_attention_sink is not None:
-            try:
-                self._watchdog_attention_sink(sink_value)
-            except (OSError, RuntimeError, ValueError, TypeError, AttributeError, KeyError) as exc:
-                _logger.warning(
-                    f"watchdog attention sink raised: snapshot path remains intact ({exc!r})"
-                )
+        self._show_attention(sink_value)
         for s in snapshots_to_publish:
             self._publish(s)
+
+    def begin_invocation(self) -> None:
+        with self._lock:
+            self._invalidate_snapshot_cache_locked()
+            self._activity.waiting_status_line = None
+            self._waiting_detail = None
+        self._show_attention(None)
+
+    def _show_attention(self, value: str | None) -> None:
+        if self._watchdog_attention_sink is None:
+            return
+        try:
+            self._watchdog_attention_sink(value)
+        except (OSError, RuntimeError, ValueError, TypeError, AttributeError, KeyError) as exc:
+            _logger.warning(
+                f"watchdog attention sink raised: snapshot path remains intact ({exc!r})"
+            )
 
     def set_watchdog_attention_sink(self, sink: Callable[[str | None], None] | None) -> None:
         with self._watchdog_attention_sink_lock:

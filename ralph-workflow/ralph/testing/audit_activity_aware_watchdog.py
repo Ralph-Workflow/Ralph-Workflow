@@ -106,7 +106,9 @@ _SUBAGENT_COUNTING_SEAM_ACCEPTED: tuple[str, ...] = (
 _SUBAGENT_COUNTING_SEAM_REJECTED: str = "descendant_snapshot"
 _BUSY_DESCENDANT_SEAM_CALLS: tuple[tuple[str, str], ...] = (
     ("_classify_quiet", "quiet_state_with_busy_descendants"),
+    ("_classify_quiet", "self._strategy.observe_processes"),
     ("_corroborate", "alive_by_with_busy_descendants"),
+    ("_corroborate", "alive_by_with_child_tasks"),
 )
 
 

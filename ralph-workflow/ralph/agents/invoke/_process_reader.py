@@ -98,6 +98,7 @@ from ralph.agents.invoke.attempt_supervision import (
 from ralph.agents.invoke.busy_descendants import (
     BusyDescendantProbe,
     alive_by_with_busy_descendants,
+    alive_by_with_child_tasks,
     quiet_state_with_busy_descendants,
 )
 from ralph.agents.invoke.completion_quiesce import (
@@ -950,6 +951,7 @@ class ProcessLineReader:
         elif scoped_active:
             alive_by = AliveBy.OS_DESCENDANT_ONLY_STALE_PROGRESS
         alive_by = alive_by_with_busy_descendants(alive_by, self._descendants_busy)
+        alive_by = alive_by_with_child_tasks(alive_by, self._strategy.child_task_has_a_live_process)
 
         _cpu_idle = self._probe_cpu_idle(scoped_active=scoped_active, alive_by=alive_by)
         _log_stale = self._probe_log_growth(alive_by)
@@ -1226,6 +1228,11 @@ class ProcessLineReader:
             return False
 
     def _classify_quiet(self) -> AgentExecutionState:
+        with contextlib.suppress(OSError, RuntimeError, ValueError, AttributeError):
+            self._strategy.observe_processes(
+                live=self._busy_descendants.live_pids(self._handle.pid),
+                busy=self._busy_descendants.busy_pids(self._handle.pid),
+            )
         try:
             reported = self._strategy.classify_quiet(self._handle, self._probe)
         except (OSError, RuntimeError, ValueError, AttributeError):

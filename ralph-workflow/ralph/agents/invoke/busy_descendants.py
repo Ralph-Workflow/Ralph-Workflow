@@ -60,7 +60,7 @@ class BusyDescendantProbe:
         "_clock",
         "_cpu_ratio",
         "_history",
-        "_last_busy",
+        "_last_busy_pids",
         "_last_sample_at",
         "_min_span_seconds",
         "_process",
@@ -87,10 +87,17 @@ class BusyDescendantProbe:
         self._sample_interval_seconds = sample_interval_seconds
         self._root_pid: int | None = None
         self._last_sample_at: float | None = None
-        self._last_busy = False
+        self._last_busy_pids: frozenset[int] = frozenset()
         self._history: deque[tuple[float, dict[int, _Usage]]] = deque(maxlen=256)
 
     def busy(self, root_pid: int) -> bool:
+        return bool(self.busy_pids(root_pid))
+
+    def live_pids(self, root_pid: int) -> frozenset[int]:
+        self.busy_pids(root_pid)
+        return frozenset(self._history[-1][1]) if self._history else frozenset()
+
+    def busy_pids(self, root_pid: int) -> frozenset[int]:
         now = self._clock()
         if root_pid != self._root_pid:
             self._root_pid = root_pid
@@ -100,17 +107,17 @@ class BusyDescendantProbe:
             self._last_sample_at is not None
             and now - self._last_sample_at < self._sample_interval_seconds
         ):
-            return self._last_busy
+            return self._last_busy_pids
         self._last_sample_at = now
         usage = self._sample(root_pid)
         baseline = self._history[0] if self._history else None
         self._history.append((now, usage))
         while self._history and now - self._history[0][0] > self._window_seconds:
             self._history.popleft()
-        self._last_busy = any(
-            self._is_busy(pid, sample, now, baseline) for pid, sample in usage.items()
+        self._last_busy_pids = frozenset(
+            pid for pid, sample in usage.items() if self._is_busy(pid, sample, now, baseline)
         )
-        return self._last_busy
+        return self._last_busy_pids
 
     def _sample(self, root_pid: int) -> dict[int, _Usage]:
         if (root_pid or 0) <= _INIT_PID:
@@ -166,9 +173,18 @@ def alive_by_with_busy_descendants(
     return alive_by
 
 
+def alive_by_with_child_tasks(
+    alive_by: AliveBy | None, child_task_has_a_live_process: Callable[[], bool]
+) -> AliveBy | None:
+    if alive_by in _UPGRADABLE_ALIVE_BY and child_task_has_a_live_process():
+        return AliveBy.CHILD_TASK_ALIVE
+    return alive_by
+
+
 __all__ = [
     "MIN_MEASURED_SPAN_SECONDS",
     "BusyDescendantProbe",
     "alive_by_with_busy_descendants",
+    "alive_by_with_child_tasks",
     "quiet_state_with_busy_descendants",
 ]

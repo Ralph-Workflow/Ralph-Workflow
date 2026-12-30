@@ -1757,6 +1757,8 @@ def _build_attempt_invoke_options(
     elapsed_recovery_seconds: float = 0.0,
     workspace_probe: WorkspaceChangeProbe | None = None,
 ) -> InvokeOptions:
+    if ctx.display_subscriber is not None:
+        ctx.display_subscriber.begin_invocation()
     required_artifact = required_artifact_override
     if (
         required_artifact is None

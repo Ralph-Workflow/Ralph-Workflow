@@ -158,6 +158,7 @@ def _heartbeat_only_verdict(
         "idle_elapsed": round(idle_elapsed, 1),
         "ceiling": ceiling,
         "effective_ceiling": "heartbeat_only",
+        "stop_rule": WatchdogFireReason.NO_PROGRESS_QUIET.value,
     }
     _merge_diagnostics(self, now, corroboration, diag)
     self._emit(
@@ -199,6 +200,7 @@ def _no_progress_quiet_fire_verdict(
         "idle_elapsed": round(idle_elapsed, 1),
         "ceiling": quiet_seconds,
         "effective_ceiling": "no_progress_quiet",
+        "stop_rule": WatchdogFireReason.NO_PROGRESS_QUIET.value,
     }
     _merge_diagnostics(self, now, corroboration, diag)
 
@@ -265,6 +267,7 @@ def _strictly_stuck_fire_verdict(
         "alive_by": corroboration.alive_by.value if corroboration.alive_by is not None else None,
         "strictly_stuck_run_seconds": round(strictly_stuck_run_seconds, 1),
         "strictly_stuck_ceiling_seconds": ceiling,
+        "stop_rule": WatchdogFireReason.STRICTLY_STUCK.value,
         "invocation_elapsed": round(self.invocation_elapsed_seconds, 1),
         "idle_elapsed": round(idle_elapsed, 1),
         "scoped_child_active": (
@@ -348,6 +351,7 @@ def _no_output_at_start_fire_verdict(
         "invocation_elapsed": round(self.invocation_elapsed_seconds, 1),
         "no_output_at_start_seconds": self._config.no_output_at_start_seconds,
         "last_activity_equals_started_at": True,
+        "stop_rule": WatchdogFireReason.NO_OUTPUT_AT_START.value,
         "scoped_child_active": (
             corroboration.scoped_child_active
             if corroboration.scoped_child_active is not None

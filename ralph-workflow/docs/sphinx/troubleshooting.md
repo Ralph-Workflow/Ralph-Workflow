@@ -248,19 +248,27 @@ From the human operator shell, `ralph --inspect-checkpoint` shows what the curre
 
 ## Background child work seems to hang indefinitely
 
-**Symptom:** Ralph Workflow shows *"Background child work still active"* for a long time even after the agent subprocess has returned. The run never completes.
+**Symptom:** Ralph Workflow keeps saying that an agent *"has been waiting for its background work"* even after the agent subprocess has returned. The run never completes.
 
 **Cause:** A child counts as alive only when it renews its progress or heartbeat lease within the configured TTL. If a process still exists but no fresh evidence remains, Ralph Workflow stops treating it as healthy active work and moves toward retry or recovery.
 
-The waiting status log line includes `alive_by=` to explain the active evidence:
+The waiting line says how long the agent has waited, how much of the limit is used and what shows that work goes on:
 
 ```
-Background child work still active (run=120s, cumulative=240s, ceiling=600s, alive_by=fresh_heartbeat_only)
+agy/gemini has been waiting for its background work for 4 min (4 of 30 min used): 3 subagents are working
 ```
 
-If you see `alive_by=stale_label_only` or `alive_by=os_descendant_only_stale_progress`, the child has gone quiet and the watchdog will apply the shorter **no-progress ceiling** (default: 600 s) instead of the full ceiling (1800 s). This means a stuck child that is not making progress will be detected and escalated faster.
+It appears when the wait starts or ends and when something changes, otherwise every 2 minutes and, after 10 minutes, every 5 minutes. The limit shown is the one that ends first: the limit for waiting or, while subagents make progress, the limit for the whole agent run (95 minutes by default). Within the last 5 minutes before the limit it starts with `STOP NEAR` and appears every minute. If the agent is stopped, the last line names the limit and the reason.
 
-If you see `alive_by=os_descendant_busy`, a process the agent started (for example a long shell command) is still using CPU even though the agent prints nothing. Ralph Workflow keeps waiting instead of firing the no-output deadline, up to the full ceiling (1800 s); once that process stops using CPU, the normal no-output deadline applies again.
+The status bar shows `WAITING: subagents, 12 min` or `WAITING: busy process, 12 min` as long as there is evidence of work, and `STALLED` only when there is none.
+
+If the line ends with *"nothing shows that it is still working"* or *"a process it started is alive but shows no work"*, the child has gone quiet and the watchdog applies the shorter **no-progress ceiling** (default: 600 s) instead of the full ceiling (1800 s). A stuck child that makes no progress is therefore detected and escalated faster.
+
+If the line ends with *"a process it started is using the CPU"*, a process the agent started (for example a long shell command) is still using CPU even though the agent prints nothing. Ralph Workflow keeps waiting instead of firing the no-output deadline, up to the full ceiling (1800 s); once that process stops using CPU, the normal no-output deadline applies again.
+
+The internal evidence name (`alive_by=`) is in the debug log.
+
+If you see `alive_by=child_task_alive`, a subagent waits for a command that is still alive but neither prints nor uses CPU, for example one that queues for a free slot. This wait also counts toward the full ceiling (1800 s).
 
 **Fix if child genuinely hangs:** Check the child agent log for errors. The parent will fire `CHILDREN_PERSIST_TOO_LONG` when the applicable ceiling is reached:
 - No-progress ceiling (default 600 s) if child is alive but not making progress

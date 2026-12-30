@@ -4,6 +4,12 @@ from typing import TYPE_CHECKING, cast
 
 from ralph.agents.execution_state import AgentExecutionState
 from ralph.agents.idle_watchdog._sanitize import _sanitize_subagent_description
+from ralph.agents.idle_watchdog._stop_limit import (
+    StopLimit,
+    first_waiting_limit,
+    shows_work,
+    stuck_job_ceiling_applies,
+)
 from ralph.agents.idle_watchdog._timeout_profile import TimeoutProfile
 from ralph.agents.idle_watchdog.waiting_status_kind import WaitingStatusKind
 from ralph.agents.idle_watchdog.watchdog_fire_reason import WatchdogFireReason
@@ -87,17 +93,31 @@ def _enter_waiting_branch(self: IdleWatchdog, now: float, idle_elapsed: float) -
     self._waiting_on_child_started_at = now
     self._last_waiting_status_at = now
     self._suspicion_announced_for_run = False
-    self._log.info(
+    self._log.debug(
         "idle watchdog: entering WAITING_ON_CHILD deferral idle_elapsed={}s cumulative={}s",
         round(idle_elapsed, 1),
         round(self._cumulative_waiting_on_child_seconds, 1),
     )
     entry_ceiling = self._effective_waiting_ceiling(self._entry_corroboration)
+    limit = first_waiting_limit(
+        self,
+        now=now,
+        charged_seconds=(
+            self._cumulative_waiting_on_child_seconds - self._progress_backed_waiting_seconds
+        ),
+        effective_ceiling=entry_ceiling,
+        corroboration=self._entry_corroboration,
+    )
     self._emit(
         WaitingStatusKind.ENTERED,
         current_run_seconds=0.0,
         idle_elapsed=idle_elapsed,
         ceiling_seconds=entry_ceiling,
+        diagnostic={
+            **self._build_corroboration_diag(self._entry_corroboration),
+            "working_child_count": self._entry_corroboration.working_child_count,
+            **limit.diagnostic(),
+        },
     )
 
 
@@ -144,6 +164,13 @@ def _build_hard_stop_diag(
         "effective_ceiling": effective_ceiling,
         "effective_ceiling_label": self._effective_ceiling_label(current_corr, effective_ceiling),
     }
+    diag.update(
+        StopLimit(
+            WatchdogFireReason.CHILDREN_PERSIST_TOO_LONG,
+            candidate_total,
+            effective_ceiling if extra_ceiling_value is None else extra_ceiling_value,
+        ).diagnostic()
+    )
     if extra_ceiling_key is not None:
         diag[extra_ceiling_key] = extra_ceiling_value
     if effective_suspect is not None:
@@ -171,8 +198,7 @@ def _handle_stuck_job_ceiling(
 ) -> WatchdogVerdict | None:
     if not (
         self._config.stuck_job_sub_ceiling_seconds is not None
-        and current_corr.scoped_child_active
-        and current_corr.alive_by in self._STUCK_ALIVE_BY_VALUES
+        and stuck_job_ceiling_applies(self, current_corr)
         and candidate_total >= self._config.stuck_job_sub_ceiling_seconds
     ):
         return None
@@ -288,7 +314,19 @@ def _announce_suspicion(
     corr_diag["effective_ceiling_label"] = self._effective_ceiling_label(
         current_corr, effective_ceiling
     )
-    self._log.warning(
+    working_children = max(self._subagent_count_for_heartbeat(), current_corr.working_child_count)
+    corr_diag["working_child_count"] = working_children
+    corr_diag.update(
+        first_waiting_limit(
+            self,
+            now=now,
+            charged_seconds=candidate_total,
+            effective_ceiling=effective_ceiling,
+            corroboration=current_corr,
+        ).diagnostic()
+    )
+    self._log.log(
+        "DEBUG" if shows_work(current_corr.alive_by, working_children) else "WARNING",
         "idle watchdog: SUSPECTED_FROZEN candidate_total={}s suspect={}s ceiling={}s",
         round(candidate_total, 1),
         effective_suspect,
@@ -311,7 +349,8 @@ def _emit_progress_status(
     now: float,
     idle_elapsed: float,
     current_run_elapsed: float,
-    candidate_total: float,
+    total_waiting: float,
+    charged_waiting: float,
     effective_ceiling: float,
     current_corr: CorroborationSnapshot,
 ) -> None:
@@ -326,12 +365,23 @@ def _emit_progress_status(
     corr_diag["effective_ceiling_label"] = self._effective_ceiling_label(
         current_corr, effective_ceiling
     )
-    heartbeat_count = max(self._subagent_count_for_heartbeat(), current_corr.working_child_count)
-    self._log.info(
-        "idle watchdog: agent waiting on subagent{} for {}s - hard ceiling at {}s",
-        f" ({heartbeat_count} alive)" if heartbeat_count > 0 else "",
-        round(candidate_total, 0),
+    working_children = max(self._subagent_count_for_heartbeat(), current_corr.working_child_count)
+    corr_diag["working_child_count"] = working_children
+    corr_diag.update(
+        first_waiting_limit(
+            self,
+            now=now,
+            charged_seconds=charged_waiting,
+            effective_ceiling=effective_ceiling,
+            corroboration=current_corr,
+        ).diagnostic()
+    )
+    self._log.debug(
+        "idle watchdog: agent waiting on subagent{} for {}s - hard ceiling at {}s alive_by={}",
+        f" ({working_children} alive)" if working_children > 0 else "",
+        round(total_waiting, 0),
         round(effective_ceiling, 0),
+        current_corr.alive_by,
     )
     self._emit(
         WaitingStatusKind.PROGRESS,
@@ -465,7 +515,8 @@ def handle_waiting_branch(
         now=now,
         idle_elapsed=idle_elapsed,
         current_run_elapsed=current_run_elapsed,
-        candidate_total=total_waiting,
+        total_waiting=total_waiting,
+        charged_waiting=candidate_total,
         effective_ceiling=effective_ceiling,
         current_corr=current_corr,
     )

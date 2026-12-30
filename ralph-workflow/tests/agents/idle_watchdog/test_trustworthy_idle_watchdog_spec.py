@@ -44,6 +44,13 @@ from ralph.process.monitor import (
 from ralph.recovery.failure_category import FailureCategory
 from ralph.recovery.failure_classifier import FailureClassifier
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_r6_heartbeat": (
+        "The operator now reads one plain line in the display, so the heartbeat with the"
+        " internal values is a debug record."
+    ),
+}
+
 RALPH_PIN_TEST_PATHS: tuple[str, ...] = (
     "tests/agents/test_idle_watchdog.py",
     "tests/agents/test_idle_watchdog.py",
@@ -520,7 +527,7 @@ class TestTrustworthyIdleWatchdogSpec:
 
         handler_id = logger.add(
             _sink,
-            level="INFO",
+            level="DEBUG",
             format="{message}",
             filter=lambda record: "idle_watchdog" in (record["extra"].get("component") or ""),
         )
@@ -557,7 +564,7 @@ class TestTrustworthyIdleWatchdogSpec:
             ]
 
             assert len(heartbeat_records) == 4, (
-                f"heartbeat cadence MUST emit one INFO record per"
+                f"heartbeat cadence MUST emit one DEBUG record per"
                 f" evaluate() call whose cadence gate passes"
                 f" (waiting_status_interval_seconds=1.0); got"
                 f" {len(heartbeat_records)} heartbeat records for"
@@ -565,7 +572,7 @@ class TestTrustworthyIdleWatchdogSpec:
             )
 
             assert len(records) >= 5, (
-                f"capture MUST contain at least 5 INFO records"
+                f"capture MUST contain at least 5 DEBUG records"
                 f" (1 WAITING entry log + 4 heartbeat PROGRESS logs);"
                 f" got {len(records)}. Records:"
                 f" {[str(r.record['message']) for r in records]}"

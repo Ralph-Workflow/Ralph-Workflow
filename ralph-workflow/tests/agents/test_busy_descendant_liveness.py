@@ -104,6 +104,17 @@ def test_descendant_burning_cpu_is_busy() -> None:
         assert probe.busy(10) is True
 
 
+def test_probe_names_the_live_and_the_busy_descendants() -> None:
+    clock = [1000.0]
+    build = _Proc(pid=11, created=990.0, cpu=5.0)
+    server = _Proc(pid=12, created=10.0, cpu=0.1)
+    tree = _Tree(_Proc(pid=10, created=0.0, kids=[build, server]))
+
+    probe = _probe(tree, clock)
+    assert probe.busy_pids(10) == frozenset({11})
+    assert probe.live_pids(10) == frozenset({11, 12})
+
+
 def test_descendant_with_flat_cpu_is_not_busy_once_measured() -> None:
     hung = _Proc(pid=11, created=995.0, cpu=2.0)
     tree = _Tree(_Proc(pid=10, created=0.0, kids=[hung]))

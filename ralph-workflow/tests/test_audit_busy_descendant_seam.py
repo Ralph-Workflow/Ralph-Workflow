@@ -10,6 +10,7 @@ _READERS = ("_process_reader.py", "_pty_line_reader.py")
 
 _WIRED_CLASSIFY = (
     "    def _classify_quiet(self):\n"
+    "        self._strategy.observe_processes(live=live, busy=busy)\n"
     "        reported = self._strategy.classify_quiet(self._handle, self._probe)\n"
     "        return quiet_state_with_busy_descendants(reported, self._descendants_busy)\n"
 )
@@ -17,10 +18,17 @@ _UNWIRED_CLASSIFY = (
     "    def _classify_quiet(self):\n"
     "        return self._strategy.classify_quiet(self._handle, self._probe)\n"
 )
+_CLASSIFY_THAT_KEEPS_THE_BUSY_PROCESSES_FROM_THE_STRATEGY = _WIRED_CLASSIFY.replace(
+    "        self._strategy.observe_processes(live=live, busy=busy)\n", ""
+)
 _WIRED_CORROBORATE = (
     "    def _corroborate(self):\n"
     "        alive_by = alive_by_with_busy_descendants(None, self._descendants_busy)\n"
+    "        alive_by = alive_by_with_child_tasks(alive_by, self._child_tasks_alive)\n"
     "        return alive_by\n"
+)
+_CORROBORATE_THAT_IGNORES_CHILD_TASKS = _WIRED_CORROBORATE.replace(
+    "        alive_by = alive_by_with_child_tasks(alive_by, self._child_tasks_alive)\n", ""
 )
 _UNWIRED_CORROBORATE = (
     "    def _corroborate(self):\n        alive_by = None\n        return alive_by\n"
@@ -45,7 +53,12 @@ def test_reader_wired_to_busy_descendants_passes(tmp_path: Path, reader: str) ->
 @pytest.mark.parametrize("reader", _READERS)
 @pytest.mark.parametrize(
     "body",
-    [_UNWIRED_CLASSIFY + _WIRED_CORROBORATE, _WIRED_CLASSIFY + _UNWIRED_CORROBORATE],
+    [
+        _UNWIRED_CLASSIFY + _WIRED_CORROBORATE,
+        _WIRED_CLASSIFY + _UNWIRED_CORROBORATE,
+        _CLASSIFY_THAT_KEEPS_THE_BUSY_PROCESSES_FROM_THE_STRATEGY + _WIRED_CORROBORATE,
+        _WIRED_CLASSIFY + _CORROBORATE_THAT_IGNORES_CHILD_TASKS,
+    ],
 )
 def test_reader_that_drops_busy_descendant_evidence_is_flagged(
     tmp_path: Path, reader: str, body: str

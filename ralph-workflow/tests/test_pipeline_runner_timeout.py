@@ -30,6 +30,13 @@ from ralph.policy.loader import load_policy
 from ralph.workspace import WorkspaceScope
 from tests._pipeline_deps_factory import make_recording_bridge_factory, make_test_pipeline_deps
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_record_mcp_restart_forwarded_to_subscriber": (
+        "Every attempt now clears the old wait through the subscriber, so the fake subscriber"
+        " offers that method."
+    ),
+}
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -782,6 +789,9 @@ def test_record_mcp_restart_forwarded_to_subscriber(
     recorded: list[int] = []
 
     class FakeSubscriber:
+        def begin_invocation(self) -> None:
+            return
+
         def record_mcp_restart(self, restart_count: int) -> None:
             recorded.append(restart_count)
 

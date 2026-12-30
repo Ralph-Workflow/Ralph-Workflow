@@ -95,6 +95,13 @@ class _FakeManagedHandle:
         pass
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_invoke_emits_waiting_listener_events_not_per_tick_log": (
+        "The end of a run now closes an open wait with one EXITED event, so the bound grows by"
+        " that one event and the test asserts it exactly."
+    ),
+}
+
 _MAX_SESSION_SECONDS = 5.0
 _CLOCK_ADVANCE_PER_LINE = 0.5
 _TOTAL_LINES_IN_STDOUT = 10
@@ -397,7 +404,7 @@ def test_cumulative_ceiling_fires_with_oscillating_heartbeat() -> None:
 
 
 _MAX_PROGRESS_EVENTS = 3
-_MAX_TOTAL_EVENTS = 6
+_MAX_TOTAL_EVENTS = 7
 
 
 def test_invoke_emits_waiting_listener_events_not_per_tick_log() -> None:
@@ -458,6 +465,8 @@ def test_invoke_emits_waiting_listener_events_not_per_tick_log() -> None:
         f"Expected <={_MAX_PROGRESS_EVENTS} PROGRESS (throttled), got {len(progress)}"
     )
     assert len(hard_stops) == 1, f"Expected 1 HARD_STOP, got {len(hard_stops)}"
+    exited = [e for e in captured_events if e.kind == WaitingStatusKind.EXITED]
+    assert len(exited) == 1, f"Expected 1 EXITED at the end of the run, got {len(exited)}"
     assert len(captured_events) <= _MAX_TOTAL_EVENTS, (
         f"Expected <={_MAX_TOTAL_EVENTS} total events, got {len(captured_events)}"
     )

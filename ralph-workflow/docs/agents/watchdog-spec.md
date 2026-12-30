@@ -89,16 +89,16 @@ per-transport parametrize at
   `def classify_stuck`; pure-function mapping from
   `AgentExecutionState` + channel evidence + corroboration to
   `StuckKind`.
-- `ralph/agents/idle_watchdog/_active_branch.py:158` —
+- `ralph/agents/idle_watchdog/_active_branch.py:160` —
   `def evaluate_inner`; the central verdict path that consults every
   escape hatch.
 - `ralph/agents/idle_watchdog/_fire_evaluators.py:90` —
   `def evaluate_no_progress_quiet`; the strictly-stuck and
   no-progress-quiet ceiling enforcement.
-- `ralph/agents/idle_watchdog/_fire_evaluators.py:221` —
+- `ralph/agents/idle_watchdog/_fire_evaluators.py:223` —
   `def evaluate_strictly_stuck`; the orthogonal strictly-stuck
   ceiling for stuck-but-alive subagents.
-- `ralph/agents/idle_watchdog/_fire_evaluators.py:297` —
+- `ralph/agents/idle_watchdog/_fire_evaluators.py:300` —
   `def evaluate_no_output_at_start`; the premature first-output
   guard with multiple deferral gates (subagent activity, recent
   tool result, first-party channel freshness).
@@ -119,29 +119,29 @@ per-transport parametrize at
 
 ### Implementing modules
 
-- `ralph/agents/idle_watchdog/_active_branch.py:158` —
+- `ralph/agents/idle_watchdog/_active_branch.py:160` —
   `def evaluate_inner`; the session-ceiling + repeated-error
   breaker + strictly-stuck ceiling + no-progress ceiling
   pre-checks.
-- `ralph/agents/idle_watchdog/_active_branch.py:190-193` —
+- `ralph/agents/idle_watchdog/_active_branch.py:192-195` —
   inline `SESSION_CEILING_EXCEEDED` check; the absolute
   `max_session_seconds` bypass triggered when
   `session_elapsed >= self._config.max_session_seconds`.
-- `ralph/agents/idle_watchdog/_active_branch.py:189-198` —
+- `ralph/agents/idle_watchdog/_active_branch.py:191-200` —
   session-ceiling early-exit block (the hard wall bypassing the
   smart-verdict gate for `SESSION_CEILING_EXCEEDED` only).
 - `ralph/agents/idle_watchdog/_gate.py:39` — `def gate_fire`;
   bypass path for `WatchdogFireReason.SESSION_CEILING_EXCEEDED`
   (line 47) — the only reason that bypasses the gate.
-- `ralph/agents/idle_watchdog/_waiting_branch.py:20` —
+- `ralph/agents/idle_watchdog/_waiting_branch.py:26` —
   `def effective_waiting_ceiling`; the bounded waiting ceiling
   computed from corroboration (`max_waiting_on_child_seconds=1800`,
   `stuck_job_sub_ceiling_seconds=600`).
-- `ralph/agents/idle_watchdog/_waiting_branch.py:221-262` —
+- `ralph/agents/idle_watchdog/_waiting_branch.py:247-288` —
   cumulative waiting ceiling block (hard-enforced per R3);
   fires `CHILDREN_PERSIST_TOO_LONG` UNCONDITIONALLY when
   `candidate_total >= effective_ceiling`, without consulting
-  `self._gate_fire`. The sub-ceiling block at lines 161-218
+  `self._gate_fire`. The sub-ceiling block at lines 188-244
   consults `_gate_fire` because that branch is the smart
   sub-ceiling bounded by `stuck_job_sub_ceiling_seconds`
   (default 600s); the cumulative ceiling is the absolute
@@ -155,7 +155,7 @@ per-transport parametrize at
 - `ralph/agents/idle_watchdog/_fire_evaluators.py:90` —
   `def evaluate_no_progress_quiet`; the dumb-kill ceiling +
   heartbeat-only fire path.
-- `ralph/agents/idle_watchdog/_fire_evaluators.py:221` —
+- `ralph/agents/idle_watchdog/_fire_evaluators.py:223` —
   `def evaluate_strictly_stuck`; the orthogonal strictly-stuck
   ceiling for stuck-but-alive subagents.
 - `ralph/agents/idle_watchdog/timeout_policy.py:58` —
@@ -297,7 +297,7 @@ parametrized per-transport pin test at
 
 ### Implementing modules
 
-- `ralph/agents/idle_watchdog/_activity_methods.py:36` —
+- `ralph/agents/idle_watchdog/_activity_methods.py:38` —
   `def parse_tool_call_from_description`; the R5 CURRENT TOOL CALL
   parser (pure function).
 - `ralph/agents/idle_watchdog/_activity_methods.py:109` —
@@ -306,16 +306,16 @@ parametrized per-transport pin test at
 - `ralph/agents/idle_watchdog/waiting_status_event.py:12` —
   `class WaitingStatusEvent`; the frozen dataclass carrying all
   three R5 fields on every emitted event.
-- `ralph/agents/idle_watchdog/_active_branch.py:79` —
+- `ralph/agents/idle_watchdog/_active_branch.py:80` —
   `def emit`; the dispatcher that populates all three R5 fields on
   every emitted `WaitingStatusEvent`.
-- `ralph/agents/idle_watchdog/_waiting_branch.py:384` —
+- `ralph/agents/idle_watchdog/_waiting_branch.py:451` —
   `def handle_waiting_branch`; the SUBAGENT_PROGRESS emit site that
   flows all three fields to operators.
-- `ralph/agents/idle_watchdog/_activity_methods.py:205` —
+- `ralph/agents/idle_watchdog/_activity_methods.py:214` —
   `def record_subagent_work`; the canonical producer of the R5
   surface (PROGRESS + LAST ACTIVITY).
-- `ralph/agents/idle_watchdog/_activity_methods.py:54` —
+- `ralph/agents/idle_watchdog/_activity_methods.py:57` —
   `def record_invocation_start`; the per-invocation reset that
   clears all three R5 fields to `None`.
 
@@ -351,11 +351,11 @@ parametrized per-transport pin test at
   `def maybe_log_any_deferred`; the coarse per-`fire_reason`
   throttle that caps emissions to one DEBUG record per throttle
   window regardless of `deferred_kind` cycles.
-- `ralph/agents/idle_watchdog/_active_branch.py:332` —
+- `ralph/agents/idle_watchdog/_active_branch.py:355` —
   `def maybe_log_evidence_deferral`; the per-channel
   evidence-deferral throttle that mirrors the per-tuple map for
   the activity-aware path.
-- `ralph/agents/idle_watchdog/_waiting_branch.py:384` —
+- `ralph/agents/idle_watchdog/_waiting_branch.py:451` —
   `def handle_waiting_branch`; the structured-status emit path
   (ENTERED, PROGRESS, SUSPECTED_FROZEN, HARD_STOP). Per-tick debug
   spam is not emitted.
@@ -364,7 +364,7 @@ parametrized per-transport pin test at
   (line 96), `watchdog_subagent_progress_interval_seconds` (line
   97), `waiting_status_interval_seconds` (line 64) — the cadence
   knobs.
-- `ralph/agents/idle_watchdog/_activity_methods.py:54` —
+- `ralph/agents/idle_watchdog/_activity_methods.py:57` —
   `def record_invocation_start`; the per-invocation reset that
   clears every throttle map so a fresh run starts with empty maps.
 
@@ -377,10 +377,10 @@ parametrized per-transport pin test at
   `_classify_stuck_now`, NO direct call to `_gate_fire`, NO read
   of `_last_*_log_at`). Captures `WaitingStatusEvent` instances via
   the `IdleWatchdog.__init__(listener=...)` constructor seam at
-  `ralph/agents/idle_watchdog/idle_watchdog.py:201` (the main
+  `ralph/agents/idle_watchdog/idle_watchdog.py:202` (the main
   waiting-status listener, stored on `_listener` at line 209 and
   invoked by `_active_branch.emit` at
-  `ralph/agents/idle_watchdog/_active_branch.py:118-120` for every
+  `ralph/agents/idle_watchdog/_active_branch.py:120-122` for every
   emitted event regardless of payload) and counts both
   PROGRESS-kind emissions and loguru StringIO records filtered on
   `component='idle_watchdog'`. The 1000-call cycle MUST emit
@@ -391,16 +391,16 @@ parametrized per-transport pin test at
   TWO distinct listener slots, NOT aliases of one another:
   (a) `IdleWatchdog.__init__(listener=...)` — the main
   waiting-status listener declared at
-  `ralph/agents/idle_watchdog/idle_watchdog.py:201` and stored on
+  `ralph/agents/idle_watchdog/idle_watchdog.py:202` and stored on
   `_listener` (set at line 209); `_active_branch.emit` invokes it
   for every `WaitingStatusEvent` it builds.
   (b) `register_default_subagent_activity_listener(listener)`
-  declared at `ralph/agents/idle_watchdog/idle_watchdog.py:432` — a
+  declared at `ralph/agents/idle_watchdog/idle_watchdog.py:433` — a
   SEPARATE convenience listener stored on
   `_default_subagent_activity_listener` (set at line 436);
   `_active_branch.emit` invokes it ONLY when the built
   `WaitingStatusEvent.subagent_activity` field is non-`None`
-  (see `_active_branch.py:124-127`). The two slots are independent
+  (see `_active_branch.py:126-129`). The two slots are independent
   — registering one does not replace the other — and they receive
   disjoint event subsets. The R6 public-surface pin test exercises
   (a) only; tests that exercise (b) are listed in the R5
@@ -413,51 +413,55 @@ parametrized per-transport pin test at
 
 ### Heartbeat UX
 
-R6 accepts either a single updating line or a low-frequency
-heartbeat; the watchdog emits the **low-frequency heartbeat**. While
-the watchdog is in `WAITING_ON_CHILD` deferral, it emits a single
-periodic loguru INFO record per `evaluate()` call whose cadence gate
-passes, with a human-readable template naming:
+While the lead agent waits, the operator reads one plain line at a time in
+the pane. The watchdog keeps emitting `PROGRESS` events at
+`TimeoutPolicy.waiting_status_interval_seconds` (30s by default);
+`ralph/display/_waiting_report.py::WaitingReport` decides which of them
+become a line. A line appears when
 
-  * **what is happening** — the agent is WAITING on a subagent,
-  * **the live subagent count** from the FILTERED process monitor
-    (R1 — the audit-enforced seam `spawned_subagent_count()`; the
-    broader `descendant_snapshot()` count is NEVER used here),
-  * **elapsed seconds** (rounded), and
-  * **the hard ceiling seconds** (rounded).
-
-The exact loguru INFO message template, emitted at
-`ralph/agents/idle_watchdog/_waiting_branch.py:328-333`, is:
+  * the wait starts or ends,
+  * the evidence of work, the number of working subagents or the
+    applicable limit changes,
+  * a stop comes near (the last 5 minutes, or the last quarter of a
+    shorter limit) and then once a minute, or
+  * nothing changed for 2 minutes, or for 5 minutes once the wait has
+    lasted 10 minutes.
 
 ```
-idle watchdog: agent waiting on subagent ({} alive) for {}s - hard ceiling at {}s
+agy/gemini has been waiting for its background work for 4 min (4 of 30 min used): 3 subagents are working
 ```
 
-The cadence knob is
-`TimeoutPolicy.waiting_status_interval_seconds`
-(`ralph/agents/idle_watchdog/timeout_policy.py:64`), defaulting to
-the constant `WAITING_STATUS_INTERVAL_SECONDS` (30s). The heartbeat
-fires on every `evaluate()` call whose gate
-`now - _last_waiting_status_at >= waiting_status_interval_seconds`
-is satisfied, so the operator sees one updating line per cadence
-window.
+The line names the agent, the time waited, the used part of the limit and
+what shows that work goes on. The limit is the one that ends first,
+chosen by `ralph/agents/idle_watchdog/_stop_limit.py::first_waiting_limit`
+and carried in the event diagnostic as `stop_rule`, `stop_used_seconds` and
+`stop_limit_seconds`:
 
-The WAITING entry log emitted at
-`ralph/agents/idle_watchdog/_waiting_branch.py:90-94` is a
-SEPARATE loguru INFO record from the heartbeat:
+  * the waiting ceiling that the present evidence allows,
+  * the session ceiling, which is the only one that runs while the wait is
+    backed by fresh progress, and
+  * the strictly-stuck ceiling, when it is configured and running.
+
+When another limit applies, the line says which one and shows the evidence
+that caused it. Near the limit the line starts with `STOP NEAR` and is a
+warning. The line at the stop names the limit that struck and the reason;
+for the session ceiling the watchdog emits `HARD_STOP` when it fires during
+a wait. The report changes no ceiling and no verdict.
+
+The internal values go to the debug log only. The heartbeat
+(`_emit_progress_status`) and the entry record (`_enter_waiting_branch`)
+are two loguru DEBUG records:
 
 ```
+idle watchdog: agent waiting on subagent ({} alive) for {}s - hard ceiling at {}s alive_by={}
 idle watchdog: entering WAITING_ON_CHILD deferral idle_elapsed={}s cumulative={}s
 ```
 
-The entry log fires ONCE on the first `evaluate()` call when
-`WAITING_ON_CHILD` is entered; the heartbeat fires periodically
-afterwards at the cadence knob's interval. The two records are
-distinguished by disjoint substrings: 'entering WAITING_ON_CHILD
-deferral' (entry log) vs 'agent waiting on subagent' (heartbeat).
-The consolidated `test_r6_heartbeat` post-filters captured INFO
-records to the heartbeat substring before asserting cadence and
-message fields, so the post-filter cleanly excludes the entry log.
+The live subagent count comes from the FILTERED process monitor (R1, the
+audit-enforced seam `spawned_subagent_count()`) or from the working children
+that the transport reports; the broader `descendant_snapshot()` count is
+NEVER used here. The count is left out when it is not known. The entry
+record appears once per wait, the heartbeat at the interval above.
 
 Verify cited line numbers after touching the cited files.
 
@@ -510,11 +514,11 @@ All six production sites are inside the watchdog's single
 evaluation path; each flips the runtime flag and emits `STALLED`
 via `_set_stall`:
 
-- `ralph/agents/idle_watchdog/_waiting_branch.py:297` — alongside
+- `ralph/agents/idle_watchdog/_waiting_branch.py:335` — alongside
   the `SUSPECTED_FROZEN` emission (the suspect-threshold cross).
-- `ralph/agents/idle_watchdog/_waiting_branch.py:200` — alongside
+- `ralph/agents/idle_watchdog/_waiting_branch.py:226` — alongside
   the `HARD_STOP` emission for the stuck-job sub-ceiling branch.
-- `ralph/agents/idle_watchdog/_waiting_branch.py:247` — alongside
+- `ralph/agents/idle_watchdog/_waiting_branch.py:273` — alongside
   the `HARD_STOP` emission for the cumulative ceiling branch.
 - `ralph/agents/idle_watchdog/_gate.py:52` — at the `STUCK`
   classifier verdict (a `FIRE` for a non-absolute reason).
@@ -541,24 +545,24 @@ Status Bar's `STALLED` slot lights up identically to a STUCK
 classifier verdict or a SILENT_SUBAGENT fire. The SESSION_CEILING
 bypass still bypasses the StuckClassifier (the cap is not a
 stuck-detection signal), it just preserves the stall-state
-transition that the Status Bar subscribes to.
+transition that the Status Bar subscribes to. The `HARD_STOP` that follows clears the label.
 
 ### `STALL_RESUMED` trigger sites
 
 Five production sites clear the runtime flag and emit `STALL_RESUMED`
 via `_set_stall`:
 
-- `ralph/agents/idle_watchdog/idle_watchdog.py:646` — inside
+- `ralph/agents/idle_watchdog/idle_watchdog.py:647` — inside
   `_reset_idle_baseline()` (called by `record_activity` and the
   post-tool-result path).
-- `ralph/agents/idle_watchdog/idle_watchdog.py:787` — inside
+- `ralph/agents/idle_watchdog/idle_watchdog.py:788` — inside
   `_accumulate_waiting_run()` on the `EXITED` transition (the wait
   is over, any prior `SUSPECTED_FROZEN` / `HARD_STOP`-driven stall
   is stale).
-- `ralph/agents/idle_watchdog/_activity_methods.py:97` — inside
+- `ralph/agents/idle_watchdog/_activity_methods.py:101` — inside
   `record_invocation_start()`; a fresh invocation clears a stall left
   behind by the previous one.
-- `ralph/agents/idle_watchdog/_activity_methods.py:102-105` — inside
+- `ralph/agents/idle_watchdog/_activity_methods.py:118` — inside
   `record_invocation_end()`; teardown clears a stall before its listener
   binding is removed by either reader.
 - `ralph/agents/idle_watchdog/_gate.py:63` — in `gate_fire()`, when the
@@ -578,6 +582,12 @@ Every `WaitingStatusEvent` carries `stall_active`, the watchdog's
 assessment at emission time. `record_waiting_status` mirrors that flag to
 the sink on every event (`"stalled"` when true, otherwise `None`), so any
 live watchdog event re-synchronizes the host without a display-side latch.
+A wait is the exception: while there is evidence of work (fresh child
+progress, or a busy process of the agent) the sink receives `"waiting"`, even
+after the suspicion threshold set the flag. The Status Bar then shows for
+example `WAITING: subagents, 12 min` or `WAITING: busy process, 12 min`.
+`"stalled"` is shown only when that evidence is missing. The flag, the
+threshold and every verdict stay as they are.
 The sink call is wrapped defensively (a misbehaving host cannot break the
 snapshot path).
 
@@ -610,14 +620,11 @@ future addition to the named state set cannot poison the slot.
 
 ### Display formatting
 
-`ralph/display/subscriber.py::_format_waiting_status_line` renders
-explicit branches for the two kinds — `STALLED` renders
-`Agent stalled (idle_elapsed=Ns, watchdog assessment)` and
-`STALL_RESUMED` renders
-`Agent resumed after stall (idle_elapsed=Ns)`. Both branches
-NEVER fall through to the `hit hard ceiling` template reserved
-for `HARD_STOP` (the kind dispatch is locked by
-`audit_lint_bypass.py`, which treats every inline `# noqa` as a violation).
+`ralph/display/_waiting_report.py::WaitingReport` renders `STALLED` as
+`<agent> looks stalled: no activity for <duration>` and `STALL_RESUMED` as
+`<agent> is active again`. During a wait both stay silent, because the
+waiting line already says what is wrong; the Status Bar label still changes.
+Neither uses the `is stopped` text reserved for `HARD_STOP`.
 
 ### Stall-label lifetime
 
@@ -626,6 +633,14 @@ subscriber mirrors every `WaitingStatusEvent.stall_active` assessment; it does
 not latch transition kinds. Both reader teardown paths call
 `record_invocation_end()` before removing their waiting listener, so the final
 false assessment clears an active label. A healthy invocation remains silent.
+
+The waiting report belongs to one invocation as well: every
+`WaitingStatusEvent` carries the `invocation_id` that
+`record_invocation_start()` assigned, and the subscriber keeps one
+`WaitingReport` per id, so two runs of the same agent never share a wait.
+`record_invocation_end()` closes an open wait with `EXITED`, `HARD_STOP` clears
+the label, and `PipelineSubscriber.begin_invocation()` clears whatever is left
+at the start of every attempt.
 
 No consumer may copy `watchdog_attention` into a pushed
 `StatusBarModel.attention`: the Status Bar substitutes the host value on each
@@ -880,7 +895,7 @@ repo evidence. The diagnostic payload is built from the watchdog
 state the line-reader layer already holds:
 
 1. **`IdleWatchdog.last_evidence_summary(now)`** at
-   `ralph/agents/idle_watchdog/idle_watchdog.py:689` (the per-channel
+   `ralph/agents/idle_watchdog/idle_watchdog.py:690` (the per-channel
    evidence summary; `to_dict_list()` str-coerced payload). This
    is the same surface the watchdog-kill path surfaces under
    `merged_diag["evidence_summary"]` at

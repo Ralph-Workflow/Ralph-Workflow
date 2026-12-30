@@ -75,6 +75,12 @@ class BaseExecutionStrategy:
     def record_native_child_progress(self, child_id: str) -> None:
         del child_id
 
+    def observe_processes(self, *, live: frozenset[int], busy: frozenset[int]) -> None:
+        del live, busy
+
+    def child_task_has_a_live_process(self) -> bool:
+        return False
+
     def children_are_working(self) -> bool:
         return False
 

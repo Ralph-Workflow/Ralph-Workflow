@@ -164,6 +164,7 @@ class IdleWatchdog:
     _captured_session_id: str | None = field(default=None, init=False)
     _process_alive: bool = field(default=True, init=False)
     _process_exit_observed_at: float | None = field(default=None, init=False)
+    _invocation_id: int = field(default=0, init=False)
     _invocation_started_at: float | None = field(default=None, init=False)
     _waiting_on_child_started_at: float | None = field(default=None, init=False)
     _cumulative_waiting_on_child_seconds: float = field(default=0.0, init=False)

@@ -26,19 +26,26 @@ if TYPE_CHECKING:
 
     from ralph.display.snapshot import PipelineSnapshot
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_number_of_children_is_shown_only_when_it_is_known": (
+        "The repeated count line moved to the debug log and the display names the working"
+        " subagents in one plain sentence, so the test reads those two places."
+    ),
+}
+
 _LINE = "subagent activity: "
 _WAITING_LINE = "agent waiting on subagent"
 
 
 @contextmanager
-def _activity_lines(marker: str = _LINE) -> Iterator[list[str]]:
+def _activity_lines(marker: str = _LINE, level: str = "INFO") -> Iterator[list[str]]:
     lines: list[str] = []
 
     def keep(message: str) -> None:
         if marker in message:
             lines.append(message.strip().partition(marker)[2])
 
-    handler = logger.add(keep, level="INFO", format="{message}")
+    handler = logger.add(keep, level=level, format="{message}")
     try:
         yield lines
     finally:
@@ -125,7 +132,10 @@ def _pane_line(event: WaitingStatusEvent, workspace: Path) -> str:
 
 @pytest.mark.parametrize(
     ("working_children", "log_start", "pane_label"),
-    [(3, " (3 alive) for ", "3 alive)"), (0, " for ", "live)")],
+    [
+        (3, " (3 alive) for ", "3 subagents are working"),
+        (0, " for ", "its background work is making progress"),
+    ],
 )
 def test_the_number_of_children_is_shown_only_when_it_is_known(
     working_children: int, log_start: str, pane_label: str, tmp_path: Path
@@ -134,11 +144,11 @@ def test_the_number_of_children_is_shown_only_when_it_is_known(
     watchdog, clock = _waiting_watchdog(events, working_children=working_children)
     watchdog.record_subagent_work(description="text:reading the plan")
 
-    with _activity_lines(_WAITING_LINE) as lines:
-        _wait(watchdog, clock, 100)
+    with _activity_lines(_WAITING_LINE, "DEBUG") as lines:
+        _wait(watchdog, clock, 140)
 
     assert lines
     assert all(line.startswith(log_start) for line in lines)
-    progress = [event for event in events if event.kind is WaitingStatusKind.SUBAGENT_PROGRESS]
+    progress = [event for event in events if event.kind is WaitingStatusKind.PROGRESS]
     assert progress
     assert pane_label in _pane_line(progress[-1], tmp_path)

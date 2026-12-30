@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, cast
 from ralph.agents.activity import AgentActivityKind, AgentActivitySignal
 
 from ._completion_mixin import CompletionEnforcingStrategy
+from .agent_execution_state import AgentExecutionState
 from .agy_worker_runs import AgyWorkerRuns
 from .codex_children import CodexChildren
 from .generic_execution_strategy import GenericExecutionStrategy
@@ -19,7 +20,6 @@ if TYPE_CHECKING:
 
     from ._base import BaseExecutionStrategy
     from ._live_descendant_handle import LiveDescendantHandle
-    from .agent_execution_state import AgentExecutionState
 
 
 def _make_opencode_strategy(
@@ -50,6 +50,12 @@ def _make_agy_strategy(
         def _observe_children(self, line: str) -> None:
             worker_runs.observe_line(line)
 
+        def observe_processes(self, *, live: frozenset[int], busy: frozenset[int]) -> None:
+            worker_runs.observe_processes(live=live, busy=busy)
+
+        def child_task_has_a_live_process(self) -> bool:
+            return worker_runs.any_task_has_a_live_process()
+
         def children_are_working(self) -> bool:
             return worker_runs.any_working()
 
@@ -66,6 +72,8 @@ def _make_agy_strategy(
             self, handle: LiveDescendantHandle, liveness_probe: LivenessProbe
         ) -> AgentExecutionState:
             worker_runs.refresh()
+            if worker_runs.any_task_has_a_live_process():
+                return AgentExecutionState.WAITING_ON_CHILD
             return super().classify_quiet(handle, liveness_probe)
 
         def supports_incomplete_exit_reprompt(self) -> bool:

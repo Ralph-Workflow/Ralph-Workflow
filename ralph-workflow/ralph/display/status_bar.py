@@ -201,6 +201,7 @@ class StatusBarModel:
     agent_name: str | None = None
     run_started_monotonic: float | None = None
     attention: str | None = None
+    attention_detail: str | None = None
     operation_display_state: str | None = None
 
 
@@ -607,6 +608,38 @@ def _resolve_attention_state(model: StatusBarModel) -> str | None:
     return _ATTENTION_ALIASES.get(normalized)
 
 
+def _attention_label(model: StatusBarModel, state: str, width: int) -> str:
+    label = ATTENTION_PRESENTATION[state][0]
+    if model.attention_detail is None or width < _CANONICAL_FIT_THRESHOLD:
+        return label
+    return f"{label}: {_safe_single_line(model.attention_detail)}"
+
+
+def _attention_overflow_width(model: StatusBarModel, ctx: DisplayContext) -> int:
+    state = _resolve_attention_state(model)
+    if state is None or model.attention_detail is None:
+        return 0
+    glyph = ctx.glyph_for(ATTENTION_PRESENTATION[state][1])
+    shown = f"{glyph} {_attention_label(model, state, ctx.width)}{_field_separator(ctx)}"
+    return max(0, cell_len(shown) - _attention_slot_reserved_width(ctx))
+
+
+def with_live_attention(model: StatusBarModel, host: object) -> StatusBarModel:
+    raw_attention: object = read_attr(host, "watchdog_attention", None)
+    if raw_attention is None or model.attention is not None:
+        return model
+    if not isinstance(raw_attention, str) or raw_attention not in ATTENTION_PRESENTATION:
+        return model
+    detail: object = read_attr(host, "watchdog_attention_detail", None)
+    return dataclasses.replace(
+        model,
+        attention=raw_attention,
+        attention_detail=(
+            detail if raw_attention == "waiting" and isinstance(detail, str) else None
+        ),
+    )
+
+
 def _format_analysis_label(n: int, cap: int | None, max_chars: int) -> str:
     if max_chars <= 0:
         return ""
@@ -626,7 +659,8 @@ def _append_attention_slot(
     attention_state = _resolve_attention_state(model)
     attention_slot_width = _attention_slot_reserved_width(ctx)
     if attention_state is not None:
-        label, glyph_key, style = ATTENTION_PRESENTATION[attention_state]
+        _, glyph_key, style = ATTENTION_PRESENTATION[attention_state]
+        label = _attention_label(model, attention_state, ctx.width)
         glyph = ctx.glyph_for(glyph_key)
         status_name = {
             "theme.status.error": "error",
@@ -721,7 +755,7 @@ def render_status_bar(
         has_inner_analysis=has_inner_analysis,
         has_agent=model.agent_name is not None,
         outer_label_canonical_chars=_outer_label_canonical_chars(outer_label),
-        integration_alert_len=alert_len,
+        integration_alert_len=alert_len + _attention_overflow_width(model, ctx),
     )
 
     agent_label = f"Agent {_safe_single_line(model.agent_name)}" if model.agent_name else ""
@@ -919,7 +953,7 @@ class StatusBar:
         model = self._model
         if model is None:
             return Text(" ")
-        model = self._model_with_live_attention(model)
+        model = with_live_attention(model, self._display)
         if model.run_started_monotonic is None:
             return render_status_bar(model, self._ctx(), home=self._home)
         return render_status_bar(
@@ -928,16 +962,6 @@ class StatusBar:
             home=self._home,
             now_monotonic=self._clock(),
         )
-
-    def _model_with_live_attention(self, model: StatusBarModel) -> StatusBarModel:
-        raw_attention: object = read_attr(self._display, "watchdog_attention", None)
-        if raw_attention is None:
-            return model
-        if model.attention is not None:
-            return model
-        if raw_attention not in ATTENTION_PRESENTATION:
-            return model
-        return dataclasses.replace(model, attention=raw_attention)
 
     def _live_console_is_interactive(self) -> bool:
         is_interactive: object = read_attr(self._ctx().console, "is_interactive", default=False)

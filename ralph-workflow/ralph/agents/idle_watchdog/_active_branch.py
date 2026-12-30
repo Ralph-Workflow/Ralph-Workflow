@@ -7,6 +7,7 @@ from ralph.agents.idle_watchdog._activity_methods import (
     parse_tool_call_from_description,
 )
 from ralph.agents.idle_watchdog._evidence_tier import ChannelName
+from ralph.agents.idle_watchdog._stop_limit import first_activity_only_limit, session_limit
 from ralph.agents.idle_watchdog.waiting_status_event import WaitingStatusEvent
 from ralph.agents.idle_watchdog.waiting_status_kind import WaitingStatusKind
 from ralph.agents.idle_watchdog.watchdog_fire_reason import WatchdogFireReason
@@ -115,6 +116,7 @@ def emit(
             self._last_subagent_progress_description
         ),
         stall_active=self._stall_active,
+        invocation_id=self._invocation_id,
     )
     if main_listener is not None:
         try:
@@ -202,7 +204,7 @@ def _measure_unattended_idle(
         self._unproven_waiting_seconds = 0.0
     else:
         corroboration = self._safe_corroborate()
-        if corroboration.alive_by == AliveBy.OS_DESCENDANT_BUSY:
+        if corroboration.alive_by in {AliveBy.OS_DESCENDANT_BUSY, AliveBy.CHILD_TASK_ALIVE}:
             self._unproven_waiting_seconds = 0.0
         elif corroboration.alive_by == AliveBy.FRESH_PROGRESS:
             self._unproven_waiting_seconds = corroboration.seconds_since_child_progress or 0.0
@@ -254,8 +256,29 @@ def _fire_verdict_for_reason(
             ),
         )
         self._last_fire_reason = fire_reason
+        if fire_reason == WatchdogFireReason.SESSION_CEILING_EXCEEDED:
+            _emit_session_stop(self, now, idle_elapsed)
         return WatchdogVerdict.FIRE
     return WatchdogVerdict.CONTINUE
+
+
+def _emit_session_stop(self: IdleWatchdog, now: float, idle_elapsed: float) -> None:
+    waiting_since = self._waiting_on_child_started_at
+    limit = session_limit(self, now)
+    if waiting_since is None or limit is None:
+        return
+    corroboration = self._safe_corroborate()
+    self._emit(
+        WaitingStatusKind.HARD_STOP,
+        current_run_seconds=now - waiting_since,
+        idle_elapsed=idle_elapsed,
+        ceiling_seconds=limit.limit_seconds,
+        diagnostic={
+            **self._build_corroboration_diag(corroboration),
+            "working_child_count": corroboration.working_child_count,
+            **limit.diagnostic(),
+        },
+    )
 
 
 def _settled_verdict(
@@ -334,6 +357,13 @@ def _emit_activity_only_status(
     invocation_elapsed = max(0.0, now - started_at) if started_at is not None else 0.0
     self._last_activity_only_status_at = now
     last_age = max(0.0, now - last_at)
+    idle_timeout = self._config.idle_timeout_seconds
+    limit = first_activity_only_limit(
+        self,
+        idle_timeout=float("inf") if idle_timeout is None else idle_timeout,
+        last_age=last_age,
+        invocation_elapsed=invocation_elapsed,
+    )
     self._emit(
         WaitingStatusKind.PROGRESS,
         current_run_seconds=invocation_elapsed,
@@ -343,6 +373,7 @@ def _emit_activity_only_status(
             "last_activity_kind": kind or "none",
             "last_activity_age_seconds": last_age,
             "invocation_elapsed_seconds": invocation_elapsed,
+            **limit.diagnostic(),
         },
     )
 
