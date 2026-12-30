@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from ralph.checked_accessors import as_object_dict
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
-from ralph.mcp.multimodal._resource_link import RESOURCE_LINK_TYPE
+from ralph.mcp.multimodal._resource_link import RESOURCE_LINK_TYPE, unknown_handle_advice
 from ralph.mcp.multimodal._session_delivery import session_capability_profile
 from ralph.mcp.multimodal.artifacts import infer_modality_and_mime
 from ralph.mcp.multimodal.resources import (
@@ -25,6 +25,7 @@ from ralph.mcp.tools.coordination import (
 from ralph.mcp.tools.workspace._media_blocks import (
     _handle_replay_uri,
     _handle_workspace_media,
+    viewing_advice,
 )
 from ralph.mcp.tools.workspace._media_io import (
     _persist_media_session_entry,
@@ -44,6 +45,9 @@ from ralph.mcp.tools.workspace._utils import (
 
 if TYPE_CHECKING:
     from ralph.workspace import Workspace
+
+
+_HANDLE_PREFIX = "ralph://media/"
 
 
 def _parse_format_param(params: dict[str, object]) -> str:
@@ -72,6 +76,7 @@ def _png_dimensions(raw_bytes: bytes) -> tuple[int | None, int | None]:
 
 
 def _build_media_metadata_envelope(
+    session: CoordinationSessionLike,
     *,
     path: str,
     raw_bytes: bytes,
@@ -79,6 +84,7 @@ def _build_media_metadata_envelope(
     mime_type: str,
     resource_handle: str | None,
     title: str,
+    max_inline_bytes: int | None = None,
 ) -> ToolResult:
     base_envelope: dict[str, object] = {
         "format": "metadata",
@@ -92,6 +98,14 @@ def _build_media_metadata_envelope(
         "truncated": False,
         "title": title,
         "path": path,
+        "how_to_view": viewing_advice(
+            session,
+            path=path,
+            modality=modality,
+            mime_type=mime_type,
+            handle=resource_handle,
+            is_inline_size=max_inline_bytes is None or len(raw_bytes) <= max_inline_bytes,
+        ),
     }
     if modality == "image":
         width, height = _png_dimensions(raw_bytes)
@@ -110,6 +124,14 @@ def _raise_invalid_format(value: object) -> ToolResult:
     raise InvalidParamsError(f"Invalid format: {value!r}; expected 'inline' or 'metadata'")
 
 
+def _open_handle(
+    session: CoordinationSessionLike, workspace: Workspace, handle: str, format_value: str
+) -> ToolResult:
+    if format_value == "metadata":
+        return _build_replay_metadata_envelope(session, workspace, handle)
+    return _handle_replay_uri(session, workspace, handle)
+
+
 def handle_read_media(
     session: CoordinationSessionLike,
     workspace: Workspace,
@@ -122,10 +144,8 @@ def handle_read_media(
     format_value = _parse_format_param(params)
     if format_value == "__invalid__":
         _raise_invalid_format(params.get("format"))
-    if path.startswith("ralph://media/"):
-        if format_value == "metadata":
-            return _build_replay_metadata_envelope(session, workspace, path)
-        return _handle_replay_uri(session, workspace, path)
+    if path.startswith(_HANDLE_PREFIX):
+        return _open_handle(session, workspace, path, format_value)
     if format_value == "metadata":
         return _build_workspace_media_metadata(session, workspace, path, max_inline_bytes)
     return _handle_workspace_media(session, workspace, path, max_inline_bytes)
@@ -148,7 +168,8 @@ def _build_replay_metadata_envelope(
             content=[
                 ToolContent.text_content(
                     f"{MultimodalFailureKind.INVALID_REPLAY_HANDLE}: "
-                    f"'{path}' is not a valid ralph://media/{{artifact_id}} handle."
+                    f"'{path}' is not a valid ralph://media/{{artifact_id}} handle. "
+                    f"{unknown_handle_advice(path)}"
                 )
             ],
             is_error=True,
@@ -157,6 +178,7 @@ def _build_replay_metadata_envelope(
     entry = manifest.get(artifact_id) if manifest is not None else None
     if entry is not None:
         return _build_media_metadata_envelope(
+            session,
             path=path,
             raw_bytes=entry.load_bytes() or b"",
             modality=entry.modality,
@@ -170,7 +192,7 @@ def _build_replay_metadata_envelope(
             content=[
                 ToolContent.text_content(
                     f"{MultimodalFailureKind.MISSING_REPLAY_SOURCE}: "
-                    f"Artifact '{path}' is not available."
+                    f"Artifact '{path}' is not available. {unknown_handle_advice(path)}"
                 )
             ],
             is_error=True,
@@ -182,6 +204,7 @@ def _build_replay_metadata_envelope(
     mime_type = persisted.get("mime_type", "application/octet-stream")
     title = persisted.get("title", "")
     return _build_media_metadata_envelope(
+        session,
         path=path,
         raw_bytes=raw_bytes,
         modality=modality,
@@ -312,12 +335,14 @@ def _build_workspace_media_metadata(
             )
             resource_handle = entry.uri
     return _build_media_metadata_envelope(
+        session,
         path=path,
         raw_bytes=raw_bytes,
         modality=modality,
         mime_type=mime_type,
         resource_handle=resource_handle,
         title=title,
+        max_inline_bytes=max_inline_bytes,
     )
 
 
@@ -333,6 +358,8 @@ def handle_read_image(
     format_value = _parse_format_param(params)
     if format_value == "__invalid__":
         _raise_invalid_format(params.get("format"))
+    if path.startswith(_HANDLE_PREFIX):
+        return _open_handle(session, workspace, path, format_value)
     normalized = normalize_relative_path(path)
 
     mime_type = infer_image_mime_type(normalized or path)

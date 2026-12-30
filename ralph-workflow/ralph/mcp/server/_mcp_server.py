@@ -16,6 +16,7 @@ from ralph.mcp.multimodal._codex_images import (
     UNKNOWN_CODEX_VERSION,
     codex_version_from_user_agent,
 )
+from ralph.mcp.multimodal._resource_link import unknown_handle_advice
 from ralph.mcp.multimodal._session_delivery import session_image_refusal
 from ralph.mcp.multimodal.artifacts import infer_modality_and_mime
 from ralph.mcp.multimodal.resources import parse_media_uri
@@ -457,7 +458,8 @@ class McpServer:
             error = {
                 "code": -32602,
                 "message": (
-                    f"Unsupported resource URI: '{uri}'. Expected ralph://media/<artifact_id>"
+                    f"Unsupported resource URI: '{uri}'. Expected ralph://media/<artifact_id>. "
+                    f"{unknown_handle_advice(uri)}"
                 ),
             }
             return (
@@ -467,7 +469,10 @@ class McpServer:
 
         entry = self._session.media_manifest.get(artifact_id)
         if entry is None:
-            error = {"code": -32602, "message": f"Resource not found: '{uri}'"}
+            error = {
+                "code": -32602,
+                "message": f"Resource not found: '{uri}'. {unknown_handle_advice(uri)}",
+            }
             return (
                 JsonRpcResponse(jsonrpc="2.0", error=error, msg_id=request.msg_id),
                 ServerState.RUNNING,

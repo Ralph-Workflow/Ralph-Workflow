@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import re
 from typing import TypeGuard
 from urllib.parse import urlsplit
 
 RESOURCE_LINK_TYPE = "resource_link"
+
+_MADE_FROM_A_SHA256 = re.compile(r"ralph://media/[0-9a-f]{64}")
 
 
 def resource_link_block(
@@ -37,6 +40,18 @@ def opening_advice(*, uri: str, is_viewable_image: bool) -> str:
 
 def resource_link_text(*, uri: str, mime_type: str, title: str, advice: str) -> str:
     return f"File '{title}' ({mime_type}) is linked here, not included. Handle: {uri}\n{advice}"
+
+
+def unknown_handle_advice(handle: str) -> str:
+    cause = (
+        "It is made from a file's sha256, which is a checksum and not a handle. "
+        if _MADE_FROM_A_SHA256.fullmatch(handle.strip().lower())
+        else ""
+    )
+    return (
+        f"{cause}Do not build handles: use one exactly as a read_media result gave it. "
+        "Call read_media with path set to the file's own path to view the file."
+    )
 
 
 def is_absolute_uri(value: object) -> TypeGuard[str]:

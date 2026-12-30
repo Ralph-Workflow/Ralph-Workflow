@@ -16,6 +16,7 @@ from ralph.mcp.multimodal.capabilities import (
 )
 from ralph.mcp.multimodal.resources import MediaEntryExtras, new_artifact_id
 from ralph.mcp.session_plan import resolve_model_identity
+from ralph.mcp.tools.coordination import CapabilityDeniedError
 from ralph.mcp.tools.workspace import handle_read_image, handle_read_media
 from ralph.mcp.upstream.client import normalize_upstream_content_blocks
 from ralph.mcp.upstream.models import UpstreamCallError
@@ -347,3 +348,96 @@ def test_an_old_codex_is_recognised_without_a_declared_transport(tmp_path: Path)
     read = _on_the_wire(handle_read_image(session, FsWorkspace(tmp_path), {"path": "shot.png"}))
 
     assert [type(block) for block in read.content] == [TextContent]
+
+
+@pytest.mark.parametrize("flavour", _FLAVOURS)
+@pytest.mark.parametrize("fmt", ["inline", "metadata"])
+def test_read_image_opens_a_handle_as_read_media_does(
+    tmp_path: Path, flavour: str, fmt: str
+) -> None:
+    session = _session(_FLAVOURS[flavour])
+    workspace = FsWorkspace(tmp_path)
+    for name, mime_type, modality in (
+        ("shot.png", "image/png", "image"),
+        ("report.pdf", "application/pdf", "pdf"),
+    ):
+        call: dict[str, object] = {
+            "path": _register(session, name, mime_type, modality),
+            "format": fmt,
+        }
+
+        assert _on_the_wire(handle_read_image(session, workspace, call)) == _on_the_wire(
+            handle_read_media(session, workspace, call)
+        )
+
+
+def test_read_image_keeps_the_access_and_version_rules_for_a_handle(tmp_path: Path) -> None:
+    old = _session(_FLAVOURS["codex"], "0.147.0")
+    uri = _register(old, "shot.png", "image/png", "image")
+    refused = _on_the_wire(handle_read_image(old, FsWorkspace(tmp_path), {"path": uri}))
+    assert [type(block) for block in refused.content] == [TextContent]
+
+    old.allowed_capability = None
+    with pytest.raises(CapabilityDeniedError):
+        handle_read_image(old, FsWorkspace(tmp_path), {"path": uri})
+
+
+def _how_to_view(result: ToolResult) -> str:
+    text = _on_the_wire(result).content[0]
+    assert isinstance(text, TextContent)
+    envelope = json.loads(text.text)
+    assert isinstance(envelope["how_to_view"], str)
+    return envelope["how_to_view"]
+
+
+def test_image_metadata_says_how_to_see_the_image(tmp_path: Path) -> None:
+    (tmp_path / "shot.png").write_bytes(_IMAGE)
+    workspace = FsWorkspace(tmp_path)
+    call: dict[str, object] = {"path": "shot.png", "format": "metadata"}
+    session = _session(UNKNOWN_IDENTITY)
+
+    for read in _IMAGE_READERS.values():
+        advice = _how_to_view(read(session, workspace, call))
+        assert "call read_media with path='shot.png' and format='inline'" in advice
+        assert "sha256 is a checksum, not a handle" in advice
+
+        large = _how_to_view(read(session, workspace, call, max_inline_bytes=1))
+        assert "returns a handle" in large
+
+    uri = _register(session, "shot.png", "image/png", "image")
+    by_handle = handle_read_media(session, workspace, {"path": uri, "format": "metadata"})
+    assert f"call read_media with path='{uri}' and format='inline'" in _how_to_view(by_handle)
+
+
+def test_metadata_never_promises_a_view_the_client_cannot_get(tmp_path: Path) -> None:
+    (tmp_path / "shot.png").write_bytes(_IMAGE)
+    (tmp_path / "report.pdf").write_bytes(b"%PDF-1.4")
+    workspace = FsWorkspace(tmp_path)
+    old = _session(_FLAVOURS["codex"], "0.147.0")
+
+    image = handle_read_media(old, workspace, {"path": "shot.png", "format": "metadata"})
+    assert "not available" in _how_to_view(image)
+
+    pdf = {"path": "report.pdf", "format": "metadata"}
+    assert "converts the file" in _how_to_view(handle_read_media(old, workspace, pdf))
+    linked = _how_to_view(handle_read_media(_session(UNKNOWN_IDENTITY), workspace, pdf))
+    assert "MCP resource reader" in linked
+
+
+@pytest.mark.parametrize("fmt", ["inline", "metadata"])
+@pytest.mark.parametrize("reader", _IMAGE_READERS)
+def test_a_handle_made_from_a_checksum_names_the_correct_next_call(
+    tmp_path: Path, reader: str, fmt: str
+) -> None:
+    for made_up, cause in (("e6a8b699" * 8, "sha256"), (new_artifact_id(), "not available")):
+        call: dict[str, object] = {"path": f"ralph://media/{made_up}", "format": fmt}
+
+        result = _on_the_wire(
+            _IMAGE_READERS[reader](_session(UNKNOWN_IDENTITY), FsWorkspace(tmp_path), call)
+        )
+
+        text = result.content[0]
+        assert result.isError is True
+        assert isinstance(text, TextContent)
+        assert cause in text.text
+        assert "Call read_media with path set to the file's own path" in text.text

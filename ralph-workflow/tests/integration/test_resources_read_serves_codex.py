@@ -143,3 +143,15 @@ def test_an_old_codex_cannot_read_an_image_resource(monkeypatch: pytest.MonkeyPa
     message = must_str(error["message"])
     assert "0.147.0" in message
     assert "Do not retry" in message
+
+
+def test_an_unknown_resource_names_the_correct_next_call() -> None:
+    server, _workspace, _backend, _session = build_multimodal_harness()
+    uri = "ralph://media/" + "e6a8b699" * 8
+
+    _result, error, _ = _rpc(server, ServerState.RUNNING, "resources/read", {"uri": uri}, 1)
+
+    assert error is not None
+    message = must_str(error["message"])
+    assert "sha256" in message
+    assert "Call read_media with path set to the file's own path" in message

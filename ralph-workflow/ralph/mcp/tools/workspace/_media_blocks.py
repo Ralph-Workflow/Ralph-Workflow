@@ -8,7 +8,11 @@ from urllib.parse import quote
 from loguru import logger
 
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
-from ralph.mcp.multimodal._resource_link import opening_advice, resource_link_text
+from ralph.mcp.multimodal._resource_link import (
+    opening_advice,
+    resource_link_text,
+    unknown_handle_advice,
+)
 from ralph.mcp.multimodal._session_delivery import session_capability_profile, session_image_refusal
 from ralph.mcp.multimodal.artifacts import (
     INLINE_IMAGE_MIME_TYPES,
@@ -93,6 +97,46 @@ def _unsupported_media_result(subject: str, verdict: CapabilityVerdict) -> ToolR
             )
         ],
         is_error=True,
+    )
+
+
+def viewing_advice(
+    session: CoordinationSessionLike,
+    *,
+    path: str,
+    modality: str,
+    mime_type: str,
+    handle: str | None,
+    is_inline_size: bool,
+) -> str:
+    refusal = session_image_refusal(session, f"Image '{path}'") if modality == "image" else None
+    if refusal is not None:
+        return refusal
+    profile = session_capability_profile(session)
+    verdict = profile.verdict_for(modality)
+    if verdict.delivery == DeliveryMode.UNSUPPORTED:
+        return (
+            f"This client cannot view it ({verdict.reason}). Run a command that converts the "
+            "file to text or to PNG images and read those."
+        )
+    if inline_image_requires_text_handle(profile.identity) and handle is not None:
+        return opening_advice(uri=handle, is_viewable_image=False)
+    if not _inline_image_deliverable(verdict, modality, mime_type):
+        if handle is not None:
+            return opening_advice(uri=handle, is_viewable_image=False)
+        return (
+            f"To open it, call read_media with path='{path}' and format='inline': it returns a "
+            "handle and says how to open it. The sha256 is a checksum, not a handle."
+        )
+    result = (
+        "it returns the image"
+        if is_inline_size
+        else "it returns a handle, because the image is large; call read_media again with "
+        "path set to that handle to see the image"
+    )
+    return (
+        f"To see it, call read_media with path='{path}' and format='inline': {result}. "
+        "The sha256 is a checksum, not a handle."
     )
 
 
@@ -304,7 +348,7 @@ def _handle_replay_uri(
                 ToolContent.text_content(
                     f"{MultimodalFailureKind.INVALID_REPLAY_HANDLE}: "
                     f"'{path}' is not a valid ralph://media/{{artifact_id}} handle. "
-                    f"Use the URI exactly as returned by a prior read_media call."
+                    f"{unknown_handle_advice(path)}"
                 )
             ],
             is_error=True,
@@ -322,7 +366,8 @@ def _handle_replay_uri(
                 f"{MultimodalFailureKind.MISSING_REPLAY_SOURCE}: "
                 f"Artifact '{path}' is not available in the current session manifest "
                 f"or the persisted registry. The artifact may be from an earlier session "
-                f"whose cache has been cleared, or it was never created."
+                f"whose cache has been cleared, or it was never created. "
+                f"{unknown_handle_advice(path)}"
             )
         ],
         is_error=True,

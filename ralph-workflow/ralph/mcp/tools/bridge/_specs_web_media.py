@@ -211,8 +211,10 @@ def web_media_specs(mcp_config: McpConfig) -> list[ToolSpec]:
                     "Optional param: format ('inline'|'metadata', default 'inline'). "
                     "``format='inline'`` returns the image content block with base64 data "
                     "and MIME type. ``format='metadata'`` returns a bounded JSON "
-                    "envelope with mime_type, size_bytes, sha256, width, height, and "
-                    "an ``inline_only`` flag; no image bytes are echoed inline. "
+                    "envelope with mime_type, size_bytes, sha256, width, height, "
+                    "an ``inline_only`` flag and ``how_to_view``; no image bytes are "
+                    "echoed inline. A ralph://media handle from an earlier result is "
+                    "accepted as path. "
                     "Supported formats: png, jpg, jpeg, gif, webp. "
                     'Example: {"path": "docs/screenshot.png"} returns the image as base64.'
                 ),
