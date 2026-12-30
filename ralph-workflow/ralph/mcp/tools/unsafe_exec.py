@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Final
 from ralph.mcp.server.exec_sse_streaming import get_current_progress_subscription
 from ralph.mcp.tools._exec_completed_process import _CompletedProcessAdapter
 from ralph.mcp.tools._exec_execution_error import ExecutionError
+from ralph.mcp.tools._exec_job_text import stopped_background_note
 from ralph.mcp.tools._exec_job_tools import get_exec_job_registry
 from ralph.mcp.tools._exec_jobs import (
     ExecJobError,
@@ -14,7 +15,6 @@ from ralph.mcp.tools._exec_jobs import (
     JobSnapshot,
     job_snapshot_payload,
     serialize_liveness_verdict,
-    stopped_background_note,
 )
 from ralph.mcp.tools._exec_output_spill import format_or_spill
 from ralph.mcp.tools._exec_vcs_scanner import (

@@ -18,6 +18,7 @@ from ralph.mcp.tools._exec_job_default_registry import (
 from ralph.mcp.tools._exec_job_default_registry import (
     set_exec_job_registry as _set_exec_job_registry_from_jobs,
 )
+from ralph.mcp.tools._exec_job_text import stopped_background_note
 from ralph.mcp.tools._exec_jobs import (
     ExecJobError,
     ExecJobRegistry,
@@ -25,7 +26,6 @@ from ralph.mcp.tools._exec_jobs import (
     JobSnapshot,
     job_snapshot_payload,
     serialize_liveness_verdict,
-    stopped_background_note,
 )
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.mcp.tools.coordination import (

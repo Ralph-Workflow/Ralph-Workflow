@@ -18,7 +18,6 @@ from ralph.git.commit_review import (
 )
 from ralph.git.operations import append_to_gitignore
 from ralph.git.proposal_seal import DiffEntry, Seal, diff_tree, seal_pending
-from ralph.git.subprocess_runner import run_git
 from ralph.mcp.artifacts._commit_review_action import CommitReviewAction
 from ralph.mcp.artifacts.citation_verifier import verify_reject_citations
 from ralph.mcp.artifacts.markdown import parse_markdown_document
@@ -64,6 +63,10 @@ from ralph.phases._commit_review_events import (
     CommitReviewLoopback,
     CommitReviewRejected,
 )
+from ralph.phases._commit_review_lint_bypasses import (
+    proposal_lint_bypasses,
+    render_lint_bypass_reason,
+)
 from ralph.phases._commit_review_outcome import (
     build_commit_review_retry_hint,
     decide_commit_review_outcome,
@@ -97,7 +100,6 @@ from ralph.phases.required_artifacts import clear_validation_retry_hint
 from ralph.pipeline.effects import Effect, InvokeAgentEffect, PreparePromptEffect
 from ralph.pipeline.events import Event, PhaseFailureEvent, PipelineEvent
 from ralph.policy.models._pipeline_policy import PipelinePolicy
-from ralph.project_policy import added_lint_bypasses
 from ralph.recovery.classifier import FailureCategory
 
 if TYPE_CHECKING:
@@ -739,55 +741,6 @@ def surviving_unsafe_reason(findings: tuple[Finding, ...]) -> str:
     )
 
 
-def _proposal_lint_bypasses(repo_root: Path, base: str, seal: Seal) -> tuple[str, ...]:
-    result = run_git(
-        (
-            "-c",
-            "core.quotePath=false",
-            "diff",
-            "-U0",
-            "--no-color",
-            "--no-ext-diff",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            base,
-            seal.tree_sha,
-        ),
-        cwd=repo_root,
-        label="commit-review:lint-bypass-diff",
-    )
-    if result.returncode != 0:
-        return ()
-
-    def reader(tree: str) -> Callable[[str], str | None]:
-        def read(path: str) -> str | None:
-            shown = run_git(
-                ("show", f"{tree}:{path}"), cwd=repo_root, label="commit-review:lint-bypass-file"
-            )
-            return shown.stdout if shown.returncode == 0 else None
-
-        return read
-
-    return tuple(added_lint_bypasses(result.stdout, reader(base), reader(seal.tree_sha)))
-
-
-_SHOWN_BYPASSES = 10
-
-
-def _render_lint_bypass_reason(bypasses: tuple[str, ...]) -> str:
-    shown = "; ".join(bypasses[:_SHOWN_BYPASSES])
-    more = len(bypasses) - _SHOWN_BYPASSES
-    suffix = f"; and {more} more" if more > 0 else ""
-    return (
-        f"The proposal adds {len(bypasses)} lint or type-check bypass(es): {shown}{suffix}. "
-        "Inline suppressions are forbidden, and a lint or type-check rule is disabled, "
-        "narrowed, or suppressed only for code the project does not own and cannot change, "
-        "generated code, or the narrow boundary to a foreign API with no type information "
-        "(FFI). Remove each bypass and fix the code the rule reports; never lower a rule, "
-        "raise a threshold, or add an exclusion to make a check pass."
-    )
-
-
 def _engine_rejection_reason(
     diff_entries: list[DiffEntry],
     phase_name: str,
@@ -799,7 +752,7 @@ def _engine_rejection_reason(
     surviving = _surviving_unsafe_findings(diff_entries, phase_name, ctx)
     reasons = (
         surviving_unsafe_reason(surviving) if surviving else "",
-        _render_lint_bypass_reason(bypasses) if bypasses else "",
+        render_lint_bypass_reason(bypasses) if bypasses else "",
         render_policy_churn_reason(churn) if churn else "",
         render_landed_revert_reason(reverts) if reverts else "",
     )
@@ -899,7 +852,7 @@ def _stage2_process_artifact(
 
     _consume_commit_review_artifact(ctx)
     rebound = _rebind_verdict_to_sealed_tree(artifact, seal)
-    bypasses = _proposal_lint_bypasses(repo_root, base, seal)
+    bypasses = proposal_lint_bypasses(repo_root, base, seal)
     churn = proposal_policy_churn(repo_root, base, seal.tree_sha)
     reverts = proposal_reverted_landings(
         repo_root, base, seal.tree_sha, [entry.path for entry in diff_entries]

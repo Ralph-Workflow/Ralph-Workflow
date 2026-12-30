@@ -1,0 +1,59 @@
+from __future__ import annotations
+
+import shlex
+from typing import TYPE_CHECKING
+
+import ralph.timeout_defaults as td
+from ralph.mcp.tools._exec_job_stop import idle_unpolled_limit_s
+from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from ralph.mcp.tools._exec_jobs import JobResult, _ActiveJob
+
+_COMMAND_LABEL_CHARS = 200
+
+
+def stopped_background_note(result: JobResult) -> str | None:
+    if result.stopped_background_processes == 0:
+        return None
+    return name_tools_for_connected_client(
+        "Note: this command finished with work still running in the background, and that work "
+        "was stopped. `&` and `nohup` do not outlive a command here. Run long work in the "
+        "foreground: after 45s you get a job_id and the work continues while you keep calling "
+        "exec_wait."
+    )
+
+
+def command_label(command: Sequence[str]) -> str:
+    text = command[-1] if tuple(command[-3:-1]) == ("sh", "-c") else shlex.join(command)
+    label = " ".join(text.split())
+    if len(label) > _COMMAND_LABEL_CHARS:
+        return f"{label[:_COMMAND_LABEL_CHARS]}…"
+    return label
+
+
+def unpolled_limit_text(job: _ActiveJob) -> str:
+    abandon_s = int(td.EXEC_JOB_ABANDON_S)
+    stall_s = job.timeout_ms // 1000
+    if job.max_runtime_ms is None:
+        limit = f"for up to {int(td.EXEC_JOB_UNPOLLED_MAX_S)} s, because it has no max_runtime_ms"
+        stall = f"its timeout_ms of {stall_s} s limits that even while you poll"
+        remedy = "start it with max_runtime_ms and call"
+        polled = (
+            f" Even while you poll it, it is stopped after {int(td.EXEC_NO_PROGRESS_WINDOW_S)} s "
+            "without output, file activity or new processes, however busy its CPU is."
+        )
+    else:
+        limit = f"until its limit of {job.ceiling_ms // 1000} s"
+        stall = f"its timeout_ms of {stall_s} s limits that once you stop polling for {abandon_s} s"
+        remedy = "call"
+        polled = ""
+    return name_tools_for_connected_client(
+        f"Without any exec_wait call this job keeps running {limit}. It is stopped sooner if it "
+        f"shows no work and no exec_wait call arrives for {int(idle_unpolled_limit_s(job))} s, or "
+        f"for {abandon_s} s when a new command needs its slot. Waiting for a lock or a slot counts "
+        f"as no work, and {stall}. If the command has to wait long, {remedy} exec_wait at least "
+        f"every {abandon_s} s.{polled}"
+    )

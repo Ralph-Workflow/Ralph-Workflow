@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import inspect
-import os
-from contextlib import suppress
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
@@ -13,51 +11,14 @@ from watchdog.observers.inotify import (
     InotifyObserver,
     InotifyWatchGroup,
 )
-from watchdog.observers.inotify_c import InotifyFD, WatchDescriptor
+from watchdog.observers.inotify_c import InotifyFD
 
 from ralph._typed_attrs import attr_or_none
+from ralph.agents.invoke._move_safe_emitter import MoveSafeEmitter
+from ralph.agents.invoke._move_safe_watch_group import MoveSafeWatchGroup
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-
-_FORGOTTEN = WatchDescriptor(-1)
-
-
-class MoveSafeWatchGroup(InotifyWatchGroup):
-    def _add_callback(self, path: bytes) -> None:
-        if self._find_node_by_path(path) is None:
-            self._release_registration_under_old_path(path)
-        super()._add_callback(path)
-
-    def _release_registration_under_old_path(self, path: bytes) -> None:
-        reader = self._inotify_fd
-        with suppress(OSError), reader._lock:
-            reader._get_or_create_watch(path, self.event_mask).callbacks.pop(self._id, None)
-
-    def _insert_node(self, path: bytes, wd: WatchDescriptor) -> DirNode | None:
-        previous = self._nodes_by_wd.get(wd)
-        node = super()._insert_node(path, wd)
-        if previous is not None and node is not None and previous is not node:
-            self._forget_old_path(previous)
-        return node
-
-    def _forget_old_path(self, node: DirNode) -> None:
-        if node is self._root:
-            return
-        node.wd = _FORGOTTEN
-        if node.parent is not None and node.parent.children.get(node.name) is node:
-            node.parent.children.pop(node.name)
-
-
-class MoveSafeEmitter(InotifyEmitter):
-    def on_thread_start(self) -> None:
-        self._inotify = MoveSafeWatchGroup(
-            self._inotify_fd,
-            os.fsencode(self.watch.path),
-            is_recursive=self.watch.is_recursive,
-            event_mask=self.get_event_mask_from_filter(),
-            follow_symlink=self.watch.follow_symlink,
-        )
 
 
 class Observer(InotifyObserver):

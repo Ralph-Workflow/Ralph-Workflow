@@ -7,7 +7,6 @@ import importlib
 import io
 import logging
 import secrets
-import shlex
 import subprocess
 import sys
 import threading
@@ -29,14 +28,21 @@ from ralph.mcp.tools._exec_job_output import (
     _merge_stream_buffers,
     serialize_liveness_verdict,
 )
+from ralph.mcp.tools._exec_job_stop import (
+    chargeable_idle_s,
+    idle_stop_cause,
+    idle_unpolled_s,
+    kill_issuer_for_cause,
+    processes_left_behind,
+    was_sampled_recently,
+)
+from ralph.mcp.tools._exec_job_text import command_label, unpolled_limit_text
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.process.manager import (
     ProcessManager,
-    ProcessTerminationIssuer,
     SpawnOptions,
     get_process_manager,
 )
-from ralph.process.manager._git_termination import group_pids
 from ralph.process.manager._liveness_assessor import (
     LivenessConfig,
     LivenessVerdict,
@@ -66,7 +72,6 @@ _MAX_UNTERMINATED_LINE_BYTES = 1000
 _READER_DRAIN_TIMEOUT_S = 1.0
 _SLOT_POLL_S = 0.05
 _ENDING_JOB_WAIT_S = 3.0
-_COMMAND_LABEL_CHARS = 200
 
 _HookRegistrar = Callable[[Callable[[], None]], None]
 
@@ -75,41 +80,6 @@ _runtime_hook_cache: dict[str, _HookRegistrar] = {}
 
 def _is_hook_registrar(value: object) -> TypeGuard[_HookRegistrar]:
     return callable(value)
-
-
-def _kill_issuer_for_cause(cause: KillCause | None) -> ProcessTerminationIssuer:
-    if cause is None:
-        return ProcessTerminationIssuer.OPERATOR
-    if cause in {"session_end", "restart_lost"}:
-        return ProcessTerminationIssuer.MCP_SHUTDOWN
-    return ProcessTerminationIssuer.TOOL_TIMEOUT
-
-
-def _processes_left_behind(handle: ManagedProcess | None) -> int:
-    if handle is None:
-        return 0
-    with contextlib.suppress(Exception):
-        return len([pid for pid in group_pids(handle.record.pgid) if pid != handle.pid])
-    return 0
-
-
-def stopped_background_note(result: JobResult) -> str | None:
-    if result.stopped_background_processes == 0:
-        return None
-    return name_tools_for_connected_client(
-        "Note: this command finished with work still running in the background, and that work "
-        "was stopped. `&` and `nohup` do not outlive a command here. Run long work in the "
-        "foreground: after 45s you get a job_id and the work continues while you keep calling "
-        "exec_wait."
-    )
-
-
-def _command_label(command: Sequence[str]) -> str:
-    text = command[-1] if tuple(command[-3:-1]) == ("sh", "-c") else shlex.join(command)
-    label = " ".join(text.split())
-    if len(label) > _COMMAND_LABEL_CHARS:
-        return f"{label[:_COMMAND_LABEL_CHARS]}…"
-    return label
 
 
 def _hook_registrar(module: object, attribute: str) -> _HookRegistrar:
@@ -338,65 +308,6 @@ class _ActiveJob:
         self.runner_thread: threading.Thread | None = None
         self.watcher_thread: threading.Thread | None = None
         self.reader_threads: tuple[threading.Thread, ...] = ()
-
-
-def _idle_unpolled_s(job: _ActiveJob) -> float:
-    return job.idle_unpolled_s
-
-
-def _was_sampled_recently(job: _ActiveJob, now: float) -> bool:
-    return now - job.last_sample_time <= td.EXEC_LIVENESS_EVIDENCE_WINDOW_S
-
-
-def _idle_unpolled_limit_s(job: _ActiveJob) -> float:
-    return td.EXEC_JOB_ABANDON_S if job.max_runtime_ms is None else td.EXEC_JOB_UNPOLLED_MAX_S
-
-
-def _chargeable_idle_s(job: _ActiveJob, now: float) -> float:
-    if job.max_runtime_ms is None:
-        return float("inf")
-    return max(0.0, now - job.last_wait_time - td.EXEC_JOB_ABANDON_S)
-
-
-def _is_abandoned(job: _ActiveJob, now: float) -> bool:
-    if job.idle_unpolled_s >= _idle_unpolled_limit_s(job):
-        return True
-    return job.max_runtime_ms is None and now - job.last_wait_time >= td.EXEC_JOB_UNPOLLED_MAX_S
-
-
-def _idle_stop_cause(job: _ActiveJob, now: float) -> KillCause | None:
-    if _is_abandoned(job, now):
-        return "abandoned"
-    if job.stall_integrator.should_kill(job.timeout_ms / 1000.0):
-        return "stalled"
-    if job.suspicion_clock.streak_s >= td.EXEC_NO_PROGRESS_WINDOW_S:
-        return "no_progress"
-    return None
-
-
-def _unpolled_limit_text(job: _ActiveJob) -> str:
-    abandon_s = int(td.EXEC_JOB_ABANDON_S)
-    stall_s = job.timeout_ms // 1000
-    if job.max_runtime_ms is None:
-        limit = f"for up to {int(td.EXEC_JOB_UNPOLLED_MAX_S)} s, because it has no max_runtime_ms"
-        stall = f"its timeout_ms of {stall_s} s limits that even while you poll"
-        remedy = "start it with max_runtime_ms and call"
-        polled = (
-            f" Even while you poll it, it is stopped after {int(td.EXEC_NO_PROGRESS_WINDOW_S)} s "
-            "without output, file activity or new processes, however busy its CPU is."
-        )
-    else:
-        limit = f"until its limit of {job.ceiling_ms // 1000} s"
-        stall = f"its timeout_ms of {stall_s} s limits that once you stop polling for {abandon_s} s"
-        remedy = "call"
-        polled = ""
-    return name_tools_for_connected_client(
-        f"Without any exec_wait call this job keeps running {limit}. It is stopped sooner if it "
-        f"shows no work and no exec_wait call arrives for {int(_idle_unpolled_limit_s(job))} s, or "
-        f"for {abandon_s} s when a new command needs its slot. Waiting for a lock or a slot counts "
-        f"as no work, and {stall}. If the command has to wait long, {remedy} exec_wait at least "
-        f"every {abandon_s} s.{polled}"
-    )
 
 
 def job_snapshot_payload(snapshot: JobSnapshot) -> dict[str, object]:
@@ -629,7 +540,7 @@ class ExecJobRegistry:
                 self._pm.terminate(
                     job.handle,
                     grace_period_s=0.0,
-                    issuer=_kill_issuer_for_cause(cause),
+                    issuer=kill_issuer_for_cause(cause),
                 )
         self._settle_job(job, job.returncode, cause)
 
@@ -645,7 +556,7 @@ class ExecJobRegistry:
             job.returncode = returncode
             job.kill_cause = None
 
-        job.stopped_background_processes = _processes_left_behind(job.handle)
+        job.stopped_background_processes = processes_left_behind(job.handle)
         self._settle_job(job, returncode, None)
 
     def step_job(self, job_id: str, dt: float | None = None) -> None:
@@ -658,7 +569,7 @@ class ExecJobRegistry:
         step_dt = max(0.0, now - job.last_sample_time) if dt is None else dt
         polled_at = job.last_wait_time
         observed_unpolled_s = (
-            now - max(job.last_sample_time, polled_at) if _was_sampled_recently(job, now) else 0.0
+            now - max(job.last_sample_time, polled_at) if was_sampled_recently(job, now) else 0.0
         )
         job.last_sample_time = now
 
@@ -683,7 +594,7 @@ class ExecJobRegistry:
         stall_window_s = job.timeout_ms / 1000.0
         observed_dt = step_dt if window.measures_activity else 0.0
         looks_stuck = raw_verdict.score < job.liveness_config.stall_theta
-        idle_limit_s = _chargeable_idle_s(job, now)
+        idle_limit_s = chargeable_idle_s(job, now)
         new_pressure = job.stall_integrator.step(
             raw_verdict.score, observed_dt, limit_s=idle_limit_s
         )
@@ -715,7 +626,7 @@ class ExecJobRegistry:
                 job.idle_unpolled_s = 0.0
             else:
                 job.idle_unpolled_s += max(0.0, observed_unpolled_s)
-        idle_cause = _idle_stop_cause(job, now)
+        idle_cause = idle_stop_cause(job, now)
         if idle_cause is not None:
             self._stop_unless_polled(job, idle_cause, polled_at)
             return
@@ -793,7 +704,7 @@ class ExecJobRegistry:
         now = self._clock()
         jobs = "\n".join(
             f"- {job.job_id} (running {max(0.0, now - job.start_time):.0f}s): "
-            f"{_command_label(job.command)}"
+            f"{command_label(job.command)}"
             for job in self._running_jobs.values()
         )
         return (
@@ -835,10 +746,10 @@ class ExecJobRegistry:
                 idle = [
                     job
                     for job in jobs
-                    if _was_sampled_recently(job, now)
+                    if was_sampled_recently(job, now)
                     and job.idle_unpolled_s >= td.EXEC_JOB_ABANDON_S
                 ]
-                longest_idle = max(idle, key=_idle_unpolled_s, default=None)
+                longest_idle = max(idle, key=idle_unpolled_s, default=None)
                 polled_at = longest_idle.last_wait_time if longest_idle is not None else 0.0
             if ending is not None:
                 return ending.done_event.wait(timeout=_ENDING_JOB_WAIT_S)
@@ -997,7 +908,7 @@ class ExecJobRegistry:
                         instruction=name_tools_for_connected_client(
                             "call exec_wait; do not re-run"
                         ),
-                        unpolled_limit=_unpolled_limit_text(active),
+                        unpolled_limit=unpolled_limit_text(active),
                     )
         finally:
             with self._lock:
