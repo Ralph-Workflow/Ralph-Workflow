@@ -2,12 +2,18 @@ from __future__ import annotations
 
 import ast
 import json
-from typing import TYPE_CHECKING
+import re
+from typing import TYPE_CHECKING, Final, cast
+
+from ralph.mcp.tools.coordination import InvalidParamsError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-LIST_ARGUMENTS_ACCEPTED_AS_TEXT = ("command", "argv", "args")
+_COMMAND_KEYS = ("command", "argv")
+LIST_ARGUMENTS_ACCEPTED_AS_TEXT = (*_COMMAND_KEYS, "args")
+_QUOTED_LIST_START: Final = re.compile(r"""\[\s*["']""")
+_ONE_LINE_SHELL_TEST: Final = re.compile(r"\[[ \t]+\S")
 
 
 def _json_value(value: str) -> object:
@@ -20,29 +26,50 @@ def _python_literal(value: str) -> object:
     return parsed
 
 
-def _stringified_argv(value: str) -> list[str] | None:
-    stripped = value.strip()
-    if not (stripped.startswith(('["', "['")) and stripped.endswith("]")):
+def _list_written_as_text(text: str) -> list[object] | None:
+    if not (text.startswith("[") and text.endswith("]")):
         return None
     for decode in (_json_value, _python_literal):
         try:
-            decoded = decode(stripped)
+            decoded = decode(text)
         except (ValueError, SyntaxError, TypeError, RecursionError, MemoryError):
             continue
-        if not isinstance(decoded, list) or not decoded:
-            continue
-        tokens = [token for token in decoded if isinstance(token, str)]
-        if len(tokens) == len(decoded):
-            return tokens
+        if isinstance(decoded, list):
+            return cast("list[object]", decoded)
     return None
 
 
+def _string_tokens(values: list[object]) -> list[str] | None:
+    tokens = [value for value in values if isinstance(value, str)]
+    return tokens if len(tokens) == len(values) else None
+
+
+def _command_tokens(text: str) -> list[str] | None:
+    values = _list_written_as_text(text)
+    if not values or (len(values) == 1 and _ONE_LINE_SHELL_TEST.match(text)):
+        return None
+    return _string_tokens(values)
+
+
+def _args_tokens(text: str) -> list[str] | None:
+    values = _list_written_as_text(text)
+    tokens = None if values is None else _string_tokens(values)
+    if tokens is None and (values is not None or _QUOTED_LIST_START.match(text)):
+        raise InvalidParamsError(
+            "'args' looks like a list but is not a complete list of strings. Write numbers as "
+            'text, for example ["-n", "5"], or pass one string such as "-n 5".'
+        )
+    return tokens
+
+
 def decode_stringified_argv(params: Mapping[str, object]) -> Mapping[str, object]:
-    decoded: dict[str, object] | None = None
+    decoded = dict(params)
     for key in LIST_ARGUMENTS_ACCEPTED_AS_TEXT:
         value = params.get(key)
-        tokens = _stringified_argv(value) if isinstance(value, str) else None
+        if not isinstance(value, str):
+            continue
+        read = _command_tokens if key in _COMMAND_KEYS else _args_tokens
+        tokens = read(value.strip())
         if tokens is not None:
-            decoded = dict(params) if decoded is None else decoded
             decoded[key] = tokens
-    return params if decoded is None else decoded
+    return decoded
