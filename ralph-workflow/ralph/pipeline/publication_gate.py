@@ -19,17 +19,22 @@ from loguru import logger
 from ralph.agents.invoke.agent_temp_dir import contained_run_env, private_agent_tmpdir
 from ralph.checked_accessors import as_bool, as_int, as_mapping, as_str
 from ralph.executor.process import ProcessExecutionError, ProcessRunOptions, run_process
-from ralph.failure_digest import (
-    failure_excerpt,
-    failure_line_digest,
-    without_passing_reports,
-)
 from ralph.git.git_command_queue import WorktreeLeaseHolder, end_agent_lease, try_acquire_lease
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
 from ralph.pipeline.events.publication_gate_failed_event import PublicationGateFailed
 from ralph.pipeline.gate_declaration import GateDeclaration
+from ralph.pipeline.gate_failure_lines import (
+    CANCELLED_MARKER,
+    FAILED_STEP_MARKERS,
+    TIME_BUDGET_MARKER,
+    TIME_BUDGET_MARKERS,
+    digest_of_failures,
+    excerpt_of_failures,
+    failed_steps,
+    shows_correctness_failure,
+)
 from ralph.pipeline.gate_output import keep_gate_output, readable_gate_output
 from ralph.pipeline.publication_block import PublicationBlock
 from ralph.pipeline.publication_gate_run import PublicationGateRun
@@ -54,48 +59,6 @@ _OUTPUT_TAIL_CHARS: Final[int] = 6000
 _TIMEOUT_EXIT_CODE: Final[int] = 124
 _TREE_LOOKUP_TIMEOUT_SECONDS: Final[float] = 30.0
 _BACKTICK_COMMAND = re.compile(r"`([^`]+)`")
-_FAILED_STEP_MARKERS = (
-    re.compile(r"^\s*\[verify\]\s+FAILED:\s*(.+?)\s*$", re.MULTILINE),
-    re.compile(r"^FAILED\s+(\S+)", re.MULTILINE),
-    re.compile(r"failed while running:\s*(.+?)\s*$", re.MULTILINE),
-    re.compile(r"^\s*[❌✗✘✖✕\u00d7]\s+(.+?) failed (?:in|after) \d", re.MULTILINE),
-)
-_FAILED_COMMAND_MARKERS = (
-    re.compile(r"\bscript \"([^\"\n]+)\" exited with code (?!124\b)[1-9]\d*"),
-    re.compile(
-        r"\bCommand failed with exit (?!124\b)[1-9]\d*: (.+?)(?: \(\w+\))?\s*$", re.MULTILINE
-    ),
-    re.compile(r"\*\*\* \[(?:[^\]\n]*: )?([^\]\n]+)\] Error (?!124\b)[1-9]\d*"),
-)
-_SHOWN_FAILED_STEPS: Final[int] = 10
-_CANCELLED_MARKER = re.compile(r"^\s*\[verify\]\s+CANCELLED\b", re.MULTILINE)
-TIME_BUDGET_MARKERS: Final[tuple[str, ...]] = (
-    "[DEADLINE REACHED]",
-    "deadline exceeded",
-    "budget exhausted",
-    "deadline exhausted",
-    "duration guard failed",
-)
-_MEASURED_OVER_LIMIT = r"measured \d+(?:\.\d+)?\s*ms at or above \d+(?:\.\d+)?\s*ms"
-_TIME_BUDGET_MARKER = re.compile(
-    "|".join((*(re.escape(marker) for marker in TIME_BUDGET_MARKERS), _MEASURED_OVER_LIMIT)),
-    re.IGNORECASE,
-)
-_CORRECTNESS_FAILURE = re.compile(
-    "|".join(
-        (
-            r"^\s*\[verify\]\s+FAILED:",
-            r"^\s*(?:--- )?FAIL(?:ED)?\b",
-            r"^\s*ERROR\b",
-            r"failed while running:",
-            r"\b[1-9]\d* (?:failed|failures?|errors?|offenses?)\b",
-            r":\d+(?::\d+)?: error\b",
-            r"\berror TS\d+",
-            r"\bfailed with exit (?:code |status )?[1-9]\d*",
-        )
-    ),
-    re.IGNORECASE,
-)
 _VOLATILE_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _SHELL_DIAGNOSTIC = re.compile(r"^(?:/bin/)?sh: .*(?:syntax error|not found|unexpected)", re.I)
 _INVOCATION_EXIT_CODES: Final[frozenset[int]] = frozenset({2, 127})
@@ -103,37 +66,6 @@ _NO_SLOT_EXIT_CODE: Final[int] = -1
 _SYNTAX_CHECK_TIMEOUT_SECONDS: Final[float] = 10.0
 _INVOCATION_EXIT_CODE: Final[int] = 2
 _SIGNATURE_FALLBACK_LINES: Final[int] = 5
-_DIGEST_HALF_LINES: Final[int] = 100
-_DIGEST_HALF_CHARS: Final[int] = 10000
-_DIGEST_LINE_CHARS: Final[int] = 400
-_DIGEST_LINE = re.compile(
-    "|".join(
-        (
-            _CORRECTNESS_FAILURE.pattern,
-            _TIME_BUDGET_MARKER.pattern,
-            _CANCELLED_MARKER.pattern,
-            r"\b\w*(?:Error|Exception):",
-            r"^\s*(?:fatal|panic)\b.*:",
-            r"\bexited with (?:code |status )?[1-9]\d*\b",
-            r"^\s*[❌✗✘✖✕\u00d7]\s+\S",
-            r"\bfailed (?:in|after) \d",
-            r"^\s*timeout:",
-            r"\btimed out after \d",
-            r"\bexceeded (?:its |the )?\d+(?:\.\d+)? ?(?:ms|s|m|h|sec|min|hour)\w*"
-            r" (?:time )?(?:limit|timeout|budget)\b",
-            r"^\s*\S*make(?:\[\d+\])?: \*\*\* .*\bError \d+",
-        )
-    ),
-    re.IGNORECASE | re.MULTILINE,
-)
-_FAILURE_WORD = re.compile(
-    r"(?<![\w-])(?<!\b0 )(?<!\bno )(?<!\bwithout )"
-    r"(?:failed|failures?|failing|errors?|violations?|aborted)(?![\w-])",
-    re.IGNORECASE,
-)
-_FAILED_STEP_LINE = re.compile(
-    "|".join(marker.pattern for marker in (*_FAILED_STEP_MARKERS, *_FAILED_COMMAND_MARKERS))
-)
 _NOTICE_LINES: Final[int] = 3
 _NOTICE_LINE_CHARS: Final[int] = 200
 
@@ -168,7 +100,7 @@ class PublicationGateResult:
 
     @property
     def _interrupted(self) -> bool:
-        return self.exit_code < 0 or _CANCELLED_MARKER.search(self.failure_evidence) is not None
+        return self.exit_code < 0 or CANCELLED_MARKER.search(self.failure_evidence) is not None
 
     @property
     def time_only(self) -> bool:
@@ -176,10 +108,10 @@ class PublicationGateResult:
             self.passed
             or self.timed_out
             or self.invocation_error
-            or _shows_correctness_failure(self.failure_evidence)
+            or shows_correctness_failure(self.failure_evidence)
         ):
             return False
-        return _TIME_BUDGET_MARKER.search(self.failure_evidence) is not None or (
+        return TIME_BUDGET_MARKER.search(self.failure_evidence) is not None or (
             self._interrupted and self.inconclusive_runs >= MAX_INCONCLUSIVE_GATE_RUNS
         )
 
@@ -187,7 +119,7 @@ class PublicationGateResult:
     def inconclusive(self) -> bool:
         if self.passed or self.timed_out or self.time_only:
             return False
-        if _shows_correctness_failure(self.failure_evidence):
+        if shows_correctness_failure(self.failure_evidence):
             return False
         return self._interrupted and self.inconclusive_runs < MAX_INCONCLUSIVE_GATE_RUNS
 
@@ -216,11 +148,11 @@ class PublicationGateResult:
         excerpt = (
             f"\n\nLines around the failure:\n{self.failure_excerpt}" if self.failure_excerpt else ""
         )
-        steps = _failed_steps(self.failure_evidence)
+        steps = failed_steps(self.failure_evidence)
         named = f" Failed steps named in the output: {', '.join(steps)}." if steps else ""
         task = (
             "Fix the failures below so the gate passes."
-            if not self.timed_out or _shows_correctness_failure(self.failure_evidence)
+            if not self.timed_out or shows_correctness_failure(self.failure_evidence)
             else "Find out from the output why the gate did not finish in time, and fix that."
         )
         return (
@@ -230,7 +162,7 @@ class PublicationGateResult:
         )
 
     def planning_notice(self) -> str:
-        steps = _failed_steps(self.failure_evidence)
+        steps = failed_steps(self.failure_evidence)
         reasons = [f"- failed step: {step[:_NOTICE_LINE_CHARS]}" for step in steps[:_NOTICE_LINES]]
         if not reasons:
             lines = [self.invocation_error] if self.invocation_error else []
@@ -271,8 +203,8 @@ class PublicationGateResult:
             not self.timed_out
             or self.pass_command != self.command
             or not 0 < self.pass_seconds < self.elapsed_seconds
-            or _failed_steps(self.failure_evidence)
-            or _shows_correctness_failure(self.failure_evidence)
+            or failed_steps(self.failure_evidence)
+            or shows_correctness_failure(self.failure_evidence)
         ):
             return ""
         return (
@@ -283,51 +215,9 @@ class PublicationGateResult:
         )
 
 
-def _failed_steps(output: str) -> list[str]:
-    report = without_passing_reports(output)
-    found = [
-        (match.start(), match.expand(r"\1").strip())
-        for marker in (*_FAILED_STEP_MARKERS, *_FAILED_COMMAND_MARKERS)
-        for match in marker.finditer(report)
-    ]
-    steps: list[str] = []
-    for _start, step in sorted(found):
-        if step not in steps:
-            steps.append(step)
-    return steps[:_SHOWN_FAILED_STEPS]
-
-
-def _digest_of_lines(report: str, pattern: re.Pattern[str]) -> str:
-    return failure_line_digest(
-        report,
-        pattern,
-        half_lines=_DIGEST_HALF_LINES,
-        half_chars=_DIGEST_HALF_CHARS,
-        line_chars=_DIGEST_LINE_CHARS,
-    )
-
-
-def _failure_digest(output: str) -> str:
-    report = without_passing_reports(output)
-    return _digest_of_lines(report, _DIGEST_LINE) or _digest_of_lines(report, _FAILURE_WORD)
-
-
-def _failure_excerpt(output: str) -> str:
-    return failure_excerpt(
-        without_passing_reports(output), (_FAILED_STEP_LINE, _DIGEST_LINE, _FAILURE_WORD)
-    )
-
-
-def _shows_correctness_failure(output: str) -> bool:
-    return any(
-        _CORRECTNESS_FAILURE.search(line) and not _TIME_BUDGET_MARKER.search(line)
-        for line in without_passing_reports(output).splitlines()
-    )
-
-
 def _warn_time_only(result: PublicationGateResult) -> None:
     markers = sorted(
-        {match.group(0) for match in _TIME_BUDGET_MARKER.finditer(result.failure_evidence)}
+        {match.group(0) for match in TIME_BUDGET_MARKER.finditer(result.failure_evidence)}
     )
     cause = (
         ", ".join(repr(marker) for marker in markers)
@@ -349,7 +239,7 @@ def gate_failure_signature(
     steps = sorted(
         {
             match.expand(r"\1").strip()
-            for marker in _FAILED_STEP_MARKERS
+            for marker in FAILED_STEP_MARKERS
             for match in marker.finditer(f"{digest}\n{output}")
         }
     )
@@ -707,8 +597,8 @@ def check_publication_gate(
         exit_code=run.exit_code,
         timed_out=run.timed_out,
         output_tail=run.output[-_OUTPUT_TAIL_CHARS:],
-        failure_digest=_failure_digest(run.output),
-        failure_excerpt=_failure_excerpt(run.output) if run.exit_code != 0 else "",
+        failure_digest=digest_of_failures(run.output),
+        failure_excerpt=excerpt_of_failures(run.output) if run.exit_code != 0 else "",
         output_file=keep_gate_output(
             root,
             f"Publication gate `{command}` on tree {tree_sha}, exit {run.exit_code}",
