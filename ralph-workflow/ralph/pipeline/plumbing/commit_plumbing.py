@@ -56,7 +56,7 @@ from ralph.mcp.multimodal.capabilities import (
     session_transport_is_ambiguous,
 )
 from ralph.mcp.server._mcp_server_error import McpServerError
-from ralph.mcp.server._process_secrecy import mint_and_protect_broker_secret
+from ralph.mcp.server._process_secrecy import broker_secret_scope, mint_and_protect_broker_secret
 from ralph.phases.required_artifacts import RequiredArtifact, build_retry_hint
 from ralph.pipeline.agent_entry_point import (
     AgentEntryPoint,
@@ -479,6 +479,7 @@ def _resolve_commit_evidence(
     return fallback_diff
 
 
+@broker_secret_scope()
 def run_commit_plumbing(
     *,
     diff: str,

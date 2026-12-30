@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from loguru import logger
 
+from ralph.agents.invoke import parent_broker_secret
 from ralph.mcp.multimodal.artifacts import SUPPORTED_MODALITIES
 from ralph.mcp.multimodal.capabilities import (
     UNKNOWN_IDENTITY,
@@ -19,6 +20,7 @@ from ralph.mcp.protocol.env import MCP_SESSION_ENV
 from ralph.mcp.protocol.session import AgentSession
 from ralph.mcp.server import runtime as server_runtime
 from ralph.mcp.server._process_secrecy import (
+    broker_secret_scope,
     mint_and_protect_broker_secret,
     protect_broker_secret,
 )
@@ -186,19 +188,21 @@ def test_broker_secret_process_protection_covers_supported_platforms() -> None:
     assert protected == ["darwin", "win32"]
 
 
-def test_mint_and_protect_replaces_inherited_secret_before_protection() -> None:
-    environment = {"RALPH_BROKER_SECRET": "ancestor-known"}
-    protected: list[str] = []
+def test_mint_and_protect_replaces_inherited_secret_before_protection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("RALPH_BROKER_SECRET", "ancestor-known")
+    protected: list[str | None] = []
 
-    secret = mint_and_protect_broker_secret(
-        environment=environment,
-        token_factory=lambda _bytes: "fresh-run-secret",
-        protector=lambda: protected.append(environment["RALPH_BROKER_SECRET"]),
-    )
+    with broker_secret_scope():
+        secret = mint_and_protect_broker_secret(
+            token_factory=lambda _bytes: "fresh-run-secret",
+            protector=lambda: protected.append(parent_broker_secret()),
+        )
 
     assert secret == "fresh-run-secret"
-    assert environment["RALPH_BROKER_SECRET"] == "fresh-run-secret"
     assert protected == ["fresh-run-secret"]
+    assert parent_broker_secret() == "ancestor-known"
 
 
 def test_direct_standalone_server_protects_secret_before_session_read(
@@ -1109,3 +1113,10 @@ class TestFileBackedSessionCapabilityProfile:
         for modality in SUPPORTED_MODALITIES:
             verdict = profile.verdict_for(modality)
             assert verdict is not None, f"no verdict for modality={modality!r}"
+
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_mint_and_protect_replaces_inherited_secret_before_protection": (
+        "the broker secret is held in memory while a command runs and is no longer in os.environ"
+    ),
+}

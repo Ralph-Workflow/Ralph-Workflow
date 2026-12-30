@@ -50,7 +50,7 @@ def _run_cli(
         "load_config",
         _fake_load_config,
     )
-    monkeypatch.setattr(run_module, "protect_broker_secret", lambda: None)
+    monkeypatch.setattr(run_module, "mint_and_protect_broker_secret", lambda: None)
     monkeypatch.setattr(run_module, "SkillsProcessView", _ProcessView)
     monkeypatch.setattr(run_module.state, "run_func", _fake_runner)
     result = run_module.run_pipeline(

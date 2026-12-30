@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import secrets
 import shutil
 import sys
 from typing import TYPE_CHECKING
@@ -27,7 +26,11 @@ from ralph.display.parallel_display import resolve_active_display
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.mcp.protocol.env import MCP_ENDPOINT_ENV
-from ralph.mcp.server._process_secrecy import protect_broker_secret
+from ralph.mcp.server._process_secrecy import (
+    broker_secret_scope,
+    mint_and_protect_broker_secret,
+    protect_broker_secret,
+)
 from ralph.pipeline.factory import DefaultPipelineFactory
 from ralph.pipeline.plumbing.smoke_evidence import (
     PASS,
@@ -282,9 +285,10 @@ render_smoke_report = _render_smoke_report
 
 
 def _ensure_smoke_broker_secret() -> None:
-    if not parent_broker_secret():
-        os.environ["RALPH_BROKER_SECRET"] = secrets.token_hex(32)
-    protect_broker_secret()
+    if parent_broker_secret():
+        protect_broker_secret()
+    else:
+        mint_and_protect_broker_secret()
 
 
 def _resolve_smoke_agent_name(
@@ -311,6 +315,7 @@ def _resolve_smoke_agent_name(
     return resolved_agent
 
 
+@broker_secret_scope()
 def smoke_harness_agent_command(
     agent_name: str,
     *,

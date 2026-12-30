@@ -6,11 +6,15 @@ import secrets
 import sys
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from ralph.agents._broker_secret import parent_broker_secret
+from ralph.agents._broker_secret import (
+    broker_secret_scope,
+    hold_broker_secret,
+    parent_broker_secret,
+)
 from ralph.checked_accessors import as_int
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, MutableMapping
+    from collections.abc import Callable
 
 
 @runtime_checkable
@@ -155,13 +159,13 @@ def _protect_windows_process() -> None:
 
 def protect_broker_secret(
     *,
-    env_getter: Callable[[str], str | None] = os.getenv,
+    env_getter: Callable[[str], str | None] | None = None,
     platform: str = sys.platform,
     prctl: _Prctl | None = None,
     darwin_protect: Callable[[], None] = _protect_darwin_process,
     windows_protect: Callable[[], None] = _protect_windows_process,
 ) -> None:
-    if not env_getter("RALPH_BROKER_SECRET"):
+    if not parent_broker_secret(env_getter):
         return
     if platform == "darwin":
         darwin_protect()
@@ -184,19 +188,17 @@ def protect_broker_secret(
 
 def mint_and_protect_broker_secret(
     *,
-    environment: MutableMapping[str, str] | None = None,
     token_factory: Callable[[int], str] = secrets.token_hex,
     protector: Callable[[], None] = protect_broker_secret,
 ) -> str:
-    target = os.environ if environment is None else environment
     secret = token_factory(32)
-    target["RALPH_BROKER_SECRET"] = secret
+    hold_broker_secret(secret)
     protector()
     return secret
 
 
 def erase_broker_secret_environment() -> None:
-    secret = parent_broker_secret()
+    secret = parent_broker_secret(os.getenv)
     if not secret:
         return
     if os.name == "posix":
@@ -218,6 +220,7 @@ def erase_broker_secret_environment() -> None:
 
 
 __all__ = [
+    "broker_secret_scope",
     "erase_broker_secret_environment",
     "mint_and_protect_broker_secret",
     "protect_broker_secret",

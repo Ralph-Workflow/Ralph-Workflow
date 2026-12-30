@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from ralph.pipeline.factory import PipelineDeps
 
 from ralph.agents.builtin import builtin_supports
-from ralph.agents.invoke import InvokeOptions
+from ralph.agents.invoke import InvokeOptions, parent_broker_secret
 from ralph.cli.commands import smoke as smoke_module
 from ralph.cli.commands.smoke_binary_override import (
     apply_smoke_binary_override,
@@ -1275,8 +1275,8 @@ def test_smoke_harness_agent_command_mints_run_scoped_broker_secret_when_unset(
     monkeypatch.setattr(smoke_module, "AgentRegistry", FakeRegistry)
 
     def fake_run_smoke_plumbing(**kwargs: object) -> smoke_module.SmokeRunResult:
-        assert os.environ.get("RALPH_BROKER_SECRET"), (
-            "smoke composition root must mint RALPH_BROKER_SECRET before plumbing runs"
+        assert parent_broker_secret(), (
+            "smoke composition root must mint a broker secret before plumbing runs"
         )
         return smoke_module.SmokeRunResult(
             agent_name="kimi/kimi-code/kimi-for-coding",
@@ -1329,7 +1329,7 @@ def test_smoke_harness_agent_command_preserves_operator_broker_secret(
 
     def fake_run_smoke_plumbing(**kwargs: object) -> smoke_module.SmokeRunResult:
         del kwargs
-        assert os.environ.get("RALPH_BROKER_SECRET") == "operator-secret"
+        assert parent_broker_secret() == "operator-secret"
         return smoke_module.SmokeRunResult(
             agent_name="kimi/kimi-code/kimi-for-coding",
             transport="kimi",
@@ -1368,3 +1368,10 @@ def test_smoke_minted_broker_secret_never_reaches_agent_subprocess_env(
 
     assert "RALPH_BROKER_SECRET" not in env
     assert os.environ.get("RALPH_BROKER_SECRET") == "smoke-minted-secret"
+
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_smoke_harness_agent_command_preserves_operator_broker_secret": (
+        "the broker secret is held in memory while a command runs and is no longer in os.environ"
+    ),
+}

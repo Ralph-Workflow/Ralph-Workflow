@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Protocol, TypeGuard, cast, runtime_checkable
 from git import InvalidGitRepositoryError, Repo
 from loguru import logger
 
+from ralph.agents._broker_secret import parent_broker_secret
 from ralph.agents.invoke import AgentInvocationError
 from ralph.agents.registry import AgentRegistry
 from ralph.agents.subprocess_executor import SubprocessAgentExecutor
@@ -726,13 +727,13 @@ def _run_policy_declared_visual_capture(
     run_id: str | None,
     cycle_id: str,
     invoke_agent: Callable[[], Event | CommitReviewEvent],
-    env_getter: EnvGetter = os.environ.get,
+    env_getter: EnvGetter | None = None,
 ) -> Event | CommitReviewEvent:
     from ralph.visual.policy_facts import declares_visual_capture
 
     if not declares_visual_capture(workspace_root):
         return invoke_agent()
-    secret = env_getter("RALPH_BROKER_SECRET")
+    secret = parent_broker_secret(env_getter)
     if run_id is None or secret is None:
         logger.warning(
             "visual-review blocked: {}",

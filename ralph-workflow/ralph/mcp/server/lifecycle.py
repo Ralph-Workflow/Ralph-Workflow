@@ -127,6 +127,7 @@ from ralph.mcp.upstream.tool_catalog_cache import (
     apply_tool_catalog_env,
     get_tool_catalog_snapshot,
 )
+from ralph.process._spawn_env import BROKER_SECRET_ENV
 from ralph.process.manager import (
     ManagedProcess,
     ProcessManagerPolicy,
@@ -2485,6 +2486,9 @@ def _workspace_root(workspace: WorkspaceLike) -> Path:
 
 def _subprocess_env(session_file: Path) -> dict[str, str]:
     env = dict(os.environ)
+    broker_secret = parent_broker_secret()
+    if broker_secret:
+        env[BROKER_SECRET_ENV] = broker_secret
     env[SESSION_FILE_ENV] = str(session_file)
     env[MCP_OWNER_PID_ENV] = str(os.getpid())
     env["PYTHONUNBUFFERED"] = "1"

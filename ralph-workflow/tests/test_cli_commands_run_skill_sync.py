@@ -11,6 +11,7 @@ from git import Repo
 from loguru import logger
 from rich.console import Console
 
+from ralph.agents.invoke import parent_broker_secret
 from ralph.cli.commands import run as run_module
 from ralph.cli.commands._load_result import _LoadResult
 from ralph.display.context import make_display_context
@@ -24,6 +25,9 @@ if TYPE_CHECKING:
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_run_pipeline_threads_canonical_run_id_to_sweep": (
+        "the broker secret is held in memory while a command runs and is no longer in os.environ"
+    ),
     "_stub_heavy_sync_paths": (
         "the dead commit helper was removed (zero-dead-code rule), so the stub that patched "
         "it was dropped; these tests stub project_skills_need_install to False, so the live "
@@ -701,15 +705,18 @@ def test_run_pipeline_threads_canonical_run_id_to_sweep(
     monkeypatch.setattr(run_module, "_warn_if_capabilities_degraded", lambda *_a, **_kw: None)
 
     captured_keep_run_id: list[object] = []
+    held_secrets: list[bool] = []
 
     def _capture(**kwargs: object) -> None:
         captured_keep_run_id.append(kwargs.get("keep_run_id"))
+        held_secrets.append(bool(parent_broker_secret()))
 
     sync_mock.side_effect = _capture
 
     result = run_module.run_pipeline(dry_run=True)
     assert result == 0
-    assert run_module.os.environ.get("RALPH_BROKER_SECRET")
+    assert held_secrets == [True]
+    assert parent_broker_secret() is None
 
     assert sync_mock.called, "production sweep call site must invoke the sweep"
     forwarded = sync_mock.call_args.kwargs.get("keep_run_id")
