@@ -326,10 +326,10 @@ def _emit_progress_status(
     corr_diag["effective_ceiling_label"] = self._effective_ceiling_label(
         current_corr, effective_ceiling
     )
-    heartbeat_count = self._subagent_count_for_heartbeat()
+    heartbeat_count = max(self._subagent_count_for_heartbeat(), current_corr.working_child_count)
     self._log.info(
-        "idle watchdog: agent waiting on subagent ({} alive) for {}s - hard ceiling at {}s",
-        heartbeat_count,
+        "idle watchdog: agent waiting on subagent{} for {}s - hard ceiling at {}s",
+        f" ({heartbeat_count} alive)" if heartbeat_count > 0 else "",
         round(candidate_total, 0),
         round(effective_ceiling, 0),
     )
@@ -349,9 +349,11 @@ def _emit_subagent_progress(
     idle_elapsed: float,
     current_run_elapsed: float,
     effective_ceiling: float,
+    working_child_count: int,
 ) -> None:
-    live_subagent_count = (
-        self._process_monitor.live_subagent_count() if self._process_monitor is not None else 0
+    live_subagent_count = max(
+        self._process_monitor.live_subagent_count() if self._process_monitor is not None else 0,
+        working_child_count,
     )
     if self._last_subagent_progress_description is None and live_subagent_count <= 0:
         return
@@ -473,6 +475,7 @@ def handle_waiting_branch(
         idle_elapsed=idle_elapsed,
         current_run_elapsed=current_run_elapsed,
         effective_ceiling=effective_ceiling,
+        working_child_count=current_corr.working_child_count,
     )
 
     return WatchdogVerdict.WAITING_ON_CHILD

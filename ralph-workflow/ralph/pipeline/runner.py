@@ -201,6 +201,7 @@ from ralph.pipeline.prompt_prep import (
     publish_cycle_deadline_env,
     withdraw_cycle_deadline_env,
 )
+from ralph.pipeline.proposal_author import with_proposal_author
 from ralph.pipeline.publication_gate import publication_gate_feedback, red_publication_gate
 from ralph.pipeline.rebase_state import (
     HISTORY_AWARE_CONFLICT_STRATEGY_INDEX,
@@ -2318,7 +2319,7 @@ def _run_pipeline_step(
             return _with_phase_step_timing(
                 _run_fan_out_phase(
                     effect=effect,
-                    state=state,
+                    state=with_proposal_author(state, effect, policy_bundle.pipeline),
                     display=display,
                     policy_bundle=policy_bundle,
                     workspace_scope=workspace_scope,
@@ -2381,7 +2382,7 @@ def _run_pipeline_step(
                     ),
                     _phase_timer,
                 )
-            state = with_agent_invoked(state)
+            state = with_proposal_author(with_agent_invoked(state), effect, policy_bundle.pipeline)
             run_id = str(uuid.uuid4())
             event = invoke_execute_effect_with_optional_display(
                 effect,

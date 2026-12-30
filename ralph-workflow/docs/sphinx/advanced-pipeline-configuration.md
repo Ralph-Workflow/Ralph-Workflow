@@ -495,6 +495,10 @@ subsequent development entries are redirected to the configured
 finalization target (the final-commit review phase) so the cycle
 concludes with a real commit rather than looping indefinitely.
 
+Policy remediation runs before the pipeline and is not charged to this timebox
+or to `[development_timebox]`, also when a resumed run needs it again. The time
+a run was stopped is charged to both.
+
 | Field | Default | Description |
 |-------|---------|-------------|
 | `duration_seconds` | `36000` (600 min) | Finite, positive number of seconds available to one complete plan-to-final-commit cycle. This is a cycle-wide budget, not a per-agent-session timeout. |

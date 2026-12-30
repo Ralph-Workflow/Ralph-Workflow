@@ -84,6 +84,7 @@ from ralph.pipeline.handoffs import (
     resolve_post_commit_phase,
 )
 from ralph.pipeline.loopback import handle_capped_phase_loopback_policy_driven
+from ralph.pipeline.proposal_author import proposal_phase_of
 from ralph.pipeline.state import CommitState, PipelineState
 from ralph.pipeline.worker_state import WorkerStatus
 from ralph.policy.explain import explain_routing_decision
@@ -1471,7 +1472,7 @@ def _handle_commit_success(
         return _advance_to_failed(state, "No policy loaded for commit success routing", policy)
     try:
         progress_state = progress.apply_commit_outcome(state, state, skipped=False, policy=policy)
-        progress_state = progress_state.copy_with(approved_tree_sha=None)
+        progress_state = progress_state.copy_with(approved_tree_sha=None, proposal_author=None)
         if state.integration_commit_resume_phase is not None:
             return _advance_phase(
                 progress_state.copy_with(outer_progress=state.outer_progress),
@@ -1513,7 +1514,7 @@ def _handle_commit_skipped(
         return _advance_to_failed(state, "No policy loaded for commit skipped routing", policy)
     try:
         progress_state = progress.apply_commit_outcome(state, state, skipped=True, policy=policy)
-        progress_state = progress_state.copy_with(approved_tree_sha=None)
+        progress_state = progress_state.copy_with(approved_tree_sha=None, proposal_author=None)
         next_phase = resolve_post_commit_phase(progress_state, policy)
         has_override = progress_state.post_commit_phase_override is not None
         if has_override:
@@ -1538,16 +1539,9 @@ def _reduce_commit_review_rejection(
     routing_timing: RoutingTiming | None = None,
     recovery: RecoveryController | None = None,
 ) -> tuple[PipelineState, list[Effect]]:
-    proposal_phase = phase_def.transitions.on_reject or "development"
-    proposal_chain = state.chain_for_phase(proposal_phase)
-    if recovery is not None and proposal_chain is not None:
-        proposal_author = (
-            proposal_chain.agents[proposal_chain.current_index]
-            if proposal_chain.agents and proposal_chain.current_index < len(proposal_chain.agents)
-            else None
-        )
-        if proposal_author is not None:
-            recovery.record_rejected_proposal(proposal_phase, proposal_author)
+    proposal_phase = proposal_phase_of(phase_def)
+    if recovery is not None and state.proposal_author is not None:
+        recovery.record_rejected_proposal(proposal_phase, state.proposal_author)
 
     new_rejections = state.commit_review_rejections + 1
     loop_counter_cfg = policy.loop_counters.get("commit_review_rejections")
@@ -1587,6 +1581,7 @@ def _reduce_commit_review_rejection(
         rollback_pending=True,
         rollback_ref=event.ref,
         rejected_work_kept=event.fixable_in_place,
+        proposal_author=None,
         last_review_rejection_reason=event.reason,
     )
     rejection_timing = (

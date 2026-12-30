@@ -44,6 +44,8 @@ class _VisibleActivityState:
     active_command: str | None = None
     active_pattern: str | None = None
     active_tool_repeat: int = 0
+    last_tool_identity: tuple[str | None, ...] | None = None
+    last_tool_repeat: int = 0
     last_activity_line: str | None = None
     waiting_status_line: str | None = None
 
@@ -138,10 +140,8 @@ def _format_waiting_subagent_progress_line(
     cum: str,
     ceil: str,
 ) -> str:
-    live_count = event.diagnostic.get("live_subagent_count", 0)
-    live_label = (
-        f"{live_count} alive" if any(isinstance(live_count, _t) for _t in (int, float)) else "live"
-    )
+    live_count = event.diagnostic.get("live_subagent_count")
+    live_label = f"{live_count} alive" if isinstance(live_count, int) and live_count > 0 else "live"
     base = (
         f"Background child work: subagent progress"
         f" (cumulative={cum}s, ceiling={ceil}s, {live_label})"
@@ -391,17 +391,9 @@ class PipelineSubscriber:
             self._invalidate_snapshot_cache_locked()
             self._activity.active_unit_id = unit_id
             self._activity.active_agent = agent_name or self._activity.active_agent
-            prior_identity = (
-                self._activity.active_tool,
-                self._activity.active_path,
-                self._activity.active_workdir,
-                self._activity.active_command,
-                self._activity.active_pattern,
-            )
             if tool_name is not None:
                 self._activity.active_tool = tool_name
-            if path or tool_name is not None:
-                self._activity.active_path = path or None
+            self._activity.active_path = path or None
             if workdir or tool_name is not None:
                 self._activity.active_workdir = workdir or None
             if command or tool_name is not None:
@@ -409,17 +401,21 @@ class PipelineSubscriber:
             if pattern or tool_name is not None:
                 self._activity.active_pattern = pattern or None
             if tool_name is not None:
-                new_identity = (
+                identity = (
                     self._activity.active_tool,
                     self._activity.active_path,
                     self._activity.active_workdir,
                     self._activity.active_command,
                     self._activity.active_pattern,
                 )
-                if new_identity == prior_identity and prior_identity[0] is not None:
-                    self._activity.active_tool_repeat += 1
-                else:
-                    self._activity.active_tool_repeat = 1
+                same_call = identity == self._activity.last_tool_identity
+                self._activity.last_tool_repeat = (
+                    self._activity.last_tool_repeat + 1 if same_call else 1
+                )
+                self._activity.last_tool_identity = identity
+            self._activity.active_tool_repeat = (
+                0 if tool_name is None else self._activity.last_tool_repeat
+            )
             if line and not is_bare_lifecycle(line):
                 self._activity.last_activity_line = line
             snapshot = self._build_snapshot_locked(self._last_state)

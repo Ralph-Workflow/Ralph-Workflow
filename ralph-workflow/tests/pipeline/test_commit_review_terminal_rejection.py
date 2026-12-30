@@ -22,6 +22,13 @@ if TYPE_CHECKING:
 _DEFAULTS_DIR = Path(__file__).resolve().parents[2] / "ralph" / "policy" / "defaults"
 _REVIEW_PHASE = "development_commit_review"
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_rejection_cools_the_proposal_author_before_retrying_development": (
+        "the author is now the agent recorded when development ran, not the chain position, "
+        "which may name an agent that never ran; the cooldown is still asserted"
+    ),
+}
+
 
 @functools.cache
 def _policy() -> PipelinePolicy:
@@ -87,6 +94,7 @@ def test_rejection_cools_the_proposal_author_before_retrying_development() -> No
     state = PipelineState(
         phase=_REVIEW_PHASE,
         previous_phase="development",
+        proposal_author=author,
         phase_chains={
             "development": AgentChainState(
                 agents=[author, fallback],

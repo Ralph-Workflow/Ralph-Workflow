@@ -974,6 +974,7 @@ class ProcessLineReader:
             last_activity_was_meaningful=self._last_activity_meaningful[0],
             alive_by=alive_by,
             children_working=self._strategy.children_are_working(),
+            working_child_count=self._strategy.working_child_count(),
             seconds_since_child_progress=self._strategy.seconds_since_child_progress(),
         )
 

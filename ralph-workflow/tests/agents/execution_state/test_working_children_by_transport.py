@@ -199,6 +199,20 @@ _TRANSPORTS_WITH_CHILDREN = [
 ]
 
 
+def test_only_agy_children_that_still_work_are_counted(tmp_path: Path) -> None:
+    strategy = _strategy(AgentTransport.AGY)
+    assert strategy.working_child_count() == 0
+    for name, last_entry in {
+        "a": _AGY_CALLS_A_TOOL,
+        "b": _AGY_CALLS_A_TOOL,
+        "done": _AGY_FINAL_ANSWER,
+    }.items():
+        (tmp_path / name).write_text(json.dumps(last_entry) + "\n")
+        strategy.observe_line(_agy_dispatch(tmp_path / name))
+
+    assert strategy.working_child_count() == 2
+
+
 @pytest.mark.parametrize("transport", _TRANSPORTS_WITH_CHILDREN)
 def test_a_lead_that_polls_while_its_child_works_is_not_stopped(
     transport: AgentTransport, tmp_path: Path

@@ -1837,6 +1837,20 @@ ralph.pipeline.run_loop
    :members:
    :show-inheritance:
 
+ralph.pipeline.proposal_author
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.proposal_author
+   :members:
+   :show-inheritance:
+
+ralph.pipeline.uncharged_time
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.uncharged_time
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.run_time_report
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

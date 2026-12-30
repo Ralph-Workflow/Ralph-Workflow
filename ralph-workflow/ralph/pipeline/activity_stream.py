@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from dataclasses import replace
 from importlib import import_module
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Final, Protocol, cast
 
 from loguru import logger
 from rich.text import Text
@@ -55,6 +56,31 @@ def _available_width(prefix_len: int) -> int:
     return max(40, _terminal_width() - prefix_len - 2)
 
 
+_EMPTY_WRAPPER_TOOLS: Final = frozenset({"exec", "wait"})
+_EMPTY_WRAPPER_FIELDS: Final = frozenset({"id", "type", "tool"})
+_QUIET_SECONDS_BEFORE_AN_EMPTY_EVENT_IS_SHOWN: Final = 30.0
+
+
+def _is_empty_codex_wrapper_event(line: AgentOutputLine) -> bool:
+    if (
+        line.type != "item_tool_call"
+        or line.content
+        or line.metadata.keys() != _EMPTY_WRAPPER_FIELDS
+    ):
+        return False
+    if line.metadata.get("tool") not in _EMPTY_WRAPPER_TOOLS:
+        return False
+    try:
+        envelope: object = json.loads(line.raw)
+    except (TypeError, ValueError):
+        return False
+    return (
+        isinstance(envelope, dict)
+        and envelope.keys() == {"type", "item"}
+        and envelope["type"] in {"item.started", "item.completed"}
+    )
+
+
 def stream_parsed_agent_activity(
     lines: Iterable[object],
     parser_type: str,
@@ -62,6 +88,7 @@ def stream_parsed_agent_activity(
     display: ParallelDisplay | None = None,
     *,
     agent_config: AgentConfig | None = None,
+    monotonic: Callable[[], float] = time.monotonic,
     **kwargs: object,
 ) -> None:
     transport = cast("AgentTransport | None", kwargs.get("transport"))
@@ -110,6 +137,7 @@ def stream_parsed_agent_activity(
     parallel_display_cls = _parallel_display_cls()
     subscriber = subscriber_for_display(display)
     tool_targets: dict[str, dict[str, object]] = {}
+    last_shown_at = monotonic()
     for parsed_line in parser.parse(_iter_lines()):
         retained_line = _retain_tool_result_target(parsed_line, tool_targets)
         rendered = _render_agent_activity_line(retained_line, agent_name)
@@ -129,6 +157,13 @@ def stream_parsed_agent_activity(
             if rendered is not None:
                 emit_activity_line(display, None, rendered.plain, display_context=display_context)
             record_on_subscriber = True
+        if (
+            _is_empty_codex_wrapper_event(retained_line)
+            and monotonic() - last_shown_at < _QUIET_SECONDS_BEFORE_AN_EMPTY_EVENT_IS_SHOWN
+        ):
+            continue
+        if rendered is not None:
+            last_shown_at = monotonic()
         if subscriber is not None and record_on_subscriber:
             _record_activity_on_subscriber(subscriber, retained_line, rendered, agent_name)
 
@@ -198,10 +233,8 @@ def _record_activity_on_subscriber(
             tool_name = tool_name or parsed_line.content.strip() or None
         elif parsed_line.type == "tool_result":
             tool_name = None
-        elif parsed_line.type == "item_tool_call":
-            tool_name = None
-            line_text = ""
-        path = _format_metadata_value(metadata.get("path")) or None
+        own_call_path = metadata.get("tool_path") if tool_call_id(metadata) else None
+        path = _format_metadata_value(metadata.get("path") or own_call_path) or None
         workdir = _format_metadata_value(metadata.get("workdir")) or None
         command = _format_metadata_value(metadata.get("command")) or None
         subscriber.record_activity(

@@ -44,7 +44,7 @@ def _make_agy_strategy(
 ) -> BaseExecutionStrategy:
     del _kwargs
 
-    worker_runs = AgyWorkerRuns()
+    worker_runs = AgyWorkerRuns(registry)
 
     class AgyExecutionStrategy(CompletionEnforcingStrategy, GenericExecutionStrategy):
         def _observe_children(self, line: str) -> None:
@@ -53,11 +53,20 @@ def _make_agy_strategy(
         def children_are_working(self) -> bool:
             return worker_runs.any_working()
 
+        def working_child_count(self) -> int:
+            return worker_runs.working_count()
+
         def seconds_since_child_progress(self) -> float | None:
             return worker_runs.seconds_since_progress()
 
         def classify_activity_line(self, line: str) -> AgentActivitySignal | None:
             return _classify_agy_activity(line) or super().classify_activity_line(line)
+
+        def classify_quiet(
+            self, handle: LiveDescendantHandle, liveness_probe: LivenessProbe
+        ) -> AgentExecutionState:
+            worker_runs.refresh()
+            return super().classify_quiet(handle, liveness_probe)
 
         def supports_incomplete_exit_reprompt(self) -> bool:
             return True

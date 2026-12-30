@@ -33,6 +33,7 @@ from ralph.onboarding import GETTING_STARTED_DOC, fresh_workspace_next_steps
 from ralph.pipeline import checkpoint as ckpt
 from ralph.pipeline.factory import DefaultPipelineFactory
 from ralph.pipeline.parallel.worker_runtime import run_parallel_worker_from_manifest
+from ralph.pipeline.uncharged_time import UnchargedTime
 from ralph.policy.loader import (
     load_policy as _dir_load_policy,
 )
@@ -767,12 +768,16 @@ def run_pipeline(
     if load_result.workspace_scope is not None:
         active_display = resolve_active_display(None, ctx)
         active_display.start()
-        policy_readiness_result = _run_project_policy_readiness(
-            load_result=load_result,
-            display_context=ctx,
-            display=active_display,
-            mode=effective_request.policy_mode,
-        )
+        with UnchargedTime(
+            load_result.initial_state, load_result.workspace_scope.root
+        ) as uncharged:
+            policy_readiness_result = _run_project_policy_readiness(
+                load_result=load_result,
+                display_context=ctx,
+                display=active_display,
+                mode=effective_request.policy_mode,
+            )
+        load_result = load_result._replace(initial_state=uncharged.state)
         if effective_request.policy_mode.exits_after():
             active_display.stop()
             return policy_readiness_result

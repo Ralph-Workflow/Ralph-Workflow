@@ -31,6 +31,7 @@ class CorroborationSnapshot:
     last_activity_was_meaningful: bool | None = None
     alive_by: AliveBy | None = None
     children_working: bool = False
+    working_child_count: int = 0
     seconds_since_child_progress: float | None = None
     mcp_tool_call_count: int | None = None
     subagent_progress_count: int | None = None

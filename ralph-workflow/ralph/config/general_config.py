@@ -223,7 +223,9 @@ class GeneralConfig(RalphBaseModel):
         description=(
             "Absolute wall-clock ceiling in seconds for the entire agent session"
             " (hard force-cut). Activity cannot reset this ceiling. Must be >="
-            " agent_idle_timeout_seconds when set. Set to None to disable."
+            " agent_idle_timeout_seconds when set. Set to None to disable; waiting for"
+            " children is then limited only by agent_idle_max_waiting_on_child_seconds,"
+            " also while they make progress."
         ),
     )
     agent_repeated_error_consecutive_threshold: int | None = Field(
