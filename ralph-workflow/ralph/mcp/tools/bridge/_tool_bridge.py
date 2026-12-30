@@ -7,6 +7,7 @@ from ralph._typed_attrs import attr_or_none
 from ralph.mcp.explore.index_guard import index_bypassed, index_is_bypassed, report_index_error
 from ralph.mcp.explore.store import ExploreStore
 from ralph.mcp.protocol._mcp_capability import McpCapability
+from ralph.mcp.tools.bridge._argument_names import with_schema_names
 from ralph.mcp.tools.bridge._lazy_tool_handler import LazyToolHandler
 from ralph.mcp.tools.bridge._registered_tool import RegisteredTool
 from ralph.mcp.tools.bridge._spec_helpers import _is_approved
@@ -157,6 +158,10 @@ class ToolBridge:
             capability = tool.metadata.required_capability
             raise ToolDispatchError(f"Tool '{name}' requires capability '{capability}'")
         tool_params = dict(params or {})
+        if tool.metadata.required_capability != McpCapability.UPSTREAM_TOOL_USE:
+            tool_params = with_schema_names(
+                name, tool.metadata.definition.input_schema, tool_params
+            )
         try:
             return tool.handler(host_session, workspace, tool_params)
         except ToolBridgeError:

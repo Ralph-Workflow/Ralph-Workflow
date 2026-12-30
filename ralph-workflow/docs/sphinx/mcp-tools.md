@@ -385,6 +385,10 @@ and reopen their handles lazily.
 * Without `rg` on `PATH`, or for a pattern that ripgrep rejects (look-around, backreferences), the same rules run in a Python child process with `re`: slower, with the same output format. Either engine is stopped after 30 s, and the summary then starts with `TRUNCATED`.
 * A line that starts with `INCOMPLETE` names files that were not searched to the end and why: a NUL byte after the first matches, a missing read permission, or a regex that exceeded a match limit.
 
+### Argument names
+
+Every Ralph tool accepts the argument names in its schema. It also accepts other spellings that can mean only one of them, such as `file_path` for `path`, `start_line` for `line_start` or `rev` for `ref` (`ralph/mcp/tools/bridge/_argument_names.py`). Any other argument is refused with the list of accepted names, and the tool does not run. Arguments of proxied upstream tools pass through unchanged.
+
 ### Indexed arguments on existing tools
 
 The shipped indexed exploration adds optional indexed arguments to existing read/search tools; the legacy behavior is preserved when the argument is absent or set to `use_index="never"`. `span_id`, `symbol`, `contains_symbol`, `return_evidence_ids`, `ranked`, `role`, and `changed_only` are backed by the live spans/symbols/edges tables and never return `disabled:phase2` for shipped capabilities:
