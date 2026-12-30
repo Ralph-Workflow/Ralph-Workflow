@@ -163,7 +163,7 @@ def _is_silent_exit_that_would_count_as_success(
     )
 
 
-def _raise_quota_unless_agy_completed(
+def _raise_quota_unless_completed(
     agent_name: str,
     stderr_text: str,
     parsed_output: list[str] | None,
@@ -183,7 +183,7 @@ def _raise_quota_unless_agy_completed(
             parsed_output or [],
             explicit_completion_seen=bool(opts and opts.explicit_completion_seen),
         )
-        if not _agy_has_terminal_completion_evidence(bounded_output, opts):
+        if not _has_verified_completion(bounded_output, opts):
             raise
 
 
@@ -198,7 +198,7 @@ __all__ = [
     "_raise_if_agy_logged_a_refusal",
     "_raise_if_pi_reported_failed_exit",
     "_raise_if_transport_reported_error",
-    "_raise_quota_unless_agy_completed",
+    "_raise_quota_unless_completed",
     "_recorded_issuer_value",
     "_resolved_session_id",
 ]

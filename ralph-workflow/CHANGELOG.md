@@ -123,6 +123,7 @@ tag exists yet — a link to one would be a dead link.
 
 ### Fixed
 
+- **HOTFIX fix(agents): a delivered result counts even when the agent printed a used-up quota on stderr** — an agent that delivered its result and exited with code 0 still counted as failed if its stderr held a quota refusal, so it was put on cooldown and its work was repeated. Only AGY was exempt, and any agent that exited with an error code. The same rule now holds for every agent and exit code; a refusal without a result still starts the cooldown. Test: `tests/agents/invoke/test_a_delivered_result_outlives_a_refusal_on_stderr.py`.
 - **HOTFIX fix(mcp): the MCP server no longer has the broker secret in its environment** — for about
   three seconds after each start, `/proc/<pid>/environ` showed `RALPH_BROKER_SECRET` to every process
   of the same user. The server now reads it once from an inherited pipe, closes the pipe, and protects

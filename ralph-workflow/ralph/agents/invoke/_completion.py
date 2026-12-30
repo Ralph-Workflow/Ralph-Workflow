@@ -44,7 +44,7 @@ from ralph.agents.invoke._completion_verdicts import (
     _accepts_implicit_development_exit,
     _raise_if_agy_logged_a_refusal,
     _raise_if_pi_reported_failed_exit,
-    _raise_quota_unless_agy_completed,
+    _raise_quota_unless_completed,
     _recorded_issuer_value,
     _resolved_session_id,
 )
@@ -139,7 +139,7 @@ def _check_process_result(
 
     _record_exit_termination(supervisor.recorder, handle, returncode)
 
-    _raise_quota_unless_agy_completed(
+    _raise_quota_unless_completed(
         agent_name,
         stderr_text,
         parsed_output,
