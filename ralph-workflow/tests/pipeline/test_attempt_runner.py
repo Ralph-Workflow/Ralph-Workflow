@@ -466,6 +466,27 @@ def test_a_raised_attempt_is_finalized_as_a_failure(cooldown_lines: list[str]) -
     _assert_exactly_one_ledger_charge(cooldown_lines)
 
 
+def test_an_operator_interrupt_is_not_counted_as_the_agents_failure(
+    cooldown_lines: list[str],
+) -> None:
+    def invoke(_target: object, **_kwargs: object) -> object:
+        raise KeyboardInterrupt
+
+    deps = _deps(invoke)
+    controller = _controller(deps)
+    with pytest.raises(KeyboardInterrupt):
+        run_agent_attempt(
+            AgentEntryPoint.MAIN_PHASE_LOOP,
+            effect=_effect(),
+            config=_config(),
+            controller=controller,
+            deps=deps,
+        )
+
+    assert controller.agent_eligibility(_PHASE, _AGENT).is_eligible
+    assert _unproductive_cooldowns(cooldown_lines) == []
+
+
 def test_attempt_result_preserves_ordered_attempt_outcomes() -> None:
     first = AttemptOutcome(AttemptOutcomeKind.UNKNOWN, None, None, "first")
     second = AttemptOutcome(AttemptOutcomeKind.COMPLETED, None, None, "second")

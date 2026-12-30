@@ -270,7 +270,9 @@ def run_agent_attempt(
         event = deps.invoke(target, **invoke_kwargs)
     except BaseException as exc:
         repair_shared_config(shared_config, attempt=_attempt_label(entry_point, phase, agent))
-        if all(exc is not recorded for recorded in finalized_failures):
+        if not isinstance(exc, KeyboardInterrupt) and all(
+            exc is not recorded for recorded in finalized_failures
+        ):
             finalize(
                 AttemptFinalization(
                     attempt_ordinal=max(finalized, default=0) + 1,
