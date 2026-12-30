@@ -242,9 +242,12 @@ def exec_job_guidance_text() -> str:
         "or `exec_cancel` to abort. `timeout_ms` sets the inactivity stall window, not total duration; "
         "use `max_runtime_ms` for overall execution duration caps. Background work started with `&` or "
         "`nohup` is stopped when its command finishes, so run long work in the foreground and let it detach. "
-        f"When no `exec_wait` call arrives for {int(EXEC_JOB_ABANDON_S)}s, detached jobs that show no "
-        "work are stopped; a working job continues up to its `max_runtime_ms`, or for "
-        f"{int(EXEC_JOB_UNPOLLED_MAX_S)}s without one. A call for any one job counts for all of them."
+        f"When no `exec_wait` call arrives for {int(EXEC_JOB_ABANDON_S)}s, a detached job that shows no "
+        f"work is stopped; with `max_runtime_ms` it gets {int(EXEC_JOB_UNPOLLED_MAX_S)}s unless a new "
+        "command needs its slot. Waiting for a lock or a slot counts as no work, so give such a command "
+        "`max_runtime_ms` and a larger `timeout_ms`. A working job continues up to its "
+        f"`max_runtime_ms`, or for {int(EXEC_JOB_UNPOLLED_MAX_S)}s without one. A call for any one job "
+        "counts for all of them."
     )
 
 

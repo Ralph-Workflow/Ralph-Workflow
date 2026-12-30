@@ -589,7 +589,7 @@ def _liveness_holder_script() -> str:
         "    _cmd,\n"
         "    capability='ProcessExecBounded',\n"
         "    timeout_ms=int(os.environ['TIMEOUT_MS']),\n"
-        "    max_runtime_ms=int(os.environ['MAX_RUNTIME_MS']),\n"
+        "    max_runtime_ms=int(os.environ['MAX_RUNTIME_MS'] or 0) or None,\n"
         ")\n"
         "_job = _registry._running_jobs[_job_id]\n"
         "with open(os.environ['WORKER_FILE'], 'w') as _fh:\n"
@@ -653,7 +653,7 @@ def _run_liveness_kill_case(
     drive_real_sleep_s: float,
     refresh_wait: bool,
     timeout_ms: int,
-    max_runtime_ms: int,
+    max_runtime_ms: int | None,
     spin: bool,
 ) -> _LivenessKillOutcome:
     worker_file = f"{tmp_path}/liveness_worker.pid"
@@ -667,7 +667,7 @@ def _run_liveness_kill_case(
     env["WORKER_CODE"] = _LIVENESS_TREE_WORKER
     env["WORKER_SPIN"] = "1" if spin else "0"
     env["TIMEOUT_MS"] = str(timeout_ms)
-    env["MAX_RUNTIME_MS"] = str(max_runtime_ms)
+    env["MAX_RUNTIME_MS"] = str(max_runtime_ms or "")
     env["AGE_STEPS"] = str(age_steps)
     env["AGE_CLOCK_STEP_S"] = repr(age_clock_step_s)
     env["DRIVE_STEPS"] = str(drive_steps)
@@ -779,13 +779,13 @@ def test_liveness_kill_abandoned_reaps_worker_and_descendant(tmp_path: Path) -> 
         tmp_path,
         age_steps=0,
         age_clock_step_s=0.0,
-        drive_steps=4,
-        drive_clock_step_s=61.0,
+        drive_steps=25,
+        drive_clock_step_s=10.0,
         drive_dt_s=0.0,
         drive_real_sleep_s=0.0,
         refresh_wait=False,
         timeout_ms=900_000,
-        max_runtime_ms=900_000,
+        max_runtime_ms=None,
         spin=False,
     )
 

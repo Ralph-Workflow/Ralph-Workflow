@@ -166,8 +166,10 @@ class ExecutionError(ToolError):
         if cause == "abandoned":
             return [
                 f"Killed as abandoned: no exec_wait call arrived for any job, and this "
-                f"job either showed no work for {int(td.EXEC_JOB_ABANDON_S)}s or ran without "
-                f"max_runtime_ms for {int(td.EXEC_JOB_UNPOLLED_MAX_S)}s.",
+                f"job either showed no work for {int(td.EXEC_JOB_ABANDON_S)}s, while it had no "
+                "max_runtime_ms or a new command needed its slot, or reached the "
+                f"{int(td.EXEC_JOB_UNPOLLED_MAX_S)}s limit for unpolled jobs. Waiting for a lock or "
+                "a slot counts as no work.",
                 _POLL_ACTION,
             ]
         if cause == "hard_cap":

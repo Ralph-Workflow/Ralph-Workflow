@@ -25,6 +25,16 @@ _MARKER = "\n... [truncated] ...\n"
 _HANG_CAP_S = 3.0
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_abandon_clock_restarts_when_wait_returns": (
+        "a jump without samples no longer counts as idle time, so the job is sampled every second"
+    ),
+    "test_waiting_on_one_job_keeps_the_sessions_other_jobs_alive": (
+        "a jump without samples no longer counts as idle time, so the job is sampled every second"
+    ),
+}
+
+
 class _HeldPipe(io.BytesIO):
     def __init__(self, payload: bytes) -> None:
         super().__init__()
@@ -172,6 +182,12 @@ def test_captured_output_is_never_duplicated(total_bytes: int, tmp_path: Path) -
 
 
 @pytest.mark.timeout_seconds(_HANG_CAP_S)
+def _advance_sampled(clock: _WaitAwareClock, env: _Env, job_id: str, seconds: float) -> None:
+    for _step in range(int(seconds)):
+        clock.now += 1.0
+        env.registry.step_job(job_id, dt=0.0)
+
+
 def test_abandon_clock_restarts_when_wait_returns() -> None:
     clock = _WaitAwareClock()
     env = _Env(clock=clock)
@@ -188,12 +204,10 @@ def test_abandon_clock_restarts_when_wait_returns() -> None:
     waiter.join(timeout=_HANG_CAP_S)
     assert not waiter.is_alive()
 
-    clock.now += EXEC_JOB_ABANDON_S - 1.0
-    env.registry.step_job(job_id, dt=1.0)
+    _advance_sampled(clock, env, job_id, EXEC_JOB_ABANDON_S - 1.0)
     assert env.registry.is_running(job_id), "job abandoned before the window since the reply"
 
-    clock.now += 2.0
-    env.registry.step_job(job_id, dt=1.0)
+    _advance_sampled(clock, env, job_id, 2.0)
     result = env.registry.wait(job_id, wait_ms=0, capability=_CAP)
     assert isinstance(result, JobResult)
     assert result.kill_cause == "abandoned"
@@ -206,13 +220,11 @@ def test_waiting_on_one_job_keeps_the_sessions_other_jobs_alive() -> None:
     polled = env.registry.start(["trace"], timeout_ms=3_600_000, capability=_CAP)
 
     for _ in range(4):
-        clock.now += EXEC_JOB_ABANDON_S / 2
+        _advance_sampled(clock, env, left_alone, EXEC_JOB_ABANDON_S / 2)
         env.registry.wait(polled, wait_ms=0, capability=_CAP)
-        env.registry.step_job(left_alone, dt=1.0)
     assert env.registry.is_running(left_alone), "job abandoned while its session kept polling"
 
-    clock.now += EXEC_JOB_ABANDON_S
-    env.registry.step_job(left_alone, dt=1.0)
+    _advance_sampled(clock, env, left_alone, EXEC_JOB_ABANDON_S)
     result = env.registry.wait(left_alone, wait_ms=0, capability=_CAP)
     assert isinstance(result, JobResult)
     assert result.kill_cause == "abandoned"

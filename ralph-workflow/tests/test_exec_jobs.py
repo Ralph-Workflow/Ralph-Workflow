@@ -41,6 +41,14 @@ if TYPE_CHECKING:
     )
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_job_abandonment": (
+        "one step after a 121 s gap is a starved sampler, which no longer counts as idle time, so "
+        "the job is now sampled every 10 s while it idles"
+    ),
+}
+
+
 class _ControllableFakePopen(FakePopen):
     def finish(self, returncode: int) -> None:
         self._returncode = returncode
@@ -272,8 +280,10 @@ def test_job_abandonment() -> None:
     job_id = env.registry.start(["long_running"], capability="ProcessExecBounded")
     active_proc = next(iter(env.procs.values()))
 
-    env.clock.advance(EXEC_JOB_ABANDON_S + 1.0)
-    env.registry.step_job(job_id)
+    for _step in range(int(EXEC_JOB_ABANDON_S / 10.0)):
+        assert env.registry.is_running(job_id)
+        env.clock.advance(10.0)
+        env.registry.step_job(job_id, dt=1.0)
 
     result = env.registry.wait(job_id, wait_ms=0, capability="ProcessExecBounded")
     assert isinstance(result, JobResult)

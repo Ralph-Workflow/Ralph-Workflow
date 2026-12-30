@@ -64,6 +64,7 @@ KillCause = Literal[
 _MAX_UNTERMINATED_LINE_BYTES = 1000
 _READER_DRAIN_TIMEOUT_S = 1.0
 _SLOT_POLL_S = 0.05
+_ENDING_JOB_WAIT_S = 3.0
 _COMMAND_LABEL_CHARS = 200
 
 _HookRegistrar = Callable[[Callable[[], None]], None]
@@ -228,12 +229,12 @@ class _ActiveJob:
         "cwd",
         "done_event",
         "handle",
+        "idle_unpolled_s",
         "job_id",
         "kill_cause",
         "last_output_at",
         "last_sample_time",
         "last_wait_time",
-        "last_worked_at",
         "latest_verdict",
         "liveness_config",
         "lock",
@@ -291,7 +292,7 @@ class _ActiveJob:
         self.start_time = clock()
         self.uncharged_slot_wait_s = 0.0
         self.last_wait_time = self.start_time
-        self.last_worked_at = self.start_time
+        self.idle_unpolled_s = 0.0
         self.last_sample_time = self.start_time
         if max_runtime_ms is not None:
             ceiling_s = min(max_runtime_ms / 1000.0, td.EXEC_JOB_CEILING_MAX_S)
@@ -338,22 +339,39 @@ class _ActiveJob:
         self.reader_threads: tuple[threading.Thread, ...] = ()
 
 
+def _idle_unpolled_s(job: _ActiveJob) -> float:
+    return job.idle_unpolled_s
+
+
+def _was_sampled_recently(job: _ActiveJob, now: float) -> bool:
+    return now - job.last_sample_time <= td.EXEC_LIVENESS_EVIDENCE_WINDOW_S
+
+
+def _idle_unpolled_limit_s(job: _ActiveJob) -> float:
+    return td.EXEC_JOB_ABANDON_S if job.max_runtime_ms is None else td.EXEC_JOB_UNPOLLED_MAX_S
+
+
 def _is_abandoned(job: _ActiveJob, now: float) -> bool:
-    unpolled_s = now - job.last_wait_time
-    if min(unpolled_s, now - job.last_worked_at) >= td.EXEC_JOB_ABANDON_S:
+    if job.idle_unpolled_s >= _idle_unpolled_limit_s(job):
         return True
-    return job.max_runtime_ms is None and unpolled_s >= td.EXEC_JOB_UNPOLLED_MAX_S
+    return job.max_runtime_ms is None and now - job.last_wait_time >= td.EXEC_JOB_UNPOLLED_MAX_S
 
 
 def _unpolled_limit_text(job: _ActiveJob) -> str:
-    limit = (
-        f"until its limit of {job.ceiling_ms // 1000} s"
-        if job.max_runtime_ms is not None
-        else f"for up to {int(td.EXEC_JOB_UNPOLLED_MAX_S)} s, because it has no max_runtime_ms"
-    )
+    if job.max_runtime_ms is None:
+        limit = f"for up to {int(td.EXEC_JOB_UNPOLLED_MAX_S)} s, because it has no max_runtime_ms"
+        remedy = "start it with max_runtime_ms and a larger timeout_ms"
+    else:
+        limit = f"until its limit of {job.ceiling_ms // 1000} s"
+        remedy = "start it with a larger timeout_ms"
+    abandon_s = int(td.EXEC_JOB_ABANDON_S)
     return (
         f"Without any exec_wait call this job keeps running {limit}. It is stopped sooner if it "
-        f"shows no work and no exec_wait call arrives for {int(td.EXEC_JOB_ABANDON_S)} s."
+        f"shows no work and no exec_wait call arrives for {int(_idle_unpolled_limit_s(job))} s, or "
+        f"for {abandon_s} s when a new command needs its slot. Waiting for a lock or a slot counts "
+        f"as no work, and its timeout_ms of {job.timeout_ms // 1000} s limits that even while you "
+        f"poll. If the command has to wait long, {remedy}, and call exec_wait at least every "
+        f"{abandon_s} s."
     )
 
 
@@ -381,6 +399,7 @@ class ExecJobRegistry:
         "_pm",
         "_psutil_module",
         "_reader_drain_timeout_s",
+        "_reclaim_lock",
         "_running_jobs",
         "_sample_interval_s",
         "_shutdowns",
@@ -419,6 +438,7 @@ class ExecJobRegistry:
         self._shutdowns = 0
 
         self._lock = threading.Lock()
+        self._reclaim_lock = threading.Lock()
         self._running_jobs: dict[str, _ActiveJob] = {}
         self._finished_results: collections.deque[JobResult] = collections.deque(
             maxlen=td.EXEC_JOB_RESULT_FIFO
@@ -565,9 +585,17 @@ class ExecJobRegistry:
             self._delivered_job_ids &= valid_ids
         self._teardown_progress_for_job(job.job_id)
 
-    def _kill_job(self, job: _ActiveJob, cause: KillCause | None) -> None:
+    def _kill_job(
+        self,
+        job: _ActiveJob,
+        cause: KillCause | None,
+        *,
+        unless_polled_since: float | None = None,
+    ) -> None:
         with self._lock:
             if not job.running:
+                return
+            if unless_polled_since is not None and job.last_wait_time > unless_polled_since:
                 return
             job.running = False
             job.kill_cause = cause
@@ -580,6 +608,10 @@ class ExecJobRegistry:
                     issuer=_kill_issuer_for_cause(cause),
                 )
         self._settle_job(job, job.returncode, cause)
+
+    def _stop_unless_polled(self, job: _ActiveJob, polled_at: float) -> None:
+        logger.info("Exec job %s is stopped as abandoned unless it is polled now", job.job_id)
+        self._kill_job(job, cause="abandoned", unless_polled_since=polled_at)
 
     def _mark_finished(self, job: _ActiveJob, returncode: int) -> None:
         with self._lock:
@@ -600,6 +632,10 @@ class ExecJobRegistry:
 
         now = self._clock()
         step_dt = max(0.0, now - job.last_sample_time) if dt is None else dt
+        polled_at = job.last_wait_time
+        observed_unpolled_s = (
+            now - max(job.last_sample_time, polled_at) if _was_sampled_recently(job, now) else 0.0
+        )
         job.last_sample_time = now
 
         if job.handle is not None:
@@ -644,10 +680,14 @@ class ExecJobRegistry:
             verdict.signals,
         )
 
-        if verdict.score >= job.liveness_config.stall_theta:
-            job.last_worked_at = now
+        works = verdict.score >= job.liveness_config.stall_theta
+        with self._lock:
+            if works or job.last_wait_time > polled_at:
+                job.idle_unpolled_s = 0.0
+            else:
+                job.idle_unpolled_s += max(0.0, observed_unpolled_s)
         if _is_abandoned(job, now):
-            self._kill_job(job, cause="abandoned")
+            self._stop_unless_polled(job, polled_at)
             return
 
         if job.stall_integrator.should_kill(stall_window_s):
@@ -754,9 +794,34 @@ class ExecJobRegistry:
                     self._running_jobs[active.job_id] = active
                     return active
                 remaining_s = slot_wait_ms / 1000.0 - waited_s
-                if remaining_s <= 0:
-                    raise ExecJobError("", self._slot_refusal_locked())
-            self._slot_pause(min(remaining_s, _SLOT_POLL_S))
+                refusal = self._slot_refusal_locked()
+            if remaining_s > 0:
+                self._slot_pause(min(remaining_s, _SLOT_POLL_S))
+            elif not self._free_slot_held_by_idle_job():
+                raise ExecJobError("", refusal)
+
+    def _free_slot_held_by_idle_job(self) -> bool:
+        with self._reclaim_lock:
+            with self._lock:
+                if len(self._running_jobs) < td.EXEC_MAX_RUNNING_JOBS:
+                    return True
+                now = self._clock()
+                jobs = list(self._running_jobs.values())
+                ending = next((job for job in jobs if not job.running), None)
+                idle = [
+                    job
+                    for job in jobs
+                    if _was_sampled_recently(job, now)
+                    and job.idle_unpolled_s >= td.EXEC_JOB_ABANDON_S
+                ]
+                longest_idle = max(idle, key=_idle_unpolled_s, default=None)
+                polled_at = longest_idle.last_wait_time if longest_idle is not None else 0.0
+            if ending is not None:
+                return ending.done_event.wait(timeout=_ENDING_JOB_WAIT_S)
+            if longest_idle is None:
+                return False
+            self._stop_unless_polled(longest_idle, polled_at)
+            return True
 
     def start(
         self,
@@ -918,6 +983,7 @@ class ExecJobRegistry:
         now = self._clock()
         for job in self._running_jobs.values():
             job.last_wait_time = now
+            job.idle_unpolled_s = 0.0
 
     def _deliver_finished_locked(self, result: JobResult) -> JobResult:
         if result.job_id in self._delivered_job_ids:

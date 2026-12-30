@@ -178,7 +178,7 @@ To prevent client-side MCP timeouts during long-running commands while preservin
 ### 1. Soft Reply Budget and Job Handles
 - **Soft Reply Budget (45s)**: Synchronous execution (`exec`, `unsafe_exec`) blocks up to `EXEC_SOFT_REPLY_BUDGET_MS` (45,000 ms, defined in `ralph.timeout_defaults`). If a command completes within this soft budget, the tool returns the final result directly.
 - **Job Handles**: If a command exceeds the 45s soft budget without completion, execution detaches asynchronously. The server returns a structured response containing a persistent job handle (`job_id`), allowing the client to monitor or manipulate the command across successive MCP tool calls without risking client connection timeouts.
-- **Running-job cap**: At most `EXEC_MAX_RUNNING_JOBS` (4) commands run at once. A further `exec` or `unsafe_exec` call waits up to `EXEC_SLOT_WAIT_MS` (5,000 ms) for a slot, charged to the soft reply budget, and is then refused with each running job's `job_id`, age and command so the caller can use `exec_wait` or `exec_cancel`.
+- **Running-job cap**: At most `EXEC_MAX_RUNNING_JOBS` (4) commands run at once. A further `exec` or `unsafe_exec` call waits up to `EXEC_SLOT_WAIT_MS` (5,000 ms) for a slot, charged to the soft reply budget. If none is free by then, the job that has been idle and unpolled longest is stopped as `abandoned`, provided that is at least `EXEC_JOB_ABANDON_S` (120s). Otherwise the call is refused with each running job's `job_id`, age and command so the caller can use `exec_wait` or `exec_cancel`.
 
 ### 2. Job Control Surface
 - `exec_wait`: Polls or blocks on an active job handle until completion or until the next wait timeout. Returns incremental streaming output chunks and exit status.
@@ -243,7 +243,7 @@ All job terminations enforce bounded, explicit cause classifications:
 - `stalled`: Cumulative stall pressure exceeded the stall window (`timeout_ms`) without sufficient liveness evidence.
 - `no_progress`: Continuous lack of progress across the system-wide threshold `EXEC_NO_PROGRESS_WINDOW_S` (900s / 15 minutes).
 - `hard_cap`: Overall job duration reached the absolute ceiling (`EXEC_JOB_CEILING_S` / `EXEC_JOB_CEILING_MAX_S`).
-- `abandoned`: No `exec_wait` call arrived for any job, and this job either scored below the stall threshold for `EXEC_JOB_ABANDON_S` (120s) or, having no declared `max_runtime_ms`, went unpolled for `EXEC_JOB_UNPOLLED_MAX_S` (900s). Waiting on one job counts for all of them. A working job with a declared `max_runtime_ms` may run unpolled until that limit. Every running snapshot states the limit in `unpolled_limit`.
+- `abandoned`: No `exec_wait` call arrived for any job, and this job scored below the stall threshold for `EXEC_JOB_ABANDON_S` (120s), or for `EXEC_JOB_UNPOLLED_MAX_S` (900s) if it declared `max_runtime_ms`. Waiting for a lock or a slot scores below the threshold. Only time in which the sampler saw the job counts: a gap of more than `EXEC_LIVENESS_EVIDENCE_WINDOW_S` (30s) between two samples is unknown, not idle. A job without `max_runtime_ms` is also stopped after 900s unpolled, even if it works. A working job with a declared `max_runtime_ms` may run unpolled until that limit. Waiting on one job counts for all of them. Every running snapshot states its limits in `unpolled_limit`.
 - `session_end`: The MCP agent session ended or was torn down by the orchestrator.
 - `restart_lost`: MCP server restarted and the running job could not be recovered across the restart boundary.
 

@@ -19,6 +19,7 @@ from ralph.mcp.tools.names import (
 )
 from ralph.timeout_defaults import (
     EXEC_DEFAULT_TIMEOUT_MS,
+    EXEC_JOB_ABANDON_S,
     EXEC_JOB_CEILING_MAX_S,
     EXEC_JOB_CEILING_S,
     EXEC_JOB_UNPOLLED_MAX_S,
@@ -30,7 +31,8 @@ _TIMEOUT_MS_DESCRIPTION = (
     f"Timeout in milliseconds (default: {EXEC_DEFAULT_TIMEOUT_MS}, above the verify "
     f"budget; example values: 10000, 60000, 120000). Synchronous calls block up to "
     f"{EXEC_SOFT_REPLY_BUDGET_MS}ms (45s soft budget); longer jobs detach with a job_id. "
-    f"timeout_ms sets the stall window (how long a command may look stuck without progress) "
+    f"timeout_ms sets the stall window (how long a command may look stuck without progress; "
+    f"waiting for a lock or a slot looks stuck) "
     f"before being killed, under the {EXEC_MAX_TIMEOUT_MS}ms absolute cap. On a timeout the "
     f"process tree is killed and the call returns an is_error result, NOT a retryable protocol "
     f"error — decide WHY before retrying: if the command is legitimately long-running, raise "
@@ -55,7 +57,10 @@ def _max_runtime_ms_property() -> dict[str, object]:
             f"Optional absolute job ceiling in milliseconds (default: {int(EXEC_JOB_CEILING_S * 1000)}ms / 1h, "
             f"clamped up to a hard maximum of {int(EXEC_JOB_CEILING_MAX_S * 1000)}ms / 4h). "
             "Caps total wall-clock execution time for long-running jobs regardless of activity. "
-            f"Set it for a job you will not poll: without it, a job left unpolled ends after {int(EXEC_JOB_UNPOLLED_MAX_S)} s. "
+            f"Set it for a job you will not poll: without it, a job left unpolled ends after {int(EXEC_JOB_UNPOLLED_MAX_S)} s, or {int(EXEC_JOB_ABANDON_S)} s without work. "
+            "Waiting for a lock or a slot counts as no work: with this set, such a job may stay unpolled for "
+            f"{int(EXEC_JOB_UNPOLLED_MAX_S)} s, but may be stopped after {int(EXEC_JOB_ABANDON_S)} s when a new command needs "
+            "its slot. Also raise timeout_ms for it, and poll it with exec_wait. "
             "Pass a larger value (e.g. 10800000 for 3 hours, 14400000 for 4 hours) for full test suites or long builds."
         ),
     }

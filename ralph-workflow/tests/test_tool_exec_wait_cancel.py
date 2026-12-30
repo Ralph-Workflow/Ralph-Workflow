@@ -28,6 +28,13 @@ from tests.mock_session import MockSession
 from tests.mock_workspace_root import MockWorkspaceRoot
 from tests.test_exec_jobs import _TestEnv
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_running_job_states_how_long_it_may_run_unpolled": (
+        "a job with a declared max_runtime_ms may now stay idle and unpolled for 900 s instead of "
+        "120 s, so the expected idle limit depends on the declared limit"
+    ),
+}
+
 
 class _MockExecJobRegistry(ExecJobRegistry):
     def __init__(
@@ -495,14 +502,14 @@ def test_exec_wait_on_an_already_delivered_job_returns_a_short_final_answer(
 
 
 @pytest.mark.parametrize(
-    ("declared", "limit"),
+    ("declared", "limit", "idle_limit"),
     [
-        (900_000, "keeps running until its limit of 900 s"),
-        (None, "keeps running for up to 900 s, because it has no max_runtime_ms"),
+        (900_000, "keeps running until its limit of 900 s", "900 s"),
+        (None, "keeps running for up to 900 s, because it has no max_runtime_ms", "120 s"),
     ],
 )
 def test_a_running_job_states_how_long_it_may_run_unpolled(
-    tmp_path: Path, declared: int | None, limit: str
+    tmp_path: Path, declared: int | None, limit: str, idle_limit: str
 ) -> None:
     env = _TestEnv()
     job_id = env.registry.start(["work"], max_runtime_ms=declared, capability="ProcessExecBounded")
@@ -518,4 +525,6 @@ def test_a_running_job_states_how_long_it_may_run_unpolled(
     assert isinstance(content, ToolContent)
     stated = json.loads(content.text)["unpolled_limit"]
     assert limit in stated
-    assert "shows no work and no exec_wait call arrives for 120 s" in stated
+    assert f"shows no work and no exec_wait call arrives for {idle_limit}" in stated
+    assert "Waiting for a lock or a slot counts as no work" in stated
+    assert "its timeout_ms of 90 s limits that even while you poll" in stated
