@@ -196,10 +196,15 @@ An attempt is unproductive when it ends without a valid artifact.
   90 seconds.
 - opencode retries a refused provider request without printing it. Ralph
   reads the lead session's requests and refusals from opencode's log. A
-  refusal that lasts 90 seconds with no lead output and no child-session write
-  starts a cooldown: `out_of_credits` for a limit, `provider_unavailable` for
-  an overload. A retry that gets through sooner starts none, and neither does
-  one that is still in progress.
+  refusal for a limit ends the attempt at once and starts an
+  `out_of_credits` cooldown if its stated reset is more than 90 seconds away,
+  or if it states no reset but names a used-up plan or missing credits. If
+  child sessions have made progress, the attempt ends only after they have
+  been silent for 90 seconds.
+- Any other opencode refusal starts a cooldown when it lasts 90 seconds with
+  no lead output and no child-session write: `out_of_credits` for a limit,
+  `provider_unavailable` for an overload. A retry that gets through sooner
+  starts none, and neither does one that is still in progress.
 - False-cooldown measurement: each dead-agent cooldown opens a candidate
   keyed by the agent configuration fingerprint (agent name, binary, model,
   model flag, parser, transport). A later success under the same
