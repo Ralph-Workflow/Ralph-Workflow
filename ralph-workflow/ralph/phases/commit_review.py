@@ -19,7 +19,10 @@ from ralph.git.commit_review import (
 from ralph.git.operations import append_to_gitignore
 from ralph.git.proposal_seal import DiffEntry, Seal, diff_tree, seal_pending
 from ralph.mcp.artifacts._commit_review_action import CommitReviewAction
-from ralph.mcp.artifacts.citation_verifier import verify_reject_citations
+from ralph.mcp.artifacts.citation_verifier import (
+    unconfirmed_reject_citations,
+    verify_reject_citations,
+)
 from ralph.mcp.artifacts.markdown import parse_markdown_document
 from ralph.phases._agent_internal_paths import is_agent_internal_path
 from ralph.phases._commit_review_actions import (
@@ -89,6 +92,7 @@ from ralph.phases._commit_review_verdict import (
     artifact_digest,
     maybe_succeed_after_identity_bound,
     persist_unapplied_hint,
+    persist_unconfirmed_rejection_hint,
 )
 from ralph.phases.agent_commit_fold import fold_agent_commits
 from ralph.phases.landed_revert_review import (
@@ -788,6 +792,8 @@ def _evaluate_verdict(
     verdict = artifact.verdict
     if verdict == "reject":
         if not verify_reject_citations(artifact.reason, diff_entries):
+            unconfirmed = unconfirmed_reject_citations(artifact.reason, diff_entries)
+            persist_unconfirmed_rejection_hint(ctx, phase_name, artifact.reason, unconfirmed)
             logger.warning(
                 "{}: reject citations could not be verified against pending diff: {!r}",
                 phase_name,
@@ -798,8 +804,10 @@ def _evaluate_verdict(
                     detail=f"Reject citations could not be verified against pending diff: {artifact.reason!r}"
                 )
             ]
+        clear_validation_retry_hint(ctx.workspace, phase_name, pipeline_policy=ctx.pipeline_policy)
         return [CommitReviewRejected(reason=artifact.reason or "", ref=seal.ref, hard=False)]
 
+    clear_validation_retry_hint(ctx.workspace, phase_name, pipeline_policy=ctx.pipeline_policy)
     engine_reason = _engine_rejection_reason(
         diff_entries, phase_name, ctx, bypasses, churn, reverts
     )
@@ -811,7 +819,6 @@ def _evaluate_verdict(
             )
         ]
 
-    clear_validation_retry_hint(ctx.workspace, phase_name, pipeline_policy=ctx.pipeline_policy)
     return [CommitReviewApproved(tree_sha=seal.tree_sha, base_sha=seal.base_sha)]
 
 

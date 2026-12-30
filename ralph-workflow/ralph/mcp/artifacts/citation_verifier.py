@@ -165,6 +165,8 @@ _COUNT_REFERENCE_WORDS: frozenset[str] = frozenset(
 
 _COUNT_NOUN_WINDOW: int = 3
 
+_PART_OF: str = "part of "
+
 _COUNT_FILLER_WORDS: frozenset[str] = frozenset(
     {
         "are",
@@ -259,6 +261,8 @@ _LINE_SUFFIX_RE: re.Pattern[str] = re.compile(r":\d+(?:-\d+)?(?::\d+)?$")
 _TOKEN_EDGE_RE: re.Pattern[str] = re.compile(r"^[^0-9A-Za-z_-]+|[^0-9A-Za-z_-]+$")
 
 _PLAIN_WORD_RE: re.Pattern[str] = re.compile(r"^[A-Za-z_-]+$")
+
+_URI_RE: re.Pattern[str] = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 
 _NUMBER_TOKEN_RE: re.Pattern[str] = re.compile(r"^(?:\d+|\d{1,3}(?:,\d{3})+)$")
 
@@ -428,7 +432,7 @@ def _candidate_from_token(raw: str, summary: _DiffSummary) -> str | None:
     token = raw.strip()
     if not token or token in _EXCLUDED_TOKENS:
         return None
-    if token.startswith(("http://", "https://", "mailto:", "file://", "ftp://")):
+    if token.startswith(("mailto:", "refs/")) or _URI_RE.match(token):
         return None
     if _DIGITS_AND_DOTS_RE.match(token):
         return None
@@ -443,6 +447,10 @@ def _candidate_from_token(raw: str, summary: _DiffSummary) -> str | None:
 
 def _matches_diff_path(candidate: str, summary: _DiffSummary) -> bool:
     return candidate in summary.paths
+
+
+def _holds_a_diff_path(candidate: str, summary: _DiffSummary) -> bool:
+    return any(path.startswith(f"{candidate}/") for path in summary.paths)
 
 
 def _extract_candidates_from_text(text: str, summary: _DiffSummary) -> list[str]:
@@ -494,7 +502,7 @@ def _verify_path_candidates(
         for candidate in _extract_candidates_from_text(line, summary):
             if _matches_diff_path(candidate, summary):
                 matched.add(candidate)
-            else:
+            elif not _holds_a_diff_path(candidate, summary):
                 unmatched.add(candidate)
 
     return matched, unmatched
@@ -539,21 +547,22 @@ def _count_category(index: int, tokens: list[str]) -> tuple[bool, str | None]:
         return (True, None)
 
     typed: list[str] = []
+    names_a_part = False
     for word in tokens[index + 1 : noun_index]:
         category = _COUNT_KIND_BY_WORD.get(word)
         if category is None:
-            return (True, None)
-        typed.append(category)
+            names_a_part = True
+        else:
+            typed.append(category)
 
     trailing = _trailing_category(noun_index, tokens)
     if trailing is not None:
         typed.append(_COUNT_KIND_BY_WORD[trailing])
 
-    if not typed:
-        return (True, quantity)
     if len(set(typed)) > 1:
         return (True, None)
-    return (True, typed[0])
+    counted = typed[0] if typed else quantity
+    return (True, f"{_PART_OF}{counted}" if names_a_part else counted)
 
 
 def _parse_number_or_quantifier(token: str) -> tuple[int | None, bool]:
@@ -668,6 +677,10 @@ def _verify_count_citations(
             if category is None:
                 unmatched.add(count)
                 continue
+            if category.startswith(_PART_OF):
+                if count > summary.count_for(category.removeprefix(_PART_OF)):
+                    unmatched.add(count)
+                continue
             backing = summary.count_for(category)
             if backing > 0 and count == backing:
                 matched.add(count)
@@ -688,31 +701,43 @@ def _verify_count_citations(
     return matched, unmatched
 
 
-def verify_reject_citations(
+def _judge_citations(
     reason_items: list[str] | str | None,
     diff_entries: Sequence[object],
-) -> bool:
+) -> tuple[bool, tuple[str, ...]]:
     if reason_items is None:
-        return False
+        return False, ()
     if isinstance(reason_items, str):
         lines = [line.strip() for line in reason_items.splitlines() if line.strip()]
     else:
         lines = [str(item).strip() for item in reason_items if str(item).strip()]
 
-    if not lines or not diff_entries:
-        return False
-
     summary = _extract_diff_info(diff_entries)
-    if not summary.paths:
-        return False
+    if not lines or not summary.paths:
+        return False, ()
 
     matched_paths, unmatched_paths = _verify_path_candidates(lines, summary)
     matched_counts, unmatched_counts = _verify_count_citations(lines, summary)
+    unconfirmed = (
+        *sorted(unmatched_paths),
+        *("a vague count" if count < 0 else str(count) for count in sorted(unmatched_counts)),
+    )
+    return bool(matched_paths or matched_counts), unconfirmed
 
-    if unmatched_paths or unmatched_counts:
-        return False
 
-    return bool(matched_paths or matched_counts)
+def verify_reject_citations(
+    reason_items: list[str] | str | None,
+    diff_entries: Sequence[object],
+) -> bool:
+    cites_the_diff, unconfirmed = _judge_citations(reason_items, diff_entries)
+    return cites_the_diff and not unconfirmed
 
 
-__all__ = ["verify_reject_citations"]
+def unconfirmed_reject_citations(
+    reason_items: list[str] | str | None,
+    diff_entries: Sequence[object],
+) -> tuple[str, ...]:
+    return _judge_citations(reason_items, diff_entries)[1]
+
+
+__all__ = ["unconfirmed_reject_citations", "verify_reject_citations"]

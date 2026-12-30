@@ -15,6 +15,7 @@ from ralph.phases.commit_review import (
     handle_commit_review_phase,
     is_agent_internal_path,
 )
+from ralph.phases.required_artifacts import retry_hint_path
 from ralph.pipeline.effects import InvokeAgentEffect
 from ralph.workspace.fs import FsWorkspace
 
@@ -169,3 +170,26 @@ def test_correctly_cited_reject_is_still_a_rejection(tmp_git_repo: Path) -> None
         assert isinstance(event, CommitReviewRejected)
         assert event.hard is False
         assert "src/app.py" in event.reason
+
+
+def test_the_next_reviewer_is_told_why_the_rejection_did_not_count(tmp_git_repo: Path) -> None:
+    app_file = tmp_git_repo / "src" / "app.py"
+    app_file.parent.mkdir(parents=True, exist_ok=True)
+    app_file.write_text("print('hello')\n", encoding="utf-8")
+    _track_and_commit(tmp_git_repo, ["src/app.py"])
+    app_file.write_text("print('changed')\n", encoding="utf-8")
+    workspace = FsWorkspace(tmp_git_repo)
+    hint_file = tmp_git_repo / retry_hint_path("development_commit_review")
+
+    _write_reject_artifact(workspace, "src/app.py was wiped and src/gone.py was deleted")
+    _run_phase(workspace)
+
+    hint = hint_file.read_text(encoding="utf-8")
+    assert "Not confirmed: src/gone.py" in hint
+    assert "src/app.py was wiped and src/gone.py was deleted" in hint
+
+    _write_reject_artifact(workspace, "src/app.py was wiped")
+    result = _run_phase(workspace)
+
+    assert isinstance(result[0], CommitReviewRejected)
+    assert not hint_file.exists()

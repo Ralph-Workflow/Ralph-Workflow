@@ -230,8 +230,29 @@ def persist_unapplied_hint(
     report: CommitReviewApplyReport,
 ) -> None:
     hint = build_unapplied_retry_hint(report)
-    if not hint:
-        return
+    if hint:
+        _persist_retry_hint(ctx, phase_name, hint)
+
+
+def persist_unconfirmed_rejection_hint(
+    ctx: PhaseContext,
+    phase_name: str,
+    reason: str | None,
+    unconfirmed: tuple[str, ...],
+) -> None:
+    missing = ", ".join(unconfirmed) or "no changed file or exact count is cited"
+    _persist_retry_hint(
+        ctx,
+        phase_name,
+        "The previous review rejected this same proposal, but Ralph could not confirm every "
+        "citation in its reason against the pending diff, so that verdict did not count. "
+        f"Not confirmed: {missing}. Judge the proposal on its merits: this is no reason to "
+        "approve it. If the concern holds, reject again and cite changed files by their full "
+        f"repository path. The previous reason was: {reason or '(none)'}",
+    )
+
+
+def _persist_retry_hint(ctx: PhaseContext, phase_name: str, hint: str) -> None:
     try:
         ctx.workspace.write(
             retry_hint_path(
@@ -251,4 +272,5 @@ __all__ = [
     "charge_identity",
     "maybe_succeed_after_identity_bound",
     "persist_unapplied_hint",
+    "persist_unconfirmed_rejection_hint",
 ]
