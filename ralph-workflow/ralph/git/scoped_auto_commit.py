@@ -23,6 +23,7 @@ from ralph.git._index_snapshots import (
     _capture_staged_paths,
     _restore_pre_staged_index,
     _snapshot_pre_staged_index,
+    read_paths_literally,
 )
 from ralph.git.commit_result import CommitCreationResult, CommitCreationStatus
 from ralph.git.git_command_queue import route_git_method
@@ -269,6 +270,7 @@ def commit_deterministic_writes(
         repo_root_path = Path(repo_root)
         try:
             repo = Repo(repo_root_path)
+            read_paths_literally(repo)
         except (InvalidGitRepositoryError, NoSuchPathError, OSError, RuntimeError, ValueError):
             logger.debug(
                 "commit_deterministic_writes: {} is not a git repo; skipping",
@@ -386,6 +388,7 @@ def commit_scoped_updates(
         repo_root_path = Path(repo_root)
         try:
             repo = Repo(repo_root_path)
+            read_paths_literally(repo)
         except (InvalidGitRepositoryError, NoSuchPathError, OSError, RuntimeError, ValueError):
             logger.debug(
                 "commit_scoped_updates: {} is not a git repo; skipping auto-commit",

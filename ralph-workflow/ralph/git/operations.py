@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 from git import Actor, GitError, InvalidGitRepositoryError, Repo
 from loguru import logger
 
+from ralph.git._index_snapshots import read_paths_literally
 from ralph.git._lock_recovery import (
     _LOCK_BACKOFF_S as _BASE_LOCK_BACKOFF_S,
 )
@@ -425,6 +426,7 @@ def stage_files(repo_root: Path | str, files: list[str]) -> None:
     repo: Repo | None = None
     try:
         repo = Repo(repo_root)
+        read_paths_literally(repo)
         active_repo = repo
 
         def _stage() -> None:

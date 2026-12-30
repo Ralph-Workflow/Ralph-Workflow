@@ -538,3 +538,45 @@ def test_the_refusal_report_says_nothing_was_committed_and_why() -> None:
 
     assert "NOT committed" in report
     assert "policy.md: guard: downgraded" in report
+
+
+def test_a_rename_the_user_staged_survives_the_policy_commit(tmp_git_repo: Path) -> None:
+    _write(tmp_git_repo, "old.txt", "the user's file\n" * 20)
+    _commit(tmp_git_repo, "old.txt")
+    with Repo(tmp_git_repo) as repo:
+        repo.git.mv("old.txt", "new.txt")
+        staged = repo.git.diff("--cached", "--name-status")
+        _write(tmp_git_repo, _DOC, _COMMAND)
+
+        assert _publish(tmp_git_repo, frozenset({"old.txt", "new.txt"})) == ()
+
+        assert _head(tmp_git_repo)[1] == {_DOC}
+        assert repo.git.diff("--cached", "--name-status") == staged
+
+
+def test_a_staged_file_with_a_quoted_name_survives_the_policy_commit(tmp_git_repo: Path) -> None:
+    name = "r\u00e9sum\u00e9 \u201cdraft\u201d.txt"
+    _write(tmp_git_repo, name, "the user's file\n")
+    with Repo(tmp_git_repo) as repo:
+        repo.git.add(name)
+        _write(tmp_git_repo, _DOC, _COMMAND)
+
+        assert _publish(tmp_git_repo, frozenset({name})) == ()
+
+        assert _head(tmp_git_repo)[1] == {_DOC}
+        assert repo.git.diff("--cached", "--name-only", "-z").strip("\0") == name
+
+
+def test_file_names_are_never_read_as_patterns(tmp_git_repo: Path) -> None:
+    kept = {":colon.txt", "tools/audit1.sh"}
+    guard_rails = {":guard.txt", "tools/audit[1].sh"}
+    for path in (*kept, *guard_rails):
+        _write(tmp_git_repo, path, "exit 0\n")
+    _write(tmp_git_repo, _DOC, _COMMAND)
+    with Repo(tmp_git_repo) as repo:
+        repo.git.execute(["git", "--literal-pathspecs", "add", *sorted(kept)])
+
+        assert _publish(tmp_git_repo, frozenset(kept)) == ()
+
+        assert _head(tmp_git_repo)[1] == {_DOC, *guard_rails}
+        assert set(repo.git.diff("--cached", "--name-only", "-z").strip("\0").split("\0")) == kept

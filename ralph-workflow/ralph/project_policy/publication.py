@@ -92,7 +92,7 @@ def _changed_from_head(root: Path) -> frozenset[str]:
 
 def _diff_from_head(root: Path, paths: Sequence[str]) -> str:
     result = run_git(
-        ("diff", "-U0", "--no-color", "--no-ext-diff", "HEAD", "--", *paths),
+        ("--literal-pathspecs", "diff", "-U0", "--no-color", "--no-ext-diff", "HEAD", "--", *paths),
         cwd=root,
         label="policy-round:guard-downgrade-diff",
     )
