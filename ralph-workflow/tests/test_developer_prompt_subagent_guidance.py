@@ -485,6 +485,10 @@ def test_every_worker_brief_carries_the_scratch_directory_rule(
 
     flat = " ".join(rendered.split())
     assert "tell it to keep temporary files under `$RALPH_SCRATCH_DIR`, not `/tmp`" in flat
+    assert (
+        "tell it never to add a lint or type-check suppression (`# noqa`, `# type: ignore`)"
+        " but to fix the code the rule reports" in flat
+    )
 
 
 @pytest.mark.parametrize("template_name", _COORDINATOR_TEMPLATES)

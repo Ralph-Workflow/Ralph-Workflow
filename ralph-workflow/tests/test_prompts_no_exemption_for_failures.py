@@ -50,6 +50,7 @@ def test_verification_commitments_forbid_the_suppressions_commit_review_rejects(
 
     assert "Never add a lint or type-check suppression" in source
     assert "`# noqa`" in source
+    assert "`# type: ignore`" in source
 
 
 def test_development_analysis_keeps_verdicts_independent_of_failure_provenance() -> None:
