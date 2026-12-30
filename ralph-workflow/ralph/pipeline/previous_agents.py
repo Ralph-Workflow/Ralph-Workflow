@@ -164,8 +164,10 @@ def _agent_lines(entry: EndedAgent, *, own: bool) -> list[str]:
     )
     if entry.subagent_reports:
         lines.append(
-            f"  - Their reports are in `{entry.subagent_reports}`: "
-            "`<id>*_output.md`, where the title gives the id."
+            f"  - Their files are in `{entry.subagent_reports}`, where the title gives the id: "
+            "the report `<id>*_output.md` for one that ended, and the log "
+            "`<id>*_transcript.jsonl` for one that had not finished. The folder is outside the "
+            "project, so open them with a shell command."
         )
     if entry.unlisted_subagents:
         lines.append("  - It used subagents; Ralph did not record which, or how they ended.")

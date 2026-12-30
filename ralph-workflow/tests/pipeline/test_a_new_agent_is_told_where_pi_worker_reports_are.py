@@ -113,6 +113,20 @@ def test_each_worker_is_listed_with_its_outcome_and_report(
     assert f"`{reports}`" in note
 
 
+def test_the_note_names_only_files_that_exist_and_says_how_to_open_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(tmp_path / "pi"))
+    _sessions_of_a_lead_with_workers(tmp_path / "pi")
+
+    _fail_a_pi_lead(tmp_path)
+
+    note = _note(tmp_path)
+    assert "`<id>*_output.md` for one that ended" in note
+    assert "`<id>*_transcript.jsonl` for one that had not finished" in note
+    assert "outside the project, so open them with a shell command" in note
+
+
 def test_a_lead_without_workers_mentions_none(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
