@@ -23,10 +23,12 @@ def unified_text_diff(original: str, current: str, *, label: str) -> str:
     )
 
 
-def diff_that_arrives_whole(diff: str) -> str:
-    if len(json.dumps(diff)) <= _DIFF_LIMIT:
+def diff_that_arrives_whole(
+    diff: str, *, limit: int = _DIFF_LIMIT, outcome: str = "every edit was written"
+) -> str:
+    if len(json.dumps(diff)) <= limit:
         return diff
     kept = len(diff)
-    while len(json.dumps(diff[:kept])) > _DIFF_LIMIT:
-        kept = min(kept - 1, kept * _DIFF_LIMIT // len(json.dumps(diff[:kept])))
-    return f"{diff[:kept]}\n[diff shortened from {len(diff)} characters; every edit was written]"
+    while len(json.dumps(diff[:kept])) > limit:
+        kept = min(kept - 1, kept * limit // len(json.dumps(diff[:kept])))
+    return f"{diff[:kept]}\n[diff shortened from {len(diff)} characters; {outcome}]"

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -16,6 +17,7 @@ from ralph.mcp.artifacts.md_draft_io import (
     load_md_draft,
     load_md_draft_revision,
     md_draft_character_cap,
+    md_draft_path,
     save_md_draft,
 )
 from ralph.mcp.tools._md_artifact_payload import (
@@ -62,6 +64,7 @@ from ralph.mcp.tools.names import (
 from ralph.mcp.tools.text_edits import (
     RejectedTextEdits,
     apply_text_edits,
+    diff_that_arrives_whole,
     parse_text_edits,
     sha256_text,
 )
@@ -77,8 +80,11 @@ REPAIR_HINT: str = (
     f"`{EDIT_MD_ARTIFACT_TOOL}` (oldText/newText edits) instead of resending the whole "
     f"document; it resubmits the artifact automatically as soon as the edited draft "
     f"validates, so no separate `{FINALIZE_MD_ARTIFACT_TOOL}` call is needed. Read the draft "
-    f"back with `{GET_MD_DRAFT_TOOL}` when you need to see its current text."
+    f"back with `{GET_MD_DRAFT_TOOL}` when you need to see its current text; if that reply "
+    f"comes back cut, read the file at `draft_path` in parts."
 )
+_REPLY_LIMIT = 3_600
+_SHORTEST_DIFF = 400
 
 
 def handle_verify_md_artifact(
@@ -200,6 +206,7 @@ def handle_edit_md_artifact(
             "preview",
             ambiguous_edits=ambiguous_edits,
             submitted=False,
+            draft_path=md_draft_path(artifact_dir, artifact_type),
         )
 
     save_md_draft(artifact_dir, artifact_type, outcome.content, backend=backend)
@@ -232,6 +239,7 @@ def handle_edit_md_artifact(
         submitted=submitted,
         analysis=diagnostics,
         validation_recovered=validation_recovered,
+        draft_path=md_draft_path(artifact_dir, artifact_type),
     )
     if submitted and validation_recovered:
         logger.info(
@@ -279,7 +287,9 @@ def handle_stage_md_artifact(
     if unstageable is not None:
         return unstageable
     _write_draft(session, workspace, artifact_type, draft, deps, label="staged")
-    return _draft_status_result(artifact_type, draft)
+    return _draft_status_result(
+        artifact_type, draft, draft_path=md_draft_path(artifact_dir, artifact_type)
+    )
 
 
 def handle_get_md_draft(
@@ -292,8 +302,14 @@ def handle_get_md_draft(
     require_capability(session, _PLAN_READ_CAPABILITY, "Markdown draft inspection")
     artifact_type = _artifact_type_param(params)
     backend = (deps or DEFAULT_ARTIFACT_HANDLER_DEPS).backend
-    draft = load_md_draft(_resolve_artifact_dir(session, workspace), artifact_type, backend=backend)
-    return _draft_status_result(artifact_type, draft or "", exists=draft is not None)
+    artifact_dir = _resolve_artifact_dir(session, workspace)
+    draft = load_md_draft(artifact_dir, artifact_type, backend=backend)
+    return _draft_status_result(
+        artifact_type,
+        draft or "",
+        exists=draft is not None,
+        draft_path=md_draft_path(artifact_dir, artifact_type),
+    )
 
 
 def handle_discard_md_draft(
@@ -518,10 +534,10 @@ def _edit_result(
     submitted: bool,
     analysis: list[Diagnostic] | None = None,
     validation_recovered: bool = False,
+    draft_path: Path | None = None,
 ) -> ToolResult:
-    payload = _draft_status_payload(artifact_type, draft, analysis=analysis)
+    payload = _draft_status_payload(artifact_type, draft, analysis=analysis, draft_path=draft_path)
     payload["status"] = status
-    payload["diff"] = diff
     payload["edits_applied"] = edits_applied
     payload["ambiguous_edits"] = ambiguous_edits
     payload["submitted"] = submitted
@@ -534,6 +550,9 @@ def _edit_result(
     if invalid and status != "preview":
         diagnostics = analysis if analysis is not None else []
         _add_validation_failure_envelope(payload, artifact_type, diagnostics)
+    room = max(_SHORTEST_DIFF, _REPLY_LIMIT - len(json.dumps(payload)))
+    outcome = "nothing was written" if status == "preview" else "every edit was written"
+    payload["diff"] = diff_that_arrives_whole(diff, limit=room, outcome=outcome)
     return ToolResult(
         content=[ToolContent.json_content(payload)],
         is_error=invalid and status != "preview",
@@ -565,10 +584,13 @@ def _draft_status_payload(
     *,
     exists: bool | None = None,
     analysis: list[Diagnostic] | None = None,
+    draft_path: Path | None = None,
 ) -> dict[str, object]:
     document, _ = parse_markdown_document(draft)
     diagnostics = analysis if analysis is not None else _validate_artifact(artifact_type, draft)
     payload: dict[str, object] = {"artifact_type": artifact_type, "submitted": False}
+    if draft_path is not None:
+        payload["draft_path"] = str(draft_path)
     if exists is not None:
         payload["exists"] = exists
         payload["content"] = draft
@@ -584,14 +606,10 @@ def _draft_status_payload(
 
 
 def _draft_status_result(
-    artifact_type: str, draft: str, *, exists: bool | None = None
+    artifact_type: str, draft: str, *, draft_path: Path, exists: bool | None = None
 ) -> ToolResult:
-    return ToolResult(
-        content=[
-            ToolContent.json_content(_draft_status_payload(artifact_type, draft, exists=exists))
-        ],
-        is_error=False,
-    )
+    payload = _draft_status_payload(artifact_type, draft, exists=exists, draft_path=draft_path)
+    return ToolResult(content=[ToolContent.json_content(payload)], is_error=False)
 
 
 def _document_summary(content: str) -> dict[str, object]:
