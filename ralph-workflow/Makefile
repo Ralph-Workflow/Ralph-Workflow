@@ -99,7 +99,7 @@ test-live-agy:
 	uv run python -m ralph.verify_timeout --suite-timeout $(LIVE_AGY_SUITE_TIMEOUT_SECONDS) -- python -m pytest tests/ -q -n 1 -m "live_agy"
 
 test-verification-smoke:
-	$(RUN_PYTHON) -m pytest tests/test_install_make_smoke.py tests/test_smoke_multimodal_end_to_end.py tests/test_visual_smoke.py tests/agents/invoke/test_real_pty_completion_no_terminal_lost.py -q -n $(VERIFICATION_SMOKE_WORKERS) --dist worksteal -m "smoke and subprocess_e2e"
+	$(RUN_PYTHON) -m pytest tests/test_install_make_smoke.py tests/test_smoke_multimodal_end_to_end.py tests/test_visual_smoke.py -q -n $(VERIFICATION_SMOKE_WORKERS) --dist worksteal -m "smoke and subprocess_e2e"
 
 test-install-make-smoke:
 	$(RUN_PYTHON) -m pytest tests/test_install_make_smoke.py -q -m "smoke and subprocess_e2e"

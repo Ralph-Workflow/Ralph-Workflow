@@ -11,6 +11,7 @@ import tempfile
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from itertools import takewhile
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -384,6 +385,7 @@ _DYNAMIC_TEST_FILE_WEIGHT_OVERRIDES: Mapping[str, int] = {
     "tests/test_cli_quick_mode_semantics.py": 11,
     "tests/test_cli_removed_review_flags.py": 9,
     "tests/test_cli_run_skill_sync_warnings.py": 10,
+    "tests/test_cli_smoke.py": 28,
     "tests/test_cli_subcommand_early_return_proof.py": 11,
     "tests/test_commit_detached_head_recovery.py": 29,
     "tests/test_commit_executor.py": 92,
@@ -847,7 +849,11 @@ def _collect_test_marker_sets(
                 child.name.startswith("test")
             ):
                 class_tests.append(child)
-        effective_class_markers = module_markers | (class_markers or frozenset())
+        effective_class_markers = (
+            module_markers
+            | (class_markers or frozenset())
+            | _decorator_marker_names(statement.decorator_list)
+        )
         collected.extend(
             effective_class_markers | _decorator_marker_names(child.decorator_list)
             for child in class_tests
@@ -875,6 +881,69 @@ def _module_is_excluded_from_budgeted_lane(source: str, *, filename: str) -> boo
         and bool(markers & _BUDGETED_LANE_EXCLUDED_MARKERS)
         for markers in test_marker_sets
     )
+
+
+def _make_target_test_files(cwd: Path, target: str) -> frozenset[str]:
+    makefile = cwd / "Makefile"
+    if not makefile.is_file():
+        return frozenset()
+    lines = iter(makefile.read_text(encoding="utf-8").splitlines())
+    if f"{target}:" not in lines:
+        return frozenset()
+    recipe = takewhile(lambda line: line.startswith("\t"), lines)
+    words = " ".join(recipe).split()
+    return frozenset(word for word in words if word.startswith("tests/") and word.endswith(".py"))
+
+
+class LaneCheck:
+    def __init__(self, cwd: Path) -> None:
+        self._cwd = cwd
+        self._smoke_files = _make_target_test_files(cwd, "test-verification-smoke")
+        self._budget_files = _make_target_test_files(cwd, "test-verify-budget")
+        self._subprocess_files: dict[str, bool] = {}
+
+    def _is_subprocess_file(self, path: str) -> bool:
+        if path not in self._subprocess_files:
+            source = (self._cwd / path).read_text(encoding="utf-8")
+            self._subprocess_files[path] = _contains_subprocess_e2e(ast.parse(source))
+        return self._subprocess_files[path]
+
+    def _is_run(self, markers: frozenset[str], path: str) -> bool:
+        if _BUDGETED_LANE_REQUIRED_MARKER in markers or path in REQUIRED_AUTO_INTEGRATE_E2E_FILES:
+            return True
+        if "live_agy" in markers:
+            return True
+        if "verify_budget_real_time" in markers:
+            return path in self._budget_files
+        if "smoke" in markers:
+            return "subprocess_e2e" in markers and path in self._smoke_files
+        return "subprocess_e2e" not in markers or self._is_subprocess_file(path)
+
+    def reason_no_lane_runs(self, markers: frozenset[str], path: str) -> str | None:
+        restricting = markers & _BUDGETED_LANE_EXCLUDED_MARKERS
+        if not restricting or self._is_run(markers, path):
+            return None
+        return f"is marked {', '.join(sorted(restricting))}, and no make target runs it"
+
+
+def find_tests_outside_every_lane(cwd: Path) -> tuple[tuple[str, str], ...]:
+    lanes = LaneCheck(cwd)
+    found: list[tuple[str, str]] = []
+    for path in _discover_all_test_files(cwd):
+        source_bytes = (cwd / path).read_bytes()
+        if not any(marker in source_bytes for marker in _BUDGETED_LANE_EXCLUDED_MARKER_BYTES):
+            continue
+        source = source_bytes.decode("utf-8")
+        if not _module_is_excluded_from_budgeted_lane(source, filename=path):
+            continue
+        tree = ast.parse(source, filename=path)
+        module_markers = _module_level_marker_names(tree) or frozenset()
+        for markers in _collect_test_marker_sets(tree, module_markers) or [module_markers]:
+            reason = lanes.reason_no_lane_runs(markers, path)
+            if reason is not None:
+                found.append((path, reason))
+                break
+    return tuple(found)
 
 
 def _discover_all_test_files(cwd: Path) -> tuple[str, ...]:

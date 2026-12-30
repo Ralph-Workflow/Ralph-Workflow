@@ -39,6 +39,7 @@ class CompletionCheckOptions:
     receipt_secret: str | None = None
     activity_only_supervision: bool = False
     agy_cli_log_path: Path | None = None
+    agy_cli_log_start: int = 0
 
 
 def _completion_run_id(opts: CompletionCheckOptions) -> str | None:

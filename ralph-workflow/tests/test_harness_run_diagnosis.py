@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from ralph.agents.builtin import builtin_supports
-from ralph.agents.invoke import InvokeOptions
+from ralph.agents.invoke import AgentInvocationError, InvokeOptions
 from ralph.config.enums import AgentTransport, JsonParserType
 from ralph.config.models import AgentConfig, UnifiedConfig
 from ralph.display.context import make_display_context
@@ -35,6 +35,23 @@ if TYPE_CHECKING:
     from ralph.policy.models import AgentsPolicy
 
 pytestmark = pytest.mark.timeout_seconds(5)
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_detect_smoke_errors_agy_empty_output_reports_quota_diagnostic": (
+        "the smoke report read the operator's whole AGY log, so an old refusal was named as the "
+        "cause of a new failure; the run now finds the cause in its own log entries"
+    ),
+    "test_detect_smoke_errors_agy_empty_output_includes_quota_reset_window": (
+        "moved to tests/agents/invoke/test_silent_provider_names_its_cause.py, which runs a stub"
+    ),
+    "test_detect_smoke_errors_agy_empty_output_reports_model_diagnostic": (
+        "moved to the same file; the message no longer repeats the model ID, because no log text "
+        "may reach an error"
+    ),
+    "test_detect_smoke_errors_agy_empty_output_reports_generic_diagnostic_when_log_missing": (
+        "the message sent the operator to a log the run does not write; it now says cause unknown"
+    ),
+}
 
 
 class _FakeBridge:
@@ -1496,82 +1513,44 @@ def _make_agy_params(tmp_path: Path) -> SmokeRunParams:
     )
 
 
-def test_detect_smoke_errors_agy_empty_output_reports_quota_diagnostic(
-    monkeypatch: pytest.MonkeyPatch,
+def _operator_log_with_an_old_refusal() -> None:
+    log_path = Path(os.environ["HOME"]) / ".gemini/antigravity-cli/cli.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.write_text("RESOURCE_EXHAUSTED (code 429)\n", encoding="utf-8")
+
+
+def test_detect_smoke_errors_agy_empty_output_never_takes_its_cause_from_the_operators_log(
     tmp_path: Path,
 ) -> None:
-    log_path = tmp_path / "cli.log"
-    log_path.write_text(
-        "...\n"
-        "agent executor error: RESOURCE_EXHAUSTED (code 429): "
-        "Individual quota reached. Contact your administrator...\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(smoke_plumbing_module, "_AGY_CLI_LOG_PATH", log_path)
+    _operator_log_with_an_old_refusal()
 
-    errors = smoke_plumbing_module._detect_smoke_errors(
+    silent = smoke_plumbing_module._detect_smoke_errors(
         _make_agy_params(tmp_path), [], [], None, None
     )
+    timed_out = smoke_plumbing_module._detect_smoke_errors(
+        _make_agy_params(tmp_path),
+        [],
+        [],
+        None,
+        AgentInvocationError("agy", 1, "inactivity timeout"),
+    )
 
-    assert any("quota exhausted" in err.lower() for err in errors), errors
+    assert "AGY --print returned empty stdout; cause unknown" in silent
+    assert "AGY --print returned empty stdout" in timed_out
+    assert not any("exhausted" in error for error in (*silent, *timed_out))
 
 
-def test_detect_smoke_errors_agy_empty_output_includes_quota_reset_window(
-    monkeypatch: pytest.MonkeyPatch,
+def test_detect_smoke_errors_agy_empty_output_repeats_the_cause_the_run_found(
     tmp_path: Path,
 ) -> None:
-    log_path = tmp_path / "cli.log"
-    log_path.write_text(
-        "...\n"
-        "agent executor error: RESOURCE_EXHAUSTED (code 429): "
-        "Individual quota reached. Resets in 2h54m12s.\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(smoke_plumbing_module, "_AGY_CLI_LOG_PATH", log_path)
+    cause = "AGY exited without output because authentication required"
 
     errors = smoke_plumbing_module._detect_smoke_errors(
-        _make_agy_params(tmp_path), [], [], None, None
+        _make_agy_params(tmp_path), [], [], None, AgentInvocationError("agy", 0, cause)
     )
 
-    assert any("resets in 2h54m12s" in err.lower() for err in errors), errors
-
-
-def test_detect_smoke_errors_agy_empty_output_reports_model_diagnostic(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    log_path = tmp_path / "cli.log"
-    log_path.write_text(
-        "...\n"
-        "model_resolver.go:62] Resolving model gemini-3.5-flash-low\n"
-        "model_config_manager.go:54] Failed to resolve model flag "
-        "gemini-3.5-flash-low: model gemini-3.5-flash-low is not recognized "
-        "as a known model or custom model in settings\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(smoke_plumbing_module, "_AGY_CLI_LOG_PATH", log_path)
-
-    errors = smoke_plumbing_module._detect_smoke_errors(
-        _make_agy_params(tmp_path), [], [], None, None
-    )
-
-    assert any("gemini-3.5-flash-low" in err and "not recognized" in err for err in errors), errors
-
-
-def test_detect_smoke_errors_agy_empty_output_reports_generic_diagnostic_when_log_missing(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    missing_log = tmp_path / "no_such_cli.log"
-    monkeypatch.setattr(smoke_plumbing_module, "_AGY_CLI_LOG_PATH", missing_log)
-
-    errors = smoke_plumbing_module._detect_smoke_errors(
-        _make_agy_params(tmp_path), [], [], None, None
-    )
-
-    assert any("AGY --print returned empty stdout" in err and "cli.log" in err for err in errors), (
-        errors
-    )
+    assert any(cause in error for error in errors), errors
+    assert not any("returned empty stdout" in error for error in errors), errors
 
 
 def test_detect_smoke_errors_agy_no_diagnostic_when_stdout_present(
@@ -1643,13 +1622,10 @@ output_file: tmp/smoke/output.js
 
 
 def test_detect_smoke_errors_agy_no_diagnostic_when_artifact_present(
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     _make_artifact(tmp_path, observed_breaks=[])
-    log_path = tmp_path / "cli.log"
-    log_path.write_text("RESOURCE_EXHAUSTED (code 429)\n", encoding="utf-8")
-    monkeypatch.setattr(smoke_plumbing_module, "_AGY_CLI_LOG_PATH", log_path)
+    _operator_log_with_an_old_refusal()
 
     errors = smoke_plumbing_module._detect_smoke_errors(
         _make_agy_params(tmp_path), [], [], None, None

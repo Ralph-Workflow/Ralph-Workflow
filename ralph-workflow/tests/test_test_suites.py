@@ -7,7 +7,6 @@ from types import ModuleType
 import pytest
 
 import ralph.test_suites as test_suites_module
-import tests.conftest as conftest_module
 from tests._test_test_suites_helpers import (
     EXPECTED_REQUIRED_AUTO_INTEGRATE_E2E_FILES,
     EXPECTED_SANCTIONED_DEFAULT_LANE_REAL_GIT_FILES,
@@ -42,15 +41,13 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "the pin asserts the new exact count"
     ),
     "test_default_routing_allowlist_is_exact_and_immutable": (
-        "f2ee58d5b added tests/test_private_agent_home_rust_toolchain.py to the conftest "
-        "default-gate Antigravity paths; the pinned set now names that file too. The "
-        "in-process AGY model-resolution and preflight tests (no subprocess, no real agy) "
-        "were tagged smoke by name and never ran in make test, which let a stale built-in "
-        "AGY model list ship unnoticed; they join the default suite. The in-process AGY "
-        "tool-call extraction tests join too, so the subagent-dispatch fingerprint that "
-        "falsely tripped the repeated-tool-call watchdog stays covered. The in-process "
-        "AGY auth-vault tests join as well, so the credential projection that keeps AGY "
-        "agents signed in under SSH-started tmux sessions is always verified"
+        "removed with the conftest rule it pinned: that rule marked every test with agy in its ID "
+        "as smoke, so more than 300 ran in no make target. Tests now carry their own markers, and "
+        "tests/test_every_test_belongs_to_a_lane.py covers the check that fails when no target runs one"
+    ),
+    "test_real_pty_completion_no_terminal_lost_has_required_auto_integrate_e2e_and_smoke": (
+        "renamed to test_real_pty_completion_no_terminal_lost_runs_once_in_the_required_shard: "
+        "carrying both markers made make verify run the file twice"
     ),
     "test_test_verify_budget_target_runs_only_real_time_test pins the new suite-timeout variable": (
         "the same target body is still pinned line-for-line; only the suite-timeout "
@@ -137,31 +134,6 @@ def test_run_test_suites_drains_backpressured_shard_pipe_instead_of_timing_out(
     assert blocked.reaped
     assert not blocked.terminated
     assert "pipe drained output" in capsys.readouterr().out
-
-
-def test_default_routing_allowlist_is_exact_and_immutable() -> None:
-    assert (
-        frozenset(
-            {
-                "tests/agents/execution_state/test_working_children_by_transport.py",
-                "tests/agents/test_agy_auth_vault.py",
-                "tests/agents/test_agy_live_model_listing.py",
-                "tests/agents/test_agy_model_resolution.py",
-                "tests/agents/test_idle_watchdog.py",
-                "tests/agents/test_dynamic_alias_help_lookup.py",
-                "tests/agents/invoke/test_tool_call_extraction.py",
-                "tests/recovery/test_preflight_validation.py",
-                "tests/test_agent_registry_agy_model_alias.py",
-                "tests/test_agy_parser.py",
-                "tests/test_agy_parser_to_harness_pipeline.py",
-                "tests/test_agy_pty_invocation.py",
-                "tests/test_agy_registry_alias_resolution.py",
-                "tests/test_agy_runtime_home_auth.py",
-                "tests/test_private_agent_home_rust_toolchain.py",
-            }
-        )
-        == conftest_module._AGY_DEFAULT_TEST_PATHS
-    )
 
 
 def test_fast_profile_registry_is_a_fixed_nonempty_routing_contract() -> None:
@@ -749,7 +721,7 @@ def _shard_marker_expression(command: tuple[str, ...]) -> str:
     return command[marker_flag + 1]
 
 
-def test_real_pty_completion_no_terminal_lost_has_required_auto_integrate_e2e_and_smoke() -> None:
+def test_real_pty_completion_no_terminal_lost_runs_once_in_the_required_shard() -> None:
     target_rel = "tests/agents/invoke/test_real_pty_completion_no_terminal_lost.py"
     repo_root = Path(__file__).resolve().parent.parent
     target_path = repo_root / target_rel
@@ -759,9 +731,8 @@ def test_real_pty_completion_no_terminal_lost_has_required_auto_integrate_e2e_an
     )
     target_module = _load_module_from_path("pty_completion_target", target_path)
     markers = _module_marker_names(target_module)
-    assert {"required_auto_integrate_e2e", "smoke"} <= markers, (
-        f"module-level markers must define both required_auto_integrate_e2e and smoke, found: {markers}"
-    )
+    assert "required_auto_integrate_e2e" in markers
+    assert "smoke" not in markers
     assert hasattr(target_module, "test_request_interactive_exit_does_not_lose_returncode"), (
         f"test_request_interactive_exit_does_not_lose_returncode must be defined in {target_rel}"
     )
@@ -773,8 +744,8 @@ def test_real_pty_completion_no_terminal_lost_has_required_auto_integrate_e2e_an
             break
         smoke_target_body.append(line)
     assert smoke_target_body, "test-verification-smoke target not found in Makefile"
-    assert any(target_rel in line for line in smoke_target_body), (
-        f"smoke target in Makefile must contain {target_rel}"
+    assert not any(target_rel in line for line in smoke_target_body), (
+        f"{target_rel} already runs in the required shard of make test"
     )
 
 

@@ -29,8 +29,6 @@ from tests._artifact_format_docs_mock_workspace import MockWorkspace
 if TYPE_CHECKING:
     from _pytest.monkeypatch import MonkeyPatch
 
-pytestmark = pytest.mark.smoke
-
 
 class _StubSmokePipelineDeps:
     recovery_clock = None

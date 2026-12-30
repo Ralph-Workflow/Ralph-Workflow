@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Final, cast
 
 from loguru import logger
 
-from ralph.agents._agy_upstream_diagnostic import agy_empty_output_reason
 from ralph.agents._broker_secret import parent_broker_secret
 from ralph.agents.catalog import AgentCatalog
 from ralph.agents.completion_signals import (
@@ -30,6 +29,7 @@ from ralph.agents.invoke import (
     OpenCodeResumableExitError,
     _clear_session_completion_sentinel,
     extract_transport_session_id,
+    is_whole_canonical_session_line,
 )
 from ralph.agents.parsers import get_parser, resolve_parser_key
 from ralph.agents.registry import AgentRegistry
@@ -392,8 +392,6 @@ _CRASH_PATTERNS = (
     ),
     re.compile(r"^fatal:\s", re.IGNORECASE),
 )
-
-_AGY_CLI_LOG_PATH: Path = Path.home() / ".gemini" / "antigravity-cli" / "cli.log"
 
 
 @dataclass(frozen=True)
@@ -1335,8 +1333,10 @@ def _agy_upstream_diagnostic(
     workspace_root: Path,
     *,
     env_getter: EnvGetter | None = None,
+    agent_error: str = "",
 ) -> str | None:
-    if lines:
+    lines = [line for line in lines if not is_whole_canonical_session_line(line)]
+    if lines or "exited without output because" in agent_error:
         return None
     if read_smoke_test_result_artifact(workspace_root) is not None:
         return None
@@ -1354,13 +1354,7 @@ def _agy_upstream_diagnostic(
                 "mock AGY produced empty stdout by design "
                 f"(MOCK_AGY_BEHAVIOR={behavior}) — harness captured this correctly"
             )
-    reason = agy_empty_output_reason(lines, cli_log_path=_AGY_CLI_LOG_PATH)
-    if reason is not None:
-        return reason
-    return (
-        "AGY --print returned empty stdout; "
-        "check ~/.gemini/antigravity-cli/cli.log for model-resolution or quota errors"
-    )
+    return "AGY --print returned empty stdout" + ("" if agent_error else "; cause unknown")
 
 
 def _failed_result_frame_error(lines: list[str]) -> str | None:
@@ -1512,7 +1506,11 @@ def _detect_smoke_errors(
         _detect_multimodal_break(params, run_id, errors)
 
     if params.config.transport == AgentTransport.AGY:
-        diagnostic = _agy_upstream_diagnostic(lines, params.workspace_root)
+        diagnostic = _agy_upstream_diagnostic(
+            lines,
+            params.workspace_root,
+            agent_error="" if final_exception is None else str(final_exception),
+        )
         if diagnostic is not None:
             errors.append(diagnostic)
 

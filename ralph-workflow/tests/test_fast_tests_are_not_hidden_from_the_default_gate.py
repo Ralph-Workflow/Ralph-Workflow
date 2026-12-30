@@ -6,6 +6,13 @@ import pytest
 
 import tests.conftest as conftest_module
 
+RALPH_TEST_CHANGE_REASONS = {
+    "test_a_provider_test_that_starts_real_processes_stays_opt_in": (
+        "test files now declare their lane themselves, so the hook adds no marker; the declared "
+        "marker alone keeps the test out of the default gate"
+    ),
+}
+
 
 class _CollectedTest:
     def __init__(self, name: str, *markers: str) -> None:
@@ -32,4 +39,4 @@ def test_a_fast_test_is_not_hidden_for_its_name() -> None:
 
 @pytest.mark.parametrize("marker", ["subprocess_e2e", "live_agy"])
 def test_a_provider_test_that_starts_real_processes_stays_opt_in(marker: str) -> None:
-    assert "smoke" in _markers_after_collection(marker)
+    assert _markers_after_collection(marker) == [marker]

@@ -78,25 +78,6 @@ pytest_plugins = (
 _REQUIRED_AUTO_INTEGRATE_E2E_PATHS = frozenset(REQUIRED_AUTO_INTEGRATE_E2E_FILES) | {
     "tests/test_integration_ladder_real_git.py",
 }
-_AGY_DEFAULT_TEST_PATHS = frozenset(
-    {
-        "tests/agents/execution_state/test_working_children_by_transport.py",
-        "tests/agents/test_agy_auth_vault.py",
-        "tests/agents/test_agy_live_model_listing.py",
-        "tests/agents/test_agy_model_resolution.py",
-        "tests/agents/test_idle_watchdog.py",
-        "tests/agents/test_dynamic_alias_help_lookup.py",
-        "tests/agents/invoke/test_tool_call_extraction.py",
-        "tests/recovery/test_preflight_validation.py",
-        "tests/test_agent_registry_agy_model_alias.py",
-        "tests/test_agy_parser.py",
-        "tests/test_agy_parser_to_harness_pipeline.py",
-        "tests/test_agy_pty_invocation.py",
-        "tests/test_agy_registry_alias_resolution.py",
-        "tests/test_agy_runtime_home_auth.py",
-        "tests/test_private_agent_home_rust_toolchain.py",
-    }
-)
 
 _OUTER_SESSION_CONFIG_HOLDER: list[pytest.Config | None] = [None]
 
@@ -470,13 +451,6 @@ def pytest_collection_modifyitems(items: Sequence[CollectedItem]) -> None:
         )
         if relative_path in _REQUIRED_AUTO_INTEGRATE_E2E_PATHS:
             item.add_marker("required_auto_integrate_e2e")
-        if (
-            "agy" in item.nodeid.casefold()
-            and relative_path not in _AGY_DEFAULT_TEST_PATHS
-            and relative_path != "tests/recovery/test_dead_agent_pipeline_matrix.py"
-            and any(item.get_closest_marker(name) for name in ("subprocess_e2e", "live_agy"))
-        ):
-            item.add_marker("smoke")
 
 
 if TYPE_CHECKING:
@@ -540,13 +514,6 @@ def _apply_isolate_process_home(
         capabilities_path = Path(config_dir + "/ralph-workflow-capabilities.json")
         state_store_mod.DEFAULT_STATE_PATH = capabilities_path
         state_store_mod.default_state_path = lambda: capabilities_path
-    agy_log_path = Path(fake_home + "/.gemini/antigravity-cli/cli.log")
-    agy_diagnostic_mod = sys.modules.get("ralph.agents._agy_upstream_diagnostic")
-    if agy_diagnostic_mod is not None:
-        agy_diagnostic_mod._AGY_CLI_LOG_PATH = agy_log_path
-    smoke_plumbing_mod = sys.modules.get("ralph.pipeline.plumbing.smoke_plumbing")
-    if smoke_plumbing_mod is not None:
-        smoke_plumbing_mod._AGY_CLI_LOG_PATH = agy_log_path
 
 
 _autouse_home_base_cache: dict[int, tuple[pytest.TempPathFactory, str]] = {}

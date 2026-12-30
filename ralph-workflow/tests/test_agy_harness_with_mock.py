@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import http.client
+import json
 import os
 import unittest.mock
 from collections.abc import Callable
 from importlib import import_module
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -307,6 +310,50 @@ def _capture_mock_stdout(
         )
     assert exit_code == 0, f"mock AGY exited {exit_code}"
     return capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        None,
+        {"error": {"code": -32603, "message": "ledger failed"}},
+        {"result": {"isError": True, "content": [{"type": "text", "text": "rejected"}]}},
+    ],
+)
+def test_the_mock_fails_when_ralph_does_not_accept_its_calls(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reply: dict[str, object] | None,
+) -> None:
+    from tests._support import mock_agy
+
+    class _Connection:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            self._method = ""
+
+        def request(self, _path: str, _target: str, *, body: bytes, headers: object) -> None:
+            del headers
+            self._method = json.loads(body)["method"]
+
+        def getresponse(self) -> BytesIO:
+            if reply is None and self._method == "tools/call":
+                raise ConnectionRefusedError("refused")
+            return BytesIO(f"data: {json.dumps(reply or {})}\n".encode())
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(http.client, "HTTPConnection", _Connection)
+    monkeypatch.setenv("MOCK_AGY_V1_1_13", "1")
+    monkeypatch.setenv("MOCK_AGY_ARTIFACT_DIR", str(tmp_path))
+    monkeypatch.setenv("RALPH_MCP_ENDPOINT", "http://127.0.0.1:9/mcp")
+
+    assert mock_agy.main(["--print", "--output-format", "stream-json"]) == 1
+
+    captured = capsys.readouterr()
+    assert "mock AGY: ralph_submit_md_artifact failed" in captured.err
+    assert "ralph_submit_md_artifact" not in captured.out
 
 
 def test_mock_v1_1_13_default_byte_compatible(

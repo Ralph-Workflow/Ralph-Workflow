@@ -13,8 +13,6 @@ from ralph.mcp.transport.agy import (
     load_existing_agy_upstream_servers,
 )
 
-pytestmark = pytest.mark.smoke
-
 
 def test_agy_mcp_config_produces_serverurl_key(tmp_path: Path) -> None:
     endpoint = "http://localhost:8080/mcp"

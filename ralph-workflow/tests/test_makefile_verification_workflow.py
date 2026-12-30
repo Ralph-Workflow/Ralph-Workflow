@@ -12,6 +12,15 @@ from ralph import verify as verify_module
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_live_agy_suite_timeout_is_a_secondary_cap": (
+        "2dc833829 removed all Makefile comments under the comment-free source policy, so the "
+        "comment this test also looked for cannot exist; the 600 s default stays pinned here and "
+        "test_test_live_agy_target_uses_live_agy_marker pins the target that applies it"
+    ),
+    "test_install_make_smoke_is_an_explicit_authoritative_target": (
+        "the real-PTY completion file ran twice in make verify, once in the required shard and "
+        "once in the smoke step; the test now requires that no required file is in the smoke step"
+    ),
     "VERIFY_BUDGET_SUITE_TIMEOUT_SECONDS default pinned at 270": (
         "the real-time oracle's make test now runs under the 225 s combined hang cap "
         "(three times the raised 75 s wall budget) instead of a 120 s subprocess timeout, "
@@ -230,13 +239,13 @@ def test_install_make_smoke_is_an_explicit_authoritative_target() -> None:
             "tests/test_install_make_smoke.py",
             "tests/test_smoke_multimodal_end_to_end.py",
             "tests/test_visual_smoke.py",
-            "tests/agents/invoke/test_real_pty_completion_no_terminal_lost.py",
         )
     )
-    assert (
-        "tests/agents/invoke/test_real_pty_completion_no_terminal_lost.py"
-        in test_suites_module.REQUIRED_AUTO_INTEGRATE_E2E_FILES
-    )
+    assert not [
+        path
+        for path in test_suites_module.REQUIRED_AUTO_INTEGRATE_E2E_FILES
+        if path in aggregate[0]
+    ], "a required file already runs in make test and must not run a second time here"
     assert '-m "smoke and subprocess_e2e"' in aggregate[0]
     charged = {
         verify_module._VERIFY_STEPS[index][0] for index in verify_module._BUDGET_TRACKED_STEPS
@@ -289,10 +298,6 @@ def test_live_agy_suite_timeout_is_a_secondary_cap() -> None:
         "Expected LIVE_AGY_SUITE_TIMEOUT_SECONDS default = 600s for the live AGY "
         "per-suite cap. The default must be at least 5x the 60s combined test "
         "budget to accommodate one full live AGY smoke run plus a PTY drain test."
-    )
-    assert "per-suite timeout" in makefile_text, (
-        "Expected the LIVE_AGY_SUITE_TIMEOUT_SECONDS comment to call it out as "
-        "a per-suite timeout, not a combined budget."
     )
 
 

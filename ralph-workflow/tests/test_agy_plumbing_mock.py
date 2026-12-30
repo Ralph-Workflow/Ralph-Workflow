@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import subprocess
 import sys
 import tempfile
@@ -167,6 +168,35 @@ def test_agy_non_mock_empty_stdout_does_not_use_mock_diagnostic(
         assert "mock AGY produced empty stdout by design" not in diagnostic
         assert "MOCK_AGY_BEHAVIOR" not in diagnostic
         assert "harness captured this correctly" not in diagnostic
+
+
+def test_agy_silence_is_reported_although_ralph_printed_the_session_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("RALPH_AGY_BINARY", "/opt/agy-wrapper/agy")
+
+    diagnostic = _agy_upstream_diagnostic(["Session ID: abc-1"], tmp_path)
+
+    assert diagnostic is not None
+    assert "--print returned empty stdout" in diagnostic
+
+
+def test_agy_smoke_report_does_not_contradict_the_cause_the_run_found(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("RALPH_AGY_BINARY", "/opt/agy-wrapper/agy")
+    operator_log = Path(os.environ["HOME"]) / ".gemini/antigravity-cli/cli.log"
+    operator_log.parent.mkdir(parents=True, exist_ok=True)
+    operator_log.write_text("RESOURCE_EXHAUSTED (code 429)", encoding="utf-8")
+
+    sought = _agy_upstream_diagnostic([], tmp_path, agent_error="agy returned empty stdout")
+    found = _agy_upstream_diagnostic(
+        [], tmp_path, agent_error="AGY exited without output because authentication failed"
+    )
+
+    assert sought is not None
+    assert "quota exhausted" not in sought
+    assert found is None
 
 
 def test_agy_bare_agy_override_does_not_use_mock_diagnostic(
@@ -355,11 +385,10 @@ def test_execute_smoke_turns_stops_after_one_attempt_when_ceiling_below_wire(
         rendered_output_sink: MutableSequence[str],
         raw_line_sink: object = None,
         set_session_id_cb: object,
-        invoke_agent: object = None,
         invocation_options: object,
         raise_resumable_exit: object,
-        attempt_finalizer: object = None,
         agent_invocation_error_sink: object,
+        attempt_finalizer: object,
     ) -> object:
         nonlocal call_count
         call_count += 1
@@ -454,11 +483,10 @@ def test_execute_smoke_turns_reports_ceiling_early_for_single_turn_run(
         rendered_output_sink: MutableSequence[str],
         raw_line_sink: object = None,
         set_session_id_cb: object,
-        invoke_agent: object = None,
         invocation_options: object,
         raise_resumable_exit: object,
-        attempt_finalizer: object = None,
         agent_invocation_error_sink: object,
+        attempt_finalizer: object,
     ) -> object:
         nonlocal call_count
         call_count += 1

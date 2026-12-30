@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from loguru import logger
 
+from ralph.agents._agy_upstream_diagnostic import private_agy_cli_log_path
 from ralph.agents._broker_secret import parent_broker_secret
 from ralph.agents.completion_signals import evaluate_completion
 from ralph.agents.invoke._bounded_lines_queue import BoundedLinesQueue
@@ -672,6 +673,7 @@ def invoke_agent(
             workspace_probe=opts.workspace_probe,
             workspace=opts.workspace,
             phase=opts.phase,
+            agy_cli_log_path=private_agy_cli_log_path(runtime_env, mcp_endpoint),
         )
         ctx = replace(ctx, expected_session_id=opts.session_id)
 

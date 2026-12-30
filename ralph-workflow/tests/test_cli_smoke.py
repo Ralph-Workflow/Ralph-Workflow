@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -28,6 +29,7 @@ from ralph.display.theme import RALPH_THEME
 from ralph.display.vt_normalizer import normalize_vt_text
 from ralph.mcp.multimodal.capabilities import MultimodalModelIdentity
 from ralph.pipeline.events import PipelineEvent
+from ralph.pipeline.factory import DefaultPipelineFactory
 from ralph.pipeline.plumbing import smoke_plumbing as smoke_plumbing_module
 from ralph.pipeline.plumbing.smoke_evidence import (
     DEGRADED,
@@ -41,13 +43,12 @@ from ralph.pipeline.plumbing.smoke_plumbing import is_mock_agy_override
 from ralph.policy.models import AgentChainConfig, AgentDrainConfig, AgentsPolicy
 from ralph.pro_support.hooks import ProPipelineHooks
 from ralph.pro_support.state_query import SnapshotRegistry
+from ralph.process.mcp_supervisor import McpSupervisor
 from ralph.workspace.scope import WorkspaceScope
 from tests._pipeline_deps_factory import make_test_pipeline_deps
 from tests._support.typed_accessors import (
     must_mapping,
 )
-
-pytestmark = pytest.mark.smoke
 
 
 class _FakePipelineFactory:
@@ -102,6 +103,47 @@ def _attach_console(monkeypatch: pytest.MonkeyPatch) -> StringIO:
 
     monkeypatch.setattr(smoke_module, "make_display_context", _make_display_context)
     return stream
+
+
+class _UnusedBridge:
+    run_id = "unused"
+
+    def start(self) -> None:
+        return None
+
+    def agent_endpoint_uri(self) -> str:
+        return "http://127.0.0.1:9/mcp"
+
+    def reset_tool_registry(self) -> None:
+        return None
+
+    def check_health_and_restart_if_needed(self) -> bool:
+        return False
+
+    def shutdown(self) -> None:
+        return None
+
+
+class _FactoryWithoutMcpServer(DefaultPipelineFactory):
+    def build(
+        self,
+        config: UnifiedConfig,
+        display_context: DisplayContext,
+        *,
+        model_identity: MultimodalModelIdentity | None = None,
+        pro_hooks: ProPipelineHooks | None = None,
+        **_kwargs: object,
+    ) -> PipelineDeps:
+        deps = super().build(
+            config, display_context, model_identity=model_identity, pro_hooks=pro_hooks
+        )
+        return replace(deps, bridge_factory=lambda **_kwargs: _UnusedBridge())
+
+
+def test_the_supervisor_can_watch_the_unused_bridge() -> None:
+    supervisor = McpSupervisor(_UnusedBridge(), _record_psi_pressure=lambda: None)
+
+    assert supervisor.tick() is False
 
 
 def test_build_smoke_prompt_targets_tmp_javascript_todo_list() -> None:
@@ -767,6 +809,7 @@ def test_smoke_interactive_agy_with_mock_binary(
     scope = WorkspaceScope(tmp_path)
     monkeypatch.setattr(smoke_module, "resolve_workspace_scope", lambda: scope)
     monkeypatch.setattr(smoke_module, "load_config", lambda *_a, **_k: UnifiedConfig())
+    monkeypatch.setattr(smoke_module, "DefaultPipelineFactory", _FactoryWithoutMcpServer)
 
     mock_agy = Path(__file__).resolve().parent / "_support" / "mock_agy.sh"
     monkeypatch.setenv("RALPH_AGY_BINARY", str(mock_agy))
@@ -820,6 +863,7 @@ def test_smoke_interactive_agy_with_relative_mock_binary_path(
     scope = WorkspaceScope(tmp_path)
     monkeypatch.setattr(smoke_module, "resolve_workspace_scope", lambda: scope)
     monkeypatch.setattr(smoke_module, "load_config", lambda *_a, **_k: UnifiedConfig())
+    monkeypatch.setattr(smoke_module, "DefaultPipelineFactory", _FactoryWithoutMcpServer)
 
     mock_source = Path(__file__).resolve().parent / "_support" / "mock_agy.sh"
     mock_module_source = Path(__file__).resolve().parent / "_support" / "mock_agy.py"

@@ -14,6 +14,7 @@ from ralph._typed_attrs import read_attr
 from ralph.test_suites import (
     REQUIRED_AUTO_INTEGRATE_E2E_FILES,
     SANCTIONED_DEFAULT_LANE_REAL_GIT_FILES,
+    find_tests_outside_every_lane,
 )
 from ralph.testing.policy_allowlists import (
     IO_ALLOWLIST,
@@ -144,6 +145,15 @@ _WALL_CLOCK_ALLOWLIST = WALL_CLOCK_ALLOWLIST
 _SMOKE_NAME_ALLOWLIST: set[str] = {
     "test_smoke_capability_breaks_when_supported_but_unrendered",
     "test_exec_smoke_subprocess_e2e",
+    "test_cli_smoke",
+    "test_cli_smoke_headless_claude",
+    "test_kimi_smoke_harness",
+    "test_planning_cross_model_smoke",
+    "test_smoke_agy_end_to_end",
+    "test_smoke_agy_full_lifecycle_e2e",
+    "test_smoke_canonical_path",
+    "test_smoke_ccs",
+    "test_smoke_plumbing_uses_canonical_submit",
 }
 
 _PATH_IO_METHODS: frozenset[str] = frozenset(
@@ -734,11 +744,24 @@ def audit_tests_directory(
                         f"the marker, pytest's -m 'not smoke' addopts will "
                         f"NOT exclude it and it will leak into the regular "
                         f"test suite. Mark it: 'pytestmark = pytest.mark.smoke' "
-                        f"or '@pytest.mark.smoke' on each test."
+                        f"or '@pytest.mark.smoke' on each test, and name the file "
+                        f"in make test-verification-smoke. If it belongs in the "
+                        f"regular suite, add it to _SMOKE_NAME_ALLOWLIST."
                     ),
                 )
             )
         files_checked += 1
+
+    if tests_root.name == "tests":
+        all_violations.extend(
+            TestPolicyViolation(
+                file_path=str(tests_root.parent / path),
+                line=1,
+                category="no-lane",
+                detail=reason,
+            )
+            for path, reason in find_tests_outside_every_lane(tests_root.parent)
+        )
 
     return all_violations, files_checked
 

@@ -3,15 +3,21 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ralph.recovery.failure_classifier import _is_subscription_limit_message
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
-def _default_agy_cli_log_path() -> Path:
-    return Path.home() / ".gemini" / "antigravity-cli" / "cli.log"
+_CLI_LOG_IN_HOME = Path(".gemini", "antigravity-cli", "cli.log")
 
 
-_AGY_CLI_LOG_PATH = _default_agy_cli_log_path()
+def private_agy_cli_log_path(agent_env: Mapping[str, str], mcp_endpoint: str | None) -> Path | None:
+    home = agent_env.get("HOME") if mcp_endpoint else None
+    return Path(home) / _CLI_LOG_IN_HOME if home else None
+
+
 _AGY_CLI_LOG_TAIL_BYTES = 4096
 _AUTH_PATTERN = re.compile(
     r"(?:not logged in|authentication failed|failed to get OAuth token|OAuth failure|auth timed out)",
@@ -21,8 +27,7 @@ _CHAINED_AUTH_SUCCEEDED_PATTERN = re.compile(r"ChainedAuth succeeded", re.IGNORE
 _MODEL_PATTERN = re.compile(
     r"(?:model .*?(?:not recognized|not in local config)|failed to resolve model)", re.IGNORECASE
 )
-_MODEL_ID_PATTERN = re.compile(r"(?:model flag\s+|model ID\s+)(\S+)", re.IGNORECASE)
-_QUOTA_RESET_PATTERN = re.compile(r"Resets in\s+([^\s.]+)", re.IGNORECASE)
+_QUOTA_RESET_PATTERN = re.compile(r"Resets in\s+((?:\d+[dhms])+)\b", re.IGNORECASE)
 _PERMISSION_AUTO_DENY_PATTERN = re.compile(
     r"no output produced.*?permission.*?auto-denied", re.IGNORECASE | re.DOTALL
 )
@@ -31,12 +36,13 @@ _PRINT_MODE_TIMEOUT_PATTERN = re.compile(
 )
 
 
-def agy_cli_log_start_offset(cli_log_path: Path | None = None) -> tuple[Path, int]:
-    path = cli_log_path or _AGY_CLI_LOG_PATH
+def agy_cli_log_start_offset(cli_log_path: Path | None) -> tuple[Path, int] | None:
+    if cli_log_path is None:
+        return None
     try:
-        return path, path.stat().st_size
+        return cli_log_path, cli_log_path.stat().st_size
     except OSError:
-        return path, 0
+        return cli_log_path, 0
 
 
 def agy_fresh_cli_log_tail(cli_log_path: Path, start_offset: int) -> str:
@@ -52,23 +58,27 @@ def agy_fresh_cli_log_tail(cli_log_path: Path, start_offset: int) -> str:
         return ""
 
 
-def agy_empty_output_reason(output: list[str], cli_log_path: Path | None = None) -> str | None:
+def _quota_reset_hint(evidence: str) -> str:
+    reset = _QUOTA_RESET_PATTERN.search(evidence)
+    return f" (resets in {reset.group(1)})" if reset else ""
+
+
+def agy_quota_refusal_message(log_text: str) -> str:
+    return f"AGY logged that its API quota is exhausted{_quota_reset_hint(log_text)}"
+
+
+def agy_empty_output_reason(output: list[str], _cli_log_path: Path | None = None) -> str | None:
     evidence = "\n".join(output)
-    if not evidence:
-        path = cli_log_path or _AGY_CLI_LOG_PATH
-        try:
-            evidence = path.read_text(encoding="utf-8", errors="replace")[-_AGY_CLI_LOG_TAIL_BYTES:]
-        except OSError:
-            evidence = ""
     if _is_subscription_limit_message([evidence]):
-        reset = _QUOTA_RESET_PATTERN.search(evidence)
-        reset_hint = f" (resets in {reset.group(1)})" if reset else ""
         return (
             "AGY exited without output because API quota exhausted (quota is exhausted)"
-            f"{reset_hint}; wait for quota reset and retry"
+            f"{_quota_reset_hint(evidence)}; wait for quota reset and retry"
         )
     if _AUTH_PATTERN.search(evidence) and not _CHAINED_AUTH_SUCCEEDED_PATTERN.search(evidence):
-        return "AGY exited without output because authentication failed; authenticate with AGY and retry"
+        return (
+            "AGY exited without output because its login failed (authentication required); "
+            "run `agy` in a terminal and sign in, then retry"
+        )
     if _PERMISSION_AUTO_DENY_PATTERN.search(evidence):
         return (
             "AGY exited without output because a tool's permission request was "
@@ -77,11 +87,9 @@ def agy_empty_output_reason(output: list[str], cli_log_path: Path | None = None)
             "setting and retry"
         )
     if _MODEL_PATTERN.search(evidence):
-        model = _MODEL_ID_PATTERN.search(evidence)
-        model_hint = f" '{model.group(1)}' is not recognized" if model else " is unavailable"
         return (
-            "AGY exited without output because the requested model"
-            f"{model_hint}; run `agy models` and select a listed ID"
+            "AGY exited without output because the requested model is unavailable; "
+            "run `agy models` and select a listed ID"
         )
     if _PRINT_MODE_TIMEOUT_PATTERN.search(evidence):
         return (

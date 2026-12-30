@@ -247,7 +247,7 @@ def test_terminal_restore_regression_signal_exit_preserves_parent_state(signum: 
 
         ensure_cli_terminal_restore()
         {_SNAPSHOT_REPORT.replace(chr(10), chr(10) + "        ")}
-        tty.setraw(0)
+        tty.setraw(0, termios.TCSANOW)
         os.read(0, 1)
         os.kill(os.getpid(), {signum})
         """
@@ -293,7 +293,7 @@ def test_terminal_restore_regression_normal_exit_restores_raw_termios() -> None:
 
         ensure_cli_terminal_restore()
         {_SNAPSHOT_REPORT.replace(chr(10), chr(10) + "        ")}
-        tty.setraw(0)
+        tty.setraw(0, termios.TCSANOW)
         os.read(0, 1)
         """
     )
@@ -317,7 +317,7 @@ def test_terminal_restore_regression_force_exit_preserves_parent_state() -> None
 
         ensure_cli_terminal_restore()
         {_SNAPSHOT_REPORT.replace(chr(10), chr(10) + "        ")}
-        tty.setraw(0)
+        tty.setraw(0, termios.TCSANOW)
         controller = InterruptController(
             shutdown_all=lambda grace: None,
             record_interrupt=lambda: None,
@@ -345,7 +345,7 @@ def test_terminal_restore_regression_crash_is_sanitized_and_preserves_parent_sta
 
         ensure_cli_terminal_restore()
         {_SNAPSHOT_REPORT.replace(chr(10), chr(10) + "        ")}
-        tty.setraw(0)
+        tty.setraw(0, termios.TCSANOW)
         os.read(0, 1)
         raise RuntimeError("agent: \\x1b[?1003h\\x1b[?1006h\\x1b[2J")
         """

@@ -22,8 +22,6 @@ from ralph.policy.models import AgentChainConfig, AgentDrainConfig, AgentsPolicy
 from ralph.workspace import scope as scope_module
 from ralph.workspace.scope import WorkspaceScope
 
-pytestmark = pytest.mark.smoke
-
 _RUNNER = CliRunner()
 
 

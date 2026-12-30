@@ -313,7 +313,7 @@ tests/test_agent_registry.py|0,1,0
 tests/test_agent_registry_agy_model_alias.py|0,1,0
 tests/test_agents_invoke.py|0,2,1
 tests/test_agy_completion_adversarial.py|0,3,0
-tests/test_agy_empty_output_failure.py|0,1,8
+tests/test_agy_empty_output_failure.py|0,1,7
 tests/test_agy_harness_with_mock.py|0,2,0
 tests/test_agy_live_regression.py|0,1,0
 tests/test_agy_parser.py|0,2,0
@@ -534,7 +534,7 @@ tests/test_git_read_timeout.py|1,0,0
 tests/test_git_subprocess_runner_unreported_returncode.py|0,0,3
 tests/test_git_termination_floor.py|0,3,0
 tests/test_guidelines.py|1,0,6
-tests/test_harness_run_diagnosis.py|7,1,55
+tests/test_harness_run_diagnosis.py|2,1,54
 tests/test_idempotent_write.py|0,0,5
 tests/test_in_memory_transport_round_trip.py|0,4,0
 tests/test_inline_image_needs_an_actual_image.py|0,1,0
@@ -813,7 +813,7 @@ tests/test_telemetry_user_identity.py|0,7,0
 tests/test_template_engine_renderer_reuse.py|1,0,0
 tests/test_template_text_cache.py|0,2,15
 tests/test_terminal_authority.py|0,1,0
-tests/test_test_suites.py|0,0,13
+tests/test_test_suites.py|0,0,12
 tests/test_test_suites_orchestration.py|1,0,12
 tests/test_test_suites_subprocess_orchestration.py|0,0,1
 tests/test_text_accumulator_bound.py|0,1,0

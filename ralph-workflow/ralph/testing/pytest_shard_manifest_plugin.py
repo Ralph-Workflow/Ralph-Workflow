@@ -2,12 +2,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
 
 import pytest
+from _pytest.mark.expression import Expression
+
+from ralph.test_suites import LaneCheck
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 _MANIFEST_OPTION = "--ralph-shard-manifest"
 _MANIFEST_KEY = pytest.StashKey["ShardManifest"]()
 _ROOT_PATH_KEY = pytest.StashKey[Path]()
+_COLLECTED_KEY = pytest.StashKey[set[str]]()
 
 
 @dataclass(frozen=True)
@@ -94,11 +102,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    config.pluginmanager.register(_LaneGuard(), "ralph-lane-guard")
     option: object = config.getoption(_MANIFEST_OPTION)
     if not isinstance(option, str) or not option:
         raise pytest.UsageError(f"{_MANIFEST_OPTION} is required")
     config.stash[_MANIFEST_KEY] = load_shard_manifest(Path(option))
     config.stash[_ROOT_PATH_KEY] = config.rootpath.resolve()
+    config.stash[_COLLECTED_KEY] = set()
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
@@ -124,3 +134,50 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 pytest.hookimpl(pytest_collection_modifyitems, trylast=True)
+
+
+def _is_selected(expression: str, markers: frozenset[str]) -> bool:
+    def has_marker(name: str, /, **_kwargs: object) -> bool:
+        return name in markers
+
+    return not expression or Expression.compile(expression).evaluate(has_marker)
+
+
+class _LaneGuard:
+    def pytest_make_collect_report(
+        self, collector: pytest.Collector
+    ) -> Generator[None, pytest.CollectReport, pytest.CollectReport]:
+        collector.config.stash[_COLLECTED_KEY].add(collector.nodeid)
+        return (yield)
+
+    pytest.hookimpl(pytest_make_collect_report, wrapper=True)
+
+    def pytest_collection_modifyitems(
+        self, config: pytest.Config, items: list[pytest.Item]
+    ) -> Generator[None, None, None]:
+        collected = list(items)
+        yield
+        kept = set(items)
+        root = config.stash[_ROOT_PATH_KEY]
+        lanes = LaneCheck(root)
+        mark_expression: str = config.getoption("markexpr")
+        problems = [
+            f"{path} was not collected: a conftest ignores it"
+            for path in config.stash[_MANIFEST_KEY].paths
+            if path not in config.stash[_COLLECTED_KEY]
+        ]
+        relative_paths = {
+            path: _project_relative_path(path, root=root) or path.as_posix()
+            for path in {item.path for item in collected}
+        }
+        for item in collected:
+            markers = frozenset(mark.name for mark in item.iter_markers())
+            reason = lanes.reason_no_lane_runs(markers, relative_paths[item.path])
+            if reason is None and item not in kept and _is_selected(mark_expression, markers):
+                reason = "was dropped by a conftest, not by its markers"
+            if reason is not None:
+                problems.append(f"{item.nodeid} {reason}")
+        if problems:
+            raise pytest.UsageError("tests that would never run:\n" + "\n".join(problems))
+
+    pytest.hookimpl(pytest_collection_modifyitems, wrapper=True, tryfirst=True)

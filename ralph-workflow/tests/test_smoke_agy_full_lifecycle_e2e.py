@@ -16,10 +16,16 @@ from ralph.mcp.server._wire_ledger import WIRE_LEDGER_RELPATH, wire_evidence_for
 from ralph.pipeline.plumbing.smoke_plumbing import resolve_smoke_harness_spec
 
 pytestmark = [
-    pytest.mark.smoke,
     pytest.mark.subprocess_e2e,
     pytest.mark.timeout_seconds(45),
 ]
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_agy_full_lifecycle_e2e_negative_selectors_fail_loudly": (
+        "missing_completion ran twice: test_missing_completion_selector_produces_zero_wire_receipts "
+        "already asserts the same exit code and diagnostic, and the wire ledger as well"
+    ),
+}
 
 _AGENT = "agy/gemini-3.6-flash-low"
 
@@ -34,7 +40,7 @@ def _run_full_lifecycle_smoke(tmp_path: Path) -> tuple[int, str]:
     mock_path = _mock_agy_path()
     assert mock_path.is_file(), f"Mock AGY script not found at {mock_path}"
     env = os.environ.copy()
-    env.pop("PYTHONPATH", None)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
     env["RALPH_AGY_BINARY"] = str(mock_path)
     env["MOCK_AGY_BEHAVIOR"] = "normal"
     env["MOCK_AGY_ARTIFACT_DIR"] = str(tmp_path)
@@ -128,7 +134,6 @@ _NEGATIVE_SELECTORS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("missing_dispatch", ("subagent dispatch was not observed",)),
     ("missing_result", ("subagent result was not observed",)),
     ("missing_artifact", ("smoke_test_result artifact was not submitted",)),
-    ("missing_completion", ("completion sentinel was not observed",)),
 )
 
 
@@ -141,7 +146,7 @@ class _NegativeSelectorOutcome:
 
 def _run_negative_smoke(tmp_path: Path, behavior: str) -> tuple[int, str]:
     env = os.environ.copy()
-    env.pop("PYTHONPATH", None)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
     env["RALPH_AGY_BINARY"] = str(_mock_agy_path())
     env["MOCK_AGY_BEHAVIOR"] = behavior
     env["MOCK_AGY_ARTIFACT_DIR"] = str(tmp_path)

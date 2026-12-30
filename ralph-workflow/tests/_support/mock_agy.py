@@ -640,13 +640,18 @@ def main(argv: list[str] | None = None) -> int:
     artifact_dir = Path(os.environ.get("MOCK_AGY_ARTIFACT_DIR", Path.cwd()))
     if os.environ.get("MOCK_AGY_V1_1_13") == "1":
         from tests._support.mock_agy_v1_1_13 import (
+            McpCallFailedError,
             _emit_v1_1_13_stdout,
             drive_real_mcp_round_trips,
         )
 
         _write_todo_list(artifact_dir)
         _write_prompt_received(artifact_dir, args.prompt)
-        submit_output, complete_output = drive_real_mcp_round_trips()
+        try:
+            submit_output, complete_output = drive_real_mcp_round_trips()
+        except McpCallFailedError as exc:
+            print(f"mock AGY: {exc}", file=sys.stderr)
+            return 1
         _emit_v1_1_13_stdout(
             args.model,
             args.output_format,

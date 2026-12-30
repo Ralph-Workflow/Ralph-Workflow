@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -12,8 +13,14 @@ from ralph.display.vt_normalizer import normalize_vt_text
 from ralph.mcp.server._wire_ledger import wire_evidence_for
 from ralph.pipeline.plumbing.smoke_plumbing import resolve_smoke_harness_spec
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_mock_smoke_invoking_line_uses_single_model_argv_token": (
+        "the first 'Invoking agent:' line is now a display line without arguments; the test reads "
+        "the logged command line, and still checks that the line exists"
+    ),
+}
+
 pytestmark = [
-    pytest.mark.smoke,
     pytest.mark.subprocess_e2e,
     pytest.mark.timeout_seconds(60),
 ]
@@ -30,7 +37,7 @@ def _run_wire_round_trip_smoke(tmp_path: Path, *, timeout_seconds: int = 25) -> 
     mock_path = _mock_agy_path()
     assert mock_path.is_file(), f"Mock AGY script not found at {mock_path}"
     env = os.environ.copy()
-    env.pop("PYTHONPATH", None)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
     env["RALPH_AGY_BINARY"] = str(mock_path)
     env["MOCK_AGY_BEHAVIOR"] = "normal"
     env["MOCK_AGY_ARTIFACT_DIR"] = str(tmp_path)
@@ -41,11 +48,7 @@ def _run_wire_round_trip_smoke(tmp_path: Path, *, timeout_seconds: int = 25) -> 
     env.pop("MOCK_AGY_ARTIFACT_DIR_OVERRIDE", None)
     result = subprocess.run(
         [
-            "uv",
-            "run",
-            "--project",
-            str(Path(__file__).resolve().parents[1]),
-            "python",
+            sys.executable,
             "-m",
             "ralph",
             "smoke-interactive-agy",
@@ -70,7 +73,7 @@ def _run_fresh_agy_smoke(
     mock_path = _mock_agy_path()
     assert mock_path.is_file(), f"Mock AGY script not found at {mock_path}"
     env = os.environ.copy()
-    env.pop("PYTHONPATH", None)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
     env["RALPH_AGY_BINARY"] = str(mock_path)
     env["MOCK_AGY_BEHAVIOR"] = "normal"
     env["MOCK_AGY_ARTIFACT_DIR"] = str(tmp_path)
@@ -78,11 +81,7 @@ def _run_fresh_agy_smoke(
     env.pop("MOCK_AGY_ARTIFACT_DIR_OVERRIDE", None)
     result = subprocess.run(
         [
-            "uv",
-            "run",
-            "--project",
-            str(Path(__file__).resolve().parents[1]),
-            "python",
+            sys.executable,
             "-m",
             "ralph",
             "smoke-interactive-agy",
@@ -196,9 +195,12 @@ def test_mock_smoke_log_documents_real_agy_invocation(tmp_path: Path) -> None:
 
 def test_mock_smoke_invoking_line_uses_single_model_argv_token(tmp_path: Path) -> None:
     log_text = _run_fresh_agy_smoke(tmp_path)
-    invoking_idx = log_text.find("Invoking agent:")
-    assert invoking_idx != -1, "No 'Invoking agent:' line found in log"
-    invoking_line = " ".join(log_text[invoking_idx : invoking_idx + 2000].split())
+    assert "Invoking agent:" in log_text, "No 'Invoking agent:' line found in log"
+    invoking_lines = [
+        line for line in log_text.splitlines() if "Invoking agent:" in line and "--model" in line
+    ]
+    assert invoking_lines, f"No logged agent command line passes --model.\n{log_text}"
+    invoking_line = invoking_lines[0]
 
     canonical_models = (
         "gemini-3.7-flash-medium",

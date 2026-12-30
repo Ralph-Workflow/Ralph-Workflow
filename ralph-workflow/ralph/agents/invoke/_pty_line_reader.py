@@ -16,10 +16,7 @@ import psutil
 from loguru import logger
 from psutil import Error as PsutilError
 
-from ralph.agents._agy_upstream_diagnostic import (
-    agy_cli_log_start_offset,
-    agy_fresh_cli_log_tail,
-)
+from ralph.agents._agy_upstream_diagnostic import agy_cli_log_start_offset
 from ralph.agents._bounded_text_buffer import DEFAULT_MAX_BUFFER_CHARS, clamp_tail
 from ralph.agents._broker_secret import parent_broker_secret
 from ralph.agents.activity import AgentActivityKind, AgentActivitySignal
@@ -143,9 +140,9 @@ from ralph.runtime_events import current_runtime_event
 
 from ._monitor_factory import _make_process_monitor
 from ._quota_detection import (
+    agy_log_quota_refusal,
     is_quota_kill_evidence,
     provider_quota_line_evidence,
-    provider_quota_log_detail_matches,
 )
 
 if TYPE_CHECKING:
@@ -1227,12 +1224,9 @@ class PtyLineReader:
             reason_recorder(reason)
 
     def _raise_if_fresh_agy_log_has_quota(self) -> None:
-        if self._agy_cli_log is None:
-            return
-        cli_log_path, start_offset = self._agy_cli_log
-        tail = agy_fresh_cli_log_tail(cli_log_path, start_offset)
-        if provider_quota_log_detail_matches(tail):
-            self._terminate_for_quota(tail)
+        refusal = agy_log_quota_refusal(self._agy_cli_log)
+        if refusal is not None:
+            self._terminate_for_quota(refusal)
 
     def _raise_if_quota_exhausted(self) -> None:
         self._raise_if_fresh_agy_log_has_quota()

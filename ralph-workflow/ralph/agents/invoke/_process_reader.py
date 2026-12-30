@@ -17,10 +17,7 @@ from loguru import logger
 from psutil import Error as PsutilError
 from tqdm import tqdm
 
-from ralph.agents._agy_upstream_diagnostic import (
-    agy_cli_log_start_offset,
-    agy_fresh_cli_log_tail,
-)
+from ralph.agents._agy_upstream_diagnostic import agy_cli_log_start_offset
 from ralph.agents._broker_secret import _BROKER_ENV_VAR_NAME, parent_broker_secret
 from ralph.agents.activity import AgentActivityKind
 from ralph.agents.completion_signals import completion_signals_terminal, evaluate_completion
@@ -160,9 +157,9 @@ from ralph.timeout_defaults import (
 
 from ._monitor_factory import _make_process_monitor
 from ._quota_detection import (
+    agy_log_quota_refusal,
     is_quota_kill_evidence,
     provider_quota_line_evidence,
-    provider_quota_log_detail_matches,
 )
 
 _CURSOR_SSH_MARKERS = ("SSH_CLIENT", "SSH_TTY", "SSH_CONNECTION")
@@ -1205,12 +1202,9 @@ class ProcessLineReader:
         self._lines_event.set()
 
     def _raise_if_fresh_agy_log_has_quota(self) -> None:
-        if self._agy_cli_log is None:
-            return
-        cli_log_path, start_offset = self._agy_cli_log
-        tail = agy_fresh_cli_log_tail(cli_log_path, start_offset)
-        if provider_quota_log_detail_matches(tail):
-            self._terminate_for_quota(tail)
+        refusal = agy_log_quota_refusal(self._agy_cli_log)
+        if refusal is not None:
+            self._terminate_for_quota(refusal)
 
     def _raise_if_quota_exhausted(self, watchdog: IdleWatchdog | None = None) -> None:
         self._raise_if_fresh_agy_log_has_quota()
@@ -1687,7 +1681,11 @@ def _spawn_process_with_agy_log_offset(
     spawn_options: SpawnOptions,
     ctx: AgentRunCtx,
 ) -> tuple[ManagedProcess, tuple[Path, int] | None]:
-    agy_cli_log = agy_cli_log_start_offset() if ctx.config.transport == AgentTransport.AGY else None
+    agy_cli_log = (
+        agy_cli_log_start_offset(ctx.agy_cli_log_path)
+        if ctx.config.transport == AgentTransport.AGY
+        else None
+    )
     handle = get_process_manager().spawn(argv, spawn_options)
     report_spawn(handle.pid)
     return handle, agy_cli_log
@@ -1898,6 +1896,8 @@ def _run_subprocess_and_read_lines(
                 sentinel_secret=parent_broker_secret(),
                 receipt_secret=parent_broker_secret(),
                 activity_only_supervision=ctx.policy.profile.value == "activity_only",
+                agy_cli_log_path=None if agy_cli_log is None else agy_cli_log[0],
+                agy_cli_log_start=0 if agy_cli_log is None else agy_cli_log[1],
             ),
             _clock=clock,
             termination_recorder=supervisor.recorder,

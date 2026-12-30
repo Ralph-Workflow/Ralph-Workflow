@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.agents._agy_upstream_diagnostic import agy_fresh_cli_log_tail
 from ralph.agents.completion_signals import evaluate_completion
 from ralph.agents.execution_state import AgentExecutionState
 from ralph.agents.invoke._agy_incomplete_exit_error import raise_missing_completion_evidence
@@ -317,12 +319,23 @@ def _check_process_result(
                 supervisor=supervisor,
             )
             supervisor.cleanup(ProcessTerminationIssuer.INVOKE_TEARDOWN)
-            diagnostic_factory = lookup_empty_output_diagnostic_factory(agent_name)
+            command_name = Path(agent_name).name
+            diagnostic_factory = lookup_empty_output_diagnostic_factory(
+                agent_name
+            ) or lookup_empty_output_diagnostic_factory(command_name)
+            is_silent = not any(line.strip() for line in bounded_output)
+            evidence = (
+                agy_fresh_cli_log_tail(opts.agy_cli_log_path, opts.agy_cli_log_start).splitlines()
+                if is_silent and opts.agy_cli_log_path is not None
+                else bounded_output
+            )
             diagnostic = (
-                diagnostic_factory(bounded_output, opts.agy_cli_log_path)
+                diagnostic_factory(evidence, opts.agy_cli_log_path)
                 if diagnostic_factory is not None
                 else None
             )
+            if diagnostic is None and is_silent:
+                diagnostic = f"{command_name} returned empty stdout; cause unknown"
             raise_missing_completion_evidence(
                 agent_name,
                 opts.execution_strategy,

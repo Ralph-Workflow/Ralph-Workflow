@@ -4,7 +4,6 @@ import contextlib
 import os
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
 
 import pytest
 
@@ -18,8 +17,18 @@ from ralph.agents.timeout_clock import FakeClock
 from ralph.config.enums import AgentTransport
 from ralph.config.models import AgentConfig
 
-if TYPE_CHECKING:
-    import pytest
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_pty_reader_stops_after_quota_is_appended_to_explicit_cli_log": (
+        "the error used to quote the end of AGY's log, which can hold tokens; it now carries a "
+        "fixed message with the parsed reset time, and the test asserts both that and the absence "
+        "of the fake tokens that stand before the refusal"
+    ),
+}
+
+_LOG_WITH_FAKE_SECRETS = (
+    b"Authorization: Bearer ya29.FAKE-ACCESS-0001 refresh_token=1//FAKE-REFRESH-0002\n"
+    b"RESOURCE_EXHAUSTED (code 429): quota reached. Resets in 2h54m12s.\n"
+)
 
 
 class _WouldBlockError(BlockingIOError):
@@ -103,7 +112,7 @@ def _process_ctx(tmp_path: Path) -> ProcessReaderCtx:
     )
 
 
-def _agy_ctx(tmp_path: Path, cli_log_path: Path) -> SimpleNamespace:
+def _agy_ctx(tmp_path: Path, cli_log_path: Path | None) -> SimpleNamespace:
     return SimpleNamespace(
         config=AgentConfig(cmd="agy", transport=AgentTransport.AGY),
         policy=_policy(),
@@ -114,6 +123,10 @@ def _agy_ctx(tmp_path: Path, cli_log_path: Path) -> SimpleNamespace:
         workspace_path=tmp_path,
         agy_cli_log_path=cli_log_path,
     )
+
+
+def _everything_it_says(error: QuotaExhaustedError) -> str:
+    return f"{error} {error!r} {error.provider_quota_detail} {error.parsed_output}"
 
 
 def _reader_error(reader: ProcessLineReader | PtyLineReader) -> BaseException | None:
@@ -206,11 +219,66 @@ def test_process_reader_does_not_treat_login_prompt_as_quota(tmp_path: Path) -> 
     assert not isinstance(error, QuotaExhaustedError), error
 
 
-def test_pty_reader_stops_after_quota_is_appended_to_explicit_cli_log(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+class _StdoutThatLogsAQuotaRefusal:
+    def __init__(self, cli_log: Path) -> None:
+        self._cli_log = cli_log
+
+    def __iter__(self) -> _StdoutThatLogsAQuotaRefusal:
+        return self
+
+    def __next__(self) -> str:
+        with self._cli_log.open("ab") as log:
+            log.write(_LOG_WITH_FAKE_SECRETS)
+        raise StopIteration
+
+
+def test_process_reader_never_repeats_what_the_agy_log_holds(tmp_path: Path) -> None:
     cli_log = tmp_path / "cli.log"
+    cli_log.write_bytes(b"previous invocation\n")
+    reader = ProcessLineReader(
+        _ProcessHandle(_StdoutThatLogsAQuotaRefusal(cli_log)),
+        ProcessReaderCtx(
+            config=AgentConfig(cmd="agy", transport=AgentTransport.AGY),
+            policy=_policy(),
+            workspace_path=tmp_path,
+        ),
+        FakeClock(start=0.0),
+        agy_cli_log=(cli_log, cli_log.stat().st_size),
+    )
+
+    error = _reader_error(reader)
+
+    assert isinstance(error, QuotaExhaustedError), error
+    assert "quota is exhausted (resets in 2h54m12s)" in str(error)
+    assert "FAKE" not in _everything_it_says(error)
+
+
+def test_process_reader_without_a_private_log_reads_none(tmp_path: Path) -> None:
+    operator_log = Path(os.environ["HOME"]) / ".gemini/antigravity-cli/cli.log"
+    operator_log.parent.mkdir(parents=True, exist_ok=True)
+    reader = ProcessLineReader(
+        _ProcessHandle(_StdoutThatLogsAQuotaRefusal(operator_log)),
+        ProcessReaderCtx(
+            config=AgentConfig(cmd="agy", transport=AgentTransport.AGY),
+            policy=_policy(),
+            workspace_path=tmp_path,
+        ),
+        FakeClock(start=0.0),
+    )
+
+    error = _reader_error(reader)
+
+    assert operator_log.read_bytes() == _LOG_WITH_FAKE_SECRETS
+    assert not isinstance(error, QuotaExhaustedError), error
+
+
+@pytest.mark.parametrize("has_private_log", [True, False])
+def test_pty_reader_stops_after_quota_is_appended_to_explicit_cli_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, has_private_log: bool
+) -> None:
+    home = tmp_path if has_private_log else Path(os.environ["HOME"])
+    cli_log = home / ".gemini/antigravity-cli/cli.log"
+    cli_log.parent.mkdir(parents=True, exist_ok=True)
     cli_log.write_bytes(b"previous invocation\n")
     master_fd = os.open("/dev/null", os.O_RDONLY)
     reader: PtyLineReader | None = None
@@ -219,14 +287,14 @@ def test_pty_reader_stops_after_quota_is_appended_to_explicit_cli_log(
         reader = PtyLineReader(
             handle,
             "agy",
-            _agy_ctx(tmp_path, cli_log),
+            _agy_ctx(tmp_path, cli_log if has_private_log else None),
             FakeClock(start=0.0),
             extras=None,
         )
 
         def read_no_stdout_and_append_quota() -> None:
             cli_log.write_bytes(
-                b"previous invocation\nRESOURCE_EXHAUSTED (code 429)\n",
+                b"previous invocation\n" + _LOG_WITH_FAKE_SECRETS,
             )
             with reader._lines_lock:
                 reader._reader_done[0] = True
@@ -245,8 +313,12 @@ def test_pty_reader_stops_after_quota_is_appended_to_explicit_cli_log(
 
         error = _reader_error(reader)
 
+        if not has_private_log:
+            assert not isinstance(error, QuotaExhaustedError), error
+            return
         assert isinstance(error, QuotaExhaustedError), error
-        assert "RESOURCE_EXHAUSTED (code 429)" in str(error)
+        assert "quota is exhausted (resets in 2h54m12s)" in str(error)
+        assert "FAKE" not in _everything_it_says(error)
         assert handle.terminate_calls == [0.5]
     finally:
         if reader is not None:

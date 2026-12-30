@@ -6,9 +6,6 @@ from typer.testing import CliRunner
 from ralph.cli.commands import smoke as smoke_module
 from ralph.cli.main import app
 
-pytestmark = pytest.mark.smoke
-
-
 _RUNNER = CliRunner()
 
 

@@ -11,8 +11,6 @@ from ralph.pipeline.plumbing.smoke_plumbing import (
     resolve_smoke_harness_spec,
 )
 
-pytestmark = pytest.mark.smoke
-
 
 def test_bare_kimi_uses_base_harness_layout() -> None:
     spec = resolve_smoke_harness_spec("kimi")

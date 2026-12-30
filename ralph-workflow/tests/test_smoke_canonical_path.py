@@ -17,8 +17,6 @@ from ralph.pipeline.events import PipelineEvent
 from ralph.pipeline.plumbing.smoke_plumbing import SmokeRunParams, _run_smoke_agent
 from tests._artifact_format_docs_mock_workspace import MockWorkspace
 
-pytestmark = pytest.mark.smoke
-
 
 class _StubSmokePipelineDeps:
     recovery_clock = None

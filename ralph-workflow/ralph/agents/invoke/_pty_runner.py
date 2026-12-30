@@ -113,7 +113,7 @@ def _spawn_pty_with_agy_log_offset(
     config: object = ctx.config
     transport: object = getattr(config, "transport", None)
     agy_cli_log = (
-        agy_cli_log_start_offset()
+        agy_cli_log_start_offset(ctx.agy_cli_log_path)
         if isinstance(transport, AgentTransport) and transport is AgentTransport.AGY
         else None
     )
@@ -273,6 +273,8 @@ def run_pty_and_read_lines(
                 sentinel_secret=parent_broker_secret(),
                 receipt_secret=parent_broker_secret(),
                 activity_only_supervision=ctx.policy.profile.value == "activity_only",
+                agy_cli_log_path=None if agy_cli_log is None else agy_cli_log[0],
+                agy_cli_log_start=0 if agy_cli_log is None else agy_cli_log[1],
             ),
             _clock=clock,
             termination_recorder=termination,

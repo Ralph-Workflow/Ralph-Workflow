@@ -4,7 +4,6 @@ import http.client
 import json
 import os
 import re
-import sys
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -57,71 +56,55 @@ def _mcp_post(endpoint: str, payload: dict[str, object]) -> dict[str, object] | 
     return None
 
 
-def _mcp_result_text(response: dict[str, object] | None) -> str | None:
-    if not isinstance(response, dict):
-        return None
-    result = response.get("result")
-    if not isinstance(result, dict):
-        return None
-    content = result.get("content")
-    if isinstance(content, list):
-        for item in content:
-            if isinstance(item, dict) and isinstance(item.get("text"), str):
-                return str(item["text"])
-    return None
+class McpCallFailedError(Exception):
+    pass
+
+
+def _post_or_fail(endpoint: str, name: str, payload: dict[str, object]) -> dict[str, object] | None:
+    try:
+        return _mcp_post(endpoint, {"jsonrpc": "2.0", "id": name, **payload})
+    except (OSError, http.client.HTTPException) as exc:
+        raise McpCallFailedError(f"{name} failed: {exc!r}") from exc
+
+
+def _call_tool(endpoint: str, name: str, arguments: dict[str, object]) -> str:
+    response = _post_or_fail(
+        endpoint,
+        name,
+        {"method": "tools/call", "params": {"name": name, "arguments": arguments}},
+    )
+    result = response.get("result") if response is not None else None
+    content = result.get("content") if isinstance(result, dict) else None
+    if not isinstance(result, dict) or result.get("isError") or not isinstance(content, list):
+        raise McpCallFailedError(f"{name} failed: {response}")
+    return "".join(str(item["text"]) for item in content if "text" in item)
 
 
 def drive_real_mcp_round_trips() -> tuple[str | None, str | None]:
     endpoint = os.environ.get("RALPH_MCP_ENDPOINT")
-    if not endpoint:
+    if not endpoint or _MOCK_BEHAVIOR in {"missing_artifact", "missing_completion"}:
         return None, None
-    if _MOCK_BEHAVIOR in {"missing_artifact", "missing_completion"}:
-        return None, None
-    try:
-        _mcp_post(
-            endpoint,
-            {
-                "jsonrpc": "2.0",
-                "id": 0,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2025-06-18",
-                    "capabilities": {},
-                    "clientInfo": {"name": "mock-agy", "version": "1.1.13"},
-                },
+    _post_or_fail(
+        endpoint,
+        "initialize",
+        {
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "mock-agy", "version": "1.1.13"},
             },
-        )
-        submit_response = _mcp_post(
-            endpoint,
-            {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "tools/call",
-                "params": {
-                    "name": "ralph_submit_md_artifact",
-                    "arguments": {
-                        "artifact_type": "smoke_test_result",
-                        "content": _smoke_test_result_markdown(),
-                    },
-                },
-            },
-        )
-        complete_response = _mcp_post(
-            endpoint,
-            {
-                "jsonrpc": "2.0",
-                "id": 2,
-                "method": "tools/call",
-                "params": {
-                    "name": "declare_complete",
-                    "arguments": {"summary": "AGY smoke test completed via MCP"},
-                },
-            },
-        )
-    except OSError as exc:
-        print(f"mock AGY: MCP round trip failed: {exc}", file=sys.stderr)
-        return None, None
-    return _mcp_result_text(submit_response), _mcp_result_text(complete_response)
+        },
+    )
+    submitted = _call_tool(
+        endpoint,
+        "ralph_submit_md_artifact",
+        {"artifact_type": "smoke_test_result", "content": _smoke_test_result_markdown()},
+    )
+    completed = _call_tool(
+        endpoint, "declare_complete", {"summary": "AGY smoke test completed via MCP"}
+    )
+    return submitted, completed
 
 
 _MOCK_BEHAVIOR = os.environ.get("MOCK_AGY_BEHAVIOR", "normal")
