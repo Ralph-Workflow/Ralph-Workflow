@@ -4,7 +4,7 @@ import pytest
 
 from ralph.agents.timeout_clock import FakeClock
 from ralph.api import opencode
-from ralph.executor.process import ProcessResult
+from ralph.executor.process import TIMEOUT_EXIT_CODE, ProcessResult
 from tests._api_opencode_helper__fakeclient import _FakeClient
 
 
@@ -307,3 +307,33 @@ def test_validate_local_model_support_rejects_missing_model_after_refresh(
     assert "/chosen/opencode" in message
     assert "1.16.2" in message
     assert "openai/gpt-5.4-mini" in message
+
+
+def test_a_model_check_that_times_out_does_not_reject_the_model_and_says_why() -> None:
+    def fake_run_process(
+        command: str,
+        args: tuple[str, ...] | list[str] = (),
+        *,
+        options: object | None = None,
+        _pm: object | None = None,
+    ) -> ProcessResult:
+        del options, _pm
+        if list(args) == ["--version"]:
+            return ProcessResult((command, *args), 0, "1.19.6\n", "")
+        return ProcessResult((command, *args), TIMEOUT_EXIT_CODE, "", "")
+
+    messages: list[str] = []
+    sink_id = opencode.logger.add(messages.append, level="WARNING", format="{message}")
+    try:
+        rejection = opencode.validate_local_model_support(
+            "cliproxy/zai/glm-5.3",
+            env_path="",
+            _run_process=fake_run_process,
+        )
+    finally:
+        opencode.logger.remove(sink_id)
+
+    assert rejection is None
+    assert len(messages) == 1
+    assert "cliproxy/zai/glm-5.3" in messages[0]
+    assert "did not finish within 30 s" in messages[0]

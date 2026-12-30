@@ -11,7 +11,7 @@ from loguru import logger
 
 from ralph.agents.system_clock import SystemClock
 from ralph.api.model_entry import ModelEntry
-from ralph.executor.process import ProcessRunOptions, run_process
+from ralph.executor.process import TIMEOUT_EXIT_CODE, ProcessRunOptions, run_process
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -264,6 +264,15 @@ def validate_local_model_support(
         ["models", "--refresh", provider],
         options=ProcessRunOptions(timeout=_LOCAL_COMMAND_TIMEOUT_SECS),
     )
+    if result.returncode == TIMEOUT_EXIT_CODE:
+        logger.warning(
+            "OpenCode model check for '{}' did not finish within {:.0f} s, so it proves nothing "
+            "about the model; launching the agent. {} may still be installing its dependencies.",
+            model_id,
+            _LOCAL_COMMAND_TIMEOUT_SECS,
+            chosen,
+        )
+        return None
     details = (result.stderr.strip() or result.stdout.strip()).strip()
 
     if result.returncode != 0:

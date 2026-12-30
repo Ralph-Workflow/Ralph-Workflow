@@ -134,6 +134,7 @@ if TYPE_CHECKING:
     from ralph.pipeline.state import PipelineState
     from ralph.policy.models import AgentsPolicy, PolicyBundle
     from ralph.recovery.agent_failure_ledger import AgentFailureLedger, Cooldown
+    from ralph.recovery.attempt_facts import AttemptFacts
     from ralph.recovery.attempt_outcome import AttemptOutcome
     from ralph.recovery.controller import RecoveryController
     from ralph.workspace.protocol import Workspace
@@ -798,9 +799,17 @@ def _report_terminal_invocation_error(
     agent_invocation_error_sink: Callable[[Exception], object] | None,
     exc: Exception,
 ) -> _AttemptResult:
+    _log_invocation_failure(exc, attempt_facts_for_failure(exc))
     if agent_invocation_error_sink is not None:
         agent_invocation_error_sink(exc)
     return recovered
+
+
+def _log_invocation_failure(exc: Exception, facts: AttemptFacts) -> None:
+    logger.error(
+        "Agent invocation failed: {}",
+        render_attempt_failure_log_line(facts, condense_failure_text(str(exc))),
+    )
 
 
 def _handle_recovery_attempt_failure(
@@ -815,7 +824,6 @@ def _handle_recovery_attempt_failure(
     *,
     attempt_finalizer: AttemptFinalizer | None = None,
     recovery_controller: RecoveryController | None = None,
-    agent_invocation_error_sink: Callable[[Exception], object] | None = None,
 ) -> _AttemptResult:
     phase = str(ctx.effect.phase)
     agent = ctx.effect.agent_name
@@ -904,8 +912,6 @@ def _handle_recovery_attempt_failure(
             _set_last_captured_retry_intent(AgentRetryIntent())
         if outcome is None:
             raise exc
-        if agent_invocation_error_sink is not None:
-            agent_invocation_error_sink(exc)
         return _AttemptResult(
             charged_observation
             if charged_observation is not None
@@ -2554,10 +2560,7 @@ def _handle_terminal_agent_invocation_error(
     facts = observation.facts if observation is not None and observation.facts is not None else None
     if facts is None:
         facts = attempt_facts_for_failure(exc)
-    logger.error(
-        "Agent invocation failed: {}",
-        render_attempt_failure_log_line(facts, condense_failure_text(str(exc))),
-    )
+    _log_invocation_failure(exc, facts)
     agent_invocation_error_sink and agent_invocation_error_sink(exc)
     if observation is not None:
         return replace(observation, reason=str(exc))

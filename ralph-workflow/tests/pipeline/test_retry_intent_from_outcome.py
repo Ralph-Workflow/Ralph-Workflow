@@ -321,6 +321,29 @@ def test_quota_like_words_without_a_typed_signal_never_skip_to_a_cooldown_or_ter
     assert status.is_eligible, "quota-like words must never terminate a session"
 
 
+def test_a_launch_failure_without_an_error_sink_is_logged_with_its_reason(
+    tmp_path: Path,
+) -> None:
+    messages: list[str] = []
+    sink_id = logger.add(_capture_message(messages), level="ERROR")
+    failure = AgentInvocationError(AGENT, 1, "model check timed out after 30 s")
+    try:
+        _run_effect(
+            tmp_path,
+            _failing_then_succeeding_invoke([], failure),
+            attempt_finalizer=_recording_finalizer(
+                [],
+                _outcome(AttemptOutcomeKind.TASK_OR_ENVIRONMENT_FAILURE, "the launch check failed"),
+            ),
+        )
+    finally:
+        logger.remove(sink_id)
+
+    failures = [message for message in messages if "Agent invocation failed" in message]
+    assert len(failures) == 1
+    assert "model check timed out after 30 s" in failures[0]
+
+
 def test_failure_log_line_shows_the_issuer_and_both_return_codes(tmp_path: Path) -> None:
     messages: list[str] = []
     sink_id = logger.add(_capture_message(messages), level="ERROR")
