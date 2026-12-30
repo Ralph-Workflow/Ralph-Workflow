@@ -4,8 +4,7 @@ Discover the project's narrowest relevant check and full gate. Run focused
 checks during work and the full gate before completion. Never weaken a gate. Never add a lint or type-check suppression (`# noqa`, `# type: ignore`): review rejects it.
 Never cite volatile evidence (`tmp/`, `.agent/`, logs, `*.ndjson` ledgers) by line, count, or excerpt in a committed file.
 Never re-point a drifted citation or re-record one run's timing in a budget fact; replace the check's oracle instead.
-If verification cannot finish, keep diagnosing or repairing it. Before reporting a
-partial, read the rule on when one is permitted in `shared/_no_exemption_for_failures.j2`.
+If verification cannot finish, keep diagnosing or repairing it.
 {% if SKILL_INSTALLED_VERIFICATION_BEFORE_COMPLETION|default('') == "true" %}
 Use verification-before-completion before claiming work is complete or submitting results, so the result carries fresh evidence.
 {% else %}

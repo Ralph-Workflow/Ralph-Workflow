@@ -31,6 +31,9 @@ _DEPRECATED_WORKER_ROLE_VARIABLE = "IS_" + "WORKER"
 
 _FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 
+_TEMPLATE_FILE_RE = re.compile(r"[\w./-]+\.(?:j2|jinja)\b")
+_SECTION_POINTER_RE = re.compile(r'"([^"]+)"\s+section\b')
+
 
 @runtime_checkable
 class _NameNodeView(Protocol):
@@ -551,6 +554,23 @@ def _blank_and_label_defects(lines: list[str]) -> list[str]:
     return defects
 
 
+def _internal_template_names(rendered: str) -> list[str]:
+    names = sorted({match.group() for match in _TEMPLATE_FILE_RE.finditer(rendered)})
+    return [f"names the internal template file {name!r}" for name in names]
+
+
+def _pointers_without_a_section(lines: list[str], rendered: str) -> list[str]:
+    headings = {line.lstrip("#").strip() for line in lines if _HEADING_RE.match(line)}
+    pointers = sorted(
+        {" ".join(str(match.group(1)).split()) for match in _SECTION_POINTER_RE.finditer(rendered)}
+    )
+    return [
+        f"points to a section that is not in the prompt: {pointer!r}"
+        for pointer in pointers
+        if pointer not in headings
+    ]
+
+
 def check_rendered_prompt(template_name: str, rendered: str) -> list[str]:
     descriptions = [
         f"unrendered Jinja marker {marker!r} in output"
@@ -561,6 +581,9 @@ def check_rendered_prompt(template_name: str, rendered: str) -> list[str]:
     descriptions.extend(_duplicated_headings(lines))
     descriptions.extend(_duplicated_paragraphs(rendered))
     descriptions.extend(_blank_and_label_defects(lines))
+    descriptions.extend(_internal_template_names(rendered))
+    if not template_name.startswith("shared/"):
+        descriptions.extend(_pointers_without_a_section(lines, rendered))
     return descriptions
 
 

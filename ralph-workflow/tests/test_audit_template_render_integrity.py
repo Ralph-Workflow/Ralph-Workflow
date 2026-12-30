@@ -88,6 +88,22 @@ def test_detects_doubled_label_line() -> None:
     assert any("doubled label line" in d and "ANALYSIS FEEDBACK:" in d for d in descriptions)
 
 
+def test_detects_the_name_of_an_internal_template_file() -> None:
+    rendered = "The rule lives in `shared/_rule.j2`, see also main.jinja.\n"
+    assert check_rendered_prompt("shared/_example", rendered) == [
+        "names the internal template file 'main.jinja'",
+        "names the internal template file 'shared/_rule.j2'",
+    ]
+
+
+def test_detects_a_pointer_to_a_section_the_prompt_does_not_have() -> None:
+    pointer = 'Read the "The\nrule" section first.\n'
+    assert check_rendered_prompt("example", pointer) == [
+        "points to a section that is not in the prompt: 'The rule'"
+    ]
+    assert check_rendered_prompt("example", f"{pointer}\n## The rule\n") == []
+
+
 def test_condition_discovery_covers_uppercase_and_lowercase_names() -> None:
     sources = {
         "sample": (

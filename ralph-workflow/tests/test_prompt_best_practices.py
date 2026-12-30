@@ -3,6 +3,13 @@ from __future__ import annotations
 from ralph.prompts.template_context import TemplateContext
 from ralph.prompts.template_registry import packaged_template_root
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_developer_iteration_guidance_defaults_to_completion": (
+        "agents searched their project for the template file the guidance named; it now names the "
+        "heading of the rule in the same prompt"
+    ),
+}
+
 _TEMPLATE_NAMES = (
     "planning.jinja",
     "planning_analysis.jinja",
@@ -66,7 +73,7 @@ def test_developer_iteration_guidance_defaults_to_completion() -> None:
     assert guidance.index("Completion is the default outcome") < guidance.index("Plan fidelity")
     assert "`status:\ncompleted`" in guidance
     assert "last resort" in guidance
-    assert "_no_exemption_for_failures.j2" in guidance
+    assert '"Partial is a last resort" section' in guidance
     assert "exhausted run budget" not in guidance
     assert "literally impossible" not in guidance
     assert "slow progress" not in guidance

@@ -1,7 +1,6 @@
 Use the full run budget to advance the plan; keep each wait bounded rather
-than idling. See `shared/_no_exemption_for_failures.j2` for the rule on
-when a partial result is permitted — this partial only states the
-timebox figures.
+than idling. The "Partial is a last resort" section says when a partial
+result is permitted.
 {% if DEV_WARN_REMAINING_MINUTES|default('') %}
 **Timebox:** approximately **{{ DEV_WARN_REMAINING_MINUTES }} minutes** until the development-timebox warning point and
 {% endif %}
