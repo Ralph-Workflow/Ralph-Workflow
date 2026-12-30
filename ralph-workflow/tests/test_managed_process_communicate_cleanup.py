@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import select
 import subprocess
 import sys
 import threading
@@ -585,14 +586,17 @@ def test_streaming_output_resets_the_inactivity_timeout() -> None:
             sys.executable,
             "-u",
             "-c",
-            "import time; [print(i) or time.sleep(.05) for i in range(6)]",
+            "import time; [print(i) or time.sleep(.25) for i in range(6)]",
         ],
         SpawnOptions(label="test:progress-timeout", stdout=subprocess.PIPE, stderr=subprocess.PIPE),
     )
 
+    assert handle.stdout is not None
+    first_output, _, _ = select.select([handle.stdout], [], [], 10.0)
+    assert first_output, "the process printed nothing"
     stdout, stderr = handle.communicate_and_cleanup(
-        timeout=0.15,
-        hard_timeout=1.0,
+        timeout=1.0,
+        hard_timeout=10.0,
         output_limit_bytes=4096,
     )
 

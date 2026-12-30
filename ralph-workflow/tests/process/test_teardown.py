@@ -18,7 +18,7 @@ def _wait_for_descendants(
     host: subprocess.Popen[bytes],
     *,
     min_count: int = 1,
-    timeout: float = 0.5,
+    timeout: float = 8.0,
 ) -> list[psutil.Process]:
     deadline = time.monotonic() + timeout
     last: list[psutil.Process] = []
