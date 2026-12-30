@@ -141,6 +141,14 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "the policy corpus against HEAD, a git diff without --exit-code whose only answer is "
         "rc=0, so the pinned digest of emitted labels changes"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.policy_publication": (
+        "the already reviewed policy-round:guard-downgrade-diff call moved from round_landing.py "
+        "to publication.py, which rounds and the final policy commit now share, and "
+        "policy-round:changed-from-head (diff --name-only HEAD; rc=128 is git's answer for an "
+        "unreadable HEAD) and policy-round:untracked (ls-files; a failure is a real error) list "
+        "the files whose content differs from the last commit; policy-round:latest (stash list; "
+        "a failure is a real error) tells whether a failed stash push already moved the work"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.policy_round_drop_restored": (
         "the reviewed process-label inventory now includes the policy round landing's stash "
         "drop after a conflicted restore is resolved in place; a failure is a real error, so "
@@ -213,7 +221,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "cb4c48407e3c727bf2521855722202408c319f510fb85da71fab5608fc747453"
+    "0fc758dc15f89caa51b9c1f9ee6ac563dda9bdf55443ebbe07091ecd11574fa8"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds git-ls-remote-target-{remote} (ls-remote of the target "

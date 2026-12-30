@@ -5187,6 +5187,20 @@ ralph.project_policy.remediation
    :members:
    :show-inheritance:
 
+ralph.project_policy.publication
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.publication
+   :members:
+   :show-inheritance:
+
+ralph.project_policy.round_recorder
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.round_recorder
+   :members:
+   :show-inheritance:
+
 ralph.project_policy.round_landing
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

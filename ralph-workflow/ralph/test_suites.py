@@ -284,6 +284,7 @@ _DYNAMIC_TEST_FILE_WEIGHT_OVERRIDES: Mapping[str, int] = {
     "tests/project_policy/test_policy_handback_to_pipeline.py": 20,
     "tests/project_policy/test_policy_handback_working_tree.py": 182,
     "tests/project_policy/test_policy_never_blocks_the_run.py": 119,
+    "tests/project_policy/test_policy_publication.py": 65,
     "tests/project_policy/test_preflight.py": 11,
     "tests/project_policy/test_starter_enforcement_prose.py": 9,
     "tests/project_policy/test_v4_corpus_authentic.py": 11,

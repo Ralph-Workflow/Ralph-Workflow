@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from git import Repo
+from loguru import logger
 
 from ralph.config.models import UnifiedConfig
 from ralph.git.merge import unmerged_paths
@@ -83,3 +84,54 @@ def test_a_round_that_downgrades_a_guard_is_not_committed_or_landed(
 
     assert Repo(tmp_git_repo).head.commit.hexsha == head
     assert integrated == []
+
+
+def test_a_failed_commit_skips_the_landing_and_moves_no_work(
+    monkeypatch: pytest.MonkeyPatch, tmp_git_repo: Path
+) -> None:
+    (tmp_git_repo / "policy.md").write_text("draft\n", encoding="utf-8")
+    integrated: list[object] = []
+    monkeypatch.setattr(round_landing, "commit_policy_changes", lambda *_args: None)
+    monkeypatch.setattr(
+        round_landing, "auto_integrate_after_commit", lambda *a, **_k: integrated.append(a)
+    )
+    scope = WorkspaceScope(root=str(tmp_git_repo), allowed_roots=[str(tmp_git_repo)])
+
+    landing = round_landing.round_landing(conflict_resolver=None, rebase_stop_resolver=None)
+
+    assert not landing(scope, UnifiedConfig(), frozenset({"policy.md"}))
+    assert integrated == []
+    assert Repo(tmp_git_repo).git.stash("list") == ""
+
+
+def test_work_that_could_not_be_set_aside_cleanly_is_back_in_the_tree(
+    monkeypatch: pytest.MonkeyPatch, tmp_git_repo: Path
+) -> None:
+    tracked = tmp_git_repo / "policy.md"
+    tracked.write_text("old\n", encoding="utf-8")
+    _commit(tmp_git_repo, "policy.md", "track policy")
+    tracked.write_text("development edit\n", encoding="utf-8")
+    (tmp_git_repo / "draft.txt").write_text("untracked\n", encoding="utf-8")
+    repo = Repo(tmp_git_repo)
+    before = repo.git.status("--porcelain")
+    integrated: list[object] = []
+    monkeypatch.setattr(
+        round_landing, "auto_integrate_after_commit", lambda *a, **_k: integrated.append(a)
+    )
+    monkeypatch.setattr(round_landing, "commit_policy_changes", lambda *_args: ())
+    lock = tmp_git_repo / ".git" / f"{repo.head.reference.path}.lock"
+    lock.touch()
+    warnings: list[str] = []
+    sink = logger.add(lambda message: warnings.append(str(message)), level="WARNING")
+    scope = WorkspaceScope(root=str(tmp_git_repo), allowed_roots=[str(tmp_git_repo)])
+    try:
+        landing = round_landing.round_landing(conflict_resolver=None, rebase_stop_resolver=None)
+        landing(scope, UnifiedConfig(), frozenset({"policy.md", "draft.txt"}))
+    finally:
+        logger.remove(sink)
+        lock.unlink(missing_ok=True)
+
+    assert integrated == []
+    assert repo.git.status("--porcelain") == before
+    assert repo.git.stash("list") == ""
+    assert any("back in the working tree" in line for line in warnings), warnings

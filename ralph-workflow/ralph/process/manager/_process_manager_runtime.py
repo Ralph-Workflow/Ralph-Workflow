@@ -99,6 +99,7 @@ EXPECTED_EXIT_CODES: Final[Mapping[str, frozenset[int]]] = {
     "pending-merge:identity": frozenset({128}),
     "planning-residue:head": frozenset({128}),
     "policy-round:guard-downgrade-diff": frozenset({128}),
+    "policy-round:changed-from-head": frozenset({128}),
     "cursor-login:keychain-read": frozenset({44}),
     "commit-review:landed-revert-log": frozenset({128}),
     "commit-review:landed-revert-reflog": frozenset({128}),

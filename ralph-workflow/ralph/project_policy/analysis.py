@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Protocol, cast
 
 from ralph.mcp.tools.names import (
@@ -83,6 +83,7 @@ def _transport_tool_names(tool_name: RalphToolName) -> str:
 def _render_prompt(
     workspace: Workspace,
     assessment: ReadinessAssessment | None = None,
+    landing_refusals: Sequence[str] = (),
 ) -> str:
     if assessment is not None:
         sc = "true" if assessment.structure_complete else "false"
@@ -94,6 +95,7 @@ def _render_prompt(
         "readiness_structure_complete": sc,
         "readiness_implementation_verified": iv,
         "readiness_outcome_evidence_reviewed": oer,
+        "landing_refusals_block": "\n".join(f"- {reason}" for reason in landing_refusals),
         "canonical_dir": markers.CANONICAL_DIR,
         "portfolio_path": markers.PORTFOLIO_PATH,
         "gate_script_policy_path": f"{markers.CANONICAL_DIR}gate-script-policy.md",
@@ -179,9 +181,13 @@ def run_analysis_phase(
     invoke_agent: InvokePolicyAgent,
     emit: EmitFn = _noop_emit,
     assessment: ReadinessAssessment | None = None,
+    landing_refusals: Sequence[str] = (),
 ) -> AnalysisDecision:
     clear_stale_decision(workspace)
-    prompt_path = _write_prompt(workspace, _render_prompt(workspace, assessment=assessment))
+    prompt_path = _write_prompt(
+        workspace,
+        _render_prompt(workspace, assessment=assessment, landing_refusals=landing_refusals),
+    )
 
     success = bool(invoke_agent(phase=PHASE_ANALYSIS, prompt_path=prompt_path))
     decision = read_analysis_decision(workspace)

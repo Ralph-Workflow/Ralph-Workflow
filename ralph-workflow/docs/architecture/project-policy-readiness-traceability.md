@@ -43,6 +43,27 @@ READY is not presented as semantic correctness.
 True. A project is `READY (advisory)` if only `structure_complete` is
 True; agents see the gap in the result body.
 
+## Which files a policy commit contains
+
+`ralph/project_policy/publication.py` commits the corpus and its guard rails
+together, after each remediation round and at the start of a run.
+
+- A file that was already uncommitted when the round started stays with the
+  operator, unless Ralph Workflow recorded writing exactly that content and has
+  not committed it yet.
+- **Do not edit files in the same checkout while a remediation agent runs.**
+  Ralph Workflow cannot tell such an edit from the agent's own, so the round
+  commits it.
+- While a round runs, Ralph Workflow records what is uncommitted every five
+  seconds, and once more when the round ends or is interrupted, so the next start
+  commits an interrupted round, even after a hard kill. Until the round ends or
+  is interrupted, an edit made in the same checkout is recorded with it.
+- A recorded file whose content has changed since is the operator's: it stays
+  uncommitted, and every start names it until it is committed.
+- When git cannot make the commit, the files stay in the working tree, a warning
+  gives the reason, the round is not landed, and the next start tries again. No
+  agent is started for it.
+
 ## Selective applicability (B2)
 
 The kernel is loaded on every change. Domain policies are loaded

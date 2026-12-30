@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 from ralph.project_policy import markers, preflight, validators
@@ -59,6 +59,7 @@ def _render_prompt(
     *,
     workspace: Workspace | None = None,
     assessment: ReadinessAssessment | None = None,
+    landing_refusals: Sequence[str] = (),
 ) -> str:
     feedback_lines = analysis_feedback.feedback_lines() if analysis_feedback is not None else []
     if analysis_feedback is not None and analysis_feedback.summary:
@@ -81,6 +82,7 @@ def _render_prompt(
         "analysis_feedback_summary": (
             analysis_feedback.summary if analysis_feedback is not None else ""
         ),
+        "landing_refusals_block": "\n".join(f"- {reason}" for reason in landing_refusals),
         "canonical_dir": markers.CANONICAL_DIR,
         "gate_script_policy_path": f"{markers.CANONICAL_DIR}gate-script-policy.md",
         "approved_tools": ", ".join(sorted(markers.APPROVED_GATE_TOOLS)),
@@ -127,9 +129,14 @@ def run_remediation_phase(
     analysis_feedback: AnalysisDecision | None = None,
     emit: EmitFn = _noop_emit,
     assessment: ReadinessAssessment | None = None,
+    landing_refusals: Sequence[str] = (),
 ) -> list[PolicyFinding]:
     prompt_text = _render_prompt(
-        findings, analysis_feedback, workspace=workspace, assessment=assessment
+        findings,
+        analysis_feedback,
+        workspace=workspace,
+        assessment=assessment,
+        landing_refusals=landing_refusals,
     )
     prompt_path = _write_prompt(workspace, prompt_text)
     schema_lines_before = _schema_lines(workspace)

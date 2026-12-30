@@ -262,3 +262,10 @@ def test_prompt_carries_the_original_findings() -> None:
     remediation.run_remediation_phase(ws, _stack(), [_stub_finding()], invoke_agent=invoke)
 
     assert "RWP-AGENTS-MD:missing" in seen[0]
+
+
+def test_prompt_has_credential_shaped_seeds_assembled_at_run_time() -> None:
+    prompt = " ".join(remediation.render_remediation_prompt([_stub_finding()]).split())
+
+    assert "assemble it at run time" in prompt
+    assert "never write the complete value into a file" in prompt

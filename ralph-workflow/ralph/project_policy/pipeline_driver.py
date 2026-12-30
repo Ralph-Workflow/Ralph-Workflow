@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Final
 
 from ralph.phases.required_artifacts import clear_validation_retry_hint
@@ -16,6 +16,7 @@ from ralph.project_policy.pipeline_graph import (
     phase_definition,
     resolve_decision,
 )
+from ralph.project_policy.publication import refusal_report
 
 if TYPE_CHECKING:
     from ralph.language_detector.models import ProjectStack
@@ -38,17 +39,23 @@ def _not_ready(
     findings: list[PolicyFinding],
     reason: str,
     command_outcomes: tuple[CommandOutcome, ...] = (),
+    landing_refusals: Sequence[str] = (),
 ) -> ReadinessResult:
     return ReadinessResult(
         status=ReadinessStatus.BLOCKED,
         findings=findings,
         command_outcomes=command_outcomes,
         assessment=ReadinessAssessment(structure_complete=not any(f.blocking for f in findings)),
-        report_lines=[reason, *remediation.render_blocked_report(findings)],
+        report_lines=[
+            reason,
+            *([refusal_report(landing_refusals)] if landing_refusals else []),
+            *remediation.render_blocked_report(findings),
+        ],
     )
 
 
 AttemptCallback = Callable[[int], None]
+RoundLandingCallback = Callable[[int], Sequence[str] | None]
 
 
 def _noop_attempt_callback(attempt: int) -> None:
@@ -65,7 +72,8 @@ def run_policy_pipeline(
     analysis_cap: int = DEFAULT_ANALYSIS_CAP,
     emit: EmitFn = _noop_emit,
     on_remediation_attempt: AttemptCallback = _noop_attempt_callback,
-    on_remediation_round_end: AttemptCallback = _noop_attempt_callback,
+    on_remediation_round_end: RoundLandingCallback = _noop_attempt_callback,
+    landing_refusals: Sequence[str] = (),
 ) -> ReadinessResult:
     phase = entry_phase
     iteration = 0
@@ -74,6 +82,7 @@ def run_policy_pipeline(
     blessed = False
     stalled_attempts = 0
     missing_artifacts = 0
+    refusals = tuple(landing_refusals)
 
     try:
         while phase != TERMINAL_DONE:
@@ -91,8 +100,11 @@ def run_policy_pipeline(
                     analysis_feedback=feedback,
                     emit=emit,
                     assessment=current_assessment,
+                    landing_refusals=refusals,
                 )
-                on_remediation_round_end(iteration + 1)
+                refusals = tuple(on_remediation_round_end(iteration + 1) or ())
+                if refusals:
+                    emit(refusal_report(refusals))
                 progressed = remediation.made_progress(before, current)
                 stalled_attempts = 0 if progressed else stalled_attempts + 1
                 feedback = None
@@ -118,6 +130,7 @@ def run_policy_pipeline(
                 invoke_agent=invoke_agent,
                 emit=emit,
                 assessment=current_assessment,
+                landing_refusals=refusals,
             )
             if decision.artifact_missing:
                 missing_artifacts += 1
@@ -137,6 +150,10 @@ def run_policy_pipeline(
                 )
                 continue
             route = resolve_decision(decision.status)
+            if route.reset_loop and refusals:
+                iteration += 1
+                phase = PHASE_REMEDIATION
+                continue
             if route.reset_loop:
                 iteration = 0
                 blessed = True
@@ -152,6 +169,7 @@ def run_policy_pipeline(
         return _not_ready(
             current,
             f"project-policy-readiness: agent could not be launched ({exc})",
+            landing_refusals=refusals,
         )
 
     return _finish(
@@ -161,6 +179,7 @@ def run_policy_pipeline(
         blessed=blessed,
         emit=emit,
         stalled_attempts=stalled_attempts,
+        landing_refusals=refusals,
     )
 
 
@@ -256,6 +275,7 @@ def _finish(
     blessed: bool,
     emit: EmitFn,
     stalled_attempts: int,
+    landing_refusals: Sequence[str],
 ) -> ReadinessResult:
     command_outcomes = _collect_command_outcomes(workspace)
     if not blessed:
@@ -267,6 +287,7 @@ def _finish(
             current,
             _not_ready_cause(current, stalled_attempts),
             command_outcomes=command_outcomes,
+            landing_refusals=landing_refusals,
         )
 
     remaining = validators.validate_readiness(workspace, stack)

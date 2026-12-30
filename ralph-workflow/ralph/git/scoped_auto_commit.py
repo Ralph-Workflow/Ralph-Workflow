@@ -343,12 +343,15 @@ def _select_scoped_paths(
     return all_dirty
 
 
-def _scoped_commit_failure(
+def _scoped_commit_not_created(
     repo: Repo,
     all_dirty: list[str],
     pre_staged_blobs: dict[str, str | None],
     result: CommitCreationResult,
+    expected_head: str,
 ) -> ScopedCommitResult:
+    if result.sha == expected_head:
+        return ScopedCommitResult(status=ScopedCommitStatus.NOOP)
     try:
         _ = cast("None", route_git_method(repo, "reset", ("HEAD", "--", *all_dirty)))
     except (OSError, GitCommandError) as reset_exc:
@@ -407,7 +410,12 @@ def commit_scoped_updates(
                 expected_head = str(repo.head.commit.hexsha)
                 result = create_commit_fn(repo_root_path, message, expected_head=expected_head)
                 if result.status is not CommitCreationStatus.CREATED or result.sha is None:
-                    return _scoped_commit_failure(repo, all_dirty, pre_staged_blobs, result)
+                    return _scoped_commit_not_created(
+                        repo, all_dirty, pre_staged_blobs, result, expected_head
+                    )
+                pre_staged_blobs = {
+                    path: blob for path, blob in pre_staged_blobs.items() if path not in all_dirty
+                }
                 return ScopedCommitResult(status=ScopedCommitStatus.CREATED, sha=result.sha)
             except (OSError, GitCommandError, ValueError):
                 try:

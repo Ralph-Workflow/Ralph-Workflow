@@ -310,3 +310,44 @@ def test_every_remediation_round_is_landed_when_it_ends() -> None:
     rounds = agent.phases.count(PHASE_REMEDIATION)
     assert rounds >= 2
     assert events == [entry for n in range(1, rounds + 1) for entry in (f"start {n}", f"land {n}")]
+
+
+def test_a_refused_round_tells_analysis_and_the_next_remediation_and_is_never_approved() -> None:
+    ws = MemoryWorkspace()
+    reason = "policy.md: Run every gate: deterministic enforcement replaced by advisory"
+    prompts: list[tuple[str, str]] = []
+    emitted: list[str] = []
+    recorder = _Recorder(ws, decisions=["completed", "completed"])
+
+    def invoke(*, phase: str, prompt_path: str, progress_check: object = None) -> bool:
+        prompts.append((phase, ws.read(prompt_path)))
+        return recorder(phase=phase, prompt_path=prompt_path, progress_check=progress_check)
+
+    result = pipeline_driver.run_policy_pipeline(
+        ws,
+        stack(),
+        [_finding()],
+        invoke_agent=invoke,
+        emit=emitted.append,
+        on_remediation_round_end=lambda attempt: (reason,) if attempt == 1 else (),
+    )
+
+    assert recorder.trace == "R A R A"
+    assert [reason in text for _phase, text in prompts] == [False, True, True, False]
+    assert result.status is ReadinessStatus.READY
+    assert any("NOT committed" in line and reason in line for line in emitted)
+
+
+def test_a_run_that_ends_refused_is_not_ready_and_reports_the_reason() -> None:
+    ws = MemoryWorkspace()
+
+    result = pipeline_driver.run_policy_pipeline(
+        ws,
+        stack(),
+        [_finding()],
+        invoke_agent=_Recorder(ws, decisions=["completed"] * 4),
+        on_remediation_round_end=lambda _attempt: ("tools/audit.sh: refused",),
+    )
+
+    assert result.status is ReadinessStatus.BLOCKED
+    assert any("tools/audit.sh: refused" in line for line in result.report_lines)

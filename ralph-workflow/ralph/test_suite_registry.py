@@ -34,6 +34,7 @@ REQUIRED_AUTO_INTEGRATE_E2E_FILES: tuple[str, ...] = (
     "tests/scenarios/test_integration_scenario_matrix.py",
     "tests/test_skills_install_auto_commit.py",
     "tests/project_policy/test_policy_auto_commit.py",
+    "tests/project_policy/test_policy_publication.py",
     "tests/test_scoped_auto_commit.py",
     "tests/test_config_auto_commit.py",
     "tests/test_config_bootstrap_git_isolation.py",

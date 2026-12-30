@@ -40,6 +40,7 @@ def _list_dirty_paths(repo: Repo, scope: str) -> list[str]:
 def list_dirty_paths(repo_root: Path | str) -> frozenset[str]:
     try:
         repo = Repo(Path(repo_root), search_parent_directories=False)
+        repo.git.update_environment(GIT_OPTIONAL_LOCKS="0")
         raw: object = route_git_method(
             repo,
             "status",

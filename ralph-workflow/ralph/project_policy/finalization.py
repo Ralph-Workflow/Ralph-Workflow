@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 from loguru import logger
@@ -12,36 +12,29 @@ from ralph.project_policy import agents_md as policy_agents_md
 from ralph.project_policy import cache as policy_cache
 from ralph.project_policy import models as policy_models
 from ralph.project_policy.markers import AGENTS_MD
+from ralph.project_policy.publication import publish_policy_work
 
 if TYPE_CHECKING:
     from ralph.language_detector.models import ProjectStack
     from ralph.workspace.protocol import Workspace
     from ralph.workspace.scope import WorkspaceScope
 
-PolicyCommit = Callable[["WorkspaceScope", frozenset[str] | None], None]
-
-
-def auto_commit_policy_changes(
-    workspace_scope: WorkspaceScope,
-    pre_run_dirty: frozenset[str] | None = None,
-) -> None:
-    try:
-        sha = policy_auto_commit.commit_policy_updates(
-            workspace_scope.root,
-            create_commit,
-            pre_run_dirty=pre_run_dirty,
-        )
-        if sha is not None:
-            logger.debug("project-policy auto-commit created: {}", sha)
-    except (OSError, RuntimeError, ValueError) as exc:
-        logger.debug("project-policy auto-commit failed (non-fatal): {}", exc)
+PolicyCommit = Callable[["WorkspaceScope", frozenset[str] | None], Sequence[str] | None]
 
 
 def commit_policy_changes(
     workspace_scope: WorkspaceScope,
     pre_run_dirty: frozenset[str] | None,
-) -> None:
-    auto_commit_policy_changes(workspace_scope, pre_run_dirty)
+) -> tuple[str, ...] | None:
+    try:
+        return publish_policy_work(workspace_scope, pre_run_dirty)
+    except (OSError, RuntimeError, ValueError) as exc:
+        logger.warning(
+            "the policy corpus and its guard rails could not be committed; they stay in the "
+            "working tree and Ralph Workflow commits them at the next start: {}",
+            exc,
+        )
+        return None
 
 
 def finalize_ready_state(
@@ -90,5 +83,3 @@ def finalize_ready_state(
 
 
 _finalize_ready_state = finalize_ready_state
-_auto_commit_policy_changes = auto_commit_policy_changes
-_commit_policy_changes = commit_policy_changes

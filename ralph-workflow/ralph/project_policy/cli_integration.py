@@ -60,6 +60,7 @@ from ralph.project_policy.pipeline_graph import (
 )
 from ralph.project_policy.policy_mode import PolicyMode
 from ralph.project_policy.preflight import run_policy_readiness_preflight
+from ralph.project_policy.publication import refusal_report, uncommitted_wiring_report
 from ralph.project_policy.readiness_catchup import CatchupFactory, catchup_during_readiness
 from ralph.project_policy.reset import reset_policy_state
 from ralph.project_policy.round_landing import (
@@ -70,6 +71,7 @@ from ralph.project_policy.round_landing import (
 from ralph.project_policy.round_landing import (
     land_readiness_commits as default_land_readiness_commits,
 )
+from ralph.project_policy.round_recorder import RoundRecorder
 from ralph.project_policy.status_bar import (
     push_readiness_assessment_status_bar,
     push_remediation_status_bar,
@@ -87,6 +89,7 @@ if TYPE_CHECKING:
     from ralph.pipeline.agent_retry_intent import AgentRetryIntent
     from ralph.pipeline.attempt_result import AttemptResult
     from ralph.project_policy.analysis import InvokePolicyAgent
+    from ralph.project_policy.finalization import PolicyCommit
     from ralph.project_policy.models import ReadinessResult
     from ralph.recovery.controller import RecoveryController
     from ralph.workspace.protocol import Workspace
@@ -111,7 +114,6 @@ execute_agent_effect = _resolve_effect_runner
 
 EmitFn = Callable[[str], None]
 WorkingTreeSnapshot = Callable[["WorkspaceScope"], frozenset[str]]
-PolicyCommit = Callable[["WorkspaceScope", frozenset[str] | None], None]
 
 _SETUP_ESTIMATE: str = "roughly 30 minutes"
 
@@ -449,9 +451,30 @@ def _snapshot_working_tree(workspace_scope: WorkspaceScope) -> frozenset[str]:
         return frozenset()
 
 
+RECORD_INTERVAL_SECONDS = 5.0
+
 _commit_policy_changes = policy_finalization.commit_policy_changes
 _finalize_ready_state = policy_finalization.finalize_ready_state
-_auto_commit_policy_changes = policy_finalization.auto_commit_policy_changes
+
+
+def _publish_policy_work(
+    commit_policy_updates: PolicyCommit,
+    workspace: Workspace,
+    workspace_scope: WorkspaceScope,
+    user_owned: frozenset[str],
+    working_tree_snapshot: WorkingTreeSnapshot,
+    emit: Callable[[str], None],
+) -> tuple[str, ...]:
+    refusals = tuple(commit_policy_updates(workspace_scope, user_owned) or ())
+    remediation_writes.forget_committed_writes(workspace, working_tree_snapshot(workspace_scope))
+    if refusals:
+        emit(refusal_report(refusals))
+    wiring = uncommitted_wiring_report(
+        workspace_scope, user_owned, remediation_writes.recorded_paths(workspace)
+    )
+    if wiring:
+        emit(wiring)
+    return refusals
 
 
 def _build_emit(
@@ -487,6 +510,7 @@ def _dispatch_preflight_result(
     working_tree_snapshot: WorkingTreeSnapshot,
     commit_policy_updates: PolicyCommit,
     land_policy_round: PolicyRoundLanding | None,
+    landing_refusals: Sequence[str] = (),
 ) -> int:
     chain_agents = _resolve_chain_agents(load_result, PHASE_REMEDIATION)
     if not chain_agents and invoke_remediation_agent_factory is None:
@@ -498,7 +522,15 @@ def _dispatch_preflight_result(
             "project-policy-readiness: the policy_remediation chain has no "
             "configured agent; continuing without a ready policy."
         )
-        commit_policy_updates(workspace_scope, pre_run_dirty)
+        if not landing_refusals:
+            _publish_policy_work(
+                commit_policy_updates,
+                workspace,
+                workspace_scope,
+                pre_run_dirty,
+                working_tree_snapshot,
+                emit,
+            )
         return _exit_code_for_not_ready(mode)
 
     pipeline_deps = _build_pipeline_deps_for_remediation(load_result, display_context)
@@ -534,13 +566,31 @@ def _dispatch_preflight_result(
             pipeline_deps=pipeline_deps,
         )
 
-        def _on_remediation_round_end(attempt: int) -> None:
+        user_owned = pre_run_dirty
+
+        def _record_round() -> None:
+            remediation_writes.record_remediation_writes(
+                workspace, user_owned, working_tree_snapshot(workspace_scope)
+            )
+
+        recorder = RoundRecorder(_record_round, RECORD_INTERVAL_SECONDS)
+
+        def _on_remediation_round_end(attempt: int) -> Sequence[str] | None:
             del attempt
-            remediation_writes.record_remediation_writes(workspace, pre_run_dirty)
-            landing(workspace_scope, load_result.config, pre_run_dirty)
+            recorder.close()
+            try:
+                return landing(workspace_scope, load_result.config, user_owned)
+            finally:
+                remediation_writes.forget_committed_writes(
+                    workspace, working_tree_snapshot(workspace_scope)
+                )
 
         def _on_remediation_attempt(attempt: int) -> None:
-            remediation_writes.record_remediation_writes(workspace, pre_run_dirty)
+            nonlocal user_owned
+            user_owned = remediation_writes.with_unrecorded_changes(
+                workspace, user_owned, working_tree_snapshot(workspace_scope)
+            )
+            recorder.open()
             push_remediation_status_bar(
                 active_display,
                 workspace_scope,
@@ -555,20 +605,29 @@ def _dispatch_preflight_result(
             DEFAULT_MAX_REMEDIATION_ATTEMPTS,
             run_started_monotonic=run_started_monotonic,
         )
-        with _capture_pipeline_state():
-            final = run_policy_pipeline(
-                workspace,
-                stack,
-                result.findings,
-                invoke_agent=invoke_agent,
-                entry_phase=mode.entry_phase(),
-                analysis_cap=DEFAULT_ANALYSIS_CAP,
-                emit=emit,
-                on_remediation_attempt=_on_remediation_attempt,
-                on_remediation_round_end=_on_remediation_round_end,
-            )
-    remediation_writes.record_remediation_writes(workspace, pre_run_dirty)
-    if final.is_ready():
+        try:
+            with _capture_pipeline_state():
+                final = run_policy_pipeline(
+                    workspace,
+                    stack,
+                    result.findings,
+                    invoke_agent=invoke_agent,
+                    entry_phase=mode.entry_phase(),
+                    analysis_cap=DEFAULT_ANALYSIS_CAP,
+                    emit=emit,
+                    on_remediation_attempt=_on_remediation_attempt,
+                    on_remediation_round_end=_on_remediation_round_end,
+                    landing_refusals=landing_refusals,
+                )
+        finally:
+            recorder.close()
+    user_owned = remediation_writes.with_unrecorded_changes(
+        workspace, user_owned, working_tree_snapshot(workspace_scope)
+    )
+    refusals = _publish_policy_work(
+        commit_policy_updates, workspace, workspace_scope, user_owned, working_tree_snapshot, emit
+    )
+    if final.is_ready() and not refusals:
         _emit_and_push_readiness_assessment(
             emit,
             display,
@@ -580,14 +639,17 @@ def _dispatch_preflight_result(
             workspace,
             workspace_scope,
             stack,
-            pre_run_dirty,
+            user_owned,
             commit_policy_updates=commit_policy_updates,
             assessment=final.assessment,
             command_outcomes=final.command_outcomes,
         )
-        commit_policy_updates(workspace_scope, pre_run_dirty)
+        remediation_writes.forget_committed_writes(
+            workspace,
+            working_tree_snapshot(workspace_scope),
+            engine_wrote={policy_markers.AGENTS_MD} - user_owned,
+        )
         return _EXIT_SUCCESS
-    commit_policy_updates(workspace_scope, pre_run_dirty)
     _emit_and_push_readiness_assessment(
         emit,
         display,
@@ -813,10 +875,11 @@ def _run_policy_readiness(
         workspace, working_tree_snapshot(workspace_scope)
     )
 
+    reset_paths: list[str] = []
     if mode.resets_policy():
-        changed = reset_policy_state(workspace)
+        reset_paths = reset_policy_state(workspace)
         emit(
-            f"project-policy-readiness: reset {len(changed)} policy path(s); "
+            f"project-policy-readiness: reset {len(reset_paths)} policy path(s); "
             "regenerating from scratch"
         )
 
@@ -834,7 +897,29 @@ def _run_policy_readiness(
         emit("project-policy-readiness: skipped (opt-out marker present)")
         return _EXIT_SUCCESS
 
+    dirty = working_tree_snapshot(workspace_scope)
+    pre_run_dirty = remediation_writes.with_unrecorded_changes(
+        workspace,
+        pre_run_dirty,
+        dirty,
+        engine_wrote={
+            *remediation_writes.policy_scope_paths(workspace),
+            *reset_paths,
+            *result.changed_files,
+        },
+    )
+    remediation_writes.record_remediation_writes(workspace, pre_run_dirty, dirty)
+    refusals: tuple[str, ...] = ()
     if result.is_ready() and not mode.is_explicit():
+        refusals = _publish_policy_work(
+            commit_policy_updates,
+            workspace,
+            workspace_scope,
+            pre_run_dirty,
+            working_tree_snapshot,
+            emit,
+        )
+    if result.is_ready() and not mode.is_explicit() and not refusals:
         emit(f"project-policy-readiness: ready ({len(result.changed_files)} files updated)")
         _emit_and_push_readiness_assessment(
             emit,
@@ -849,7 +934,11 @@ def _run_policy_readiness(
             pre_run_dirty,
             commit_policy_updates=commit_policy_updates,
         )
-        commit_policy_updates(workspace_scope, pre_run_dirty)
+        remediation_writes.forget_committed_writes(
+            workspace,
+            working_tree_snapshot(workspace_scope),
+            engine_wrote={policy_markers.AGENTS_MD} - pre_run_dirty,
+        )
         return _EXIT_SUCCESS
 
     return _dispatch_preflight_result(
@@ -867,6 +956,7 @@ def _run_policy_readiness(
         working_tree_snapshot=working_tree_snapshot,
         commit_policy_updates=commit_policy_updates,
         land_policy_round=land_policy_round,
+        landing_refusals=refusals,
     )
 
 
