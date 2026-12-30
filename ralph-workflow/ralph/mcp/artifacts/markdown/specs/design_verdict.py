@@ -9,9 +9,11 @@ from ralph.mcp.artifacts.design_verdict import (
 )
 from ralph.mcp.artifacts.markdown._diagnostic import Diagnostic
 from ralph.mcp.artifacts.markdown._frontmatter_vocabulary import FrontmatterVocabulary
+from ralph.mcp.artifacts.markdown._parser import parse_markdown_document
 from ralph.mcp.artifacts.markdown._section_rule import SectionRule
 from ralph.mcp.artifacts.markdown._spec import Content, MdArtifactSpec
 from ralph.mcp.artifacts.markdown.registry import register_spec
+from ralph.mcp.multimodal.resources import parse_media_uri
 
 if TYPE_CHECKING:
     from ralph.mcp.artifacts.markdown._document import ParsedDocument
@@ -25,6 +27,19 @@ _JUDGEMENT_TIERS: tuple[Literal["deterministic", "on-demand"], ...] = (
 _FINDING_PARTS = 5
 _VERDICT_PARTS = 2
 _REGION_COORDINATES = 4
+_PROVENANCE = "Capture Provenance"
+_QUOTED_HANDLE_CHARS = 80
+_PROVENANCE_EXAMPLES: dict[str, str] = {
+    "run_id": "2026-08-10-001",
+    "target": "src/components/header.tsx",
+    "before_id": "manifest-before-001",
+    "after_id": "manifest-after-001",
+    "cell_ids": "cap-001,cap-002",
+}
+_HANDLE_SOURCES: dict[str, str] = {
+    "before_handles": "the pre-change captures",
+    "after_handles": "the post-change captures",
+}
 
 _SMUGGLE_TERMS: tuple[str, ...] = (
     "doms?",
@@ -82,28 +97,14 @@ def _one_item(document: ParsedDocument, name: str) -> str:
     return section.items[0].text
 
 
-def _provenance_field(
-    section: ParsedSection,
-    field: str,
-    *,
-    allow_missing: bool = False,
-) -> str:
+def _provenance_field(section: ParsedSection, field: str) -> str:
     prefix = f"{field}:"
     for line in section.lines:
         if line.text == prefix:
             return ""
         if line.text.startswith(prefix + " "):
             return line.text[len(prefix) + 1 :]
-    if allow_missing:
-        return ""
-    raise ValueError(f"## Capture Provenance must declare '{field}:' field")
-
-
-def _required_provenance_field(section: ParsedSection, field: str) -> str:
-    value = _provenance_field(section, field)
-    if not value:
-        raise ValueError(f"## Capture Provenance '{field}:' value is required")
-    return value
+    return ""
 
 
 def _parse_region(region: str) -> tuple[int, int, int, int] | None:
@@ -127,7 +128,7 @@ def _cell_ids_from_provenance(
 ) -> set[str]:
     if provenance is None:
         return set()
-    raw = _provenance_field(provenance, "cell_ids", allow_missing=True)
+    raw = _provenance_field(provenance, "cell_ids")
     return {entry.strip() for entry in raw.split(",") if entry.strip()}
 
 
@@ -150,34 +151,28 @@ def _parse_findings(section: ParsedSection) -> list[dict[str, object]]:
     return findings
 
 
+def _handles(section: ParsedSection | None, field: str) -> tuple[str, ...]:
+    if section is None:
+        return ()
+    raw = _provenance_field(section, field)
+    return tuple(handle.strip() for handle in raw.split(",") if handle.strip())
+
+
 def _to_content(document: ParsedDocument) -> Content:
     provenance = _required_section(document, "Capture Provenance")
-    run_id = _required_provenance_field(provenance, "run_id")
+    run_id = _provenance_field(provenance, "run_id")
     judgement_tier = document.frontmatter.get("judgement_tier")
-    target = _required_provenance_field(provenance, "target")
-    before_id = _required_provenance_field(provenance, "before_id")
-    after_id = _required_provenance_field(provenance, "after_id")
-    cell_ids_raw = _required_provenance_field(provenance, "cell_ids")
+    target = _provenance_field(provenance, "target")
+    before_id = _provenance_field(provenance, "before_id")
+    after_id = _provenance_field(provenance, "after_id")
+    cell_ids_raw = _provenance_field(provenance, "cell_ids")
     cell_ids = [entry.strip() for entry in cell_ids_raw.split(",") if entry.strip()]
-    if not cell_ids:
-        raise ValueError("## Capture Provenance 'cell_ids:' must list at least one capture id")
-    verdict_id = _provenance_field(provenance, "verdict_id", allow_missing=True)
-    before_handles = tuple(
-        handle.strip()
-        for handle in _provenance_field(provenance, "before_handles", allow_missing=True).split(",")
-        if handle.strip()
-    )
-    after_handles = tuple(
-        handle.strip()
-        for handle in _provenance_field(provenance, "after_handles", allow_missing=True).split(",")
-        if handle.strip()
-    )
+    verdict_id = _provenance_field(provenance, "verdict_id")
+    before_handles = _handles(provenance, "before_handles")
+    after_handles = _handles(provenance, "after_handles")
     intent = _one_item(document, "Design Intent")
     verdict_text = _one_item(document, "Verdict")
-    verdict_parts = verdict_text.split(" | ", 1)
-    if len(verdict_parts) != _VERDICT_PARTS:
-        raise ValueError("## Verdict must use 'status | summary' shape")
-    status, summary = verdict_parts
+    status, _, summary = verdict_text.partition(" | ")
     findings = _parse_findings(_required_section(document, "Findings"))
     return {
         "run_id": run_id,
@@ -259,6 +254,16 @@ def _validate_verdict(
 ) -> list[Diagnostic]:
     verdict_parts = verdict_text.split(" | ", 1)
     status = verdict_parts[0].strip() if verdict_parts else ""
+    if len(verdict_parts) != _VERDICT_PARTS or status not in _STATUSES:
+        return [
+            Diagnostic(
+                verdict_line,
+                "Verdict",
+                "SPEC010",
+                "verdict must use 'status | summary' with status pass, fail or blocked, for "
+                "example `- [V-1] pass | Buttons align on desktop (cap-001).`",
+            )
+        ]
     has_blocking = any(severity in _BLOCKING_SEVERITIES for severity in severities)
     if status == "pass" and has_blocking:
         return [
@@ -303,9 +308,89 @@ def _validate_intent(intent_text: str, intent_line: int) -> list[Diagnostic]:
     ]
 
 
+def _short(handle: str) -> str:
+    return handle if len(handle) <= _QUOTED_HANDLE_CHARS else f"{handle[:_QUOTED_HANDLE_CHARS]}..."
+
+
+def _validate_provenance(section: ParsedSection) -> list[Diagnostic]:
+    diagnostics = [
+        Diagnostic(
+            section.line,
+            _PROVENANCE,
+            "SPEC010",
+            f"'{field}:' is missing or empty; write it as a line of '## {_PROVENANCE}', "
+            f"for example `{field}: {example}`",
+        )
+        for field, example in _PROVENANCE_EXAMPLES.items()
+        if not _provenance_field(section, field).strip(", ")
+    ]
+    diagnostics.extend(
+        Diagnostic(
+            section.line,
+            _PROVENANCE,
+            "SPEC010",
+            f"'{field}:' holds {_short(handle)!r}, which is not a ralph://media/{{artifact_id}} URI; "
+            "a file path or hash does not count",
+        )
+        for field in _HANDLE_SOURCES
+        for handle in _handles(section, field)
+        if parse_media_uri(handle) is None
+    )
+    return diagnostics
+
+
+def active_run_diagnostics(content: str) -> list[Diagnostic]:
+    document, found = parse_markdown_document(content)
+    if not document.frontmatter or any(item.rule_id == "MD007" for item in found):
+        return []
+    provenance = document.section(_PROVENANCE)
+    line = 1 if provenance is None else provenance.line
+    diagnostics: list[Diagnostic] = []
+    if not document.frontmatter.get("judgement_tier"):
+        diagnostics.append(
+            Diagnostic(
+                1,
+                None,
+                "DV010",
+                "design verdict must declare judgement_tier in the frontmatter: write "
+                "`judgement_tier: on-demand` for a vision review of real captures, or "
+                "`judgement_tier: deterministic` for fixture-only machinery tests",
+            )
+        )
+    if provenance is None or not _provenance_field(provenance, "verdict_id"):
+        diagnostics.append(
+            Diagnostic(
+                line,
+                _PROVENANCE,
+                "DV011",
+                f"design verdict must declare a non-empty verdict_id in '## {_PROVENANCE}'; "
+                "choose a name for this review, for example `verdict_id: verdict-001`",
+            )
+        )
+    diagnostics.extend(
+        Diagnostic(
+            line,
+            _PROVENANCE,
+            "DV012",
+            f"design verdict requires non-empty {field} in '## {_PROVENANCE}': write "
+            f"`{field}: ralph://media/<artifact_id>` with the `uri` the media capture tool "
+            f"returned for {source}, comma-separated when there are several. before_id, "
+            "after_id, file paths and hashes do not replace it, and an invented id is not "
+            "evidence: without such a capture, name the missing review in the "
+            "development_result",
+        )
+        for field, source in _HANDLE_SOURCES.items()
+        if not _handles(provenance, field)
+    )
+    return diagnostics
+
+
 def _validate_document(document: ParsedDocument) -> list[Diagnostic]:
     diagnostics: list[Diagnostic] = []
-    cell_ids = _cell_ids_from_provenance(document.section("Capture Provenance"))
+    provenance = document.section(_PROVENANCE)
+    if provenance is not None:
+        diagnostics.extend(_validate_provenance(provenance))
+    cell_ids = _cell_ids_from_provenance(provenance)
     severities: list[str] = []
     findings_section = document.section("Findings")
     if findings_section is not None:
@@ -350,10 +435,11 @@ DESIGN_VERDICT_SPEC = MdArtifactSpec(
     to_content=_to_content,
     normalize_content=_normalize,
     validate_document=_validate_document,
+    body_rules_read_frontmatter=False,
     allow_unknown_frontmatter=True,
     allow_unknown_sections=True,
 )
 
 register_spec(DESIGN_VERDICT_SPEC)
 
-__all__ = ["DESIGN_VERDICT_SPEC"]
+__all__ = ["DESIGN_VERDICT_SPEC", "active_run_diagnostics"]

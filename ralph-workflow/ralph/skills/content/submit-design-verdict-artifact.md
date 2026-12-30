@@ -23,7 +23,10 @@ must be `pass`, `fail`, or `blocked`; the authoritative status lives in
 - `## Capture Provenance` — required. The body fields `run_id:`, `target:`,
   `before_id:`, `after_id:`, and `cell_ids:` are always required; an
   active-run submission also provides `verdict_id:`, `before_handles:`, and
-  `after_handles:`. Every `capture_id` a finding cites must appear in
+  `after_handles:`. The handles are the `ralph://media/{artifact_id}` `uri`
+  values the media capture tool returned, never file paths, hashes or invented
+  ids; without them, name the missing review in the `development_result`.
+  Every `capture_id` a finding cites must appear in
   `cell_ids`.
 - `## Design Intent` — required; exactly one item, the verbatim text the
   agent was asked to review.

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.mcp.tools._shown_diagnostics import shown_diagnostics
 from ralph.mcp.tools.artifact import (
     DEFAULT_ARTIFACT_HANDLER_DEPS,
     ArtifactHandlerDeps,
@@ -96,7 +97,7 @@ def persist_validation_retry_hint(
         path,
         build_validation_retry_hint(
             artifact_type,
-            diagnostics,
+            shown_diagnostics(diagnostics),
             prior_hint=prior_hint,
         ),
     )

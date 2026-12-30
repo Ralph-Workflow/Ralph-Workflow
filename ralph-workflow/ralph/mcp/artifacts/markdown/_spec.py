@@ -44,6 +44,7 @@ class MdArtifactSpec:
     unknown_section_rule: SectionRule | None = None
     closed_frontmatter: Mapping[str, FrontmatterVocabulary] = field(default_factory=dict)
     allow_unknown_frontmatter: bool = False
+    body_rules_read_frontmatter: bool = True
     allow_unknown_sections: bool = False
     allow_nested_headings: bool = False
     structured_body: DocumentPredicate | None = None
@@ -87,7 +88,7 @@ def _parse_non_plan(
         )
     )
     if (
-        not _has_errors(diagnostics)
+        _document_rules_apply(diagnostics, spec)
         and spec.validate_document is not None
         and minimal_content is None
         and structured_body
@@ -346,6 +347,16 @@ def _spec010_message(message: str, artifact_type: str) -> str:
         f"{what}; blocking because the canonical {artifact_type} normalizer rejects "
         "the document before it is stored, so the artifact was not accepted; "
         "resolve by applying the correction named above and resubmitting"
+    )
+
+
+def _document_rules_apply(diagnostics: list[Diagnostic], spec: MdArtifactSpec) -> bool:
+    return all(
+        diagnostic.rule_id.startswith("SPEC")
+        if diagnostic.section is not None
+        else not (spec.body_rules_read_frontmatter or diagnostic.rule_id.startswith("MD"))
+        for diagnostic in diagnostics
+        if diagnostic.severity == "error"
     )
 
 

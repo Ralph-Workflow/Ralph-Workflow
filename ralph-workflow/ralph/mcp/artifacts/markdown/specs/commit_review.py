@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from ralph.mcp.artifacts.markdown._document import ParsedDocument
     from ralph.mcp.artifacts.markdown._parsed_section import ParsedSection
 
+_ACTION_SHAPE = "Actions entries must use '<action> | <path-or-pattern>'"
 _TREE_SHA_PATTERN: re.Pattern[str] = re.compile(r"^[0-9a-fA-F]{40}$")
 
 
@@ -29,9 +30,7 @@ def _to_content(document: ParsedDocument) -> dict[str, object]:
 
 
 def _parse_action(text: str) -> dict[str, object]:
-    action, separator, value = text.partition(" | ")
-    if not separator or not action or not value:
-        raise ValueError("Actions entries must use '<action> | <path-or-pattern>'")
+    action, _, value = text.partition(" | ")
     if action == "delete_file":
         return {"action": action, "path": value}
     return {"action": action, "pattern": value}
@@ -82,6 +81,17 @@ def _validate_commit_review_document(document: ParsedDocument) -> list[Diagnosti
                 )
             )
 
+    actions = document.section("Actions")
+    diagnostics.extend(
+        Diagnostic(
+            item.line,
+            "Actions",
+            "SPEC010",
+            f"{_ACTION_SHAPE}, for example `- [{item.identifier}] delete_file | notes.txt`",
+        )
+        for item in (() if actions is None else actions.items)
+        if not all(item.text.partition(" | "))
+    )
     return diagnostics
 
 

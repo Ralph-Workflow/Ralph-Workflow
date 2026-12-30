@@ -11,6 +11,7 @@ from ralph.mcp.artifacts.canonical_submit import submit_artifact_canonical
 from ralph.mcp.artifacts.markdown import Diagnostic, parse_and_validate, parse_markdown_document
 from ralph.mcp.artifacts.markdown.registry import get_spec
 from ralph.mcp.artifacts.markdown.specs._plan_steps import step_number_map
+from ralph.mcp.artifacts.markdown.specs.design_verdict import active_run_diagnostics
 from ralph.mcp.artifacts.md_draft_io import (
     delete_md_draft,
     is_md_draft_seeded,
@@ -22,7 +23,7 @@ from ralph.mcp.artifacts.md_draft_io import (
 )
 from ralph.mcp.tools._flag_param import flag_param
 from ralph.mcp.tools._md_artifact_payload import (
-    diagnostic_payload as _diagnostic_payload,
+    diagnostic_payloads as _diagnostic_payloads,
 )
 from ralph.mcp.tools._md_artifact_payload import (
     severity_counts as _severity_counts,
@@ -98,7 +99,7 @@ def handle_verify_md_artifact(
     artifact_type, content = _params(params)
     parsed_content, diagnostics = _parse_artifact(artifact_type, content)
     diagnostics.extend(
-        _current_context_diagnostics(session, workspace, artifact_type, parsed_content, None)
+        _current_context_diagnostics(workspace, artifact_type, parsed_content, content)
     )
     diagnostics.extend(
         _planning_finding_target_diagnostics(session, workspace, artifact_type, content, None)
@@ -125,7 +126,7 @@ def handle_submit_md_artifact(
     )
     parsed_content, diagnostics = _parse_artifact(artifact_type, content)
     diagnostics.extend(
-        _current_context_diagnostics(session, workspace, artifact_type, parsed_content, deps)
+        _current_context_diagnostics(workspace, artifact_type, parsed_content, content)
     )
     diagnostics.extend(
         _planning_finding_target_diagnostics(session, workspace, artifact_type, content, deps)
@@ -217,7 +218,7 @@ def handle_edit_md_artifact(
     )
     parsed_content, diagnostics = _parse_artifact(artifact_type, content)
     diagnostics.extend(
-        _current_context_diagnostics(session, workspace, artifact_type, parsed_content, deps)
+        _current_context_diagnostics(workspace, artifact_type, parsed_content, content)
     )
     diagnostics.extend(
         _planning_finding_target_diagnostics(session, workspace, artifact_type, content, deps)
@@ -359,7 +360,7 @@ def handle_finalize_md_artifact(
     )
     parsed_content, diagnostics = _parse_artifact(artifact_type, content)
     diagnostics.extend(
-        _current_context_diagnostics(session, workspace, artifact_type, parsed_content, deps)
+        _current_context_diagnostics(workspace, artifact_type, parsed_content, content)
     )
     diagnostics.extend(
         _planning_finding_target_diagnostics(session, workspace, artifact_type, content, deps)
@@ -597,7 +598,7 @@ def _draft_status_payload(
         draft_chars=len(draft),
         sections=[section.name for section in document.sections],
         valid=not any(item.severity == "error" for item in diagnostics),
-        diagnostics=[_diagnostic_payload(item) for item in diagnostics],
+        diagnostics=_diagnostic_payloads(diagnostics),
         counts=_severity_counts(diagnostics),
         overridden=[],
     )
@@ -632,7 +633,7 @@ def _submitted_validation_result(
         {
             "artifact_type": artifact_type,
             "valid": True,
-            "diagnostics": [_diagnostic_payload(item) for item in diagnostics],
+            "diagnostics": _diagnostic_payloads(diagnostics),
             "counts": _severity_counts(diagnostics),
             "overridden": [],
             "persisted_document": _document_summary(content),
@@ -652,7 +653,7 @@ def _validation_result(
     payload: dict[str, object] = {
         "artifact_type": artifact_type,
         "valid": not invalid,
-        "diagnostics": [_diagnostic_payload(item) for item in diagnostics],
+        "diagnostics": _diagnostic_payloads(diagnostics),
         "counts": _severity_counts(diagnostics),
         "overridden": [],
     }
@@ -680,6 +681,8 @@ validation_result = _validation_result
 
 def _validate_artifact(artifact_type: str, content: str) -> list[Diagnostic]:
     _, diagnostics = parse_and_validate(content, get_spec(artifact_type))
+    if artifact_type == "design_verdict":
+        diagnostics.extend(active_run_diagnostics(content))
     return diagnostics
 
 
@@ -689,14 +692,13 @@ def _parse_artifact(artifact_type: str, content: str) -> tuple[dict[str, object]
 
 
 def _current_context_diagnostics(
-    session: CoordinationSessionLike,
     workspace: WorkspaceLike,
     artifact_type: str,
     parsed_content: dict[str, object],
-    deps: ArtifactHandlerDeps | None,
+    content: str,
 ) -> list[Diagnostic]:
     if artifact_type == "design_verdict":
-        return _design_verdict_context_diagnostics(session, workspace, parsed_content)
+        return active_run_diagnostics(content)
     if artifact_type == "policy_remediation_analysis_decision":
         return _policy_approval_diagnostics(workspace, parsed_content)
     return []
@@ -728,62 +730,6 @@ def _policy_approval_diagnostics(
             f"gate and the whole suite by their wiring, without running them:\n{commands}",
         )
     ]
-
-
-def _design_verdict_context_diagnostics(
-    session: CoordinationSessionLike,
-    workspace: WorkspaceLike,
-    content: dict[str, object],
-) -> list[Diagnostic]:
-    run_id = content.get("run_id")
-    if not isinstance(run_id, str) or not run_id:
-        return [
-            Diagnostic(
-                1,
-                "Capture Provenance",
-                "DV009",
-                "design verdict must declare a non-empty run_id for active-run provenance",
-            )
-        ]
-    tier = content.get("judgement_tier")
-    if tier not in ("deterministic", "on-demand"):
-        return [
-            Diagnostic(
-                1,
-                "Capture Provenance",
-                "DV010",
-                "design verdict must declare judgement_tier as deterministic or on-demand",
-            )
-        ]
-    verdict_id = content.get("verdict_id")
-    if not isinstance(verdict_id, str) or not verdict_id:
-        return [
-            Diagnostic(
-                1,
-                "Capture Provenance",
-                "DV011",
-                "design verdict must declare a non-empty verdict_id",
-            )
-        ]
-    handles = _capture_handles(content)
-    if handles is None:
-        return [
-            Diagnostic(
-                1,
-                "Capture Provenance",
-                "DV012",
-                "design verdict requires non-empty before_handles and after_handles",
-            )
-        ]
-    return []
-
-
-def _capture_handles(content: dict[str, object]) -> tuple[str, ...] | None:
-    before = content.get("before_handles")
-    after = content.get("after_handles")
-    if not isinstance(before, tuple) or not isinstance(after, tuple) or not before or not after:
-        return None
-    return (*before, *after)
 
 
 def _planning_finding_target_diagnostics(

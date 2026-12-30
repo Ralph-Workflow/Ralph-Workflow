@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ralph.mcp.artifacts.commit_message import normalize_commit_message_content
+from ralph.mcp.artifacts.markdown._diagnostic import Diagnostic
 from ralph.mcp.artifacts.markdown._frontmatter_vocabulary import FrontmatterVocabulary
 from ralph.mcp.artifacts.markdown._section_rule import SectionRule
 from ralph.mcp.artifacts.markdown._spec import MdArtifactSpec
@@ -11,6 +12,9 @@ from ralph.mcp.artifacts.markdown.registry import register_spec
 if TYPE_CHECKING:
     from ralph.mcp.artifacts.markdown._document import ParsedDocument
     from ralph.mcp.artifacts.markdown._parsed_section import ParsedSection
+
+
+_EXCLUDED_SHAPE = "Excluded Files entries must use '<path> | <reason>'"
 
 
 def _to_content(document: ParsedDocument) -> dict[str, object]:
@@ -53,11 +57,26 @@ def _excluded_files_section(section: ParsedSection | None) -> dict[str, object]:
         return {}
     entries: list[dict[str, object]] = []
     for item in section.items:
-        path, separator, reason = item.text.partition(" | ")
-        if not separator or not path or not reason:
-            raise ValueError("Excluded Files entries must use '<path> | <reason>'")
+        path, _, reason = item.text.partition(" | ")
         entries.append({"path": path, "reason": reason})
     return {"excluded_files": entries}
+
+
+def _validate_document(document: ParsedDocument) -> list[Diagnostic]:
+    if document.frontmatter.get("type") == "skip":
+        return []
+    excluded = document.section("Excluded Files")
+    return [
+        Diagnostic(
+            item.line,
+            "Excluded Files",
+            "SPEC010",
+            f"{_EXCLUDED_SHAPE}, for example "
+            f"`- [{item.identifier}] build/output.log | internal_ignore`",
+        )
+        for item in (() if excluded is None else excluded.items)
+        if not all(item.text.partition(" | "))
+    ]
 
 
 COMMIT_MESSAGE_SPEC = MdArtifactSpec(
@@ -77,6 +96,7 @@ COMMIT_MESSAGE_SPEC = MdArtifactSpec(
     },
     to_content=_to_content,
     normalize_content=normalize_commit_message_content,
+    validate_document=_validate_document,
     allow_unknown_frontmatter=True,
     allow_unknown_sections=True,
 )

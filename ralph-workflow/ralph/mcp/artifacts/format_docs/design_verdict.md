@@ -63,7 +63,11 @@ after_handles: ralph://media/22222222-2222-2222-2222-222222222222
   `verdict_id:`, `before_handles:`, and `after_handles:`. `cell_ids` is a
   comma-separated list of capture identifiers; every `capture_id` cited in a
   finding must appear here. The handle fields are comma-separated server-minted
-  `ralph://media/{artifact_id}` references for the compared sets.
+  `ralph://media/{artifact_id}` references for the compared sets. Copy them
+  from the `uri` values the media capture tool returned; `before_id`,
+  `after_id`, file paths and hashes do not replace them. If this run holds no
+  such capture, do not invent a handle: name the missing review in the
+  `development_result`.
 - `## Design Intent` — required; exactly one item, the verbatim text
   the agent was asked to review.
 - `## Verdict` — required; exactly one item shaped

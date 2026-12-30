@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import re
 from typing import cast
 
@@ -27,6 +28,34 @@ _PARSER_ROUTING_CONSUMER = (
     "structure to the registered validator and a parser-level error blocks "
     "routing"
 )
+
+_MISPLACED_FRONTMATTER = Diagnostic(
+    1,
+    None,
+    "MD002",
+    "repair this first: the document must begin with '---' on line 1, then the 'key: value' "
+    "frontmatter fields, then a closing '---'; " + _PARSER_ROUTING_CONSUMER + "; resolve by "
+    "adding the missing fence and removing everything before it, blank lines and code fences too",
+)
+
+
+def _read_frontmatter(
+    lines: list[str],
+    frontmatter: dict[str, str],
+    frontmatter_lines: dict[str, int],
+    diagnostics: list[Diagnostic],
+) -> tuple[int, bool]:
+    if lines and lines[0] == "---":
+        return _parse_frontmatter(lines, frontmatter, frontmatter_lines, diagnostics), False
+    misplaced = _has_misplaced_frontmatter(lines)
+    if misplaced:
+        diagnostics.append(_MISPLACED_FRONTMATTER)
+    return 0, misplaced
+
+
+def _has_misplaced_frontmatter(lines: list[str]) -> bool:
+    preamble = itertools.takewhile(lambda line: not line.startswith("## "), lines)
+    return any(line == "---" or _FRONTMATTER_FIELD.fullmatch(line) for line in preamble)
 
 
 def _group_str(match: re.Match[str], group: str) -> str:
@@ -86,10 +115,8 @@ def parse_markdown_document(
     lines = text.splitlines()
     frontmatter: dict[str, str] = {}
     frontmatter_lines: dict[str, int] = {}
-    start = (
-        _parse_frontmatter(lines, frontmatter, frontmatter_lines, diagnostics)
-        if lines and lines[0] == "---"
-        else 0
+    start, misplaced_frontmatter = _read_frontmatter(
+        lines, frontmatter, frontmatter_lines, diagnostics
     )
 
     sections: list[ParsedSection] = []
@@ -150,17 +177,18 @@ def parse_markdown_document(
         if not line.strip():
             continue
         if current is None:
-            diagnostics.append(
-                Diagnostic(
-                    line_number,
-                    None,
-                    "MD002",
-                    "content must be inside a '## Heading' section; "
-                    + _PARSER_ROUTING_CONSUMER
-                    + "; resolve by moving the line into a '## Heading' "
-                    "section so the parser can route it to a validator",
+            if not misplaced_frontmatter:
+                diagnostics.append(
+                    Diagnostic(
+                        line_number,
+                        None,
+                        "MD002",
+                        "content must be inside a '## Heading' section; "
+                        + _PARSER_ROUTING_CONSUMER
+                        + "; resolve by moving the line into a '## Heading' "
+                        "section so the parser can route it to a validator",
+                    )
                 )
-            )
             continue
         if line.startswith("#"):
             diagnostics.append(
@@ -258,7 +286,7 @@ def _parse_frontmatter(
             1,
             None,
             "MD007",
-            "unterminated frontmatter block; "
+            "repair this first: unterminated frontmatter block; "
             + _PARSER_ROUTING_CONSUMER
             + "; resolve by adding the closing '---' line after the frontmatter "
             "fields so the parser can route the document to the validator",

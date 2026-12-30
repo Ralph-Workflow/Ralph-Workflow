@@ -1,14 +1,18 @@
 ---
 type: design_verdict
+judgement_tier: on-demand
 ---
 
 ## Capture Provenance
 
 run_id: 2026-08-10-001
+verdict_id: verdict-001
 target: src/components/header.tsx
 before_id: manifest-before-001
 after_id: manifest-after-001
 cell_ids: cap-001,cap-002,cap-003
+before_handles: ralph://media/11111111-1111-1111-1111-111111111111
+after_handles: ralph://media/22222222-2222-2222-2222-222222222222
 
 ## Design Intent
 

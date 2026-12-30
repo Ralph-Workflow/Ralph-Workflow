@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ralph.mcp.tools._shown_diagnostics import shown_diagnostics
+
 if TYPE_CHECKING:
     from ralph.mcp.artifacts.markdown import Diagnostic
 
@@ -14,7 +16,11 @@ def severity_counts(diagnostics: list[Diagnostic]) -> dict[str, int]:
     return counts
 
 
-def diagnostic_payload(diagnostic: Diagnostic) -> dict[str, object]:
+def diagnostic_payloads(diagnostics: list[Diagnostic]) -> list[dict[str, object]]:
+    return [_diagnostic_payload(item) for item in shown_diagnostics(diagnostics)]
+
+
+def _diagnostic_payload(diagnostic: Diagnostic) -> dict[str, object]:
     return {
         "line": diagnostic.line,
         "section": diagnostic.section,
@@ -24,4 +30,4 @@ def diagnostic_payload(diagnostic: Diagnostic) -> dict[str, object]:
     }
 
 
-__all__ = ["diagnostic_payload", "severity_counts"]
+__all__ = ["diagnostic_payloads", "severity_counts"]
