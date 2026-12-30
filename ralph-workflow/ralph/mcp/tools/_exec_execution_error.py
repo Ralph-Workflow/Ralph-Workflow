@@ -21,7 +21,9 @@ _JOB_ONLY_CAUSES: Final[frozenset[str]] = frozenset(
 
 _JOB_ACTIONS: Final[str] = "call exec_wait to poll a running job, or exec_cancel to abort it"
 
-_POLL_ACTION: Final[str] = "Call exec_wait while the job runs, or exec_cancel to stop it."
+_POLL_ACTION: Final[str] = (
+    "Call exec_wait while the job runs, and pass max_runtime_ms to a job that needs longer."
+)
 
 _SPLIT_ACTION: Final[str] = "Split the work into smaller commands"
 
@@ -163,8 +165,9 @@ class ExecutionError(ToolError):
             ]
         if cause == "abandoned":
             return [
-                f"Killed as abandoned: no exec_wait call arrived for any job for "
-                f"{int(td.EXEC_JOB_ABANDON_S)}s, so it was reaped.",
+                f"Killed as abandoned: no exec_wait call arrived for any job, and this "
+                f"job either showed no work for {int(td.EXEC_JOB_ABANDON_S)}s or ran without "
+                f"max_runtime_ms for {int(td.EXEC_JOB_UNPOLLED_MAX_S)}s.",
                 _POLL_ACTION,
             ]
         if cause == "hard_cap":

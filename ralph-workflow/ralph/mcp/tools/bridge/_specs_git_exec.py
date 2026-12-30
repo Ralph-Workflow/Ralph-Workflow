@@ -21,6 +21,7 @@ from ralph.timeout_defaults import (
     EXEC_DEFAULT_TIMEOUT_MS,
     EXEC_JOB_CEILING_MAX_S,
     EXEC_JOB_CEILING_S,
+    EXEC_JOB_UNPOLLED_MAX_S,
     EXEC_MAX_TIMEOUT_MS,
     EXEC_SOFT_REPLY_BUDGET_MS,
 )
@@ -54,6 +55,7 @@ def _max_runtime_ms_property() -> dict[str, object]:
             f"Optional absolute job ceiling in milliseconds (default: {int(EXEC_JOB_CEILING_S * 1000)}ms / 1h, "
             f"clamped up to a hard maximum of {int(EXEC_JOB_CEILING_MAX_S * 1000)}ms / 4h). "
             "Caps total wall-clock execution time for long-running jobs regardless of activity. "
+            f"Set it for a job you will not poll: without it, a job left unpolled ends after {int(EXEC_JOB_UNPOLLED_MAX_S)} s. "
             "Pass a larger value (e.g. 10800000 for 3 hours, 14400000 for 4 hours) for full test suites or long builds."
         ),
     }

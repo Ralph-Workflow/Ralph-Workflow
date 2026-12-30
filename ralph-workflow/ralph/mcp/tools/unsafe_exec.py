@@ -12,6 +12,7 @@ from ralph.mcp.tools._exec_jobs import (
     ExecJobError,
     ExecJobRegistry,
     JobSnapshot,
+    job_snapshot_payload,
     serialize_liveness_verdict,
     stopped_background_note,
 )
@@ -132,16 +133,8 @@ def handle_unsafe_exec(
             raise ExecutionError(f"Failed to execute '{command}': {exc}") from exc
 
         if isinstance(res, JobSnapshot):
-            snapshot_payload: dict[str, object] = {
-                "job_id": res.job_id,
-                "running": res.running,
-                "elapsed_s": res.elapsed_s,
-                "output": res.output,
-                "verdict": serialize_liveness_verdict(res.verdict),
-                "instruction": "call exec_wait; do not re-run",
-            }
             return ToolResult(
-                content=[ToolContent.json_content(snapshot_payload)],
+                content=[ToolContent.json_content(job_snapshot_payload(res))],
                 is_error=False,
             )
 

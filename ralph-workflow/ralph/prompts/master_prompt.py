@@ -12,7 +12,7 @@ from ralph.prompts._mcp_dispatcher_hint import agy_dispatcher_hint_text
 from ralph.prompts.prompt_digest import record_prompt_digest
 from ralph.prompts.template_engine import render_template
 from ralph.prompts.template_registry import _packaged_template_cache, packaged_template_root
-from ralph.timeout_defaults import EXEC_JOB_ABANDON_S
+from ralph.timeout_defaults import EXEC_JOB_ABANDON_S, EXEC_JOB_UNPOLLED_MAX_S
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -242,8 +242,9 @@ def exec_job_guidance_text() -> str:
         "or `exec_cancel` to abort. `timeout_ms` sets the inactivity stall window, not total duration; "
         "use `max_runtime_ms` for overall execution duration caps. Background work started with `&` or "
         "`nohup` is stopped when its command finishes, so run long work in the foreground and let it detach. "
-        "Detached jobs are stopped when no `exec_wait` call arrives for "
-        f"{int(EXEC_JOB_ABANDON_S)}s; a call for any one job keeps all of them running."
+        f"When no `exec_wait` call arrives for {int(EXEC_JOB_ABANDON_S)}s, detached jobs that show no "
+        "work are stopped; a working job continues up to its `max_runtime_ms`, or for "
+        f"{int(EXEC_JOB_UNPOLLED_MAX_S)}s without one. A call for any one job counts for all of them."
     )
 
 

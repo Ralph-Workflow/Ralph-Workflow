@@ -176,6 +176,8 @@ EXEC_JOB_CEILING_MAX_S: float = 14400.0
 
 EXEC_JOB_ABANDON_S: float = 120.0
 
+EXEC_JOB_UNPOLLED_MAX_S: float = 900.0
+
 EXEC_MAX_RUNNING_JOBS: int = 4
 
 EXEC_JOB_RESULT_FIFO: int = 16
@@ -207,6 +209,14 @@ if not 0 < EXEC_SLOT_WAIT_MS < EXEC_SOFT_REPLY_BUDGET_MS:
     raise RuntimeError(
         "EXEC_SLOT_WAIT_MS must be positive and strictly less than EXEC_SOFT_REPLY_BUDGET_MS; "
         f"got slot_wait={EXEC_SLOT_WAIT_MS}, soft_budget={EXEC_SOFT_REPLY_BUDGET_MS}"
+    )
+
+if not EXEC_JOB_ABANDON_S < EXEC_JOB_UNPOLLED_MAX_S < EXEC_JOB_CEILING_S:
+    raise RuntimeError(
+        "exec unpolled limits must satisfy: "
+        "EXEC_JOB_ABANDON_S < EXEC_JOB_UNPOLLED_MAX_S < EXEC_JOB_CEILING_S; "
+        f"got abandon={EXEC_JOB_ABANDON_S}, unpolled_max={EXEC_JOB_UNPOLLED_MAX_S}, "
+        f"ceiling={EXEC_JOB_CEILING_S}"
     )
 
 if not EXEC_LIVENESS_SAMPLE_INTERVAL_S < EXEC_JOB_ABANDON_S:

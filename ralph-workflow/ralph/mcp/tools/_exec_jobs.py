@@ -178,6 +178,7 @@ class _JobSnapshot:
     output: dict[str, object]
     verdict: LivenessVerdict | None
     instruction: str
+    unpolled_limit: str = ""
 
 
 @dataclass
@@ -232,6 +233,7 @@ class _ActiveJob:
         "last_output_at",
         "last_sample_time",
         "last_wait_time",
+        "last_worked_at",
         "latest_verdict",
         "liveness_config",
         "lock",
@@ -289,6 +291,7 @@ class _ActiveJob:
         self.start_time = clock()
         self.uncharged_slot_wait_s = 0.0
         self.last_wait_time = self.start_time
+        self.last_worked_at = self.start_time
         self.last_sample_time = self.start_time
         if max_runtime_ms is not None:
             ceiling_s = min(max_runtime_ms / 1000.0, td.EXEC_JOB_CEILING_MAX_S)
@@ -333,6 +336,37 @@ class _ActiveJob:
         self.runner_thread: threading.Thread | None = None
         self.watcher_thread: threading.Thread | None = None
         self.reader_threads: tuple[threading.Thread, ...] = ()
+
+
+def _is_abandoned(job: _ActiveJob, now: float) -> bool:
+    unpolled_s = now - job.last_wait_time
+    if min(unpolled_s, now - job.last_worked_at) >= td.EXEC_JOB_ABANDON_S:
+        return True
+    return job.max_runtime_ms is None and unpolled_s >= td.EXEC_JOB_UNPOLLED_MAX_S
+
+
+def _unpolled_limit_text(job: _ActiveJob) -> str:
+    limit = (
+        f"until its limit of {job.ceiling_ms // 1000} s"
+        if job.max_runtime_ms is not None
+        else f"for up to {int(td.EXEC_JOB_UNPOLLED_MAX_S)} s, because it has no max_runtime_ms"
+    )
+    return (
+        f"Without any exec_wait call this job keeps running {limit}. It is stopped sooner if it "
+        f"shows no work and no exec_wait call arrives for {int(td.EXEC_JOB_ABANDON_S)} s."
+    )
+
+
+def job_snapshot_payload(snapshot: JobSnapshot) -> dict[str, object]:
+    return {
+        "job_id": snapshot.job_id,
+        "running": snapshot.running,
+        "elapsed_s": snapshot.elapsed_s,
+        "output": snapshot.output,
+        "verdict": serialize_liveness_verdict(snapshot.verdict),
+        "instruction": snapshot.instruction,
+        "unpolled_limit": snapshot.unpolled_limit,
+    }
 
 
 class ExecJobRegistry:
@@ -574,10 +608,6 @@ class ExecJobRegistry:
                 self._mark_finished(job, returncode=rc)
                 return
 
-        if now - job.last_wait_time >= td.EXEC_JOB_ABANDON_S:
-            self._kill_job(job, cause="abandoned")
-            return
-
         if now - job.start_time >= job.ceiling_ms / 1000.0:
             self._kill_job(job, cause="hard_cap")
             return
@@ -613,6 +643,12 @@ class ExecJobRegistry:
             verdict.verdict_kind,
             verdict.signals,
         )
+
+        if verdict.score >= job.liveness_config.stall_theta:
+            job.last_worked_at = now
+        if _is_abandoned(job, now):
+            self._kill_job(job, cause="abandoned")
+            return
 
         if job.stall_integrator.should_kill(stall_window_s):
             self._kill_job(job, cause="stalled")
@@ -870,6 +906,7 @@ class ExecJobRegistry:
                         output=self._render_job_output(active),
                         verdict=active.latest_verdict,
                         instruction="call exec_wait; do not re-run",
+                        unpolled_limit=_unpolled_limit_text(active),
                     )
         finally:
             with self._lock:
@@ -982,6 +1019,7 @@ __all__ = [
     "ProgressSubscription",
     "attach_progress_subscription",
     "get_exec_job_registry",
+    "job_snapshot_payload",
     "reset_exec_job_registry",
     "serialize_liveness_verdict",
     "set_exec_job_registry",
