@@ -34,11 +34,30 @@ def git_selection(
     given = _given_paths(params.get("path"))
     roots = allowed_roots(workspace, root)
     paths = [path_inside(roots, cwd, path, named=f"path '{path}'") for path in given]
+    own = _repository_of(cwd.resolve())
+    for name, path in zip(given, paths, strict=True):
+        folder = path.parent.resolve()
+        holder = own if path == own else _repository_of(folder)
+        if own is not None and holder is not None and holder != own:
+            inside = (folder / path.name).relative_to(holder)
+            raise InvalidParamsError(
+                f"path '{name}' belongs to another git repository. "
+                f"Pass cwd '{holder}' and path '{inside}'"
+            )
     return GitSelection(
         ref=git_ref(params.get("ref")),
         paths=tuple(f":(literal){path}" for path in paths),
         named=", ".join(given),
     )
+
+
+def _repository_of(folder: Path) -> Path | None:
+    return next((place for place in (folder, *folder.parents) if _is_repository(place)), None)
+
+
+def _is_repository(folder: Path) -> bool:
+    marker = folder / ".git"
+    return marker.is_file() or (marker / "HEAD").is_file()
 
 
 def git_ref(value: object) -> str | None:

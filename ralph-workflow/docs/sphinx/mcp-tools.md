@@ -38,7 +38,7 @@ The table below uses a few drain groupings:
 | `copy_file` | `workspace.edit` | write drains | Copy a file/directory |
 | `delete_path` | `workspace.delete` | write drains | Delete file or directory (distinct destructive capability) |
 | `git_status` | `git.status_read` | all | Current git status |
-| `git_diff` | `git.diff_read` | all | Current git diff, or the diff against `ref`; `staged` shows the index and `path` limits it to files or folders |
+| `git_diff` | `git.diff_read` | all | Current git diff, or the diff against `ref`; `staged` shows the index and `path` limits it to files or folders; for a file inside a linked repository pass that repository as `cwd` |
 | `git_log` | `git.status_read` | all | Recent commit log, from `ref` and for `path` when they are given |
 | `git_show` | `git.status_read` | all | Show a git object; `path` limits a commit to its change of these files |
 | `exec` | `process.exec_bounded` | write drains | Execute a bounded subprocess, from the workspace root unless `cwd` names another folder |

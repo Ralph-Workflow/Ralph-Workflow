@@ -57,6 +57,38 @@ def test_the_log_of_one_file_has_only_its_commits(root: Path, path: str | list[s
     assert "only b" not in text
 
 
+@_ALL
+def test_a_path_in_a_linked_repository_names_that_repository(root: Path, read: Read) -> None:
+    linked = root / "linked"
+    repo = Repo.init(linked)
+    (linked / "c").write_text("first c")
+    repo.index.add(["c"])
+    repo.git.execute(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--message", "only c"]
+    )
+    (linked / "c").write_text("work c")
+
+    (root / "shortcut").symlink_to("linked")
+    for path in ("linked/c", "shortcut/c"):
+        with pytest.raises(InvalidParamsError) as refused:
+            _read(read, root, ref="HEAD", path=["b", path])
+        assert (
+            f"'{path}' belongs to another git repository. Pass cwd '{linked}' and path 'c'"
+            in str(refused.value)
+        )
+    assert " c" in _read(read, root, ref="HEAD", path="c", cwd=str(linked))
+    for path in ("linked", "."):
+        _read(read, root, ref="HEAD", path=path)
+    _read(read, root, ref="HEAD", path=".", cwd="linked")
+
+
+@_ALL
+def test_an_empty_git_folder_is_no_other_repository(root: Path, read: Read) -> None:
+    (root / "folder" / ".git").mkdir(parents=True)
+
+    assert "another git repository" not in _read(read, root, ref="HEAD", path="folder/file")
+
+
 def test_a_log_starts_at_its_ref(root: Path) -> None:
     assert "second a" not in _read(handle_git_log, root, ref="HEAD~1")
     assert "first a" not in _read(handle_git_log, root, ref="HEAD~2..HEAD")
