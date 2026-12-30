@@ -51,6 +51,14 @@ if TYPE_CHECKING:
     from ralph.testing.fake_process import AsyncFactoryCallable, SyncFactoryCallable
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_descendant_snapshot_returns_oldest_age": (
+        "psutil reports creation times since the epoch; the fake used monotonic times, which hid "
+        "that the age was computed from the wrong clock. The age now also has an upper bound."
+    ),
+}
+
+
 class _RecordingAsyncProc(FakeAsyncProcess):
     def __init__(self, pid: int) -> None:
         super().__init__(pid=pid, state=ProcessState(returncode=None))
@@ -567,7 +575,7 @@ def test_descendant_snapshot_excludes_zombies() -> None:
 def test_descendant_snapshot_returns_oldest_age() -> None:
     sync_factory = make_sync_process_factory(itertools.count(1), returncode=None)
 
-    now = _time.monotonic()
+    now = _time.time()
     older_age = 20.0
     newer_age = 5.0
 
@@ -608,7 +616,9 @@ def test_descendant_snapshot_returns_oldest_age() -> None:
     min_oldest_age = older_age - 1.0
     assert count == expected_count, f"Expected {expected_count} live descendants; got {count}"
     assert oldest is not None
-    assert oldest >= min_oldest_age, f"Expected oldest age >= {min_oldest_age}s; got {oldest}"
+    assert min_oldest_age <= oldest <= older_age + 60.0, (
+        f"Expected about {older_age}s; got {oldest}"
+    )
 
 
 def test_has_live_descendants_excludes_zombies() -> None:

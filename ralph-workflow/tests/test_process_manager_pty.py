@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import time
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
@@ -348,7 +349,9 @@ def test_managed_pty_descendant_snapshot_with_psutil_includes_only_live(tmp_path
     )
     handle = pm.spawn_pty(["claude"], PtySpawnOptions(cwd=str(tmp_path)))
     proc = psutil_mod.process_from_pid(handle.pid)
-    live_child = FakePsutilProcess(pid=handle.pid + 1, _running=True, _status="sleeping")
+    live_child = FakePsutilProcess(
+        pid=handle.pid + 1, _running=True, _status="sleeping", _create_time=time.time() - 20.0
+    )
     zombie_child = FakePsutilProcess(pid=handle.pid + 2, _running=True, _status="zombie")
     proc._children = [live_child, zombie_child]
 
@@ -356,6 +359,7 @@ def test_managed_pty_descendant_snapshot_with_psutil_includes_only_live(tmp_path
 
     assert count == 1
     assert oldest is not None
+    assert 19.0 <= oldest <= 80.0
 
 
 def test_managed_pty_close_calls_proc_close(tmp_path: Path) -> None:

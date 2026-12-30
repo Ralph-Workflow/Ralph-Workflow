@@ -133,7 +133,7 @@ class ManagedPtyProcess:
         except (psutil_mod.NoSuchProcess, psutil_mod.AccessDenied):
             return (0, None)
 
-        now = _time.monotonic()
+        now = _time.time()
         count = 0
         oldest_age: float | None = None
         for child in descendants:
