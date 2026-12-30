@@ -243,7 +243,7 @@ All job terminations enforce bounded, explicit cause classifications:
 - `stalled`: Cumulative stall pressure exceeded the stall window (`timeout_ms`) without sufficient liveness evidence.
 - `no_progress`: Continuous lack of progress across the system-wide threshold `EXEC_NO_PROGRESS_WINDOW_S` (900s / 15 minutes).
 - `hard_cap`: Overall job duration reached the absolute ceiling (`EXEC_JOB_CEILING_S` / `EXEC_JOB_CEILING_MAX_S`).
-- `abandoned`: Client disconnected or failed to poll the job handle within `EXEC_JOB_ABANDON_S` (120s).
+- `abandoned`: Client disconnected or made no `exec_wait` call for any of its jobs within `EXEC_JOB_ABANDON_S` (120s). Waiting on one job keeps the others alive.
 - `session_end`: The MCP agent session ended or was torn down by the orchestrator.
 - `restart_lost`: MCP server restarted and the running job could not be recovered across the restart boundary.
 

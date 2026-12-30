@@ -15,6 +15,7 @@ from ralph.mcp.tools._exec_jobs import (
     JobResult,
     JobSnapshot,
     serialize_liveness_verdict,
+    stopped_background_note,
 )
 from ralph.mcp.tools._exec_jobs import (
     get_exec_job_registry as _get_exec_job_registry_from_jobs,
@@ -197,6 +198,9 @@ def handle_exec_wait(
         "output": res.output,
         "verdict": serialize_liveness_verdict(res.verdict),
     }
+    background_note = stopped_background_note(res)
+    if background_note is not None:
+        final_payload["note"] = background_note
     is_error = res.returncode is not None and res.returncode != 0
     return ToolResult(content=[ToolContent.json_content(final_payload)], is_error=is_error)
 

@@ -146,6 +146,7 @@ TESTS_ALLOWLIST: set[str] = {
     "test_plan_artifact_size_limits.py",
     "test_mock_agy_binary.py",
     "test_pi_mcp_extension_sse_behavior.py",
+    "test_a_tool_call_written_as_text_does_not_end_a_pi_session.py",
     "test_agy_plumbing_mock.py",
     "test_monitor.py",
     "test_teardown.py",

@@ -306,6 +306,24 @@ def declares_visual_capture(workspace_root: Path) -> bool:
     return (workspace_root / DESIGN_SYSTEM_POLICY_RELPATH).is_file()
 
 
+def capture_policy_is_usable(policy_markdown: str) -> bool:
+    try:
+        parse_policy_facts(policy_markdown, target="_capture_policy_probe")
+    except ValueError:
+        return False
+    return True
+
+
+def offers_visual_capture(workspace_root: Path) -> bool:
+    try:
+        policy_markdown = (workspace_root / DESIGN_SYSTEM_POLICY_RELPATH).read_text(
+            encoding="utf-8"
+        )
+    except (OSError, ValueError):
+        return False
+    return capture_policy_is_usable(policy_markdown)
+
+
 __all__ = [
     "DEFAULT_THEMES",
     "DESIGN_SYSTEM_POLICY_RELPATH",
@@ -318,7 +336,9 @@ __all__ = [
     "VIEWPORT_DEFAULT_WIDTH_WIDE",
     "PolicyFacts",
     "Viewport",
+    "capture_policy_is_usable",
     "declares_visual_capture",
     "default_policy_facts",
+    "offers_visual_capture",
     "parse_policy_facts",
 ]

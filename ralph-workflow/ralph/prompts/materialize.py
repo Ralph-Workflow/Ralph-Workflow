@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import typing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -21,6 +21,7 @@ from ralph.mcp.artifacts.markdown import parse_and_validate, parse_markdown_docu
 from ralph.mcp.artifacts.markdown.specs.development_result import DEVELOPMENT_RESULT_SPEC
 from ralph.mcp.artifacts.markdown.specs.plan import PLAN_SPEC
 from ralph.mcp.artifacts.plan import PLAN_ARTIFACT_PATH
+from ralph.mcp.protocol.capability_mapping import Capability
 from ralph.mcp.protocol.cycle_deadline_env import read_published_epoch
 from ralph.mcp.protocol.env import DEV_DEADLINE_EPOCH_ENV, DEV_WARN_EPOCH_ENV
 from ralph.mcp.tools.names import (
@@ -96,6 +97,7 @@ from ralph.skills.resolver import (
     resolve_installed_skills_for_agent,
     skill_template_variables,
 )
+from ralph.visual.policy_facts import offers_visual_capture
 
 PLAN_MD_DRAFT_PATH = ".agent/artifacts/.plan.draft.md"
 PARTIAL_DEVELOPMENT_RESULT_CONTEXT_PATH = (
@@ -112,6 +114,7 @@ __all__ = [
     "submit_artifact_tool_name_for_transport",
     "tool_name_prefix_for_transport",
 ]
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
@@ -329,10 +332,24 @@ def _retry_hint_drain(phase: str, pipeline_policy: PipelinePolicy | None) -> str
     return phase_def.drain if phase_def is not None else phase
 
 
+def _offered_session_capabilities(
+    session_caps: SessionCapabilities, workspace_root: Path
+) -> SessionCapabilities:
+    if offers_visual_capture(workspace_root):
+        return session_caps
+    return replace(
+        session_caps, capabilities=session_caps.capabilities.without(Capability.MEDIA_CAPTURE)
+    )
+
+
 def _render_prompt_for_phase(
     context: PromptPhaseContext,
     options: PromptPhaseOptions,
 ) -> str:
+    context = replace(
+        context,
+        session_caps=_offered_session_capabilities(context.session_caps, context.workspace_root),
+    )
     phase = context.phase
     workspace = context.workspace
     pipeline_policy = context.pipeline_policy

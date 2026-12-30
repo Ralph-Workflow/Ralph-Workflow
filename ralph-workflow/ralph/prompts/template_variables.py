@@ -90,6 +90,7 @@ def capability_template_variables(
             bool_to_string(capabilities.contains(RalphCapability.PROCESS_EXEC_BOUNDED)),
         ),
         ("HAS_GIT_WRITE", bool_to_string(capabilities.contains(RalphCapability.GIT_WRITE))),
+        ("HAS_MEDIA_CAPTURE", bool_to_string(capabilities.contains(RalphCapability.MEDIA_CAPTURE))),
     ]
 
     policy_vars: Sequence[tuple[str, str]] = [

@@ -21,7 +21,7 @@ from ralph.mcp.tools.bridge._tool_bridge import ToolBridge
 from ralph.mcp.tools.bridge._tool_definition import ToolDefinition
 from ralph.mcp.tools.bridge._tool_metadata import ToolMetadata
 from ralph.mcp.tools.bridge._upstream_proxy_handler import UpstreamProxyHandler
-from ralph.visual.policy_facts import DESIGN_SYSTEM_POLICY_RELPATH, parse_policy_facts
+from ralph.visual.policy_facts import DESIGN_SYSTEM_POLICY_RELPATH, capture_policy_is_usable
 
 
 def _warn_over_budget(stage: str, elapsed_s: float, budget_s: float) -> None:
@@ -140,10 +140,9 @@ def _capture_policy_is_resolved(
             t0=t0,
             clock_fn=clk,
         )
-        parse_policy_facts(policy_markdown, target="_capture_policy_probe")
+        return capture_policy_is_usable(policy_markdown)
     except (AttributeError, OSError, TypeError, ValueError):
         return False
-    return True
 
 
 def _attach_upstream_registry(bridge: ToolBridge, upstream_registry: UpstreamRegistry) -> None:

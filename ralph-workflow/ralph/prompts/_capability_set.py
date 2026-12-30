@@ -20,6 +20,9 @@ class CapabilitySet:
     def insert(self, capability: RalphCapability) -> None:
         self._values = frozenset((*self._values, capability))
 
+    def without(self, capability: RalphCapability) -> CapabilitySet:
+        return CapabilitySet(self._values - {capability})
+
     def __iter__(self) -> Iterator[RalphCapability]:
         return iter(self._values)
 

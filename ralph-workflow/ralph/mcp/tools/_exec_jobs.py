@@ -35,6 +35,7 @@ from ralph.process.manager import (
     SpawnOptions,
     get_process_manager,
 )
+from ralph.process.manager._git_termination import group_pids
 from ralph.process.manager._liveness_assessor import (
     LivenessConfig,
     LivenessVerdict,
@@ -80,6 +81,25 @@ def _kill_issuer_for_cause(cause: KillCause | None) -> ProcessTerminationIssuer:
     if cause in {"session_end", "restart_lost"}:
         return ProcessTerminationIssuer.MCP_SHUTDOWN
     return ProcessTerminationIssuer.TOOL_TIMEOUT
+
+
+def _processes_left_behind(handle: ManagedProcess | None) -> int:
+    if handle is None:
+        return 0
+    with contextlib.suppress(Exception):
+        return len([pid for pid in group_pids(handle.record.pgid) if pid != handle.pid])
+    return 0
+
+
+def stopped_background_note(result: JobResult) -> str | None:
+    if result.stopped_background_processes == 0:
+        return None
+    return (
+        "Note: this command finished with work still running in the background, and that work "
+        "was stopped. `&` and `nohup` do not outlive a command here. Run long work in the "
+        "foreground: after 45s you get a job_id and the work continues while you keep calling "
+        "exec_wait."
+    )
 
 
 def _command_label(command: Sequence[str]) -> str:
@@ -171,6 +191,7 @@ class _JobResult:
     cancelled: bool = False
     ceiling_ms: int | None = None
     redelivered: bool = False
+    stopped_background_processes: int = 0
 
 
 @dataclass
@@ -228,6 +249,7 @@ class _ActiveJob:
         "stderr_tail",
         "stdout_head",
         "stdout_tail",
+        "stopped_background_processes",
         "suspicion_clock",
         "suspicious_started_at",
         "timeout_ms",
@@ -284,6 +306,7 @@ class _ActiveJob:
         self.cancelled = False
         self.kill_cause: KillCause | None = None
         self.returncode: int | None = None
+        self.stopped_background_processes = 0
         self.latest_verdict: LivenessVerdict | None = LivenessVerdict(
             score=0.0,
             pressure=0.0,
@@ -490,6 +513,7 @@ class ExecJobRegistry:
             elapsed_s=max(0.0, now - job.start_time),
             cancelled=cancelled,
             ceiling_ms=job.ceiling_ms,
+            stopped_background_processes=job.stopped_background_processes,
         )
 
     def _publish_finished_result(self, job: _ActiveJob, result: JobResult) -> None:
@@ -531,6 +555,7 @@ class ExecJobRegistry:
             job.returncode = returncode
             job.kill_cause = None
 
+        job.stopped_background_processes = _processes_left_behind(job.handle)
         self._settle_job(job, returncode, None)
 
     def step_job(self, job_id: str, dt: float | None = None) -> None:
@@ -811,7 +836,7 @@ class ExecJobRegistry:
             if isinstance(found, JobResult):
                 return self._deliver_finished_locked(found)
             active = found
-            active.last_wait_time = self._clock()
+            self._note_session_is_polling_locked()
             uncharged_slot_wait_s = active.uncharged_slot_wait_s
             active.uncharged_slot_wait_s = 0.0
 
@@ -848,9 +873,14 @@ class ExecJobRegistry:
                     )
         finally:
             with self._lock:
-                active.last_wait_time = self._clock()
+                self._note_session_is_polling_locked()
             if progress is not None:
                 self.unsubscribe_progress(progress.request_id)
+
+    def _note_session_is_polling_locked(self) -> None:
+        now = self._clock()
+        for job in self._running_jobs.values():
+            job.last_wait_time = now
 
     def _deliver_finished_locked(self, result: JobResult) -> JobResult:
         if result.job_id in self._delivered_job_ids:

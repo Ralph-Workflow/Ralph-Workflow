@@ -35,6 +35,7 @@ from ralph.pipeline.events import PhaseFailureEvent, PipelineEvent
 if TYPE_CHECKING:
     from ralph.config.agent_config import AgentConfig
     from ralph.config.models import UnifiedConfig
+    from ralph.display._raw_log_break import RawLogBreak
     from ralph.display.artifact_reader import AnalysisDecisionSummary, PlanSummary
     from ralph.display.context import DisplayContext
     from ralph.display.parallel_display import ParallelDisplay
@@ -270,8 +271,23 @@ def _render_phase_artifact_handoff(
         )
 
 
+def _is_cut_off_last_line(raw_path: Path, found: RawLogBreak) -> bool:
+    if found.kind != "NON_JSONL":
+        return False
+    try:
+        with raw_path.open("rb") as handle:
+            handle.seek(found.offset)
+            line = handle.readline()
+            return line.startswith(b"{") and not handle.read(1)
+    except OSError:
+        return False
+
+
 def _raw_transcript_break_detail(
-    workspace_root: Path, agent_config: AgentConfig | None
+    workspace_root: Path,
+    agent_config: AgentConfig | None,
+    *,
+    stopped_after_completion: bool = False,
 ) -> str | None:
     if agent_config is None:
         return None
@@ -284,6 +300,8 @@ def _raw_transcript_break_detail(
         transport=agent_config.transport,
         start_offset=raw_transcript_attempt_start(raw_path),
     )
+    if stopped_after_completion:
+        breaks = [found for found in breaks if not _is_cut_off_last_line(raw_path, found)]
     if not breaks:
         return None
     return f"raw transcript corrupted: {breaks[0].detail}"
@@ -379,7 +397,9 @@ def _compute_graded_phase_verdict(
         transport_detail = _transport_failure_detail(workspace_root, agent_config)
         if transport_detail is not None:
             detail = f"{detail}; {transport_detail}" if detail else transport_detail
-    break_detail = _raw_transcript_break_detail(workspace_root, agent_config)
+    break_detail = _raw_transcript_break_detail(
+        workspace_root, agent_config, stopped_after_completion=label == "PASS"
+    )
     if break_detail is not None:
         detail = f"{detail}; {break_detail}" if detail else break_detail
     return label, weakest, detail
@@ -392,6 +412,14 @@ def _format_graded_phase_verdict(label: str, weakest: Provenance, detail: str) -
         return f"FAILED (no artifact) — {detail}" if detail else "FAILED (no artifact)"
     base = f"DEGRADED ({weakest.name.lower().replace('_', '-')})"
     return f"{base} — {detail}" if detail else base
+
+
+def _plan_outcome(plan: PlanSummary | None) -> str:
+    if plan is None:
+        return "(no plan artifact on disk)"
+    if not plan.total_steps and not plan.risks_mitigations:
+        return "plan produced"
+    return f"{plan.total_steps} step(s), {len(plan.risks_mitigations)} risk(s)"
 
 
 def _render_success_artifact(
@@ -432,12 +460,7 @@ def _render_success_artifact(
         with suppress(Exception):
             read_plan_artifact = _read_plan_artifact_func()
             plan = read_plan_artifact(workspace_root)
-            produced = (
-                f"{plan.total_steps} step(s), {len(plan.risks_mitigations)} risk(s)"
-                if plan is not None
-                else "(no plan artifact on disk)"
-            )
-            _emit_close(_with_verdict(produced))
+            _emit_close(_with_verdict(_plan_outcome(plan)))
         return
 
     if artifact_type == "development_result":

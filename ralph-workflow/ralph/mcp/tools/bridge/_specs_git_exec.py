@@ -294,7 +294,7 @@ def git_exec_specs() -> list[ToolSpec]:
                     "budget); if still running, detaches with a job_id snapshot to wait on via "
                     "exec_wait or cancel via exec_cancel. timeout_ms sets the stall window. "
                     "Shell operators (|, &&, ;, >, <) in command string run through shell; safety "
-                    "policies enforced on every segment. Git reads should prefer git_* tools. "
+                    "policies enforced on every segment. Leftover & / nohup work is stopped. Git reads should prefer git_* tools. "
                     "On timeout/kill you get is_error (not retryable) — fix command or adjust timeout_ms."
                 ),
                 input_schema={
@@ -387,8 +387,9 @@ def git_exec_specs() -> list[ToolSpec]:
                         "command": {
                             "type": "string",
                             "description": (
-                                "Full shell command string. Shell operators (|, &&, ||, ;, &, >, >>, <, <<) "
-                                "work as normal. VCS policy: hg/svn are NEVER allowed; known high-risk "
+                                "Full shell command string. Shell operators (|, &&, ||, ;, >, >>, <, <<) "
+                                "work as normal. Background work (&, nohup) is stopped when "
+                                "the command finishes. VCS policy: hg/svn are NEVER allowed; known high-risk "
                                 "git operations (push, stash, checkout, commit, reset, apply, tag, ...) "
                                 "are denied, while git worktree is allowed. Scripts containing a blocked "
                                 "operation run with a warning. For repository-state reads, prefer the "
@@ -423,8 +424,9 @@ def git_exec_specs() -> list[ToolSpec]:
                         "command": {
                             "type": "string",
                             "description": (
-                                "Full shell command string. Shell operators (|, &&, ||, ;, &, >, >>, <, <<) "
-                                "work as normal. VCS policy: hg/svn are NEVER allowed; known high-risk "
+                                "Full shell command string. Shell operators (|, &&, ||, ;, >, >>, <, <<) "
+                                "work as normal. Background work (&, nohup) is stopped when "
+                                "the command finishes. VCS policy: hg/svn are NEVER allowed; known high-risk "
                                 "git operations (push, stash, checkout, commit, reset, apply, tag, ...) "
                                 "are denied, while git worktree is allowed. Scripts containing a blocked "
                                 "operation run with a warning. For repository-state reads, prefer the "

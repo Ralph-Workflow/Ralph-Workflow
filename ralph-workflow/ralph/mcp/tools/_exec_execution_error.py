@@ -163,7 +163,7 @@ class ExecutionError(ToolError):
             ]
         if cause == "abandoned":
             return [
-                f"Killed as abandoned: nobody polled the job with exec_wait for "
+                f"Killed as abandoned: no exec_wait call arrived for any job for "
                 f"{int(td.EXEC_JOB_ABANDON_S)}s, so it was reaped.",
                 _POLL_ACTION,
             ]

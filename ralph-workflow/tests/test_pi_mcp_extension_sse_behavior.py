@@ -147,6 +147,7 @@ await extensionFactory({{
   registerTool(tool: {{ name: string; execute: Function }}) {{
     registeredTools.set(tool.name, tool);
   }},
+  on() {{}},
 }} as any);
 
 const execTool = registeredTools.get("exec");

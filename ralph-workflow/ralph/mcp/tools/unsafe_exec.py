@@ -13,6 +13,7 @@ from ralph.mcp.tools._exec_jobs import (
     ExecJobRegistry,
     JobSnapshot,
     serialize_liveness_verdict,
+    stopped_background_note,
 )
 from ralph.mcp.tools._exec_output_spill import format_or_spill
 from ralph.mcp.tools._exec_vcs_scanner import (
@@ -79,6 +80,7 @@ def handle_unsafe_exec(
     command = command_value.strip()
     if "\x00" in command:
         raise InvalidParamsError("'command' must not contain an embedded NUL")
+    background_note: str | None = None
     script_warning = _enforce_vcs_blacklist(command, workspace)
 
     timeout_ms = parse_exec_timeout(params)
@@ -172,6 +174,7 @@ def handle_unsafe_exec(
             returncode=res.returncode or 0,
             truncated=bool(res.output.get("truncated", False)),
         )
+        background_note = stopped_background_note(res)
 
     stdout = output.stdout.decode("utf-8", errors="replace")
     stderr = output.stderr.decode("utf-8", errors="replace")
@@ -184,6 +187,8 @@ def handle_unsafe_exec(
     hints = exec_usage_hints(_shell_command_segments(command))
     if script_warning is not None:
         hints.insert(0, script_warning)
+    if background_note is not None:
+        hints.insert(0, background_note)
     if hints:
         text = f"{text}\n\n" + "\n\n".join(hints)
     return format_or_spill(

@@ -103,11 +103,11 @@ FORBIDDEN_PRESENT_TENSE_CLAIMS: tuple[str, ...] = (
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
-    "test_repaired_citation_points_at_named_token": "exec.py moved two lines when the exec tool started routing declared gate runs through host-wide gate slots, lifecycle.py moved when MCP start-stage cleanup was wired in, and _exec_jobs.py and exec.py moved when exec started waiting briefly for a free job slot; the doc and this table cite the verified current lines",
+    "test_repaired_citation_points_at_named_token": "exec.py moved two lines when the exec tool started routing declared gate runs through host-wide gate slots, lifecycle.py moved when MCP start-stage cleanup was wired in, and _exec_jobs.py and exec.py moved when exec started waiting briefly for a free job slot and again when it started reporting stopped background work; the doc and this table cite the verified current lines",
     "test_every_backticked_citation_line_exists": "line numbers in cited document shifted following removal of comments and docstrings across python sources",
     "test_progress_token_handling_is_cited_as_current": "the citation refresh re-pointed the progress-token citations at the verified current lines of exec_sse_streaming.py",
     "test_historical_evidence_is_labelled_historical": "the historical output-only inactivity subsection was removed from the doc; the gate now forbids a (HISTORICAL) label and still requires the (CURRENT) labels the gate protects",
-    "test_injected_runner_seam_is_not_the_production_path": "exec.py moved two lines when the exec tool started routing declared gate runs through host-wide gate slots; the doc cites the verified current production entry path and injected runner seam",
+    "test_injected_runner_seam_is_not_the_production_path": "exec.py moved two lines when the exec tool started routing declared gate runs through host-wide gate slots and one more when it started reporting stopped background work; the doc cites the verified current production entry path and injected runner seam",
     "test_exec_wait_and_exec_cancel_named_as_present": "the names.py tool-name literals moved; the doc cites the verified current registration lines",
 }
 
@@ -117,11 +117,11 @@ REPAIRED_CITATIONS: tuple[tuple[str, int, str], ...] = (
     ("ralph/mcp/server/exec_sse_streaming.py", 157, '"method": "notifications/message"'),
     ("ralph/process/manager/_managed_process.py", 287, "last_output_at_ref[0] = _time.monotonic()"),
     ("ralph/process/manager/_managed_process.py", 366, 'timeout_cause = "inactivity"'),
-    ("ralph/mcp/tools/exec.py", 617, "job_id = effective_registry.start("),
-    ("ralph/mcp/tools/exec.py", 628, "wait_ms=EXEC_SOFT_REPLY_BUDGET_MS"),
-    ("ralph/mcp/tools/exec.py", 502, "hard_timeout=EXEC_MAX_TIMEOUT_MS / 1000"),
-    ("ralph/mcp/tools/_exec_jobs.py", 272, "EXEC_JOB_CEILING_MAX_S"),
-    ("ralph/mcp/tools/_exec_jobs.py", 556, "job.ceiling_ms / 1000.0"),
+    ("ralph/mcp/tools/exec.py", 619, "job_id = effective_registry.start("),
+    ("ralph/mcp/tools/exec.py", 630, "wait_ms=EXEC_SOFT_REPLY_BUDGET_MS"),
+    ("ralph/mcp/tools/exec.py", 503, "hard_timeout=EXEC_MAX_TIMEOUT_MS / 1000"),
+    ("ralph/mcp/tools/_exec_jobs.py", 294, "EXEC_JOB_CEILING_MAX_S"),
+    ("ralph/mcp/tools/_exec_jobs.py", 581, "job.ceiling_ms / 1000.0"),
     ("ralph/mcp/transport/pi.py", 58, "MCP_STARTUP_TIMEOUT_MS = 10_000"),
     ("ralph/mcp/server/lifecycle.py", 2311, '"ralph.mcp.server",'),
     (
@@ -356,12 +356,12 @@ class TestRootCauseDocCitations:
 
     def test_injected_runner_seam_is_not_the_production_path(self) -> None:
         text = _read_doc()
-        for required in ("exec.py:574-609", "exec.py:560-573", "injected runner"):
+        for required in ("exec.py:576-611", "exec.py:561-575", "injected runner"):
             assert required in text, (
                 f"root-cause doc must contain {required!r}. The doc previously "
                 "claimed short/normal calls keep output-only inactivity kills. "
-                "That was false: exec.py:574-609 always starts a registry job "
-                "and exec.py:560-573 is only an injected runner seam."
+                "That was false: exec.py:576-611 always starts a registry job "
+                "and exec.py:561-575 is only an injected runner seam."
             )
 
     def test_exec_wait_and_exec_cancel_named_as_present(self) -> None:

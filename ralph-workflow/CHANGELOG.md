@@ -123,6 +123,25 @@ tag exists yet — a link to one would be a dead link.
 
 ### Fixed
 
+- **fix(exec): waiting on one job no longer gets the others killed as abandoned.**
+  Each job had its own 120s polling clock while one `exec_wait` can block for
+  45s, so an agent taking turns between three jobs lost one. A wait on any job
+  now counts for all of them; jobs are still stopped once the waits cease.
+  Locked by `tests/test_exec_jobs_finish_regressions.py`.
+- **fix(exec): a command says when its background work was stopped.** `exec`
+  stops anything a finished command leaves running (`&`, `nohup`), but its
+  result reported only exit code 0, so agents waited on logs that would never
+  grow. The result now says the work was stopped and how to run long work, and
+  the tool descriptions no longer claim `&` works as normal. Locked by
+  `tests/test_exec_says_when_it_stops_background_processes.py`.
+- **fix(pi): a tool call written as plain text no longer ends the session.**
+  MiniMax sometimes writes its next tool call as text. Pi ran nothing and
+  closed the session, so the unfinished work restarted from a fresh prompt.
+  Ralph's Pi extension now tells the agent the call was not run and keeps the
+  same session going, at most three times in a row. Locked by
+  `tests/test_a_tool_call_written_as_text_does_not_end_a_pi_session.py`.
+- **fix(prompts): developers are no longer sent after a capture tool the project does not have** — Ralph hides `media.capture` when a project has no usable design-system policy, but the prompt still listed it and required server-minted capture ids. Such projects are now told to use their own capture or preview command. Locked by `tests/test_prompts_offer_visual_capture_only_when_it_exists.py`.
+- **fix(report): a finished phase is no longer summarised as corrupted or empty** — stopping an agent after its verified completion cuts off the last transcript line, which was reported as corruption, and a plan written as prose was counted as `0 step(s), 0 risk(s)`. Damage anywhere else in the transcript is still reported. Locked by `tests/pipeline/test_a_finished_phase_is_summarised_truthfully.py`.
 - **fix(agents): an interrupted session's reader cannot take the next session's output** — teardown closed the terminal descriptor while a starved reader thread could still be using it, so once the number was reused that thread read the next session's lines. The reader now stops on teardown and closes its own descriptor. Locked by `tests/agents/invoke/test_an_interrupted_reader_releases_its_terminal.py`.
 - **fix(report): a run stopped with Ctrl-C is reported as interrupted** — the run-time report labelled every operator interrupt `outcome: failed`. Locked by `tests/pipeline/test_run_time_report_shutdown.py`.
 - **HOTFIX fix(test): `make verify` runs the watchdog and AGY parser tests again** — `tests/agents/test_idle_watchdog.py` was marked `subprocess_e2e` as a whole and `tests/test_agy_parser.py` and `tests/test_agy_parser_to_harness_pipeline.py` were marked `smoke`, so 446 fast in-process tests were skipped and a broken one could land. They now run in the default lane; the one test that starts real processes moved to `tests/process/monitor/test_monitor.py`. Locked by `tests/test_test_suites.py`.

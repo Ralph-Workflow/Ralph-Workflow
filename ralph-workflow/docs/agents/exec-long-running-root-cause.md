@@ -166,13 +166,13 @@ contract the agent does not honour:
 ## Cause 1 (CONFIRMED) — kills come from sampled liveness, not an output-only window
 
 Every normal `exec` call becomes an `ExecJobRegistry` job
-(`ralph-workflow/ralph/mcp/tools/exec.py:574-609`) and the registry
+(`ralph-workflow/ralph/mcp/tools/exec.py:576-611`) and the registry
 decides kills from sampled liveness. The output-only inactivity window
 is the timeout rule of the exec tool's **injected runner seam**
-(`ralph-workflow/ralph/mcp/tools/exec.py:560-573`): it is refreshed only
+(`ralph-workflow/ralph/mcp/tools/exec.py:561-575`): it is refreshed only
 by a chunk from the child's stdout/stderr, never by CPU work. The seam
 is entered only when a caller injects a custom runner or replaces
-`run_command` (`exec.py:560-562`), so no production `exec` call takes
+`run_command` (`exec.py:561-563`), so no production `exec` call takes
 it. The rule table for the production kills is under
 "Cause 1 — production liveness subsystem (CURRENT)" below.
 
@@ -196,7 +196,7 @@ progress is killed with cause `stalled` or `no_progress`, a job that
 outruns its ceiling is killed with cause `hard_cap`, and a call that
 outlasts the soft-reply budget returns a `JobSnapshot` carrying a
 `job_id` and the instruction "call exec_wait; do not re-run"
-(`ralph-workflow/ralph/mcp/tools/exec.py:617-650`). Poll the job with
+(`ralph-workflow/ralph/mcp/tools/exec.py:619-652`). Poll the job with
 `exec_wait` or abort it with `exec_cancel`; the rendered error names the
 action for the cause it reports
 (`ralph-workflow/ralph/mcp/tools/_exec_execution_error.py:133-158`).
@@ -209,21 +209,21 @@ is not the kill rule for any production `exec` call, short or long: the
 production path always starts a registry job and the registry decides kills
 from sampled liveness.
 
-- ralph-workflow/ralph/mcp/tools/exec.py:574-609 is the production entry
+- ralph-workflow/ralph/mcp/tools/exec.py:576-611 is the production entry
   path. It resolves the registry (`:578-585`), calls
   `effective_registry.start(...)` unconditionally (`:595-601`), and then
   `effective_registry.wait(job_id, wait_ms=EXEC_SOFT_REPLY_BUDGET_MS, ...)`
   (`:603-608`). **Every** normal `exec` therefore becomes a registry job;
   none of them fall back to the output-only window.
-- ralph-workflow/ralph/mcp/tools/exec.py:560-573 is the **injected runner
+- ralph-workflow/ralph/mcp/tools/exec.py:561-575 is the **injected runner
   seam**, not a fallback for "short" calls. It is entered only when
   `effective_deps.runner is not None` or `run_command is not
   _DEFAULT_RUN_COMMAND` (`:564-565`) — i.e. when a caller injected a custom
   runner. Only on this seam does `run_command` reach
-  `_run_subprocess` (`ralph/mcp/tools/exec.py:452`) and the
+  `_run_subprocess` (`ralph/mcp/tools/exec.py:453`) and the
   `_managed_process.py` output-only inactivity window.
 - A short in-request completion returns the legacy output shape
-  end-to-end — `exec.py:652-659` converts a terminal `JobResult` into the
+  end-to-end — `exec.py:654-661` converts a terminal `JobResult` into the
   same `_CompletedProcessAdapter` the seam produced — so the *observable*
   output contract is the same on both paths. The kill rule and the
   response shape are separate contracts.
@@ -262,9 +262,9 @@ from sampled liveness.
   the only observable restart contract is the non-retryable
   "unknown or expired job; process was killed or lost in server restart"
   error from `wait()`/`cancel()`
-  (the literal at `_exec_jobs.py:797`; `_lookup_job_locked` is the only
-  site that holds the message string — `_exec_jobs.py:775-798`,
-  with the `_build_job_result` consumer at `_exec_jobs.py:475-493`),
+  (the literal at `_exec_jobs.py:822`; `_lookup_job_locked` is the only
+  site that holds the message string — `_exec_jobs.py:800-823`,
+  with the `_build_job_result` consumer at `_exec_jobs.py:498-517`),
   which is covered by
   `tests/test_exec_jobs_session_lifecycle.py::test_restart_lost_fresh_registry_returns_nonretryable_lost_in_server_restart_error`
   (`tests/test_exec_jobs_session_lifecycle.py:47`, invented-id assertion at `:63-68`)
@@ -273,7 +273,7 @@ from sampled liveness.
   `JobResult` and the legacy output shape is preserved end-to-end;
   only jobs that take longer than the soft-reply budget return a
   snapshot with a `job_id` and the "call exec_wait; do not re-run"
-  instruction (`exec.py:617-650`, `_exec_jobs.py:840-847`).
+  instruction (`exec.py:619-652`, `_exec_jobs.py:865-872`).
 
 ## Cause 2 (CONFIRMED) — single 300-second absolute cap
 
@@ -283,20 +283,20 @@ Even after the operator raises `timeout_ms`, the wall clock is capped.
   — 5 minutes. Larger values are rejected at the import-time invariant
   check below the constant.
 - On the **injected-runner seam** only,
-  `ralph-workflow/ralph/mcp/tools/exec.py:480-485` passes
+  `ralph-workflow/ralph/mcp/tools/exec.py:481-486` passes
   `hard_timeout=EXEC_MAX_TIMEOUT_MS / 1000` to
   `handle.communicate_and_cleanup`. The `inactivity` window is gated BELOW
   this; the `hard_cap` window is the outermost envelope. Note this is the
-  seam path (`exec.py:560-573` → `exec.py:452` → `exec.py:480`), not the
+  seam path (`exec.py:561-575` → `exec.py:453` → `exec.py:481`), not the
   production entry path.
 - On the **production entry path**, the wall-clock cap is the registry's
   job ceiling, not `EXEC_MAX_TIMEOUT_MS`:
-  `ralph-workflow/ralph/mcp/tools/_exec_jobs.py:271-275` resolves the
+  `ralph-workflow/ralph/mcp/tools/_exec_jobs.py:293-297` resolves the
   ceiling once per job (`ceiling_s = min(max_runtime_ms / 1000.0,
   EXEC_JOB_CEILING_MAX_S)` when the caller set `max_runtime_ms`, else
   `EXEC_JOB_CEILING_S` (`ralph/timeout_defaults.py:171`, 3600 s)) and stores
   it as `job.ceiling_ms`; the registry kills with `cause="hard_cap"` at
-  `_exec_jobs.py:556` against that single value. `EXEC_JOB_CEILING_MAX_S = 14400.0`
+  `_exec_jobs.py:581` against that single value. `EXEC_JOB_CEILING_MAX_S = 14400.0`
   (`ralph/timeout_defaults.py:173`, 4 h) is the outer bound.
 - **Hard-cap error text.** `ralph-workflow/ralph/mcp/tools/_exec_execution_error.py`
   `ExecutionError._render_timeout` (`:108-118`, split into a job path and
@@ -313,7 +313,7 @@ Even after the operator raises `timeout_ms`, the wall clock is capped.
   `ralph/mcp/tools/_exec_job_tools.py:41-42` and `handle_exec_wait` at
   `:96`). A long call returns a `JobSnapshot` carrying a `job_id` and
   the `"instruction": "call exec_wait; do not re-run"` string
-  (`ralph/mcp/tools/exec.py:617-650`), and `handle_exec_wait` clamps its
+  (`ralph/mcp/tools/exec.py:619-652`), and `handle_exec_wait` clamps its
   `wait_ms` to `EXEC_SOFT_REPLY_BUDGET_MS`
   (`_exec_job_tools.py:108-112`). The hard-cap template points at
   `exec_wait` and `exec_cancel`.
@@ -462,8 +462,8 @@ token.
   `job_id` until the worker calls `registry.start(...)`, so the
   subscription is bound afterwards by
   `ralph/mcp/tools/_exec_jobs.attach_progress_subscription`
-  (`_exec_jobs.py:927-942`), which the exec handler hands the subscription
-  to at `ralph/mcp/tools/exec.py:652-659`.
+  (`_exec_jobs.py:957-972`), which the exec handler hands the subscription
+  to at `ralph/mcp/tools/exec.py:654-661`.
 - `ralph-workflow/ralph/mcp/server/exec_sse_streaming.py:167-175` wires
   both mechanisms into the streaming POST: the progress subscription at
   `:167-169` and the output-chunk sink swap at `:173-175`, published to the
@@ -595,7 +595,7 @@ is the child MCP server's shutdown path, not `_session_wrapup.py`.
     is the parent→child hand-off that lets the watcher know when
     to kill itself.
   - The owner-loss hook the registry installs is registered in
-    `ralph/mcp/tools/_exec_jobs.py:288-289`
+    `ralph/mcp/tools/_exec_jobs.py:311-312`
     (`shutdown_all("session_end")`), run by
     `_run_owner_loss_hooks` (`runtime.py:600-609`) on owner loss and by
     `_run_shutdown_hooks` (`runtime.py:594-597`) on SIGTERM
@@ -638,13 +638,13 @@ records the seams that produce them.
 
 | path | mechanism | citation (path:line) | proof-or-bound |
 | --- | --- | --- | --- |
-| SIGTERM of server | Signal handler fires `_run_shutdown_hooks`; registry hook installed at startup calls `registry.shutdown_all("session_end")`; `_kill_job` calls `ManagedProcess.terminate(grace_period_s=0.0)` which escalates to `os.killpg(pgid, SIGKILL)` (preceded by SIGTERM and the git cleanup window when the group contains git) over the worker's process group, taking worker + descendant in one group-kill. | `ralph/mcp/server/runtime.py:612-619` (handler install) → `ralph/mcp/server/runtime.py:594-597` (`_run_shutdown_hooks`) → `ralph/mcp/tools/_exec_jobs.py:288-289` (registry hook) → `ralph/mcp/tools/_exec_jobs.py:738` (`shutdown_all`) → `ralph/mcp/tools/_exec_jobs.py:419-432` (`_kill_job`) → `ralph/process/manager/_managed_process.py:563` (`terminate`) → `ralph/process/manager/_process_manager.py:1063` (`cleanup_orphans`) / `:1089` (`_kill_pgid`) | **Proof**: `tests/test_exec_job_shutdown_subprocess_e2e.py:92` (`test_sigterm_shutdown_kills_worker_and_descendant`) — worker + descendant reaped, `kill_cause == "session_end"`. Bound: the entire shutdown completes within `SHUTDOWN_TERMINATE_GRACE_S + SHUTDOWN_REAP_WAIT_S = 10s`. |
-| Owner SIGKILL with server surviving | `exit_when_owner_exits` daemon watches `os.getppid()`; when it stops matching the recorded owner, it invokes `_run_owner_loss_hooks` (a daemon thread plus a bounded join at `EXEC_OWNER_LOSS_HOOK_BUDGET_S`), the registry hook fires `registry.shutdown_all("session_end")`, and the same group-kill path as SIGTERM completes the tree. The same sequence fires immediately at entry when the stored owner PID never matched the current PPID (already-orphaned case). | `ralph/mcp/server/runtime.py:625-649` (`exit_when_owner_exits`) → `ralph/mcp/server/runtime.py:600-609` (`_run_owner_loss_hooks`) → immediate fire at `ralph/mcp/server/runtime.py:637`, watcher fire at `ralph/mcp/server/runtime.py:644` → registry hook at `ralph/mcp/tools/_exec_jobs.py:288-289` → group-kill same as the row above. | **Proof**: `tests/test_exec_job_shutdown_subprocess_e2e.py:130` (`test_owner_loss_watcher_kills_worker_and_descendant`) — owner SIGKILLed, child server's owner watcher fires the pre-exit hook, worker + descendant reaped. Bound: the watch loop polls at the configured sleep interval (`sleep(1.0)` at `ralph/mcp/server/runtime.py:643`, bound to `time.sleep` as the production default at `ralph/mcp/server/runtime.py:629`); the hook thread is bounded by `EXEC_OWNER_LOSS_HOOK_BUDGET_S`. |
+| SIGTERM of server | Signal handler fires `_run_shutdown_hooks`; registry hook installed at startup calls `registry.shutdown_all("session_end")`; `_kill_job` calls `ManagedProcess.terminate(grace_period_s=0.0)` which escalates to `os.killpg(pgid, SIGKILL)` (preceded by SIGTERM and the git cleanup window when the group contains git) over the worker's process group, taking worker + descendant in one group-kill. | `ralph/mcp/server/runtime.py:612-619` (handler install) → `ralph/mcp/server/runtime.py:594-597` (`_run_shutdown_hooks`) → `ralph/mcp/tools/_exec_jobs.py:311-312` (registry hook) → `ralph/mcp/tools/_exec_jobs.py:763` (`shutdown_all`) → `ralph/mcp/tools/_exec_jobs.py:442-455` (`_kill_job`) → `ralph/process/manager/_managed_process.py:563` (`terminate`) → `ralph/process/manager/_process_manager.py:1063` (`cleanup_orphans`) / `:1089` (`_kill_pgid`) | **Proof**: `tests/test_exec_job_shutdown_subprocess_e2e.py:92` (`test_sigterm_shutdown_kills_worker_and_descendant`) — worker + descendant reaped, `kill_cause == "session_end"`. Bound: the entire shutdown completes within `SHUTDOWN_TERMINATE_GRACE_S + SHUTDOWN_REAP_WAIT_S = 10s`. |
+| Owner SIGKILL with server surviving | `exit_when_owner_exits` daemon watches `os.getppid()`; when it stops matching the recorded owner, it invokes `_run_owner_loss_hooks` (a daemon thread plus a bounded join at `EXEC_OWNER_LOSS_HOOK_BUDGET_S`), the registry hook fires `registry.shutdown_all("session_end")`, and the same group-kill path as SIGTERM completes the tree. The same sequence fires immediately at entry when the stored owner PID never matched the current PPID (already-orphaned case). | `ralph/mcp/server/runtime.py:625-649` (`exit_when_owner_exits`) → `ralph/mcp/server/runtime.py:600-609` (`_run_owner_loss_hooks`) → immediate fire at `ralph/mcp/server/runtime.py:637`, watcher fire at `ralph/mcp/server/runtime.py:644` → registry hook at `ralph/mcp/tools/_exec_jobs.py:311-312` → group-kill same as the row above. | **Proof**: `tests/test_exec_job_shutdown_subprocess_e2e.py:130` (`test_owner_loss_watcher_kills_worker_and_descendant`) — owner SIGKILLed, child server's owner watcher fires the pre-exit hook, worker + descendant reaped. Bound: the watch loop polls at the configured sleep interval (`sleep(1.0)` at `ralph/mcp/server/runtime.py:643`, bound to `time.sleep` as the production default at `ralph/mcp/server/runtime.py:629`); the hook thread is bounded by `EXEC_OWNER_LOSS_HOOK_BUDGET_S`. |
 | MCP server SIGKILLed (Linux) | No Python hook runs on SIGKILL — atexit and `atexit.register(_run_shutdown_hooks)` (`runtime.py:622`) are skipped and no signal handler can fire. Tree death depends on the kernel: on Linux, off-main-thread exec-job spawns (the production HTTP dispatch path) route through the supervisor process `ralph/process/manager/_supervisor.py` (`start_new_session=True`), which arms `PR_SET_PDEATHSIG=SIGTERM` against the server holder and runs an `os.killpg(pgid, SIGKILL)` sweep over the process group on holder death, while the forked worker child arms `PR_SET_PDEATHSIG=SIGKILL` against the supervisor; main-thread spawns install `_install_pdeathsig` as the ProcessManager preexec (`prctl(PR_SET_PDEATHSIG, SIGKILL)`). | `ralph/process/manager/_supervisor.py:72-84` (the `killpg` PG sweep in `_kill_tree_and_exit`) and `ralph/process/manager/_supervisor.py:106-138` (`run`, the supervisor lifecycle) — `ralph/process/manager/__init__.py:148-163` (`_supervisor_invocation`) — `ralph/process/manager/__init__.py:165-212` (`_default_sync_process_factory`) — `ralph/process/manager/__init__.py:127-147` (`_install_pdeathsig`) and `ralph/process/manager/__init__.py:214-260` (`_default_async_process_factory`). | **Proof**: `tests/test_exec_job_shutdown_subprocess_e2e.py:269` (`test_worker_thread_sigkill_kills_exec_job_tree_and_its_descendant`, marked `subprocess_e2e`, Linux-only) — starts registry via worker thread, forks descendant, SIGKILLs holder, and asserts both worker and descendant die; additionally `tests/test_exec_job_shutdown_subprocess_e2e.py:221` (`test_parent_sigkill_kills_exec_job_via_pr_set_pdeathsig`) for direct main-thread preexec. Bound: sub-millisecond kernel delivery plus supervisor `killpg` sweep. |
-| MCP server SIGKILLed (non-Linux) | SIGKILL cannot run any Python hook on any platform — no atexit, no signal handler, no watchdog. On Linux the supervisor and preexec close the gap (see Linux row above); on macOS/Windows no `PR_SET_PDEATHSIG` exists, the gating `sys.platform.startswith("linux")` test short-circuits supervisor and preexec routing, and the PDEATHSIG test skips. **Nothing in-process bounds the lifetime of a job orphaned by a server SIGKILL on these platforms**: once the server is dead, its `ExecJobRegistry`, liveness sampler threads, the abandonment timer (`EXEC_JOB_ABANDON_S` lives in the now-dead process), and all signal/atexit hooks are gone with it. The orphan's worker and descendants are re-parented to PID 1 and run to natural completion; OS-level process cleanup alone does not terminate them. | `ralph/process/manager/__init__.py:165-212` (sync supervisor/preexec gate) and `ralph/process/manager/__init__.py:214-260` (async preexec gate — the `_death_preexec(command) if sys.platform.startswith("linux") and threading.current_thread() is threading.main_thread() else None` ternary inside `_default_async_process_factory`) — **pre-SIGKILL caps that DO NOT bind a SIGKILLed-server orphan**: `ralph/mcp/tools/_exec_jobs.py:279-282` (`_running_jobs` capped at `EXEC_MAX_RUNNING_JOBS=4` prevents new submissions from leaking past the cap while the server is alive; `_finished_results` is a `deque(maxlen=EXEC_JOB_RESULT_FIFO=16)`); constants at `ralph/timeout_defaults.py:177` and `:179`, and the abandonment window `EXEC_JOB_ABANDON_S = 120.0` at `ralph/timeout_defaults.py:175` (does NOT fire on an orphan whose server is dead). | **Stated, not proven.** No non-Linux test exists; `tests/test_exec_job_shutdown_subprocess_e2e.py:221-268` skips with the reason "PR_SET_PDEATHSIG is Linux-only and no cross-platform parent-death equivalent is available; once the MCP server is SIGKILLed on a non-Linux platform there is no in-process lifetime bound for an orphaned exec-job tree." **Today's actual bound on the orphan: NONE in-process after the server is SIGKILLed.** The pre-SIGKILL caps cited above prevent new submissions from leaking past the cap while the server is alive; they do NOT cause an in-flight SIGKILLed-server orphan to exit. `EXEC_JOB_ABANDON_S` lives in the (now-dead) server process. The orphan's lifetime is therefore bound by: (a) the orphan runs to natural completion, (b) OS-level cleanup when it exits, or (c) an external supervisor outside this codebase. **Pre-SIGKILL caps retained only for completeness**, not as a bound on the orphan itself. |
-| Post-restart `exec_wait` on a lost job | The in-memory registry is destroyed when the server restarts, so any `exec_wait(old_job_id)` falls through the lookup and raises a non-retryable "unknown or expired job; process was killed or lost in server restart" error. It never fabricates a snapshot or a result. | `ralph/mcp/tools/_exec_jobs.py:775-798` (`_lookup_job_locked`; the literal message string at `ralph/mcp/tools/_exec_jobs.py:797`) | **Proof**: `tests/test_exec_jobs_session_lifecycle.py:47` (`test_restart_lost_fresh_registry_returns_nonretryable_lost_in_server_restart_error`) — the `:63-68` branch asserts the same string for an invented, never-seen `job_id`, proving the new registry cannot distinguish prior-server ids from any other id (the correct behaviour). Bound: immediate. |
-| Normal job completion | The registry runner polls the handle each `EXEC_LIVENESS_SAMPLE_INTERVAL_S` (2 s); a non-`None` returncode marks the job finished with `kill_cause=None`, then `_settle_job` calls `pm.cleanup_orphans(handle)` to kill descendants that outlived the root and gives the reader threads a bounded window (`_READER_DRAIN_TIMEOUT_S`, 1 s) to reach EOF. The job slides from the running map to the bounded results FIFO before `done_event` wakes waiters. The finisher never closes a pipe: each reader closes its own stream at EOF, so a detached (`setsid`) descendant that escaped the group kill and still holds the pipes cannot stop the job from finishing; the result carries the output captured so far. | `ralph/mcp/tools/_exec_jobs.py:552-558` (poll-and-mark) — `ralph/mcp/tools/_exec_jobs.py:434-442` (`_mark_finished`) — `ralph/mcp/tools/_exec_jobs.py:369-372` (`_settle_job` → `pm.cleanup_orphans`) — `ralph/process/manager/_process_manager.py:1063` (`cleanup_orphans`) / `:1089` (`_kill_pgid`) | **Proof**: orphan sweep locked by `tests/test_exec_jobs.py:463` (`test_trace_1_root_exit_with_orphaned_child`) and `tests/test_exec_jobs.py:159` (`_TrackingProcessManager.cleanup_orphans`). Bound: `EXEC_LIVENESS_SAMPLE_INTERVAL_S = 2.0` (`ralph/timeout_defaults.py:137`) is the worst-case staleness between root exit and the registry noticing. |
-| Session end | `session_end` is the `KillCause` literal stamped onto the `JobResult` whenever `shutdown_all()` fires; the trigger is whichever path delivered the teardown — SIGTERM via `install_shutdown_signal_handlers`, owner SIGKILL via `exit_when_owner_exits`, or the lifecycle's `shutdown_mcp_server(bridge)` teardown, which calls `bridge.shutdown()` and triggers the child server's own SIGTERM-handler chain. There is no separate "session end" Python mechanism; it is the union of those paths. | kill-cause literal at `ralph/mcp/tools/_exec_jobs.py:738` (also rendered as `KillCause` member of the literal block at `ralph/mcp/tools/_exec_jobs.py:57-58`); lifecycle teardown at `ralph/mcp/server/lifecycle.py:2441-2442` (`shutdown_mcp_server`) → `ralph/mcp/server/_standalone_mcp_process.py:48-53` (`StandaloneMcpProcess.shutdown`); constants at `ralph/mcp/server/_standalone_mcp_process.py:15` and `:17` (5.0 s each) | **Proof**: `tests/test_exec_job_shutdown_subprocess_e2e.py:92-129` reads `CAUSE session_end` off the registry's `wait()` output, proving the literal renders through the SIGTERM path. Bound: teardown wall-clock ≤ `SHUTDOWN_TERMINATE_GRACE_S + SHUTDOWN_REAP_WAIT_S = 10s`. |
+| MCP server SIGKILLed (non-Linux) | SIGKILL cannot run any Python hook on any platform — no atexit, no signal handler, no watchdog. On Linux the supervisor and preexec close the gap (see Linux row above); on macOS/Windows no `PR_SET_PDEATHSIG` exists, the gating `sys.platform.startswith("linux")` test short-circuits supervisor and preexec routing, and the PDEATHSIG test skips. **Nothing in-process bounds the lifetime of a job orphaned by a server SIGKILL on these platforms**: once the server is dead, its `ExecJobRegistry`, liveness sampler threads, the abandonment timer (`EXEC_JOB_ABANDON_S` lives in the now-dead process), and all signal/atexit hooks are gone with it. The orphan's worker and descendants are re-parented to PID 1 and run to natural completion; OS-level process cleanup alone does not terminate them. | `ralph/process/manager/__init__.py:165-212` (sync supervisor/preexec gate) and `ralph/process/manager/__init__.py:214-260` (async preexec gate — the `_death_preexec(command) if sys.platform.startswith("linux") and threading.current_thread() is threading.main_thread() else None` ternary inside `_default_async_process_factory`) — **pre-SIGKILL caps that DO NOT bind a SIGKILLed-server orphan**: `ralph/mcp/tools/_exec_jobs.py:301-304` (`_running_jobs` capped at `EXEC_MAX_RUNNING_JOBS=4` prevents new submissions from leaking past the cap while the server is alive; `_finished_results` is a `deque(maxlen=EXEC_JOB_RESULT_FIFO=16)`); constants at `ralph/timeout_defaults.py:177` and `:179`, and the abandonment window `EXEC_JOB_ABANDON_S = 120.0` at `ralph/timeout_defaults.py:175` (does NOT fire on an orphan whose server is dead). | **Stated, not proven.** No non-Linux test exists; `tests/test_exec_job_shutdown_subprocess_e2e.py:221-268` skips with the reason "PR_SET_PDEATHSIG is Linux-only and no cross-platform parent-death equivalent is available; once the MCP server is SIGKILLed on a non-Linux platform there is no in-process lifetime bound for an orphaned exec-job tree." **Today's actual bound on the orphan: NONE in-process after the server is SIGKILLed.** The pre-SIGKILL caps cited above prevent new submissions from leaking past the cap while the server is alive; they do NOT cause an in-flight SIGKILLed-server orphan to exit. `EXEC_JOB_ABANDON_S` lives in the (now-dead) server process. The orphan's lifetime is therefore bound by: (a) the orphan runs to natural completion, (b) OS-level cleanup when it exits, or (c) an external supervisor outside this codebase. **Pre-SIGKILL caps retained only for completeness**, not as a bound on the orphan itself. |
+| Post-restart `exec_wait` on a lost job | The in-memory registry is destroyed when the server restarts, so any `exec_wait(old_job_id)` falls through the lookup and raises a non-retryable "unknown or expired job; process was killed or lost in server restart" error. It never fabricates a snapshot or a result. | `ralph/mcp/tools/_exec_jobs.py:800-823` (`_lookup_job_locked`; the literal message string at `ralph/mcp/tools/_exec_jobs.py:822`) | **Proof**: `tests/test_exec_jobs_session_lifecycle.py:47` (`test_restart_lost_fresh_registry_returns_nonretryable_lost_in_server_restart_error`) — the `:63-68` branch asserts the same string for an invented, never-seen `job_id`, proving the new registry cannot distinguish prior-server ids from any other id (the correct behaviour). Bound: immediate. |
+| Normal job completion | The registry runner polls the handle each `EXEC_LIVENESS_SAMPLE_INTERVAL_S` (2 s); a non-`None` returncode marks the job finished with `kill_cause=None`, then `_settle_job` calls `pm.cleanup_orphans(handle)` to kill descendants that outlived the root and gives the reader threads a bounded window (`_READER_DRAIN_TIMEOUT_S`, 1 s) to reach EOF. The job slides from the running map to the bounded results FIFO before `done_event` wakes waiters. The finisher never closes a pipe: each reader closes its own stream at EOF, so a detached (`setsid`) descendant that escaped the group kill and still holds the pipes cannot stop the job from finishing; the result carries the output captured so far. | `ralph/mcp/tools/_exec_jobs.py:577-583` (poll-and-mark) — `ralph/mcp/tools/_exec_jobs.py:457-465` (`_mark_finished`) — `ralph/mcp/tools/_exec_jobs.py:392-395` (`_settle_job` → `pm.cleanup_orphans`) — `ralph/process/manager/_process_manager.py:1063` (`cleanup_orphans`) / `:1089` (`_kill_pgid`) | **Proof**: orphan sweep locked by `tests/test_exec_jobs.py:486` (`test_trace_1_root_exit_with_orphaned_child`) and `tests/test_exec_jobs.py:179` (`_TrackingProcessManager.cleanup_orphans`). Bound: `EXEC_LIVENESS_SAMPLE_INTERVAL_S = 2.0` (`ralph/timeout_defaults.py:137`) is the worst-case staleness between root exit and the registry noticing. |
+| Session end | `session_end` is the `KillCause` literal stamped onto the `JobResult` whenever `shutdown_all()` fires; the trigger is whichever path delivered the teardown — SIGTERM via `install_shutdown_signal_handlers`, owner SIGKILL via `exit_when_owner_exits`, or the lifecycle's `shutdown_mcp_server(bridge)` teardown, which calls `bridge.shutdown()` and triggers the child server's own SIGTERM-handler chain. There is no separate "session end" Python mechanism; it is the union of those paths. | kill-cause literal at `ralph/mcp/tools/_exec_jobs.py:763` (also rendered as `KillCause` member of the literal block at `ralph/mcp/tools/_exec_jobs.py:58-59`); lifecycle teardown at `ralph/mcp/server/lifecycle.py:2441-2442` (`shutdown_mcp_server`) → `ralph/mcp/server/_standalone_mcp_process.py:48-53` (`StandaloneMcpProcess.shutdown`); constants at `ralph/mcp/server/_standalone_mcp_process.py:15` and `:17` (5.0 s each) | **Proof**: `tests/test_exec_job_shutdown_subprocess_e2e.py:92-129` reads `CAUSE session_end` off the registry's `wait()` output, proving the literal renders through the SIGTERM path. Bound: teardown wall-clock ≤ `SHUTDOWN_TERMINATE_GRACE_S + SHUTDOWN_REAP_WAIT_S = 10s`. |
 
 The matrix is the single point of truth for the seaming. A code edit
 that changes any of the cited lines without updating this table is a
@@ -780,11 +780,11 @@ stale, and the fastest drift check is a re-read of:
 - `ralph-workflow/ralph/process/manager/_managed_process.py:287` (the
   output-only `last_output_at_ref` reset) and `:344-380` (the poll
   loop that computes `inactivity_deadline` and arms the kill)
-- ralph-workflow/ralph/mcp/tools/exec.py:560-573 (the injected-runner
+- ralph-workflow/ralph/mcp/tools/exec.py:561-575 (the injected-runner
   seam) and `:572-607` (the production registry entry path) — reading
   these two ranges is how a reader tells whether the output-only window
   is still reachable for normal calls.
-- `ralph-workflow/ralph/mcp/tools/_exec_jobs.py:271-275` (the registry
+- `ralph-workflow/ralph/mcp/tools/_exec_jobs.py:293-297` (the registry
   `hard_cap` ceiling resolution), `:556` (the kill check against
   `job.ceiling_ms`) and `:57-58` (the six kill causes)
 - `ralph-workflow/ralph/mcp/transport/opencode.py:26-28` (the

@@ -20,6 +20,7 @@ from ralph.mcp.tools._exec_jobs import (
     ExecJobRegistry,
     JobSnapshot,
     serialize_liveness_verdict,
+    stopped_background_note,
 )
 from ralph.mcp.tools._exec_output_spill import SPILL_OUTPUT_LIMIT_BYTES, format_or_spill
 from ralph.mcp.tools._exec_params import ExecParams
@@ -565,6 +566,7 @@ def handle_exec_command(
 ) -> ToolResult:
     require_capability(session, PROCESS_EXEC_BOUNDED_CAPABILITY, "Command execution")
     parsed = parse_exec_params(params)
+    background_note: str | None = None
     script_warning = _enforce_exec_policy(parsed, workspace)
     effective_deps = build_effective_exec_deps(session, deps)
     format_value = params.get("format", "raw") if isinstance(params, Mapping) else "raw"
@@ -678,11 +680,14 @@ def handle_exec_command(
             returncode=res.returncode or 0,
             truncated=bool(res.output.get("truncated", False)),
         )
+        background_note = stopped_background_note(res)
 
     text = format_exec_result(display_cmd, display_args, output, parsed.timeout_ms)
     hints = exec_usage_hints(hint_segments)
     if script_warning is not None:
         hints.insert(0, script_warning)
+    if background_note is not None:
+        hints.insert(0, background_note)
     if hints:
         text = f"{text}\n\n" + "\n\n".join(hints)
     stdout_text = output.stdout.decode("utf-8", errors="replace")

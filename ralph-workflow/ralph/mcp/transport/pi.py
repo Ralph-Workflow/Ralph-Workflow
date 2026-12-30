@@ -62,6 +62,12 @@ const TERMINAL_TOOLS = new Set([
   "declare_complete",
 ]);
 
+const MAX_REPEATED_CALL_REMINDERS = 3;
+const CALL_WRITTEN_AS_TEXT = /<\\/invoke>\\s*$/;
+const REPEAT_THE_CALL =
+  "Your last message contained a tool call written as plain text, so it was not run. " +
+  "Make that call again as a real tool call and continue the task.";
+
 let nextId = 1;
 let sessionId: string | undefined;
 let initialized = false;
@@ -260,7 +266,31 @@ function piToolResult(result: unknown): JsonObject {{
   }};
 }}
 
+function isCallWrittenAsText(message: unknown): boolean {{
+  if (!isObject(message) || message.role !== "assistant") return false;
+  return message.stopReason === "stop" && CALL_WRITTEN_AS_TEXT.test(textFromContent(message.content));
+}}
+
+function madeToolCall(message: unknown): boolean {{
+  if (!isObject(message) || !Array.isArray(message.content)) return false;
+  return message.content.some((item) => isObject(item) && item.type === "toolCall");
+}}
+
+function keepSessionOpenAfterCallWrittenAsText(pi: ExtensionAPI): void {{
+  let reminders = 0;
+  pi.on("turn_end", (event) => {{
+    if (madeToolCall(event.message)) {{
+      reminders = 0;
+      return;
+    }}
+    if (!isCallWrittenAsText(event.message) || reminders >= MAX_REPEATED_CALL_REMINDERS) return;
+    reminders += 1;
+    pi.sendUserMessage(REPEAT_THE_CALL, {{ deliverAs: "followUp" }});
+  }});
+}}
+
 export default async function (pi: ExtensionAPI) {{
+  keepSessionOpenAfterCallWrittenAsText(pi);
   const tools = await listToolsWithTimeout();
   for (const tool of tools) {{
     pi.registerTool({{

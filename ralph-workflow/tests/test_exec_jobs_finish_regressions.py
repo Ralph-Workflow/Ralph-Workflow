@@ -199,6 +199,25 @@ def test_abandon_clock_restarts_when_wait_returns() -> None:
     assert result.kill_cause == "abandoned"
 
 
+def test_waiting_on_one_job_keeps_the_sessions_other_jobs_alive() -> None:
+    clock = _WaitAwareClock()
+    env = _Env(clock=clock)
+    left_alone = env.registry.start(["matrix"], timeout_ms=3_600_000, capability=_CAP)
+    polled = env.registry.start(["trace"], timeout_ms=3_600_000, capability=_CAP)
+
+    for _ in range(4):
+        clock.now += EXEC_JOB_ABANDON_S / 2
+        env.registry.wait(polled, wait_ms=0, capability=_CAP)
+        env.registry.step_job(left_alone, dt=1.0)
+    assert env.registry.is_running(left_alone), "job abandoned while its session kept polling"
+
+    clock.now += EXEC_JOB_ABANDON_S
+    env.registry.step_job(left_alone, dt=1.0)
+    result = env.registry.wait(left_alone, wait_ms=0, capability=_CAP)
+    assert isinstance(result, JobResult)
+    assert result.kill_cause == "abandoned"
+
+
 def test_a_finished_job_is_marked_redelivered_on_every_wait_after_the_first() -> None:
     env = _Env(stdout=io.BytesIO(b"done\n"))
     job_id = env.registry.start(["emit"], capability=_CAP)
