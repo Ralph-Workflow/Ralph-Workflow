@@ -114,6 +114,10 @@ from ralph.agents.invoke.opencode_subagent_sessions import (
     SqliteOpenCodeChildPartSource,
     default_opencode_db_path,
 )
+from ralph.agents.invoke.pi_subagent_runs import (
+    default_pi_sessions_dir,
+    pi_subagents_are_working,
+)
 from ralph.agents.invoke.termination_recorder import return_code_may_be_a_signal
 from ralph.agents.parsers import resolve_parser_key
 from ralph.agents.parsers.content_channel import ContentChannel
@@ -661,6 +665,7 @@ class ProcessLineReader:
         "_opencode_throttle",
         "_parser_key",
         "_pi_retry_ladder",
+        "_pi_sessions_dir",
         "_policy",
         "_pre_output_listener",
         "_probe",
@@ -757,6 +762,7 @@ class ProcessLineReader:
         self._last_activity_kind = "none"
         self._captured_session_id: str | None = None
         self._opencode_child_part_source = ctx.opencode_child_part_source
+        self._pi_sessions_dir = ctx.pi_sessions_dir
         self._opencode_subagent_probe: OpenCodeSubagentSessionProbe | None = None
         self._opencode_throttle = (
             OpenCodeThrottle(clock) if self._config.transport == AgentTransport.OPENCODE else None
@@ -1117,11 +1123,20 @@ class ProcessLineReader:
         self._terminate_for_provider_quota(refusal.detail, refusal.error_type)
         return self._quota_error is not None
 
+    def _pi_subagents_are_working(self) -> bool:
+        lead_session_id = self._captured_session_id or self._expected_session_id
+        return lead_session_id is not None and pi_subagents_are_working(
+            self._pi_sessions_dir or default_pi_sessions_dir(), lead_session_id
+        )
+
     def _stop_when_provider_stays_throttled(self) -> None:
         if self._pi_retry_ladder is not None:
             silent_refusal = self._pi_retry_ladder.silent_refusal()
             if silent_refusal is not None:
-                self._terminate_for_provider_quota(silent_refusal)
+                if self._pi_subagents_are_working():
+                    self._pi_retry_ladder.observe_child_progress()
+                else:
+                    self._terminate_for_provider_quota(silent_refusal)
         if self._opencode_throttle is None:
             return
         refusal = self._opencode_throttle.unrelieved_refusal()

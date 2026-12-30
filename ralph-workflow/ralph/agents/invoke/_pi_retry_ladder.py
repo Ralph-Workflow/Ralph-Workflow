@@ -55,6 +55,10 @@ class PiRetryLadder:
                 self._refusal = None
             return self._refusal if _gave_up(event) else None
 
+    def observe_child_progress(self) -> None:
+        with self._lock:
+            self._last_seen_at = self._clock.monotonic()
+
     def refusal_at_end_of_output(self) -> str | None:
         with self._lock:
             return self._refusal

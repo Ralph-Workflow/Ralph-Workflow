@@ -13,6 +13,8 @@ if TYPE_CHECKING:
 _REPORTS_DIR: Final = "subagent-artifacts"
 _RECORD_SUFFIX: Final = "_meta.json"
 _SHOWN_ID_CHARS: Final = 8
+_RECENT_BYTES: Final = 262_144
+_ENDED_TURNS: Final = frozenset({"error", "aborted", "stop", "length"})
 
 
 @dataclass(frozen=True)
@@ -68,4 +70,40 @@ def read_pi_subagent_runs(sessions_dir: Path, lead_session_id: str) -> PiSubagen
     )
 
 
-__all__ = ["PiSubagentRuns", "default_pi_sessions_dir", "read_pi_subagent_runs"]
+def _recent_lines(session: Path) -> list[str]:
+    with session.open("rb") as stream:
+        size = stream.seek(0, os.SEEK_END)
+        stream.seek(max(0, size - _RECENT_BYTES))
+        return stream.read().decode("utf-8", errors="replace").splitlines()
+
+
+def _is_mid_task(session: Path) -> bool:
+    try:
+        lines = _recent_lines(session)
+    except OSError:
+        return False
+    for line in reversed(lines):
+        try:
+            entry = as_object_dict(loads_json(line))
+        except (ValueError, TypeError):
+            continue
+        if entry.get("type") == "message":
+            message = as_object_dict(entry.get("message"))
+            return message.get("stopReason") not in _ENDED_TURNS
+    return False
+
+
+def pi_subagents_are_working(sessions_dir: Path, lead_session_id: str) -> bool:
+    try:
+        sessions = list(sessions_dir.glob(f"*/*_{lead_session_id}/*/run-*/session.jsonl"))
+    except OSError:
+        return False
+    return any(_is_mid_task(session) for session in sessions)
+
+
+__all__ = [
+    "PiSubagentRuns",
+    "default_pi_sessions_dir",
+    "pi_subagents_are_working",
+    "read_pi_subagent_runs",
+]
