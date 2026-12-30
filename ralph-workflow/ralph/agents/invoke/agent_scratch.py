@@ -17,7 +17,7 @@ _POSIX_TEMP_ROOT: Final[Path] = Path("/") / "tmp"
 _RALPH_PRIVATE_PREFIX: Final[str] = "ra"
 _RALPH_PRIVATE_NAME_LENGTH: Final[int] = len(_RALPH_PRIVATE_PREFIX) + 8
 _RALPH_OWNER_STAMP: Final[str] = ".ralph-owner"
-_PATH_CONTINUES: Final[str] = r"(?![\w.-])"
+_PATH_NAME_RUN: Final[re.Pattern[str]] = re.compile(r"[\w.-]*")
 _TARGET_DIR_REFERENCE: Final[re.Pattern[str]] = re.compile(
     r"(?:--target-dir(?:=|\s+)|CARGO_TARGET_DIR=)(?:\\?[\"'])?([^\s\"'`),;|&\\]+)"
 )
@@ -61,8 +61,27 @@ def _spellings(root: Path) -> tuple[str, ...]:
     return tuple(sorted(spellings))
 
 
-def _mentioned(transcript: str, spelled_path: str) -> bool:
-    return re.search(re.escape(spelled_path) + _PATH_CONTINUES, transcript) is not None
+def _leading_run(text: str, start: int = 0) -> str:
+    run = _PATH_NAME_RUN.match(text, start)
+    return "" if run is None else run.group()
+
+
+def _mentioned_names(transcript: str, directory: str, names: Iterable[str]) -> frozenset[str]:
+    by_run: dict[str, dict[int, set[str]]] = {}
+    for name in names:
+        by_run.setdefault(_leading_run(name), {}).setdefault(len(name), set()).add(name)
+    mentioned: set[str] = set()
+    prefix = f"{directory}/"
+    at = transcript.find(prefix) if by_run else -1
+    while at >= 0:
+        start = at + len(prefix)
+        for length, candidates in by_run.get(_leading_run(transcript, start), {}).items():
+            end = start + length
+            spelled = transcript[start:end]
+            if spelled in candidates and not _leading_run(transcript, end):
+                mentioned.add(spelled)
+        at = transcript.find(prefix, at + 1)
+    return frozenset(mentioned)
 
 
 def _is_ralph_private_tmpdir(entry: Path) -> bool:
@@ -124,14 +143,16 @@ class TempRootCensus:
             return ()
         claimed: list[Path] = []
         for root in self.roots:
-            for entry in sorted(_entries(root) - self.present):
-                if _is_ralph_private_tmpdir(entry):
-                    continue
-                if any(
-                    _mentioned(transcript, f"{spelling}/{entry.name}")
-                    for spelling in _spellings(root)
-                ):
-                    claimed.append(entry)
+            new = [
+                entry
+                for entry in sorted(_entries(root) - self.present)
+                if not _is_ralph_private_tmpdir(entry)
+            ]
+            names = {entry.name for entry in new}
+            mentioned = frozenset[str]().union(
+                *(_mentioned_names(transcript, spelling, names) for spelling in _spellings(root))
+            )
+            claimed.extend(entry for entry in new if entry.name in mentioned)
         for target_dir in _named_target_dirs(transcript, workspace_root):
             if (
                 target_dir not in claimed
