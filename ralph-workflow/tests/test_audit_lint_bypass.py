@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 RALPH_TEST_CHANGE_REASONS = {
+    "test_collect_py_files_skips_alternate_virtual_environment": "an audit that finds no file at all now stops with an error, so the tree holds one own file and the check asserts that exactly this file is listed",
     "legitimate noqa exemption": "the per-file noqa allowlist was deleted from the gate, so a coded noqa is a forbidden-noqa violation in every file instead of only outside the allowlisted ones",
     "noqa code used in the wrong file": "the acceptable-noqa-code list was removed from the gate, so every coded noqa that is not allowlisted for its file is now reported as forbidden-noqa",
     "test_allowlisted_noqa_code_is_a_violation_in_every_file": "the check was renamed and inverted: the per-file noqa allowlist is gone, so a coded noqa is a forbidden-noqa violation in every file, and the check now asserts that outcome instead of the old allowlist outcome",
@@ -205,8 +206,10 @@ def test_collect_py_files_skips_alternate_virtual_environment(tmp_path: Path) ->
     virtualenv_dir = tmp_path / ".venv312"
     virtualenv_dir.mkdir()
     (virtualenv_dir / "dependency.py").write_text("value = 1  # noqa\n")
+    own_file = tmp_path / "own.py"
+    own_file.write_text("value = 1\n")
 
-    assert list(_collect_py_files(tmp_path)) == []
+    assert list(_collect_py_files(tmp_path)) == [own_file]
 
 
 def test_clean_codebase_passes(tmp_path: Path) -> None:
@@ -275,6 +278,7 @@ def test_skipped_dirs_excluded(tmp_path: Path) -> None:
     cache_dir = tmp_path / "__pycache__"
     cache_dir.mkdir()
     (cache_dir / "cached.py").write_text("def f(): pass  # noqa\n")
+    (tmp_path / "own.py").write_text("value = 1\n")
     (tmp_path / "pyproject.toml").write_text("[tool.ruff.lint]\nselect = ['E']\n")
 
     violations, _checked = audit_codebase(tmp_path)

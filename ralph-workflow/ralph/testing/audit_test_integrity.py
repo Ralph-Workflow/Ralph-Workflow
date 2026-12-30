@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from ralph._typed_attrs import read_attr
 from ralph.testing._audit_baseline import worktree_diff
+from ralph.testing._audit_scan_scope import python_files
 from ralph.testing._test_integrity_diff import (
     CATEGORY_TEST_WEAKENING,
     DELETED_TEST_MODULES,
@@ -190,10 +191,7 @@ def _relative_path(path: Path, root: Path) -> str:
 def audit_pytest_detection(root: Path) -> list[TestIntegrityFinding]:
     package_root = _production_package_root(root)
     findings: list[TestIntegrityFinding] = []
-    for path in sorted(package_root.rglob("*.py")):
-        relative = path.relative_to(package_root)
-        if any(part in _SKIP_DIRS for part in relative.parts):
-            continue
+    for path in python_files(package_root, _SKIP_DIRS):
         try:
             source = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):

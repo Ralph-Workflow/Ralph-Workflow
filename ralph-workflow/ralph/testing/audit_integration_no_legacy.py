@@ -16,6 +16,7 @@ from ralph.testing._audit_integration_no_legacy_sentinels import (
     _package_key,
     _walked_nodes,
 )
+from ralph.testing._audit_scan_scope import python_files, require_files
 from ralph.testing._integration_no_legacy_rules import (
     _is_exempt_path,
     _operator_parking_literal_violations,
@@ -654,7 +655,8 @@ def _is_skipped_dir(name: str) -> bool:
 
 def _iter_scannable_files(repo_root: Path) -> Iterator[tuple[str, Path]]:
     ws = FsWorkspace(repo_root)
-    for rel_str in sorted(ws.walk_files("", skip_dir=_is_skipped_dir)):
+    listed = sorted(ws.walk_files("", skip_dir=_is_skipped_dir))
+    for rel_str in require_files(repo_root, listed):
         rel_path = PurePath(rel_str)
         if any(part in _SKIP_DIR_NAMES for part in rel_path.parts):
             continue
@@ -671,7 +673,7 @@ def audit_tree(repo_root: Path, *, ignore_transitional: bool = False) -> list[Vi
         ralph_dir = package_dir
 
     if ralph_dir.is_dir():
-        for path in sorted(ralph_dir.rglob("*.py")):
+        for path in python_files(ralph_dir):
             rel = path.relative_to(repo_root).as_posix()
             if rel in _SELF_AUDIT_MODULES or _is_exempt_path(rel):
                 continue

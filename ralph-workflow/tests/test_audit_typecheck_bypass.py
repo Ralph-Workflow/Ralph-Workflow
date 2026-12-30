@@ -15,6 +15,7 @@ from ralph.testing.audit_typecheck_bypass import (
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "inline suppression scanning": "the audit now checks mypy configuration weakening only; inline suppressions moved to the absolute comment gate",
+    "test_clean_codebase_passes": "a tree without any mypy configuration is now an error, so the clean tree holds one configuration file and the audit counts it",
 }
 if TYPE_CHECKING:
     from pathlib import Path
@@ -314,6 +315,7 @@ def test_inline_suppressions_are_not_scanned_by_this_audit(tmp_path: Path) -> No
     src_dir = tmp_path / "src"
     src_dir.mkdir()
     (src_dir / "bad.py").write_text("x = external_api()  # type: ignore\n", encoding="utf-8")
+    _write_ini(tmp_path, "[mypy]\nstrict = true\n")
 
     violations, _checked = audit_codebase(tmp_path)
     assert len(violations) == 0, (
@@ -331,6 +333,7 @@ def test_inline_suppressions_in_test_files_are_not_scanned_by_this_audit(
         "x = external_api()  # type: ignore[assignment]\n",
         encoding="utf-8",
     )
+    _write_ini(tmp_path, "[mypy]\nstrict = true\n")
 
     violations, _checked = audit_codebase(tmp_path)
     assert len(violations) == 0
@@ -340,10 +343,11 @@ def test_clean_codebase_passes(tmp_path: Path) -> None:
     src_dir = tmp_path / "src"
     src_dir.mkdir()
     (src_dir / "clean.py").write_text("def hello() -> str:\n    return 'world'\n", encoding="utf-8")
+    _write_ini(tmp_path, "[mypy]\nstrict = true\n")
 
     violations, checked = audit_codebase(tmp_path)
     assert len(violations) == 0
-    assert checked == 0
+    assert checked == 1
 
 
 def test_mypy_ini_config_violations_found(tmp_path: Path) -> None:
@@ -369,6 +373,7 @@ def test_main_clean_returns_zero(tmp_path: Path) -> None:
     src_dir = tmp_path / "src"
     src_dir.mkdir()
     (src_dir / "clean.py").write_text("def hello() -> str:\n    return 'world'\n", encoding="utf-8")
+    _write_ini(tmp_path, "[mypy]\nstrict = true\n")
 
     result = main([str(tmp_path)])
     assert result == 0

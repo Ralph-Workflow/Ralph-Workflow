@@ -18,6 +18,7 @@ from ralph.prompts.template_variables import (
     capability_template_variables,
     default_caps_and_flags_for_drain,
 )
+from ralph.testing._audit_scan_scope import require_files
 
 _MIN_DUPLICATE_PARAGRAPH_CHARS = 120
 
@@ -192,13 +193,14 @@ class _RenderTarget:
 
 
 def _render_targets(context: TemplateContext) -> tuple[_RenderTarget, ...]:
+    template_root = packaged_template_root()
     targets = [
         _RenderTarget(
             name=path.stem,
             source=context.registry.get_template(path.stem),
             drain=_TOP_LEVEL_DRAINS[path.stem],
         )
-        for path in sorted(packaged_template_root().glob("*.jinja"))
+        for path in require_files(template_root, sorted(template_root.glob("*.jinja")))
     ]
 
     fixed_scenarios_by_name: dict[str, tuple[tuple[str, dict[str, str]], ...]] = {

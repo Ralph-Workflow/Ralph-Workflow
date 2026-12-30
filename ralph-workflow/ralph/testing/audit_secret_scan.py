@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from ralph.testing._audit_baseline import head_tree
 from ralph.testing._audit_content_set import read_tree
+from ralph.testing._audit_scan_scope import require_files
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -236,7 +237,7 @@ def audit_secret_scan(
 
 def audit_secret_roots(baseline_root: Path, current_root: Path) -> list[SecretFinding]:
     baseline = read_tree(baseline_root)
-    current = read_tree(current_root)
+    current = require_files(current_root, read_tree(current_root))
     return audit_secret_scan(baseline, current)
 
 

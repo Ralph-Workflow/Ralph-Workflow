@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from ralph.mcp.tools.artifact import KNOWN_ARTIFACT_TYPES
+from ralph.testing._audit_scan_scope import python_files
 
 _SKIP_DIRS: frozenset[str] = frozenset(
     {
@@ -527,10 +528,8 @@ def audit(codebase_root: Path | None = None) -> list[BypassFinding]:
 
     findings: list[BypassFinding] = []
 
-    for py_file in sorted(codebase_root.rglob("*.py")):
+    for py_file in python_files(codebase_root, _SKIP_DIRS):
         rel_path = str(py_file.relative_to(codebase_root))
-        if any(part in _SKIP_DIRS for part in Path(rel_path).parts):
-            continue
         if rel_path.startswith("tests/"):
             continue
         if rel_path == "ralph/testing/audit_artifact_submission_canonical_path.py":

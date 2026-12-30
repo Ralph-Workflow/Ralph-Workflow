@@ -19,6 +19,7 @@ from ralph.mcp.artifacts.markdown import Diagnostic, parse_and_validate
 from ralph.mcp.artifacts.markdown import specs as _artifact_specs
 from ralph.mcp.artifacts.markdown.registry import get_spec, registered_specs
 from ralph.prompts.template_registry import packaged_template_root
+from ralph.testing._audit_scan_scope import require_files
 
 _FENCE_OPEN_RE: re.Pattern[str] = re.compile(
     r"^(?P<indent> {0,3})(?P<fence>`{3,}|~{3,})(?P<info>[^\n]*)$"
@@ -547,7 +548,7 @@ def collect_violations() -> list[str]:
     template_paths = sorted(
         {path for pattern in _TEMPLATE_GLOBS for path in template_root.rglob(pattern)}
     )
-    for path in template_paths:
+    for path in require_files(template_root, template_paths):
         relative = path.relative_to(template_root).as_posix()
         source_name = f"ralph/prompts/templates/{relative}"
         violations.extend(

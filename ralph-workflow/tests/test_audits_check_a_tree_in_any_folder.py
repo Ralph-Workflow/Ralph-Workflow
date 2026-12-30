@@ -24,6 +24,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "too few files": "the shared file listing now stops the audit itself, so these cases moved to test_audits_fail_without_files.py and expect its error instead of exit code 2",
+}
+
 SKIPPED_NAMES = (
     "tmp",
     "build",
@@ -152,49 +156,3 @@ def test_repo_structure_still_skips_a_temporary_folder_inside_the_tree(tmp_path:
     scratch.write_text(SEEDED_MODULE, encoding="utf-8")
 
     assert audit_repo_structure.collect_violations(root) == kept
-
-
-@pytest.mark.parametrize("emptied", ["ralph", "tests"])
-def test_repo_structure_fails_when_it_found_too_few_files(
-    emptied: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = tmp_path / f"without-{emptied}"
-    for name in ("ralph", "tests"):
-        (root / name).mkdir(parents=True)
-        if name != emptied:
-            (root / name / "module.py").write_text("VALUE = 1\n", encoding="utf-8")
-    for name in ("conftest.py", "pyproject.toml"):
-        (root / name).write_text(SEEDED_FILES[name], encoding="utf-8")
-
-    assert audit_repo_structure.main([str(root)], minimum_files=1) == 2
-    shown = capsys.readouterr()
-    assert f"found only 0 Python files under {root / emptied}" in shown.err
-    assert "OK" not in shown.out
-
-
-def test_repo_structure_expects_a_whole_repository_by_default(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert audit_repo_structure.main([str(_seeded_tree(tmp_path / "repo"))]) == 2
-    assert "nothing can be said about the tree" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    "main",
-    [
-        audit_filesystem_polling_invocation.main,
-        audit_filesystem_read_consolidation.main,
-        audit_filesystem_write_consolidation.main,
-        audit_regression_test_elimination.main,
-    ],
-    ids=["filesystem_polling", "filesystem_read", "filesystem_write", "regression_tests"],
-)
-def test_an_audit_that_read_no_file_does_not_report_ok(
-    main: Callable[[Sequence[str]], int], tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    (tmp_path / "ralph").mkdir()
-
-    assert main([str(tmp_path)]) == 2
-    shown = capsys.readouterr()
-    assert "found only 0 Python files" in shown.err
-    assert "OK" not in shown.out

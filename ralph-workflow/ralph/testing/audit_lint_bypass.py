@@ -6,6 +6,8 @@ import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.testing._audit_scan_scope import python_files
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
@@ -663,10 +665,7 @@ def _check_pyproject_config(pyproject_path: Path) -> list[LintBypassViolation]:
 
 
 def _collect_py_files(root: Path) -> Iterable[Path]:
-    for path in root.rglob("*.py"):
-        if any(part in _SKIP_DIRS for part in path.relative_to(root).parts):
-            continue
-        yield path
+    return python_files(root, _SKIP_DIRS)
 
 
 def audit_codebase(codebase_root: Path) -> tuple[list[LintBypassViolation], int]:

@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from ralph.config._env import getenv
+from ralph.testing._audit_scan_scope import python_files, require_files
 
 _SKIP_DIRS: frozenset[str] = frozenset(
     {
@@ -217,11 +218,7 @@ def audit_pass2_file(rel_path: str, file_path: Path) -> list[DiSeamViolation]:
 
 
 def _iter_py_files(root: Path) -> list[Path]:
-    return sorted(
-        p
-        for p in root.rglob("*.py")
-        if not any(part in _SKIP_DIRS for part in p.relative_to(root).parts)
-    )
+    return python_files(root, _SKIP_DIRS)
 
 
 def audit_pass1(
@@ -238,6 +235,7 @@ def audit_pass1(
             rel_path = py_file.relative_to(package_root).as_posix()
             all_violations.extend(audit_pass1_file(rel_path, py_file))
             files_checked += 1
+    require_files(package_root, range(files_checked))
     return all_violations, files_checked
 
 

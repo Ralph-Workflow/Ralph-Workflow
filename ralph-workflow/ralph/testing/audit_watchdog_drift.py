@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.testing._audit_scan_scope import python_files
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -70,11 +72,7 @@ class WatchdogDriftViolation:
 
 
 def _iter_py_files(root: Path) -> list[Path]:
-    return sorted(
-        p
-        for p in root.rglob("*.py")
-        if not any(part in _SKIP_DIRS for part in p.relative_to(root).parts)
-    )
+    return python_files(root, _SKIP_DIRS)
 
 
 def _rel_posix(path: Path, root: Path) -> str:

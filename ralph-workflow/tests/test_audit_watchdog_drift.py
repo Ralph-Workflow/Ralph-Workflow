@@ -31,6 +31,7 @@ def _write_fake_repo(tmp_path: Path) -> tuple[Path, Path]:
     repo_root = tmp_path / "ralph-workflow"
     package_root = repo_root / "ralph"
     (package_root / "agents" / "idle_watchdog").mkdir(parents=True)
+    (package_root / "__init__.py").write_text("", encoding="utf-8")
     return package_root, repo_root
 
 

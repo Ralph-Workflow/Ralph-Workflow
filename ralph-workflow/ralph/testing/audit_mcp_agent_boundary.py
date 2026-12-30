@@ -4,6 +4,8 @@ import ast
 import sys
 from pathlib import Path
 
+from ralph.testing._audit_scan_scope import python_files
+
 
 class BoundaryViolation:
     __slots__ = ("detail", "line", "path")
@@ -134,7 +136,7 @@ def _required_source_violations(root: Path) -> list[BoundaryViolation]:
 
 def audit(root: Path) -> list[BoundaryViolation]:
     violations = _required_source_violations(root)
-    for path in sorted(root.rglob("*.py")):
+    for path in python_files(root):
         violations.extend(audit_source(path, path.read_text(encoding="utf-8")))
     return violations
 

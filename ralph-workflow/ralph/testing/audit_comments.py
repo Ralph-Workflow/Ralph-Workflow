@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from ralph._typed_attrs import read_attr
 from ralph.checked_accessors import as_str_list
 from ralph.process.parent_bound_pool import parent_bound_pool
-from ralph.testing._audit_scan_scope import lies_in_skipped_dir, skip_root
+from ralph.testing._audit_scan_scope import lies_in_skipped_dir, require_files, skip_root
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -828,7 +828,7 @@ def audit_paths(
 def audit_repository(repo_root: Path | None = None) -> list[Finding]:
     root = repo_root if repo_root is not None else _repo_root()
     tracked = _tracked_files(root)
-    findings = _scan_comment_targets(_comment_targets(root, tracked))
+    findings = _scan_comment_targets(require_files(root, _comment_targets(root, tracked)))
     for target in _docs_targets(root, tracked):
         findings.extend(_scan_target(target.path, target.rel, target.mode))
     findings.sort(key=_finding_order)

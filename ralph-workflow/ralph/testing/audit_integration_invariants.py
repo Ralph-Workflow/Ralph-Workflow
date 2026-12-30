@@ -574,7 +574,7 @@ def audit_modules(modules: Mapping[str, str]) -> list[Violation]:
 
 
 def _module_paths(repo_root: Path) -> tuple[Path, ...]:
-    return python_files(repo_root / "ralph")
+    return tuple(python_files(repo_root / "ralph"))
 
 
 def load_modules(repo_root: Path) -> dict[str, str]:

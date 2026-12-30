@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ralph.testing._audit_filesystem_write_exemptions import EXEMPT_CALL_SITES
-from ralph.testing._audit_scan_scope import report_too_few_files
+from ralph.testing._audit_scan_scope import require_files
 from ralph.testing._filesystem_write_scan import FilesystemWriteViolation, _scan_module
 
 if TYPE_CHECKING:
@@ -62,7 +62,7 @@ def _collect_python_files(root: Path) -> list[Path]:
         if not path.is_file():
             continue
         result.append(path)
-    return result
+    return require_files(root, result)
 
 
 def audit_filesystem_write_consolidation(
@@ -154,11 +154,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     violations = audit_filesystem_write_consolidation(package_root)
-    scanned = sum(
-        len(_collect_python_files(root)) for root in _coerce_package_roots(package_root, None)
-    )
-    if report_too_few_files(package_root, scanned):
-        return 2
     if violations:
         sys.stdout.write(f"FILESYSTEM WRITE CONSOLIDATION VIOLATIONS: {len(violations)}\n")
         sys.stdout.write(str("=" * 72) + "\n")

@@ -7,7 +7,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from ralph.testing._audit_scan_scope import python_files, report_too_few_files
+from ralph.testing._audit_scan_scope import python_files
 from ralph.testing._repo_structure_allowlists import (
     _LEGACY_LARGE_FILE_ALLOWLIST,
     _LEGACY_MULTIPLE_CLASS_ALLOWLIST,
@@ -45,7 +45,7 @@ _ANALYSIS_CACHE: dict[Path, _Analysis] = {}
 def _all_py_files(base: Path) -> tuple[Path, ...]:
     cached = _PY_FILE_CACHE.get(base)
     if cached is None:
-        cached = python_files(base, _SKIP_DIRS)
+        cached = tuple(python_files(base, _SKIP_DIRS))
         _PY_FILE_CACHE[base] = cached
     return cached
 
@@ -313,9 +313,7 @@ def main(argv: list[str] | None = None, *, minimum_files: int = _MIN_FILES_PER_S
     args = sys.argv[1:] if argv is None else argv
     repo_root = Path(args[0]) if args else REPO_ROOT
     for name in _SCANNED_DIRS:
-        base = repo_root / name
-        if report_too_few_files(base, len(_all_py_files(base)), minimum_files):
-            return 2
+        python_files(repo_root / name, _SKIP_DIRS, minimum=minimum_files)
     violations = collect_violations(repo_root)
     if violations:
         sys.stdout.write("Repo-structure policy violations:\n")

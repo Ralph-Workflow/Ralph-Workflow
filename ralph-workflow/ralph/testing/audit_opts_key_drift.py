@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ralph.process.parent_bound_pool import parent_bound_pool
+from ralph.testing._audit_scan_scope import python_files
 
 _POOL_WORKER_CAP = 1
 _POOL_CONTEXT = multiprocessing.get_context("spawn")
@@ -294,7 +295,7 @@ def build_index(package_root: Path, roots: tuple[str, ...] = DEFAULT_ROOTS) -> d
         base = package_root / root
         if not base.is_dir():
             raise FileNotFoundError(f"audit root is not a directory: {base}")
-        payloads.extend((str(path), root_str) for path in sorted(base.rglob("*.py")))
+        payloads.extend((str(path), root_str) for path in python_files(base))
 
     workers = min(_POOL_WORKER_CAP, len(payloads), os.cpu_count() or 1)
     if workers <= 1 or len(payloads) < _PARALLEL_PAYLOAD_THRESHOLD:

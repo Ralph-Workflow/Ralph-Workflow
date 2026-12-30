@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.testing._audit_scan_scope import python_files
 from ralph.testing._audit_scope import is_function_def, is_sequence_display
 
 if TYPE_CHECKING:
@@ -89,7 +90,7 @@ def audit_modules(modules: Mapping[str, str]) -> list[Violation]:
 def audit_tree(repo_root: Path) -> list[Violation]:
     base = repo_root / "ralph" / "pipeline"
     modules: dict[str, str] = {}
-    for path in sorted(base.rglob("*.py")):
+    for path in python_files(base):
         rel = path.relative_to(repo_root).as_posix()
         try:
             modules[rel] = path.read_text(encoding="utf-8")

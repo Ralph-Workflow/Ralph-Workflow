@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from ralph.process.parent_bound_pool import parent_bound_pool
+from ralph.testing._audit_scan_scope import python_files, require_files
 from ralph.testing._runtime_checks import require
 from ralph.testing._single_owner_retry_cap_rule import _check_production_retry_cap_rule
 from ralph.testing._single_owner_rules import (
@@ -841,16 +842,11 @@ def _collect_payloads(repo_root: Path) -> list[tuple[str, str, str]]:
     for kind, base_dir in scan_dirs:
         if not base_dir.is_dir():
             continue
-        for parent, dirs, files in os.walk(base_dir):
-            dirs[:] = [d for d in dirs if d != "__pycache__"]
-            for name in files:
-                if not name.endswith(".py"):
-                    continue
-                file_path = Path(parent) / name
-                rel_path = file_path.relative_to(repo_root).as_posix()
-                source = file_path.read_text(encoding="utf-8")
-                payloads.append((kind, rel_path, source))
-    return payloads
+        for file_path in python_files(base_dir):
+            rel_path = file_path.relative_to(repo_root).as_posix()
+            source = file_path.read_text(encoding="utf-8")
+            payloads.append((kind, rel_path, source))
+    return require_files(repo_root, payloads)
 
 
 def audit_single_owner(repo_root: Path) -> list[SingleOwnerViolation]:

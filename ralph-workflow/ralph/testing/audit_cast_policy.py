@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.testing._audit_scan_scope import require_files
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -755,10 +757,12 @@ def _is_skipped_part(part: str) -> bool:
 
 
 def _collect_py_files(root: Path) -> Iterable[Path]:
-    for path in root.rglob("*.py"):
-        if any(_is_skipped_part(part) for part in path.relative_to(root).parts):
-            continue
-        yield path
+    found = [
+        path
+        for path in root.rglob("*.py")
+        if not any(_is_skipped_part(part) for part in path.relative_to(root).parts)
+    ]
+    return require_files(root, found)
 
 
 def audit_codebase(codebase_root: Path) -> tuple[list[CastPolicyViolation], int]:

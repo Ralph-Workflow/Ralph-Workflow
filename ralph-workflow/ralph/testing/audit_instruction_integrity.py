@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from ralph.project_policy import markers as project_policy_markers
 from ralph.project_policy.agents_md import check_agents_md_path_citations
 from ralph.project_policy.instruction_surface import find_hidden_unicode
+from ralph.testing._audit_scan_scope import require_files
 from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
@@ -209,7 +210,7 @@ def _is_skipped_dir(name: str) -> bool:
 
 
 def _audited_relative_paths_uncached(root: Path) -> tuple[Path, ...]:
-    return tuple(
+    found = tuple(
         relative
         for relative in sorted(
             Path(entry) for entry in FsWorkspace(root).walk_files("", skip_dir=_is_skipped_dir)
@@ -217,6 +218,7 @@ def _audited_relative_paths_uncached(root: Path) -> tuple[Path, ...]:
         if not any(part in _SKIP_DIRS for part in relative.parts)
         and not any(part.startswith(("wt-", "worktree-agent-")) for part in relative.parts)
     )
+    return require_files(root, found)
 
 
 _audited_relative_paths = lru_cache(maxsize=1)(_audited_relative_paths_uncached)

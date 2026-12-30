@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from ralph._typed_attrs import read_attr
+from ralph.testing._audit_scan_scope import python_files
 from ralph.testing._audit_scope import build_parent_map, qualified_scope
 from ralph.testing._runtime_checks import require
 
@@ -817,9 +818,7 @@ def audit_resource_lifecycle_directory(
 ) -> tuple[list[ResourceLifecycleViolation], int]:
     all_violations: list[ResourceLifecycleViolation] = []
     files_checked = 0
-    for py_file in sorted(root.rglob("*.py")):
-        if any(part in _SKIP_DIRS for part in py_file.relative_to(root).parts):
-            continue
+    for py_file in python_files(root, _SKIP_DIRS):
         all_violations.extend(audit_resource_lifecycle_file(py_file))
         files_checked += 1
     return all_violations, files_checked

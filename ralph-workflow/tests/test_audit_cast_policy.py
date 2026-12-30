@@ -182,6 +182,7 @@ class TestAuditCodebase:
 
 class TestMain:
     def test_clean_root_exits_zero(self, tmp_path, capsys) -> None:
+        (tmp_path / "clean.py").write_text("VALUE = 1\n", encoding="utf-8")
         rc = main([str(tmp_path)])
         captured = capsys.readouterr()
         assert "No cast-policy violations" in captured.out

@@ -6,6 +6,8 @@ from configparser import ConfigParser
 from configparser import Error as ConfigParserError
 from pathlib import Path
 
+from ralph.testing._audit_scan_scope import require_files
+
 _WEAKENING_MYPY_KEYS: dict[str, str] = {
     "ignore_missing_imports": "ignore_missing_imports = true",
     "follow_imports": "follow_imports = silent",
@@ -328,7 +330,9 @@ def _find_mypy_config_files(codebase_root: Path) -> tuple[list[Path], Path | Non
         if p.is_file():
             ini_configs.append(p)
     pyproject = codebase_root / "pyproject.toml"
-    return ini_configs, pyproject if pyproject.is_file() else None
+    if pyproject.is_file():
+        return ini_configs, pyproject
+    return require_files(codebase_root, ini_configs), None
 
 
 def audit_codebase(codebase_root: Path) -> tuple[list[TypecheckBypassViolation], int]:

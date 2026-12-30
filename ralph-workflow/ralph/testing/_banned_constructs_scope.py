@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from ralph.executor.process import ProcessExecutionError, ProcessRunOptions, run_process
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
-from ralph.testing._audit_scan_scope import skip_root
+from ralph.testing._audit_scan_scope import require_files, skip_root
 from ralph.testing._banned_constructs_model import _AuditInputError
 from ralph.workspace.fs import FsWorkspace
 
@@ -49,7 +49,8 @@ def _resolve_explicit_paths(paths: Sequence[str], base: Path) -> list[Path]:
                 found[candidate] = None
             continue
         if workspace.is_dir(str(candidate)):
-            for nested_name in workspace.iter_files(str(candidate)):
+            nested_names = list(workspace.iter_files(str(candidate)))
+            for nested_name in require_files(candidate, nested_names):
                 nested = base / nested_name
                 if (
                     nested.suffix == ".py"

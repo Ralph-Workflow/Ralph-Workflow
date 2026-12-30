@@ -17,6 +17,7 @@ from ralph.test_suites import (
     SANCTIONED_DEFAULT_LANE_REAL_GIT_FILES,
     find_tests_outside_every_lane,
 )
+from ralph.testing._audit_scan_scope import python_files
 from ralph.testing.policy_allowlists import (
     IO_ALLOWLIST,
     SOURCE_READ_ALLOWLIST,
@@ -467,11 +468,7 @@ def _collect_subprocess_e2e_files(tests_root: Path) -> set[str]:
 
 
 def _iter_test_files(tests_root: Path) -> list[Path]:
-    return [
-        path
-        for path in sorted(tests_root.rglob("*.py"))
-        if not any(part in _SKIP_DIRS for part in path.relative_to(tests_root).parts)
-    ]
+    return python_files(tests_root, _SKIP_DIRS)
 
 
 def _baseline_key(file_path: Path, tests_root: Path | None = None) -> str:

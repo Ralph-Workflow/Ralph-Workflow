@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ralph.process.parent_bound_pool import parent_bound_pool
 from ralph.testing._audit_parse_error import AuditParseError
+from ralph.testing._audit_scan_scope import python_files
 
 DEFAULT_ROOTS: tuple[str, ...] = ("ralph", "tests")
 
@@ -154,7 +155,7 @@ def audit_tree(
         base = package_root / root
         if not base.is_dir():
             raise FileNotFoundError(f"audit root is not a directory: {base}")
-        for path in sorted(base.rglob("*.py")):
+        for path in python_files(base):
             try:
                 label = str(path.relative_to(package_root))
             except ValueError:

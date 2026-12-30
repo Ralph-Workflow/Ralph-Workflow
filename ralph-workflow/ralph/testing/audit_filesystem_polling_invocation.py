@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ralph.testing._audit_scan_scope import python_files, report_too_few_files
+from ralph.testing._audit_scan_scope import python_files
 from ralph.testing._audit_scope import build_parent_map_from_nodes, qualified_scope
 
 if TYPE_CHECKING:
@@ -118,7 +118,7 @@ class FilesystemPollingInvocationViolation:
 
 
 def _collect_python_files(root: Path) -> list[Path]:
-    return list(python_files(root)) if root.is_dir() else []
+    return python_files(root) if root.is_dir() else []
 
 
 def _is_exempt(rel_path: str, exempt_paths: frozenset[str]) -> bool:
@@ -411,8 +411,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     selected = sys.argv[1:] if argv is None else argv
     package_root = Path(selected[0]) if selected else Path(__file__).parent.parent.parent
     violations = audit_filesystem_polling_invocation(package_root)
-    if report_too_few_files(package_root, len(_collect_python_files(package_root / "ralph"))):
-        return 2
     if violations:
         sys.stdout.write(f"FILESYSTEM POLLING/INVOCATION VIOLATIONS: {len(violations)}\n")
         for violation in violations:

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ralph._typed_attrs import read_attr
+from ralph.testing._audit_scan_scope import python_files
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -426,9 +427,7 @@ def audit_mcp_directory(
     used_by_module: dict[str, set[_ExemptionKey]] = {}
     audited_modules: set[str] = set()
     files_checked = 0
-    for py_file in sorted(root.rglob("*.py")):
-        if any(part in _SKIP_DIRS for part in py_file.relative_to(root).parts):
-            continue
+    for py_file in python_files(root, _SKIP_DIRS):
         violations, used = _audit_file(py_file, registry)
         module = module_identity(py_file)
         all_violations.extend(violations)

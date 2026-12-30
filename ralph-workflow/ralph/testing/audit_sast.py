@@ -15,6 +15,7 @@ from ralph.executor.process import TIMEOUT_EXIT_CODE, run_process
 from ralph.process._spawn_env import sanitize_process_environment
 from ralph.testing._audit_baseline import head_tree
 from ralph.testing._audit_content_set import read_tree
+from ralph.testing._audit_scan_scope import require_files
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -305,7 +306,7 @@ def audit_sast_roots(
     baseline_root: Path | None,
     current_root: Path,
 ) -> tuple[list[SastFinding], int]:
-    current_sources = _package_python_sources(current_root)
+    current_sources = require_files(current_root, _package_python_sources(current_root))
     baseline_sources = _package_python_sources(baseline_root) if baseline_root is not None else {}
     changed = _changed_paths(current_sources, baseline_sources)
     current_findings = scan_files(

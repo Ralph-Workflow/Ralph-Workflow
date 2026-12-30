@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ralph._typed_attrs import read_attr
+from ralph.testing._audit_scan_scope import python_files
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -56,15 +57,7 @@ class ActivityAwareWatchdogViolation:
 
 
 def _iter_py_files(root: Path) -> list[Path]:
-    result: list[Path] = []
-    for parent, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
-        for name in files:
-            if not name.endswith(".py"):
-                continue
-            result.append(Path(parent) / name)
-    result.sort()
-    return result
+    return python_files(root, _SKIP_DIRS)
 
 
 _TEARDOWN_WIRED_NAMES: frozenset[str] = frozenset(

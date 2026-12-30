@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from ralph.testing._audit_scan_scope import require_files
 from ralph.testing._banned_constructs_config import _audit_config
 from ralph.testing._banned_constructs_model import (
     CONFIG_ENV_MODULE,
@@ -120,7 +121,7 @@ def audit_paths(paths: Sequence[str], base: Path | None = None) -> list[Finding]
 def audit_repository(start: Path | None = None) -> list[Finding]:
     current = (start if start is not None else Path.cwd()).resolve()
     repository = _git_root(current)
-    paths = _tracked_python_paths(repository)
+    paths = require_files(repository, _tracked_python_paths(repository))
     units = _source_units(paths, repository)
     classes = _class_index(units)
     findings: list[Finding] = []

@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 from ralph.prompts.template_registry import packaged_template_root
+from ralph.testing._audit_scan_scope import require_files
 
 _POLICY_PATH = Path(__file__).parents[1] / "project_policy" / "starters" / "verification-policy.md"
 _POLICY_ONLY_STATEMENTS = (
@@ -15,14 +16,10 @@ _POLICY_ONLY_STATEMENTS = (
 
 def collect_violations() -> list[str]:
     policy = _POLICY_PATH.read_text(encoding="utf-8")
-    templates = (
-        "\n".join(
-            path.read_text(encoding="utf-8") for path in packaged_template_root().rglob("*.jinja")
-        )
-        + "\n"
-        + "\n".join(
-            path.read_text(encoding="utf-8") for path in packaged_template_root().rglob("*.j2")
-        )
+    template_root = packaged_template_root()
+    paths = [*template_root.rglob("*.jinja"), *template_root.rglob("*.j2")]
+    templates = "\n".join(
+        path.read_text(encoding="utf-8") for path in require_files(template_root, paths)
     )
     return [
         statement

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.testing._audit_scan_scope import python_files, require_files
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -765,7 +767,7 @@ def _documentation_files(project_root: Path) -> list[tuple[Path, str]]:
             for name in ("AGENTS.md", "CONTRIBUTING.md")
             if (root / name).is_file()
         )
-    return found
+    return require_files(project_root, found)
 
 
 def documentation_violations(project_root: Path = _PROJECT_ROOT) -> list[Violation]:
@@ -907,7 +909,7 @@ def guard_test_module_violations(package_root: Path = _PACKAGE_ROOT) -> list[Vio
 
 def _scanned_python_files(package_root: Path, only: tuple[str, ...]) -> list[Path]:
     if not only:
-        return sorted(package_root.rglob("*.py"))
+        return python_files(package_root)
     directories: dict[Path, None] = {}
     for prefix in only:
         parent = prefix.rpartition("/")[0]

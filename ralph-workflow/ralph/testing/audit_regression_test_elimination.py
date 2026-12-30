@@ -7,7 +7,7 @@ from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ralph.testing._audit_scan_scope import python_files, report_too_few_files
+from ralph.testing._audit_scan_scope import python_files
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -123,8 +123,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stderr.write(f"Repository root not found: {repo_root}\n")
         return 2
     violations = audit_regression_test_elimination(repo_root)
-    if report_too_few_files(repo_root / "ralph", len(python_files(repo_root / "ralph"))):
-        return 2
     if violations:
         for violation in violations:
             sys.stdout.write(str(violation) + "\n")

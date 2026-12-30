@@ -526,6 +526,7 @@ def test_reconciliation_reports_a_fully_converted_row_as_stale(tmp_path: Path) -
 def test_reconciliation_reports_a_deleted_file_as_removed(tmp_path: Path) -> None:
     tree_root = tmp_path / "tests"
     tree_root.mkdir()
+    (tree_root / "test_kept.py").write_text("VALUE = 1\n", encoding="utf-8")
     key = "tests/test_deleted.py"
     baseline = {key: _whitebox_counts(private_import=1)}
     inventory = collect_whitebox_inventory(tree_root)

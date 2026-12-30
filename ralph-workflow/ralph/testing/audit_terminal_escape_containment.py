@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import ast
-import os
 import sys
 from collections import OrderedDict
 from pathlib import Path
 
 from ralph._typed_attrs import read_attr
+from ralph.testing._audit_scan_scope import python_files
 
 
 def _split_python_lines(source: str) -> list[str]:
@@ -300,7 +300,7 @@ class NarrowCsiParameterInvariant:
     def violations(self) -> list[str]:
         needle = "[0-" + "9;?]"
         problems: list[str] = []
-        for path in _PACKAGE_ROOT.rglob("*.py"):
+        for path in python_files(_PACKAGE_ROOT):
             rel_path = path.relative_to(_PACKAGE_ROOT).as_posix()
             if rel_path == Path(__file__).relative_to(_PACKAGE_ROOT).as_posix():
                 continue
@@ -327,12 +327,9 @@ class PackageWideCallSiteInvariant:
     @classmethod
     def _package_files(cls) -> list[str]:
         if cls._PACKAGE_FILE_LIST_CACHE is None:
-            cls._PACKAGE_FILE_LIST_CACHE = sorted(
-                str((Path(root) / name).relative_to(_PACKAGE_ROOT).as_posix())
-                for root, _dirs, files in os.walk(_PACKAGE_ROOT)
-                for name in files
-                if name.endswith(".py")
-            )
+            cls._PACKAGE_FILE_LIST_CACHE = [
+                path.relative_to(_PACKAGE_ROOT).as_posix() for path in python_files(_PACKAGE_ROOT)
+            ]
         return cls._PACKAGE_FILE_LIST_CACHE
 
     @classmethod
@@ -404,9 +401,9 @@ class MarkupParseInvariant:
     @classmethod
     def _package_files(cls) -> list[str]:
         if cls._PACKAGE_FILE_LIST_CACHE is None:
-            cls._PACKAGE_FILE_LIST_CACHE = sorted(
-                str(p.relative_to(_PACKAGE_ROOT).as_posix()) for p in _PACKAGE_ROOT.rglob("*.py")
-            )
+            cls._PACKAGE_FILE_LIST_CACHE = [
+                path.relative_to(_PACKAGE_ROOT).as_posix() for path in python_files(_PACKAGE_ROOT)
+            ]
         return cls._PACKAGE_FILE_LIST_CACHE
 
     @classmethod

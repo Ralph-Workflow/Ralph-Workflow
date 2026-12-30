@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ralph.testing._audit_parse_error import AuditParseError
+from ralph.testing._audit_scan_scope import python_files
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -687,7 +688,7 @@ def audit_tree(package_root: Path) -> tuple[list[Violation], int]:
         raise FileNotFoundError(f"audit root is not a directory: {base}")
     sources = {
         str(path.relative_to(package_root)): path.read_text(encoding="utf-8")
-        for path in sorted(base.rglob("*.py"))
+        for path in python_files(base)
     }
     return audit_sources(sources), len(sources)
 

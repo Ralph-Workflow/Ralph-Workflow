@@ -368,6 +368,7 @@ def test_clean_tree_reports_no_findings(tmp_path: Path) -> None:
 
 
 def test_main_returns_zero_on_a_clean_tree(tmp_path: Path) -> None:
+    _write(tmp_path, "README.md", "# Project\n")
     assert main([str(tmp_path)]) == 0
 
 
@@ -386,6 +387,7 @@ def test_main_rejects_more_than_one_root(tmp_path: Path) -> None:
 
 
 def test_advisory_rules_are_declared_and_not_enforced(tmp_path: Path) -> None:
+    _write(tmp_path, "README.md", "# Project\n")
     rules = {rule for rule, _reason in advisory_rules()}
 
     assert rules == {RULE_REVIEWED_COMMIT_ONLY, RULE_TOOL_DESCRIPTION_REREVIEW}
@@ -522,12 +524,14 @@ def test_main_cli_fails_on_metadata_only_or_subtable_configurations(tmp_path: Pa
 
 
 def test_audit_instruction_integrity_skips_probe_ws(tmp_path: Path) -> None:
+    _write(tmp_path, "README.md", "# Project\n")
     _write(tmp_path, "probe-ws/mcp.json", _UNPINNED_JSON)
     _write(tmp_path, "tmp/mcp.json", _UNPINNED_JSON)
     assert audit_instruction_integrity(tmp_path) == []
 
 
 def test_audit_instruction_integrity_skips_machine_managed_worktrees(tmp_path: Path) -> None:
+    _write(tmp_path, "README.md", "# Project\n")
     _write(tmp_path, "wt-01-worker/AGENTS.md", f"Read `{_MISSING_CITED_PATH}`.\n")
     _write(
         tmp_path,

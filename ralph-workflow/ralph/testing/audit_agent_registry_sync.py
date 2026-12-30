@@ -4,6 +4,8 @@ import ast
 import sys
 from pathlib import Path
 
+from ralph.testing._audit_scan_scope import require_files
+
 
 class RegistrySyncViolation:
     __slots__ = ("category", "detail", "file_path", "line")
@@ -346,31 +348,19 @@ def audit_invoke_file(content: str, rel_path: str) -> list[RegistrySyncViolation
 
 
 def run_audit(package_root: Path) -> list[RegistrySyncViolation]:
-    violations: list[RegistrySyncViolation] = []
-
-    builtin_file = package_root / "agents" / "builtin.py"
-    if builtin_file.is_file():
-        violations.extend(
-            audit_builtin_file(builtin_file.read_text(encoding="utf-8"), "ralph/agents/builtin.py")
+    audits = {
+        "agents/builtin.py": audit_builtin_file,
+        "agents/registry.py": audit_registry_file,
+        "agents/invoke/__init__.py": audit_invoke_file,
+    }
+    present = [name for name in audits if (package_root / name).is_file()]
+    return [
+        violation
+        for name in require_files(package_root, present, len(audits))
+        for violation in audits[name](
+            (package_root / name).read_text(encoding="utf-8"), f"ralph/{name}"
         )
-
-    registry_file = package_root / "agents" / "registry.py"
-    if registry_file.is_file():
-        violations.extend(
-            audit_registry_file(
-                registry_file.read_text(encoding="utf-8"), "ralph/agents/registry.py"
-            )
-        )
-
-    invoke_file = package_root / "agents" / "invoke" / "__init__.py"
-    if invoke_file.is_file():
-        violations.extend(
-            audit_invoke_file(
-                invoke_file.read_text(encoding="utf-8"), "ralph/agents/invoke/__init__.py"
-            )
-        )
-
-    return violations
+    ]
 
 
 def main() -> int:

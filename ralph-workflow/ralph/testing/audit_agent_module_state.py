@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import ast
-import os
 import re
 import sys
 from pathlib import Path
 
+from ralph.testing._audit_scan_scope import python_files, require_files
 from ralph.testing.audit_agent_registry_sync import RegistrySyncViolation
 
 AUDIT_MODULE_STATE_ALLOWLIST: frozenset[tuple[str, int]] = frozenset()
@@ -101,29 +101,19 @@ def _scan_file(content: str, rel_path: str) -> list[RegistrySyncViolation]:
 
 
 def _collect_py_files(root: Path) -> list[Path]:
-    seen: set[Path] = set()
-    files: list[Path] = []
+    files: set[Path] = set()
     for subtree in _AUDIT_SUBTREES:
         base = root / subtree
         if not base.is_dir():
             continue
-        for parent, dirs, fs in os.walk(base):
-            dirs[:] = [d for d in dirs if d != "__pycache__"]
-            for name in fs:
-                if not name.endswith(".py"):
-                    continue
-                path = Path(parent) / name
-                if path in seen:
-                    continue
-                seen.add(path)
-                files.append(path)
-    return sorted(files)
+        files.update(python_files(base))
+    return sorted(require_files(root, files))
 
 
-def run_audit(package_root: Path) -> list[RegistrySyncViolation]:
+def run_audit(repo_root: Path) -> list[RegistrySyncViolation]:
     violations: list[RegistrySyncViolation] = []
-    for py_file in _collect_py_files(package_root):
-        rel_path = str(py_file.relative_to(package_root))
+    for py_file in _collect_py_files(repo_root):
+        rel_path = str(py_file.relative_to(repo_root))
         try:
             content = py_file.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as e:
@@ -143,8 +133,8 @@ def run_audit(package_root: Path) -> list[RegistrySyncViolation]:
 
 
 def main() -> int:
-    package_root = Path(__file__).parent.parent
-    violations = run_audit(package_root)
+    repo_root = Path(__file__).parents[2]
+    violations = run_audit(repo_root)
     if violations:
         sys.stdout.write("AGENT-MODULE-STATE Violations Found:\n")
         for v in violations:

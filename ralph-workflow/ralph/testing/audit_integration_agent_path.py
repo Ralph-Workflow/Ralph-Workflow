@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Final
 
-from ralph.testing._audit_scan_scope import lies_in_skipped_dir
+from ralph.testing._audit_scan_scope import lies_in_skipped_dir, require_files
 from ralph.testing.audit_integration_invariants import (
     _LEDGER_ELIGIBILITY_KEYS,
     FORBIDDEN_PIPELINE_ELIGIBILITY_NAMES,
@@ -819,9 +819,10 @@ def _module_paths(repo_root: Path) -> tuple[Path, ...]:
         for path in sorted(pipeline_dir.glob("*.py"))
         if path.name in shared_names or path.name.startswith(GUARDED_INTEGRATION_MODULE_PREFIXES)
     )
-    return tuple(
+    found = tuple(
         path for path in sorted(paths) if not lies_in_skipped_dir(path, repo_root, SKIP_DIRECTORIES)
     )
+    return require_files(repo_root, found)
 
 
 def load_modules(repo_root: Path) -> dict[str, str]:

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from ralph.testing._audit_baseline import head_tree
 from ralph.testing._audit_content_set import read_manifests
+from ralph.testing._audit_scan_scope import require_files
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -603,7 +604,7 @@ def audit_dependency_change(
 
 def audit_dependency_roots(baseline_root: Path, current_root: Path) -> list[DependencyFinding]:
     baseline = read_manifests(baseline_root, MANIFEST_NAMES)
-    current = read_manifests(current_root, MANIFEST_NAMES)
+    current = require_files(current_root, read_manifests(current_root, MANIFEST_NAMES))
     baseline_files = read_manifests(baseline_root, SETUP_SCRIPT_FILES)
     current_files = read_manifests(current_root, SETUP_SCRIPT_FILES)
     merged_baseline = {**baseline, **baseline_files}
