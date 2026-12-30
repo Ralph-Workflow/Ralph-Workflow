@@ -75,7 +75,9 @@ def group_pids(pgid: int) -> list[int]:
         if not entry.name.isdigit():
             continue
         with suppress(OSError, IndexError, ValueError):
+            if os.getpgid(int(entry.name)) != pgid:
+                continue
             fields = (entry / "stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()
-            if int(fields[2]) == pgid and fields[0] not in ("Z", "X"):
+            if fields[0] not in ("Z", "X"):
                 members.append(int(entry.name))
     return members
