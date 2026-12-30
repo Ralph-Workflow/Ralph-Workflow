@@ -26,7 +26,8 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_dynamic_test_file_weight_overrides_map_to_existing_test_files cooldown weight": (
         "the shard weights were re-measured from per-file durations because the slowest "
         "main-suite shard ran 85 s against the 75 s budget on a quiet host; the cooldown "
-        "recovery file measured 51 s, so its override rose from 300 to 446"
+        "recovery file measured 51 s, so its override rose from 300 to 446; it now measures "
+        "35 s in two parallel runs, which is 588 at the 1/17 s weight unit"
     ),
     "test_required_auto_integrate_e2e_registry_matches_discovery_contract": (
         "tests/pipeline/test_planning_gate_refusal_advances.py drives a real-git planning "
@@ -35,13 +36,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "public run loop under adversity and join it too; the pinned registry now names "
         "those files, the assertion is unchanged"
     ),
-    "test_required_e2e_lane_shard_count_is_pinned_to_twelve": (
-        "the required real-git lane was the make verify critical path at eight shards: "
-        "on a quiet host its slowest shard ran 84-90 s against the 75 s budget (about "
-        "580 s of serial work, with the fault-injection file alone at about 60 s), so "
-        "every gate failed unless other load earned it a contention credit; the lane "
-        "now runs as twelve shards, the two 20 s large-range tests moved to their own "
-        "files, and the pin asserts the new exact count"
+    "test_required_e2e_lane_shard_count_is_pinned_to_ten": (
+        "renamed from test_required_e2e_lane_shard_count_is_pinned_to_twelve; "
+        "two shards moved to the full ordinary lane (12 ordinary + 10 required, still 22 processes) because ordinary shards ran up to 81 s while required shards finished by 61 s, which put the suite at 82 s against the unchanged 75 s budget on a quiet 40-core host; "
+        "the pin asserts the new exact count"
     ),
     "test_default_routing_allowlist_is_exact_and_immutable": (
         "f2ee58d5b added tests/test_private_agent_home_rust_toolchain.py to the conftest "
@@ -168,8 +166,8 @@ def test_fast_profile_registry_is_a_fixed_nonempty_routing_contract() -> None:
     assert not set(EXPECTED_FAST_TEST_FILES) & set(EXPECTED_REQUIRED_AUTO_INTEGRATE_E2E_FILES)
 
 
-def test_required_e2e_lane_shard_count_is_pinned_to_twelve() -> None:
-    assert test_suites_module._REQUIRED_E2E_SHARD_COUNT == 12
+def test_required_e2e_lane_shard_count_is_pinned_to_ten() -> None:
+    assert test_suites_module._REQUIRED_E2E_SHARD_COUNT == 10
 
 
 def test_required_auto_integrate_e2e_registry_matches_discovery_contract() -> None:
@@ -419,7 +417,7 @@ def test_dynamic_test_file_weight_overrides_map_to_existing_test_files() -> None
     )
     assert missing == []
     assert overrides["tests/scenarios/test_run_soak_resume_recovery.py"] == 425
-    assert overrides["tests/recovery/test_no_agent_runs_four_times_without_a_cooldown.py"] == 446
+    assert overrides["tests/recovery/test_no_agent_runs_four_times_without_a_cooldown.py"] == 588
 
 
 def test_static_discovery_populates_weight_cache_for_retained_files(

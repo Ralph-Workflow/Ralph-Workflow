@@ -19,8 +19,11 @@ from tests._test_test_suites_helpers import (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
-    "test_real_child_startup_and_catalog_fail_closed_files_are_selected expects twelve required-lane shards": (
-        "the required real-git lane now runs as twelve shards (_REQUIRED_E2E_SHARD_COUNT = 12) because at eight its slowest shard exceeded the 75 s budget on a quiet host; the test still asserts the exact shard count and that the three fail-closed files are selected"
+    "test_auto_worker_count_uses_the_verified_shard_cap": (
+        "renamed from test_auto_worker_count_uses_verified_ten_shard_cap; two shards moved from the under-filled required real-git lane to the full ordinary lane (12 ordinary + 10 required, still 22 processes): ordinary shards ran up to 81 s while required shards finished by 61 s, which put the suite at 82 s against the unchanged 75 s budget on a quiet 40-core host. Measured as alternating pairs, raw wall fell from 80.7 s and 85.5 s to 76.4 s and 76.8 s, and contention-adjusted wall from 70.0 s and 65.6 s to 65.8 s and 63.9 s. Raising the cap to 14 on large hosts only, the kind of host-dependent sizing 631e8eec8 reverted, was measured and rejected because it cost about 120 more core-seconds"
+    ),
+    "test_real_child_startup_and_catalog_fail_closed_files_are_selected expects ten required-lane shards": (
+        "two shards moved from the under-filled required real-git lane to the full ordinary lane (12 ordinary + 10 required, still 22 processes): ordinary shards ran up to 81 s while required shards finished by 61 s, which put the suite at 82 s against the unchanged 75 s budget on a quiet 40-core host. Measured as alternating pairs, raw wall fell from 80.7 s and 85.5 s to 76.4 s and 76.8 s, and contention-adjusted wall from 70.0 s and 65.6 s to 65.8 s and 63.9 s. Raising the cap to 14 on large hosts only, the kind of host-dependent sizing 631e8eec8 reverted, was measured and rejected because it cost about 120 more core-seconds; the test still asserts the exact shard count and that the three fail-closed files are selected"
     ),
 }
 
@@ -74,12 +77,12 @@ def test_default_spawner_inherits_parent_streams_for_verifier_log_drain(
         (1, "1"),
         (2, "1"),
         (12, "10"),
-        (16, "10"),
-        (32, "10"),
-        (64, "10"),
+        (16, "12"),
+        (32, "12"),
+        (64, "12"),
     ),
 )
-def test_auto_worker_count_uses_verified_ten_shard_cap(
+def test_auto_worker_count_uses_the_verified_shard_cap(
     monkeypatch: pytest.MonkeyPatch,
     cpu_count: int | None,
     expected_workers: str,
@@ -413,7 +416,7 @@ def test_real_child_startup_and_catalog_fail_closed_files_are_selected(
         auto_integrate_e2e_only=False,
         subprocess_e2e_only=False,
     )
-    assert shard_count == 12
+    assert shard_count == 10
     for path in target_files:
         assert path in required_files
 

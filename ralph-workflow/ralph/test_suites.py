@@ -76,11 +76,7 @@ _DEFAULT_PYTEST_WORKERS = "auto"
 _HETEROGENEOUS_CORE_HOST_MAX_CORES = 12
 
 
-def _max_pytest_workers_for_host() -> int:
-    return 10
-
-
-_MAX_PYTEST_WORKERS = _max_pytest_workers_for_host()
+_MAX_PYTEST_WORKERS = 12
 _PERFORMANCE_CORE_PYTEST_WORKER_CAP = 10
 _MINIMUM_MULTI_SHARD_CORES = 2
 _DEFAULT_XDIST_WORKERS_PER_SHARD = "0"
@@ -146,7 +142,7 @@ _REQUIRED_E2E_WEIGHT_MULTIPLIER = 1
 _PYTEST_DURATIONS_REPORT: int = 10
 
 
-_REQUIRED_E2E_SHARD_COUNT = 12
+_REQUIRED_E2E_SHARD_COUNT = 10
 
 
 def _required_e2e_shard_count() -> int:
@@ -303,7 +299,7 @@ _DYNAMIC_TEST_FILE_WEIGHT_OVERRIDES: Mapping[str, int] = {
     "tests/recovery/test_dead_agent_future_proofing.py": 22,
     "tests/recovery/test_dead_agent_pipeline_matrix.py": 147,
     "tests/recovery/test_ledger_migration.py": 10,
-    "tests/recovery/test_no_agent_runs_four_times_without_a_cooldown.py": 446,
+    "tests/recovery/test_no_agent_runs_four_times_without_a_cooldown.py": 588,
     "tests/recovery/test_no_progress_quiet.py": 9,
     "tests/recovery/test_run_loop_real_resume_restart.py": 16,
     "tests/recovery/test_runner_offline_pause_resume.py": 22,
@@ -311,7 +307,7 @@ _DYNAMIC_TEST_FILE_WEIGHT_OVERRIDES: Mapping[str, int] = {
     "tests/recovery/test_termination_facts.py": 20,
     "tests/scenarios/test_auto_integrate_symptom_matrix.py": 203,
     "tests/scenarios/test_conflict_work_bound_vs_cooldown.py": 39,
-    "tests/scenarios/test_cooldown_honoured_perturbations.py": 338,
+    "tests/scenarios/test_cooldown_honoured_perturbations.py": 371,
     "tests/scenarios/test_defect5_no_selection_without_resolver.py": 55,
     "tests/scenarios/test_integration_parity_matrix.py": 336,
     "tests/scenarios/test_integration_scenario_matrix.py": 583,
