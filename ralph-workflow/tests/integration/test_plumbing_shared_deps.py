@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
@@ -30,6 +30,15 @@ if TYPE_CHECKING:
 
     from ralph.display.context import DisplayContext
     from ralph.pro_support.hooks import ProPipelineHooks
+
+RALPH_TEST_CHANGE_REASONS = {
+    "test_commit_bridge_is_tagged_with_the_restricted_chain_transport": (
+        "the agents of a commit chain no longer share one server, so there is no shared server to "
+        "tag with the strictest transport; "
+        "test_each_agent_of_a_mixed_commit_chain_gets_a_server_for_its_own_transport checks that "
+        "each agent gets a server for its own transport and that each server is shut down"
+    ),
+}
 
 
 def _fake_display_context() -> DisplayContext:
@@ -211,7 +220,7 @@ def test_commit_plumbing_uses_shared_pipeline_deps_path(
     mock_read.assert_called_once_with(workspace_root)
 
 
-def test_commit_bridge_is_tagged_with_the_restricted_chain_transport(
+def test_each_agent_of_a_mixed_commit_chain_gets_a_server_for_its_own_transport(
     monkeypatch: MonkeyPatch,
 ) -> None:
     workspace_root = Path("/workspace")
@@ -259,13 +268,18 @@ def test_commit_bridge_is_tagged_with_the_restricted_chain_transport(
         _fake_commit_prompt_for_opencode,
     )
 
+    def message_once_codex_has_its_server(root: Path) -> str | None:
+        assert root == workspace_root
+        served = [call.kwargs["transport"] for call in bridge_factory_mock.call_args_list]
+        return "feat: shared deps commit" if served[-1] is AgentTransport.CODEX else None
+
     with (
-        patch.object(commit_module, "delete_commit_message_artifacts") as mock_delete,
+        patch.object(commit_module, "delete_commit_message_artifacts"),
         patch.object(
             commit_module,
             "read_commit_message_artifact",
-            return_value="feat: shared deps commit",
-        ) as mock_read,
+            side_effect=message_once_codex_has_its_server,
+        ),
         patch.object(
             commit_module,
             "write_commit_prompt_file",
@@ -282,26 +296,27 @@ def test_commit_bridge_is_tagged_with_the_restricted_chain_transport(
     assert result.message == "feat: shared deps commit"
     assert len(recording_factory.calls) == 1
     assert recording_factory.calls[0]["display_context"] is display_context
-    assert len(captured_execute_calls) == 1
+    assert captured_execute_calls
+    for captured in captured_execute_calls:
+        executed_deps = captured["pipeline_deps"]
+        assert isinstance(executed_deps, PipelineDeps)
+        assert executed_deps.display_context is display_context
+        assert executed_deps.bridge_factory is bridge_factory_mock
+        assert callable(executed_deps.registry_factory)
+        assert callable(executed_deps.artifact_requirements_resolver)
 
-    executed_deps = captured_execute_calls[0]["pipeline_deps"]
-    assert isinstance(executed_deps, PipelineDeps)
-    assert executed_deps.display_context is display_context
-    assert executed_deps.bridge_factory is bridge_factory_mock
-    assert callable(executed_deps.registry_factory)
-    assert callable(executed_deps.artifact_requirements_resolver)
-
-    bridge_factory_mock.assert_called_once_with(
-        workspace_root=workspace_root,
-        drain="commit",
-        agents_policy=_make_mixed_commit_chain_config().agents_policy,
-        session_id_prefix="commit",
-        model_identity=None,
-        transport=AgentTransport.CODEX,
-    )
-    assert bridge.shutdown.call_count == 1
-    mock_delete.assert_called_once_with(workspace_root)
-    mock_read.assert_called_once_with(workspace_root)
+    assert bridge_factory_mock.call_args_list == [
+        call(
+            workspace_root=workspace_root,
+            drain="commit",
+            agents_policy=_make_mixed_commit_chain_config().agents_policy,
+            session_id_prefix="commit",
+            model_identity=None,
+            transport=transport,
+        )
+        for transport in (AgentTransport.CLAUDE, AgentTransport.CODEX)
+    ]
+    assert bridge.shutdown.call_count == 2
 
 
 class _FakeOutputPath(Path):
