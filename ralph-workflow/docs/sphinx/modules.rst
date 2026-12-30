@@ -2413,6 +2413,13 @@ ralph.agents.execution_state.opencode_execution_strategy
    :members:
    :show-inheritance:
 
+ralph.agents.execution_state.pi_worker_runs
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.execution_state.pi_worker_runs
+   :members:
+   :show-inheritance:
+
 ralph.agents.executor
 ~~~~~~~~~~~~~~~~~~~~~
 

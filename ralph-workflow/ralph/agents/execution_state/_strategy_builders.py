@@ -8,12 +8,16 @@ from ralph.agents.activity import AgentActivityKind, AgentActivitySignal
 from ._completion_mixin import CompletionEnforcingStrategy
 from .generic_execution_strategy import GenericExecutionStrategy
 from .opencode_execution_strategy import OpenCodeExecutionStrategy
+from .pi_worker_runs import PiWorkerRuns
 
 if TYPE_CHECKING:
     from ralph.process.child_liveness import ChildLivenessRegistry
+    from ralph.process.liveness import LivenessProbe
     from ralph.process.monitor import SubagentPidSource
 
     from ._base import BaseExecutionStrategy
+    from ._live_descendant_handle import LiveDescendantHandle
+    from .agent_execution_state import AgentExecutionState
 
 
 def _make_opencode_strategy(
@@ -148,9 +152,23 @@ def _make_pi_strategy(
 ) -> BaseExecutionStrategy:
     del _kwargs
 
+    worker_runs = PiWorkerRuns(registry) if registry is not None else None
+
     class PiExecutionStrategy(CompletionEnforcingStrategy, GenericExecutionStrategy):
         def classify_activity_line(self, line: str) -> AgentActivitySignal | None:
             return _classify_pi_activity(line) or super().classify_activity_line(line)
+
+        def observe_line(self, line: str) -> None:
+            super().observe_line(line)
+            if worker_runs is not None:
+                worker_runs.observe_line(line)
+
+        def classify_quiet(
+            self, handle: LiveDescendantHandle, liveness_probe: LivenessProbe
+        ) -> AgentExecutionState:
+            if worker_runs is not None:
+                worker_runs.refresh()
+            return super().classify_quiet(handle, liveness_probe)
 
     return PiExecutionStrategy(
         label_scope=label_scope, registry=registry, subagent_pid_source=subagent_pid_source
