@@ -12,6 +12,7 @@ from ralph.mcp.tools.bridge import (
     build_ralph_tool_registry,
 )
 from ralph.mcp.tools.invalid_params_error import InvalidParamsError
+from ralph.mcp.tools.tool_content import ToolContent
 from ralph.mcp.tools.tool_result import ToolResult
 from ralph.workspace.fs import FsWorkspace
 
@@ -38,14 +39,16 @@ class _Recorder:
     def __init__(self) -> None:
         self.params: dict[str, object] = {}
 
-    def __call__(self, _session: object, _workspace: object, params: dict[str, object]) -> str:
+    def __call__(
+        self, _session: object, _workspace: object, params: dict[str, object]
+    ) -> ToolResult:
         self.params = params
-        return "ok"
+        return ToolResult(content=[ToolContent.text_content("ok")], is_error=False)
 
 
-def _received(
+def _dispatched(
     root: Path, tool: str, params: dict[str, object], *, capability: str = "WorkspaceRead"
-) -> dict[str, object]:
+) -> tuple[dict[str, object], list[str]]:
     schema = _bridge(root).get(tool).metadata.definition.input_schema
     recorder = _Recorder()
     bridge = ToolBridge()
@@ -56,8 +59,15 @@ def _received(
         ),
         recorder,
     )
-    bridge.dispatch(tool, params)
-    return recorder.params
+    result = bridge.dispatch(tool, params)
+    assert isinstance(result, ToolResult)
+    return recorder.params, [str(block.text) for block in result.content]
+
+
+def _received(
+    root: Path, tool: str, params: dict[str, object], *, capability: str = "WorkspaceRead"
+) -> dict[str, object]:
+    return _dispatched(root, tool, params, capability=capability)[0]
 
 
 @pytest.mark.parametrize(
@@ -129,6 +139,13 @@ def test_another_spelling_reaches_the_tool_under_its_own_name(
         ("edit_file", {"path": "a", "edits": [{"oldText": "1", "replaceAll": True}]}, "replaceAll"),
         ("edit_file", {"path": "a", "old_string": "1", "new_string": "2"}, "old_string"),
         ("list_allowed_roots", {"path": "a"}, "path"),
+        ("grep_files", {"pattern": "x", "rank_by": "changed"}, "rank_by"),
+        ("grep_files", {"pattern": "x", "dedupe_by_symbol": True}, "dedupe_by_symbol"),
+        ("grep_files", {"pattern": "x", "include_vendor": False}, "include_vendor"),
+        ("git_diff", {"cached": True}, "cached"),
+        ("exec", {"command": "a", "cmd": "b"}, "cmd"),
+        ("exec", {"command": "a", "timeout": 5, "description": "b"}, "timeout"),
+        ("report_progress", {"status": "a", "description": "b"}, "description"),
     ],
 )
 def test_an_argument_that_means_nothing_here_is_reported(
@@ -139,6 +156,56 @@ def test_an_argument_that_means_nothing_here_is_reported(
     assert tool in str(caught.value)
     assert named in str(caught.value)
     assert "Accepted arguments" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("tool", "params", "ignored"),
+    [
+        ("exec", {"command": "ls", "description": "list files"}, "description"),
+        ("exec", {"command": "ls", "toolSummary": "a", "WaitMsBeforeAsync": 5}, "toolSummary"),
+        ("exec", {"command": "ls", "max_output_tokens": 5}, "max_output_tokens"),
+        ("exec_cancel", {"job_id": "j", "reason": "superseded"}, "reason"),
+        ("exec_wait", {"job_id": "j", "max_runtime_ms": 5}, "max_runtime_ms"),
+        ("git_status", {"ServerName": "ralph", "ToolName": "git_status"}, "ServerName, ToolName"),
+        ("git_diff", {"cached": False}, "cached"),
+        ("git_diff", {"paths": None}, "paths"),
+        ("grep_files", {"pattern": "x", "use_index": "never", "rank_by": "match"}, "use_index"),
+        ("grep_files", {"pattern": "x", "dedupe_by_symbol": False}, "dedupe_by_symbol"),
+    ],
+)
+def test_an_argument_that_changes_nothing_is_noted_in_the_result(
+    tmp_path: Path, tool: str, params: dict[str, object], ignored: str
+) -> None:
+    received, said = _dispatched(tmp_path, tool, params)
+
+    schema = _bridge(tmp_path).get(tool).metadata.definition.input_schema["properties"]
+    assert isinstance(schema, dict)
+    assert received == {name: value for name, value in params.items() if name in schema}
+    assert said[0] == "ok"
+    assert len(said) == 2
+    assert f"ignored {ignored}" in said[1]
+
+
+def test_a_noted_argument_of_an_edit_does_not_reach_the_tool(tmp_path: Path) -> None:
+    edit = {"oldText": "1", "newText": "2"}
+    received, said = _dispatched(
+        tmp_path, "edit_file", {"path": "a", "edits": [{**edit, "replaceAll": False}]}
+    )
+
+    assert received["edits"] == [edit]
+    assert "ignored edits[0].replaceAll" in said[1]
+
+
+def test_the_limit_of_a_waiting_job_is_said_to_stay(tmp_path: Path) -> None:
+    _, said = _dispatched(tmp_path, "exec_wait", {"job_id": "j", "max_runtime_ms": 5})
+    assert "keeps the limit it was started with" in said[1]
+
+
+def test_the_same_value_under_two_names_is_no_conflict(tmp_path: Path) -> None:
+    assert _dispatched(tmp_path, "exec", {"command": "ls", "cmd": "ls"}) == (
+        {"command": "ls"},
+        ["ok"],
+    )
 
 
 def test_the_reported_shape_of_edits_is_complete(tmp_path: Path) -> None:

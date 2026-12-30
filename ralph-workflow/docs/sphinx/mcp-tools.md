@@ -389,7 +389,7 @@ and reopen their handles lazily.
 
 ### Argument names
 
-Every Ralph tool accepts the argument names in its schema. It also accepts other spellings that can mean only one of them, such as `file_path` for `path`, `start_line` for `line_start` or `rev` for `ref` (`ralph/mcp/tools/bridge/_argument_names.py`). Any other argument is refused with the list of accepted names, and the tool does not run. Arguments of proxied upstream tools pass through unchanged.
+Every Ralph tool accepts the argument names in its schema. It also accepts other spellings that can mean only one of them, such as `file_path` for `path`, `start_line` for `line_start` or `rev` for `ref` (`ralph/mcp/tools/bridge/_argument_names.py`). An argument that cannot change what the call does, such as `description` or `max_output_tokens`, is ignored, and the result says so. Any other argument is refused with the list of accepted names, and the tool does not run. Arguments of proxied upstream tools pass through unchanged.
 
 ### Indexed arguments on existing tools
 

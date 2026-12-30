@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from typing import TYPE_CHECKING, Final, Protocol, TypeGuard, cast
 
 from ralph._typed_attrs import attr_or_none
@@ -158,10 +159,24 @@ class ToolBridge:
             capability = tool.metadata.required_capability
             raise ToolDispatchError(f"Tool '{name}' requires capability '{capability}'")
         tool_params = dict(params or {})
-        if tool.metadata.required_capability != McpCapability.UPSTREAM_TOOL_USE:
-            tool_params = with_schema_names(
-                name, tool.metadata.definition.input_schema, tool_params
-            )
+        if tool.metadata.required_capability == McpCapability.UPSTREAM_TOOL_USE:
+            return self._run(tool, tool_params, host_session, workspace)
+        tool_params, note = with_schema_names(
+            name, tool.metadata.definition.input_schema, tool_params
+        )
+        result = self._run(tool, tool_params, host_session, workspace)
+        if note is None or not isinstance(result, ToolResult):
+            return result
+        return replace(result, content=[*result.content, ToolContent.text_content(note)])
+
+    def _run(
+        self,
+        tool: RegisteredTool,
+        tool_params: JsonObject,
+        host_session: object | None,
+        workspace: object | None,
+    ) -> object:
+        name = tool.metadata.definition.name
         try:
             return tool.handler(host_session, workspace, tool_params)
         except ToolBridgeError:
@@ -195,7 +210,7 @@ class ToolBridge:
         if tool.metadata.required_capability not in _INDEX_READING_CAPABILITIES:
             raise failure from error
         with index_bypassed():
-            return self.dispatch(name, tool_params, host_session=host_session, workspace=workspace)
+            return self._run(tool, tool_params, host_session, workspace)
 
     def _is_tool_allowed(self, metadata: ToolMetadata, session: object | None = None) -> bool:
         effective_session = session or self._session
