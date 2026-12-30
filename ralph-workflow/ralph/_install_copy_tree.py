@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import shlex
 import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -60,13 +61,22 @@ def read_snapshot_identity(snapshot_dir: Path) -> SnapshotIdentity | None:
     try:
         build_meta = (package / "_build_meta.py").read_text(encoding="utf-8")
         init = (package / "__init__.py").read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+    except (OSError, ValueError):
         return None
     return SnapshotIdentity(
         source_path=_read_string_assignment(build_meta, "BUILD_SOURCE_PATH"),
         source_commit=_read_string_assignment(build_meta, "BUILD_SOURCE_COMMIT"),
         version=_read_string_assignment(init, "__version__"),
     )
+
+
+def launched_snapshot(launcher: Path) -> Path | None:
+    try:
+        words = shlex.split(launcher.read_text(encoding="utf-8"), comments=True)
+    except (OSError, ValueError):
+        return None
+    after_option = words[words.index("--project") + 1 :] if "--project" in words else []
+    return launcher.parent / after_option[0] if after_option else None
 
 
 def copy_install_tree(source: Path, destination: Path) -> Path:

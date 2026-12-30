@@ -15,7 +15,12 @@ from ralph._install_conflicts import (
     real_environment,
     resolve_package_file,
 )
-from ralph._install_copy_tree import SnapshotIdentity, copy_install_tree, read_snapshot_identity
+from ralph._install_copy_tree import (
+    SnapshotIdentity,
+    copy_install_tree,
+    launched_snapshot,
+    read_snapshot_identity,
+)
 from ralph._install_errors import InstallError
 from ralph._install_render import (
     DEV_LAUNCHER_NAME,
@@ -141,7 +146,7 @@ def install_dev_checkout(
         cleanup_staging(staging)
         completed = False
         try:
-            replaced = read_identity(current)
+            replaced = read_identity(launched_snapshot(launcher_path) or current)
             candidate = candidate_factory(staging)
             copied_dir = copy_tree(cwd, candidate)
             source_commit = resolve_commit(cwd)

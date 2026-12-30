@@ -280,3 +280,62 @@ def test_build_provenance_line_is_empty_for_a_published_install(
     monkeypatch.setattr(_build_meta, "BUILD_SOURCE_COMMIT", "")
 
     assert _build_meta.build_provenance_line() == ""
+
+
+def test_install_names_the_build_that_rdev_ran_when_an_old_current_folder_is_left_over(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "it's here"
+    _write_snapshot(
+        root / "current", version="0.9.27", commit="95c28cad", source_path="/checkouts/gone"
+    )
+    ran = _write_snapshot(
+        root / "generations" / "generation-ran",
+        version="0.9.34",
+        commit="02d063d3",
+        source_path="/checkouts/main",
+    )
+    launcher = tmp_path / "bin" / "rdev"
+    launcher.parent.mkdir()
+    launcher.write_text(install_module.render_dev_launcher(ran, "/opt/uv"), encoding="utf-8")
+    emitted: list[str] = []
+
+    install_module.install_dev_checkout(
+        run=lambda _command, *, cwd: None,
+        uv_executable="uv",
+        cwd=Path("/checkouts/main"),
+        launcher_dir=launcher.parent,
+        install_root=root,
+        copy_tree=lambda _source, destination: destination,
+        write_flavor=lambda *_args, **_kwargs: None,
+        resolve_commit=lambda _source: "2f3d875c",
+        installed_at=lambda: "",
+        write_launcher=lambda _path, _content: None,
+        preflight=lambda _uv: None,
+        run_version=lambda _uv, _snapshot: "0.9.34-dev",
+        lock=lambda _path: nullcontext(),
+        candidate_factory=lambda staging: staging / "candidate",
+        publish=lambda candidate, _generations, *, publish_launcher: (
+            publish_launcher(candidate),
+            candidate,
+        )[1],
+        prune=lambda _generations, *, keep: (),
+        emit=emitted.append,
+    )
+
+    assert "  replaced: 0.9.34 from /checkouts/main @ 02d063d3" in emitted[0].splitlines()
+
+
+@pytest.mark.parametrize("content", [None, "", "exec 'broken", "exec /opt/uv run --project"])
+def test_a_launcher_that_names_no_build_is_not_an_error(
+    tmp_path: Path, content: str | None
+) -> None:
+    launcher = tmp_path / "rdev"
+    if content is not None:
+        launcher.write_text(content, encoding="utf-8")
+
+    assert install_module.launched_snapshot(launcher) is None
+
+
+def test_a_build_folder_that_cannot_exist_has_no_identity(tmp_path: Path) -> None:
+    assert install_module.read_snapshot_identity(tmp_path / "broken\0name") is None
