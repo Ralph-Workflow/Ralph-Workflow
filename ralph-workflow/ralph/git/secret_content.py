@@ -1,7 +1,12 @@
 from __future__ import annotations
 
 import re
-from typing import Final
+from typing import TYPE_CHECKING, Final
+
+from ralph.git.private_key_text import redact_private_keys
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Mapping
 
 _DOCUMENTED_EXAMPLES: Final[frozenset[str]] = frozenset(
     {
@@ -49,26 +54,31 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
 )
 
 
+_NEEDS_ONE_OF: Final[Mapping[str, tuple[str, ...]]] = {
+    "AWS access key": ("AKIA", "ABIA", "ACCA", "ASIA"),
+    "GitHub personal access token": ("ghp_", "gho_", "ghu_", "ghs_", "ghr_"),
+    "GitHub fine-grained token": ("github_pat_",),
+    "Slack token": ("xox",),
+}
+
+
+def _values(content: str) -> Iterator[tuple[str, set[str]]]:
+    for label, pattern in _PATTERNS:
+        needed = _NEEDS_ONE_OF.get(label)
+        if needed is None or any(text in content for text in needed):
+            found = {match["value"] for match in pattern.finditer(content)}
+            yield label, found - _DOCUMENTED_EXAMPLES
+
+
 def secret_labels(content: str) -> tuple[str, ...]:
-    return tuple(
-        label
-        for label, pattern in _PATTERNS
-        if any(match["value"] not in _DOCUMENTED_EXAMPLES for match in pattern.finditer(content))
-    )
-
-
-_PRIVATE_KEY_BLOCK: Final[re.Pattern[str]] = re.compile(
-    r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----"
-    r"(?:[^-]*-----END [A-Z ]*PRIVATE KEY-----)?"
-)
+    return tuple(label for label, values in _values(content) if values)
 
 
 def redact_secrets(content: str) -> str:
-    redacted = _PRIVATE_KEY_BLOCK.sub("[redacted: private key]", content)
-    for label, pattern in _PATTERNS:
-        for value in {match["value"] for match in pattern.finditer(redacted)}:
-            if value not in _DOCUMENTED_EXAMPLES:
-                redacted = redacted.replace(value, f"[redacted: {label}]")
+    redacted = redact_private_keys(content)
+    for label, values in list(_values(redacted)):
+        for value in values:
+            redacted = redacted.replace(value, f"[redacted: {label}]")
     return redacted
 
 

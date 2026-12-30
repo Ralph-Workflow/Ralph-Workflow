@@ -19,6 +19,7 @@ from loguru import logger
 from ralph.agents.invoke.agent_temp_dir import contained_run_env, private_agent_tmpdir
 from ralph.checked_accessors import as_bool, as_int, as_mapping, as_str
 from ralph.executor.process import ProcessExecutionError, ProcessRunOptions, run_process
+from ralph.failure_digest import without_passing_reports
 from ralph.git.git_command_queue import WorktreeLeaseHolder, end_agent_lease, try_acquire_lease
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
@@ -591,14 +592,15 @@ def check_publication_gate(
             declaration.source,
             invocation_error,
         )
+    report = without_passing_reports(run.output)
     result = PublicationGateResult(
         command=command,
         tree_sha=tree_sha,
         exit_code=run.exit_code,
         timed_out=run.timed_out,
         output_tail=run.output[-_OUTPUT_TAIL_CHARS:],
-        failure_digest=digest_of_failures(run.output),
-        failure_excerpt=excerpt_of_failures(run.output) if run.exit_code != 0 else "",
+        failure_digest=digest_of_failures(report),
+        failure_excerpt=excerpt_of_failures(report) if run.exit_code != 0 else "",
         output_file=keep_gate_output(
             root,
             f"Publication gate `{command}` on tree {tree_sha}, exit {run.exit_code}",

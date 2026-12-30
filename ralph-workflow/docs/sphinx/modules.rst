@@ -2089,6 +2089,13 @@ ralph.git.proposal_seal_error
    :members:
    :show-inheritance:
 
+ralph.git.private_key_text
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.private_key_text
+   :members:
+   :show-inheritance:
+
 ralph.git.proposal_preflight_error
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

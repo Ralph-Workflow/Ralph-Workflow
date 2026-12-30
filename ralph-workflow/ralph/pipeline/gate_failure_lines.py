@@ -4,6 +4,8 @@ import re
 from typing import Final
 
 from ralph.failure_digest import (
+    FAILURE_WORDS,
+    LinePattern,
     failure_excerpt,
     failure_line_digest,
     without_passing_reports,
@@ -74,18 +76,22 @@ _DIGEST_LINE = re.compile(
     ),
     re.IGNORECASE | re.MULTILINE,
 )
-_FAILURE_WORD = re.compile(
-    r"(?<![\w-])(?<!\b0 )(?<!\bno )(?<!\bwithout )"
-    r"(?:failed|failures?|failing|errors?|violations?|aborted)(?![\w-])",
-    re.IGNORECASE,
+_DIGEST_LINES: Final[LinePattern] = LinePattern(
+    _DIGEST_LINE,
+    (
+        *("fail", "error", "exception", "offense", "fatal", "panic", "cancelled", "exited with"),
+        *("timeout", "timed out", "exceeded", "deadline", "budget exhausted", "measured"),
+        *"\u274c\u2717\u2718\u2716\u2715\u00d7",
+    ),
 )
-_FAILED_STEP_LINE = re.compile(
-    "|".join(marker.pattern for marker in (*FAILED_STEP_MARKERS, *_FAILED_COMMAND_MARKERS))
+_FAILED_STEP_LINES: Final[LinePattern] = LinePattern(
+    re.compile("|".join(m.pattern for m in (*FAILED_STEP_MARKERS, *_FAILED_COMMAND_MARKERS))),
+    ("fail", "exited with code", "error"),
 )
 
 
 def failed_steps(output: str) -> list[str]:
-    report = without_passing_reports(output)
+    report = "\n".join(without_passing_reports(output))
     found = [
         (match.start(), match.expand(r"\1").strip())
         for marker in (*FAILED_STEP_MARKERS, *_FAILED_COMMAND_MARKERS)
@@ -98,7 +104,7 @@ def failed_steps(output: str) -> list[str]:
     return steps[:_SHOWN_FAILED_STEPS]
 
 
-def _digest_of_lines(report: str, pattern: re.Pattern[str]) -> str:
+def _digest_of_lines(report: list[str], pattern: LinePattern) -> str:
     return failure_line_digest(
         report,
         pattern,
@@ -108,21 +114,18 @@ def _digest_of_lines(report: str, pattern: re.Pattern[str]) -> str:
     )
 
 
-def digest_of_failures(output: str) -> str:
-    report = without_passing_reports(output)
-    return _digest_of_lines(report, _DIGEST_LINE) or _digest_of_lines(report, _FAILURE_WORD)
+def digest_of_failures(report: list[str]) -> str:
+    return _digest_of_lines(report, _DIGEST_LINES) or _digest_of_lines(report, FAILURE_WORDS)
 
 
-def excerpt_of_failures(output: str) -> str:
-    return failure_excerpt(
-        without_passing_reports(output), (_FAILED_STEP_LINE, _DIGEST_LINE, _FAILURE_WORD)
-    )
+def excerpt_of_failures(report: list[str]) -> str:
+    return failure_excerpt(report, (_FAILED_STEP_LINES, _DIGEST_LINES, FAILURE_WORDS))
 
 
 def shows_correctness_failure(output: str) -> bool:
     return any(
         _CORRECTNESS_FAILURE.search(line) and not TIME_BUDGET_MARKER.search(line)
-        for line in without_passing_reports(output).splitlines()
+        for line in without_passing_reports(output)
     )
 
 
