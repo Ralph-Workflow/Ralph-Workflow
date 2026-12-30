@@ -1,10 +1,13 @@
 ---
 name: submit-smoke-test-result-artifact
-description: Use when reporting the outcome of a manual runtime smoke test as a markdown artifact via ralph_submit_md_artifact, or when a smoke_test_result was rejected for a malformed status, a missing output_file, or empty Headless Guide Checks
+description: Use when reporting the outcome of a manual runtime smoke test as a markdown artifact, or when a smoke_test_result was rejected for a malformed status, a missing output_file, or empty Headless Guide Checks
 version: 2.2.0
 ---
 
 # submit-smoke-test-result-artifact
+
+Tool names here have no client prefix. Call each tool by the name in your tool
+list, which may start with `mcp__ralph__` or with one more `ralph_`.
 
 Read `.agent/artifact-formats/smoke_test_result.md`. Report what was
 observed to work and what broke.

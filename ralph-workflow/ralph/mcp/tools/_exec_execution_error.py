@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Final, Literal
 
 from ralph import timeout_defaults as td
+from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.mcp.tools.coordination import ToolError
 
 TimeoutCause = Literal[
@@ -130,9 +131,10 @@ class ExecutionError(ToolError):
     def _render_timeout(self) -> str:
         lines: list[str] = [self._render_kill_header()]
         if self._is_job_kill():
-            lines.extend(self._job_cause_lines())
+            cause_lines = self._job_cause_lines()
         else:
-            lines.extend(self._in_request_cause_lines())
+            cause_lines = self._in_request_cause_lines()
+        lines.extend(name_tools_for_connected_client(line) for line in cause_lines)
         if self.partial_output:
             lines.append(f"Partial output before timeout:\n{self.partial_output}")
         if self.diagnostics:

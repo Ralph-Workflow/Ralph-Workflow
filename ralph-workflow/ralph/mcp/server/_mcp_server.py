@@ -40,6 +40,10 @@ from ralph.mcp.server._wire_ledger import WireLedgerIOError, append_wire_record
 from ralph.mcp.tools._exec_resource_uri import parse_exec_uri
 from ralph.mcp.tools._exec_stringified_argv import LIST_ARGUMENTS_ACCEPTED_AS_TEXT
 from ralph.mcp.tools.bridge import ToolBridgeError
+from ralph.mcp.tools.client_tool_names import (
+    name_tools_for_connected_client,
+    name_tools_in_schema_for_connected_client,
+)
 from ralph.mcp.tools.coordination import (
     CapabilityDeniedError,
     InvalidParamsError,
@@ -328,9 +332,13 @@ class McpServer:
         seen_names: set[str] = set()
         for definition in self._registry.list_definitions():
             advertised_schema = self._advertised_input_schema(definition)
+            description = definition.description
+            if self._alias_for_tool_name(definition.name) is not None:
+                description = name_tools_for_connected_client(description)
+                advertised_schema = name_tools_in_schema_for_connected_client(advertised_schema)
             raw_entry: dict[str, object] = {
                 "name": definition.name,
-                "description": definition.description,
+                "description": description,
                 "inputSchema": advertised_schema,
             }
             tools.append(raw_entry)
@@ -341,7 +349,7 @@ class McpServer:
                     tools.append(
                         {
                             "name": alias,
-                            "description": definition.description,
+                            "description": description,
                             "inputSchema": advertised_schema,
                         }
                     )

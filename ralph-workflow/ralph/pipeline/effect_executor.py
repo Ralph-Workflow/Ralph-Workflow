@@ -65,6 +65,11 @@ from ralph.mcp.server.lifecycle import (
     McpServerError,
     RestartAwareMcpBridge,
 )
+from ralph.mcp.tools.client_tool_names import (
+    fill_tool_name_prefix,
+    name_tools_with_prefix,
+    tool_name_prefix_for_transport,
+)
 from ralph.phases.required_artifacts import (
     build_required_artifacts,
     build_retry_hint,
@@ -120,7 +125,10 @@ from ralph.pipeline.session_bridge import build_session_bridge, scoped_reset_too
 from ralph.pipeline.waiting_dispatch import dispatch_waiting_event
 from ralph.pipeline.watchdog_fire_record import record_watchdog_fire, watchdog_fire_detail
 from ralph.policy.loader import load_agents_policy_for_workspace_scope
+from ralph.policy.resolution_names import RESOLUTION_DRAIN_NAME
 from ralph.policy.validation.artifact_contract import validate_artifact_contract
+from ralph.project_policy.pipeline_graph import PHASE_ANALYSIS as PHASE_POLICY_ANALYSIS
+from ralph.project_policy.pipeline_graph import PHASE_REMEDIATION as PHASE_POLICY_REMEDIATION
 from ralph.recovery.attempt_failure_log_line import render_attempt_failure_log_line
 from ralph.recovery.classifier import SESSION_NOT_FOUND_SUBSTRINGS as _SESSION_NOT_FOUND_SUBSTRINGS
 from ralph.recovery.failure_classifier import is_unsubmitted_artifact_failure
@@ -168,6 +176,9 @@ _AGENT_RENDERED_OUTPUT_TAIL_LINES = 64
 _RECOVERY_CONTEXT_LINES = 12
 _RECOVERY_CONTEXT_MAX_CHARS = 240
 _PORCELAIN_STATUS_PREFIX_LEN = 3
+_PHASES_WITH_ONE_PROMPT_FOR_ALL_AGENTS = frozenset(
+    {PHASE_POLICY_REMEDIATION, PHASE_POLICY_ANALYSIS, RESOLUTION_DRAIN_NAME}
+)
 _DEFAULT_PHASE_NAMES = frozenset(
     {
         "planning",
@@ -1269,6 +1280,7 @@ def _invoke_agent_with_recovery(
     recovery_controller: RecoveryController | None = None,
     workspace_probe: WorkspaceChangeProbe | None = None,
 ) -> PipelineEvent | AgentFailureEvent | AttemptEnded:
+    ctx = _with_client_tool_names(ctx)
     try:
         bridge, effective_run_id, own_bridge = _resolve_bridge_and_run_id(
             ctx, pipeline_deps, bridge, run_id
@@ -2100,6 +2112,9 @@ def build_agent_recovery_plan(
         drain=recovery_input.effect.drain,
         worker_namespace=recovery_input.worker_namespace,
         detail=watchdog_fire_detail(recovery_input.exc),
+        tool_name_prefix=tool_name_prefix_for_transport(
+            AgentTransport(recovery_input.transport) if recovery_input.transport else None
+        ),
     )
     return AgentRecoveryPlan(
         prompt_file=prompt_file,
@@ -2368,6 +2383,7 @@ def _retry_prompt_file_for_context(
     drain: str | None = None,
     worker_namespace: Path | None = None,
     detail: str | None = None,
+    tool_name_prefix: str = "",
 ) -> str:
     return _write_agent_retry_prompt(
         workspace_root=workspace_root,
@@ -2384,6 +2400,7 @@ def _retry_prompt_file_for_context(
         drain=drain,
         worker_namespace=worker_namespace,
         detail=detail,
+        tool_name_prefix=tool_name_prefix,
     )
 
 
@@ -2452,6 +2469,25 @@ def _completion_recovery_block() -> str:
     )
 
 
+def _with_client_tool_names(ctx: _AgentInvocationCtx) -> _AgentInvocationCtx:
+    if str(ctx.effect.phase) not in _PHASES_WITH_ONE_PROMPT_FOR_ALL_AGENTS:
+        return ctx
+    shared_path = ctx.workspace_scope.root / ctx.effect.prompt_file
+    try:
+        shared_prompt = shared_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ctx
+    transport = ctx.agent_config.transport
+    prompt_path = shared_path.with_name(f"{shared_path.stem}_for_{transport}{shared_path.suffix}")
+    write_text_if_changed(
+        DEFAULT_FILE_BACKEND,
+        prompt_path,
+        fill_tool_name_prefix(shared_prompt, tool_name_prefix_for_transport(transport)),
+        encoding="utf-8",
+    )
+    return replace(ctx, effect=replace(ctx.effect, prompt_file=str(prompt_path)))
+
+
 def _write_agent_retry_prompt(
     *,
     workspace_root: Path,
@@ -2468,6 +2504,7 @@ def _write_agent_retry_prompt(
     drain: str | None = None,
     worker_namespace: Path | None = None,
     detail: str | None = None,
+    tool_name_prefix: str = "",
 ) -> str:
     prompt_path = Path(prompt_file)
     prompt_dir = workspace_root / ".agent" / "tmp"
@@ -2481,7 +2518,9 @@ def _write_agent_retry_prompt(
     )
     condensed = _condense_recovery_context_lines(context_lines, untruncated=untruncated)
     summary = "\n".join(condensed) if condensed else "(no output captured)"
-    validation_hint = _validation_retry_context(workspace_root, drain, worker_namespace)
+    validation_hint = fill_tool_name_prefix(
+        _validation_retry_context(workspace_root, drain, worker_namespace), tool_name_prefix
+    )
     validation_retry = reason == "ArtifactValidation" or bool(validation_hint)
     fingerprint_file = _retry_fingerprint_file(
         workspace_root=workspace_root,
@@ -2592,7 +2631,9 @@ def _write_agent_retry_prompt(
             ]
         )
     if completion_recovery:
-        body_parts.extend(["", _completion_recovery_block()])
+        body_parts.extend(
+            ["", name_tools_with_prefix(_completion_recovery_block(), tool_name_prefix)]
+        )
     if validation_footer:
         body_parts.extend(["", validation_footer])
     retry_prompt_path.write_text(

@@ -43,6 +43,10 @@ _CODEX_IDENTITY = MultimodalModelIdentity(
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_commit_chain_rule_matches_the_shared_rule": (
+        "removed: a commit chain no longer picks one client for all its agents; each agent "
+        "gets its own bridge, locked by tests/test_tool_names_match_the_client.py"
+    ),
     "test_a_replayed_pdf_is_never_wrapped_in_an_image_block": (
         "OpenCode drops resource_link blocks, so a text block after each link now says "
         "what the file is and how to open it; the block list is asserted in full"
@@ -446,39 +450,6 @@ def test_overriding_the_transport_also_drops_the_stale_provider(
     assert plan.capability_profile.verdict_for(MODALITY_PDF).delivery is (
         DeliveryMode.RESOURCE_REFERENCE_REPLAY
     )
-
-
-def test_the_commit_chain_rule_matches_the_shared_rule() -> None:
-    from types import SimpleNamespace
-
-    from ralph.config.models import AgentConfig
-    from ralph.mcp.multimodal.capabilities import select_session_transport
-    from ralph.pipeline.plumbing.commit_plumbing import commit_chain_transport
-
-    shapes = [
-        ["claude"],
-        ["codex"],
-        ["claude", "codex"],
-        ["codex", "claude"],
-        ["claude", "opencode"],
-        ["claude", "claude"],
-        ["codex", "codex"],
-        ["claude", "opencode", "codex"],
-        [],
-    ]
-    registry = {
-        "claude": AgentConfig(cmd="claude", transport=AgentTransport.CLAUDE),
-        "codex": AgentConfig(cmd="codex", transport=AgentTransport.CODEX),
-        "opencode": AgentConfig(cmd="opencode", transport=AgentTransport.OPENCODE),
-    }
-
-    for agents in shapes:
-        chain = SimpleNamespace(agents=agents, registry=SimpleNamespace(get=registry.get))
-        chain_answer = commit_chain_transport(chain)
-        shared_answer = select_session_transport(
-            [registry[name].transport.value for name in agents]
-        )
-        assert (chain_answer.value if chain_answer else None) == shared_answer, agents
 
 
 def test_declared_cli_reaches_a_json_env_session(

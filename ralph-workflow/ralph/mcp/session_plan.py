@@ -20,6 +20,10 @@ from ralph.mcp.multimodal.capabilities import (
     resolve_capability_profile,
 )
 from ralph.mcp.protocol.capability_mapping import DrainClass, SessionDrain, drain_class_for_session
+from ralph.mcp.tools.client_tool_names import (
+    TOOL_NAME_PREFIX_ENV,
+    tool_name_prefix_for_transport,
+)
 from ralph.mcp.tools.names import RALPH_MCP_SERVER_NAME
 from ralph.mcp.transport.agy import load_existing_agy_upstream_servers
 from ralph.mcp.transport.claude import load_existing_claude_upstream_servers
@@ -215,7 +219,10 @@ def build_session_mcp_plan(
         )
     )
 
-    server_env: dict[str, str] = {}
+    tool_name_prefix = tool_name_prefix_for_transport(transport)
+    server_env: dict[str, str] = (
+        {TOOL_NAME_PREFIX_ENV: tool_name_prefix} if tool_name_prefix else {}
+    )
     effective_mcp = resolve_effective_session_mcp_plan(workspace_path)
     upstreams = effective_mcp.effective_servers
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
+
 _VCS_COMMANDS: frozenset[str] = frozenset({"git", "hg", "svn"})
 _VCS_USAGE_PATTERN = re.compile(r"\b(" + "|".join(sorted(_VCS_COMMANDS)) + r")\b", re.IGNORECASE)
 _GIT_BLOCKED_SUBCOMMANDS: frozenset[str] = frozenset(
@@ -339,7 +341,7 @@ def exec_usage_hints(segments: list[tuple[str, list[str]]]) -> list[str]:
             "ripgrep, leaves out ignored files and never blocks on a named "
             "pipe — prefer it unless shell-level post-processing is required."
         )
-    return hints
+    return [name_tools_for_connected_client(hint) for hint in hints]
 
 
 __all__ = [

@@ -1,7 +1,19 @@
 from __future__ import annotations
 
+from ralph.config.enums import AgentTransport
+from ralph.mcp.tools.client_tool_names import (
+    fill_tool_name_prefix,
+    tool_name_prefix_for_transport,
+)
 from ralph.project_policy import analysis, markers
 from ralph.workspace.memory import MemoryWorkspace
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_analysis_prompt_names_every_supported_transport_tool": (
+        "the prompt no longer lists the names of every client; each client reads the tools "
+        "under its own names, and the test checks that for every transport"
+    ),
+}
 
 
 def _prompt() -> str:
@@ -23,21 +35,15 @@ def test_analysis_prompt_starts_with_the_review_instruction() -> None:
 def test_analysis_prompt_names_every_supported_transport_tool() -> None:
     prompt = _prompt()
 
-    for tool_name in (
-        "ralph_submit_md_artifact",
-        "mcp__ralph__ralph_submit_md_artifact",
-        "ralph_ralph_submit_md_artifact",
-        "ralph_verify_md_artifact",
-        "mcp__ralph__ralph_verify_md_artifact",
-        "ralph_ralph_verify_md_artifact",
-        "declare_complete",
-        "mcp__ralph__declare_complete",
-        "ralph_declare_complete",
-    ):
-        assert tool_name in prompt
-    assert "for Claude, Claude Interactive, Codex, or Cursor" in prompt
-    assert "for OpenCode" in prompt
-    assert "for AGY, Pi, Nanocoder, or generic transports" in prompt
+    for transport in AgentTransport:
+        prefix = tool_name_prefix_for_transport(transport)
+        read = fill_tool_name_prefix(prompt, prefix)
+        for tool_name in (
+            "ralph_submit_md_artifact",
+            "ralph_verify_md_artifact",
+            "declare_complete",
+        ):
+            assert f"`{prefix}{tool_name}`" in read
 
 
 def test_analysis_prompt_accepts_truthful_pending_markers() -> None:

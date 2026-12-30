@@ -1,10 +1,13 @@
 ---
 name: submit-commit-message-artifact
-description: Use when submitting a commit_message artifact as markdown via ralph_submit_md_artifact with a commit or skip frontmatter variant, or when the conventional-commit subject was rejected and you need the exact subject rule
+description: Use when submitting a commit_message artifact as markdown with a commit or skip frontmatter variant, or when the conventional-commit subject was rejected and you need the exact subject rule
 version: 2.2.0
 ---
 
 # submit-commit-message-artifact
+
+Tool names here have no client prefix. Call each tool by the name in your tool
+list, which may start with `mcp__ralph__` or with one more `ralph_`.
 
 ## Overview
 

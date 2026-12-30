@@ -4,6 +4,8 @@ import re
 from typing import TypeGuard
 from urllib.parse import urlsplit
 
+from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
+
 RESOURCE_LINK_TYPE = "resource_link"
 
 _MADE_FROM_A_SHA256 = re.compile(r"ralph://media/[0-9a-f]{64}")
@@ -23,6 +25,12 @@ def resource_link_block(
 
 
 def opening_advice(*, uri: str, is_viewable_image: bool) -> str:
+    return name_tools_for_connected_client(
+        _opening_advice(uri, is_viewable_image=is_viewable_image)
+    )
+
+
+def _opening_advice(uri: str, *, is_viewable_image: bool) -> str:
     if not uri.startswith("ralph://media/"):
         return (
             "To open it, fetch that address with a web or download tool, or with a tool of the "
@@ -48,7 +56,7 @@ def unknown_handle_advice(handle: str) -> str:
         if _MADE_FROM_A_SHA256.fullmatch(handle.strip().lower())
         else ""
     )
-    return (
+    return name_tools_for_connected_client(
         f"{cause}Do not build handles: use one exactly as a read_media result gave it. "
         "Call read_media with path set to the file's own path to view the file."
     )

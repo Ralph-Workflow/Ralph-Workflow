@@ -6,6 +6,9 @@ version: 2.2.0
 
 # submit-plan-artifact
 
+Tool names here have no client prefix. Call each tool by the name in your tool
+list, which may start with `mcp__ralph__` or with one more `ralph_`.
+
 Read `.agent/artifact-formats/plan.md`. Ground the plan in repository evidence:
 cover the outcome, current behavior, concrete change, risks, and runnable proof.
 

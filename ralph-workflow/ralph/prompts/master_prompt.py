@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from ralph.config.enums import AgentTransport
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.mcp.tools.client_tool_names import name_tools_for_transport
 from ralph.mcp.tools.names import RalphToolName
 from ralph.pro_support.prompt import resolve_effective_prompt_path
 from ralph.prompts._mcp_dispatcher_hint import agy_dispatcher_hint_text
@@ -195,7 +196,7 @@ def build_master_prompt(
         "Read it now; after any context compaction, resume, or continuation, re-read "
         f"`{master_prompt_path}` and the files it references before doing anything else.\n"
     )
-    exec_guidance = f"\n\n{exec_job_guidance_text()}"
+    exec_guidance = f"\n\n{name_tools_for_transport(exec_job_guidance_text(), transport)}"
     dispatcher_hint = (
         f"\n\n{agy_dispatcher_hint_text('ralph_submit_md_artifact')}"
         if transport is AgentTransport.AGY

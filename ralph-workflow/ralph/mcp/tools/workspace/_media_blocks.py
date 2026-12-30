@@ -37,7 +37,9 @@ from ralph.mcp.multimodal.resources import (
     new_artifact_id,
     parse_media_uri,
 )
+from ralph.mcp.tools.client_tool_names import connected_client_prefix
 from ralph.mcp.tools.coordination import ToolContent, ToolResult
+from ralph.mcp.tools.names import READ_MEDIA_TOOL
 from ralph.mcp.tools.workspace._media_io import (
     _load_artifact_bytes,
     _load_persisted_registry_entry,
@@ -86,6 +88,10 @@ def _build_warning_block(
     return ToolContent.text_content(f"WARNING: {message}")
 
 
+def _connected_read_media() -> str:
+    return READ_MEDIA_TOOL.with_prefix(tool_name_prefix=connected_client_prefix())
+
+
 def _unsupported_media_result(subject: str, verdict: CapabilityVerdict) -> ToolResult:
     return ToolResult(
         content=[
@@ -93,7 +99,7 @@ def _unsupported_media_result(subject: str, verdict: CapabilityVerdict) -> ToolR
                 f"{subject} is not supported by provider '{verdict.provider}' "
                 f"(model: {verdict.model_id or 'unknown'}). Reason: {verdict.reason}. "
                 "Do not retry: every read of this file or its handle gives this answer. "
-                "Use read_media with format='metadata' for its size and sha256, or run a "
+                f"Use {_connected_read_media()} with format='metadata' for its size and sha256, or run a "
                 "command that converts the file to text or to PNG images and read those."
             )
         ],
@@ -126,17 +132,17 @@ def viewing_advice(
         if handle is not None:
             return opening_advice(uri=handle, is_viewable_image=False)
         return (
-            f"To open it, call read_media with path='{path}' and format='inline': it returns a "
+            f"To open it, call {_connected_read_media()} with path='{path}' and format='inline': it returns a "
             "handle and says how to open it. The sha256 is a checksum, not a handle."
         )
     result = (
         "it returns the image"
         if is_inline_size
-        else "it returns a handle, because the image is large; call read_media again with "
+        else f"it returns a handle, because the image is large; call {_connected_read_media()} again with "
         "path set to that handle to see the image"
     )
     return (
-        f"To see it, call read_media with path='{path}' and format='inline': {result}. "
+        f"To see it, call {_connected_read_media()} with path='{path}' and format='inline': {result}. "
         "The sha256 is a checksum, not a handle."
     )
 
@@ -452,7 +458,7 @@ def _handle_workspace_media(
         )
         advice = (
             "Do not retry: nothing was stored, so this handle opens nothing. To learn its size "
-            "and sha256, use read_media with format='metadata' on the file path."
+            f"and sha256, use {_connected_read_media()} with format='metadata' on the file path."
         )
         return ToolResult(
             content=[warning, *_linked_blocks(fallback, advice=advice)], is_error=False

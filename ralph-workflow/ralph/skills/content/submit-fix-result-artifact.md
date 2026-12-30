@@ -1,10 +1,13 @@
 ---
 name: submit-fix-result-artifact
-description: Use when reporting the outcome of a fix task as a markdown artifact via ralph_submit_md_artifact, or when a fix_result document was rejected for a missing Summary or Files Changed section
+description: Use when reporting the outcome of a fix task as a markdown artifact, or when a fix_result document was rejected for a missing Summary or Files Changed section
 version: 2.2.0
 ---
 
 # submit-fix-result-artifact
+
+Tool names here have no client prefix. Call each tool by the name in your tool
+list, which may start with `mcp__ralph__` or with one more `ralph_`.
 
 Read `.agent/artifact-formats/fix_result.md`. Report what you fixed and
 which files changed.

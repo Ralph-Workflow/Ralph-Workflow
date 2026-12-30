@@ -6,6 +6,9 @@ version: 2.2.0
 
 # submit-run-time-report-artifact
 
+Tool names here have no client prefix. Call each tool by the name in your tool
+list, which may start with `mcp__ralph__` or with one more `ralph_`.
+
 Read `.agent/artifact-formats/run_time_report.md`.
 
 This skill is a REFERENCE for the report the RUNTIME writes at the end of a

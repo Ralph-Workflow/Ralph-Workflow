@@ -1,10 +1,13 @@
 ---
 name: submit-development-result-artifact
-description: Use when submitting a development_result artifact as markdown via ralph_submit_md_artifact as a free-form body, or when a completed result was rejected for a malformed status value
+description: Use when submitting a development_result artifact as markdown with a free-form body, or when a completed result was rejected for a malformed status value
 version: 3.0.0
 ---
 
 # submit-development-result-artifact
+
+Tool names here have no client prefix. Call each tool by the name in your tool
+list, which may start with `mcp__ralph__` or with one more `ralph_`.
 
 ## Overview
 

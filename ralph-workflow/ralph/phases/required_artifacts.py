@@ -10,6 +10,12 @@ from ralph.mcp.artifacts.typed_artifacts import (
     normalize_fix_result_content,
     normalize_issues_content,
 )
+from ralph.mcp.tools.client_tool_names import TOOL_NAME_PREFIX_PLACEHOLDER
+from ralph.mcp.tools.names import (
+    DISCARD_MD_DRAFT_TOOL,
+    EDIT_MD_ARTIFACT_TOOL,
+    SUBMIT_MD_ARTIFACT_TOOL,
+)
 from ralph.policy.models import PipelinePolicy
 from ralph.recovery.retry_prompt import (
     VALIDATION_FAILURE_BANNER,
@@ -183,11 +189,17 @@ _VALIDATION_RETRY_HISTORY_CAP = 16_384
 _MINIMUM_VALIDATION_RETRY_ATTEMPTS = 2
 
 
-def validation_corrective_action(artifact_type: str, diagnostics: list[Diagnostic]) -> str:
+def validation_corrective_action(
+    artifact_type: str,
+    diagnostics: list[Diagnostic],
+    *,
+    tool_name_prefix: str = TOOL_NAME_PREFIX_PLACEHOLDER,
+) -> str:
+    edit_tool = EDIT_MD_ARTIFACT_TOOL.with_prefix(tool_name_prefix=tool_name_prefix)
     if artifact_type == "commit_message":
         return (
             "Rewrite the commit message itself (subject and body) so it satisfies "
-            "the diagnostics above, then resubmit it with ralph_edit_md_artifact. "
+            f"the diagnostics above, then resubmit it with {edit_tool}. "
             "Do not change code to make the message fit, and do not resubmit the "
             "same message unchanged."
         )
@@ -206,7 +218,7 @@ def validation_corrective_action(artifact_type: str, diagnostics: list[Diagnosti
         )
     return (
         "The submitted document remains staged as the retained draft. Repair it in "
-        "place with ralph_edit_md_artifact, which resubmits automatically once valid. "
+        f"place with {edit_tool}, which resubmits automatically once valid. "
         "Fix the underlying document issue before resubmitting."
     )
 
@@ -373,8 +385,9 @@ def build_retry_hint(
     if unsubmitted_draft:
         lines.append(
             "Your staged draft contains content that was never submitted. Resubmit it with "
-            "ralph_edit_md_artifact (it submits when valid), or deliberately abandon it with "
-            "ralph_discard_md_draft before declaring completion."
+            f"{TOOL_NAME_PREFIX_PLACEHOLDER}{EDIT_MD_ARTIFACT_TOOL} (it submits when valid), "
+            "or deliberately abandon it with "
+            f"{TOOL_NAME_PREFIX_PLACEHOLDER}{DISCARD_MD_DRAFT_TOOL} before declaring completion."
         )
     tool = submit_tool_name or "the submit-artifact MCP tool"
     if artifact_path is not None and artifact_path.endswith(".md"):
@@ -382,7 +395,7 @@ def build_retry_hint(
         lines.append(
             f"Legacy JSON at '{legacy_path}' is not accepted as '{artifact_type}'. "
             f"Resubmit the artifact as Markdown at '{artifact_path}' with "
-            "ralph_submit_md_artifact. "
+            f"{TOOL_NAME_PREFIX_PLACEHOLDER}{SUBMIT_MD_ARTIFACT_TOOL}. "
             "Do not author or resubmit JSON."
         )
     lines.append(

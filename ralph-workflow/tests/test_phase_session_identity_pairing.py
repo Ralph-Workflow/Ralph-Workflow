@@ -5,6 +5,13 @@ from types import SimpleNamespace
 from ralph.config.enums import AgentTransport
 from ralph.pipeline.fan_out import phase_session_identity
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_commit_chain_uses_the_same_ambiguity_rule": (
+        "a commit chain no longer picks one client for all its agents, so only the "
+        "ambiguity rule remains to check"
+    ),
+}
+
 _FLAG = "--model gpt-5.6-terra"
 
 
@@ -69,7 +76,6 @@ def test_ambiguity_is_computed_from_the_candidates() -> None:
 def test_the_commit_chain_uses_the_same_ambiguity_rule() -> None:
     from ralph.pipeline.plumbing.commit_plumbing import (
         commit_chain_is_ambiguous,
-        commit_chain_transport,
     )
 
     class _Registry:
@@ -105,23 +111,18 @@ def test_the_commit_chain_uses_the_same_ambiguity_rule() -> None:
         return SimpleNamespace(agents=list(mapping), registry=_ModelRegistry(mapping))
 
     mixed = chain("claude", "opencode")
-    assert commit_chain_transport(mixed) is None
     assert commit_chain_is_ambiguous(mixed) is True
 
     same = chain("claude", "claude")
-    assert commit_chain_transport(same) is AgentTransport.CLAUDE
     assert commit_chain_is_ambiguous(same) is False
 
     restricted = chain("claude", "codex")
-    assert commit_chain_transport(restricted) is AgentTransport.CODEX
     assert commit_chain_is_ambiguous(restricted) is False
 
     empty = chain()
-    assert commit_chain_transport(empty) is None
     assert commit_chain_is_ambiguous(empty) is False
 
     disagreeing_models = model_chain({"gem": "--model gemini/gemini-2.5-pro", "plain": None})
-    assert commit_chain_transport(disagreeing_models) is AgentTransport.CLAUDE
     assert commit_chain_is_ambiguous(disagreeing_models) is True
 
     agreeing_models = model_chain({"a": "--model x", "b": "--model x"})

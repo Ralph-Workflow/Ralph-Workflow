@@ -3,13 +3,11 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Protocol, cast
 
+from ralph.mcp.tools.client_tool_names import TOOL_NAME_PREFIX_PLACEHOLDER
 from ralph.mcp.tools.names import (
     DECLARE_COMPLETE_TOOL,
     SUBMIT_MD_ARTIFACT_TOOL,
     VERIFY_MD_ARTIFACT_TOOL,
-    RalphToolName,
-    claude_tool_name,
-    opencode_tool_name,
 )
 from ralph.phases.artifacts import (
     PhaseArtifactError,
@@ -73,14 +71,6 @@ def _string_list(value: object) -> list[str]:
     return [text for item in items if (text := str(item).strip())]
 
 
-def _transport_tool_names(tool_name: RalphToolName) -> str:
-    return (
-        f"`{claude_tool_name(tool_name)}` for Claude, Claude Interactive, Codex, or Cursor; "
-        f"`{opencode_tool_name(tool_name)}` for OpenCode; "
-        f"`{tool_name}` for AGY, Pi, Nanocoder, or generic transports"
-    )
-
-
 def _render_prompt(
     workspace: Workspace,
     assessment: ReadinessAssessment | None = None,
@@ -106,9 +96,15 @@ def _render_prompt(
         "artifact_type": ANALYSIS_ARTIFACT_TYPE,
         "policy_files": ", ".join(markers.CORE_POLICY_FILES),
         "approved_tools": ", ".join(sorted(markers.APPROVED_GATE_TOOLS)),
-        "declare_complete_tool_names": _transport_tool_names(DECLARE_COMPLETE_TOOL),
-        "submit_tool_names": _transport_tool_names(SUBMIT_MD_ARTIFACT_TOOL),
-        "verify_tool_names": _transport_tool_names(VERIFY_MD_ARTIFACT_TOOL),
+        "declare_complete_tool_names": DECLARE_COMPLETE_TOOL.prompt_reference(
+            tool_name_prefix=TOOL_NAME_PREFIX_PLACEHOLDER
+        ),
+        "submit_tool_names": SUBMIT_MD_ARTIFACT_TOOL.prompt_reference(
+            tool_name_prefix=TOOL_NAME_PREFIX_PLACEHOLDER
+        ),
+        "verify_tool_names": VERIFY_MD_ARTIFACT_TOOL.prompt_reference(
+            tool_name_prefix=TOOL_NAME_PREFIX_PLACEHOLDER
+        ),
         "LAST_RETRY_ERROR": _read_retry_hint(workspace, PHASE_ANALYSIS),
     }
     partials = load_partial_templates((packaged_template_root(),))

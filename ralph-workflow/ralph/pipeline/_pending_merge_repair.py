@@ -10,6 +10,8 @@ from loguru import logger
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.mcp.tools.client_tool_names import TOOL_NAME_PREFIX_PLACEHOLDER
+from ralph.mcp.tools.names import DECLARE_COMPLETE_TOOL
 from ralph.pipeline import _terminal_emitter as terminal_emitter
 from ralph.pipeline._git_operation_authority import GitOperationKind, classify_git_operation
 from ralph.pipeline._integration_diagnostic import _bump_attempt
@@ -309,7 +311,7 @@ def handoff_pending_merge_repair(
         "declared explicitly and must not replace pre-existing untracked work. "
         "If the blocker needs no source correction, declare an empty JSON array: the "
         "declaration is how Ralph observes what the attempt produced.\n"
-        "Use Ralph tools and declare_complete with the observed cause and repair evidence. "
+        f"Use Ralph tools and {TOOL_NAME_PREFIX_PLACEHOLDER}{DECLARE_COMPLETE_TOOL} with the observed cause and repair evidence. "
         "Ralph will retry the normal commit with its checks enforced and then land it.\n"
     )
     reported: list[bool] = []

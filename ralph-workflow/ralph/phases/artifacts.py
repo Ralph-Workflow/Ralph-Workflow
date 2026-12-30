@@ -38,7 +38,7 @@ def _unsupported_legacy_json_detail(path: str) -> str:
     return (
         f"Artifact path {path} uses unsupported legacy JSON; re-author the "
         f"artifact as Markdown at {markdown_path} and submit it with "
-        "ralph_submit_md_artifact"
+        "the submit-artifact MCP tool"
     )
 
 

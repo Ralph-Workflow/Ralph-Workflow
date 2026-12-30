@@ -42,6 +42,7 @@ from ralph.mcp.tools.artifact import (
     _session_run_id,
     _workspace_root,
 )
+from ralph.mcp.tools.client_tool_names import connected_client_prefix
 from ralph.mcp.tools.commit_normalization import normalize_commit_submission
 from ralph.mcp.tools.coordination import (
     ARTIFACT_PLAN_WRITE_CAPABILITY,
@@ -651,7 +652,9 @@ def _add_validation_failure_envelope(
 ) -> None:
     payload["status"] = "validation_failed"
     payload["severity"] = "error"
-    payload["corrective_action"] = validation_corrective_action(artifact_type, diagnostics)
+    payload["corrective_action"] = validation_corrective_action(
+        artifact_type, diagnostics, tool_name_prefix=connected_client_prefix()
+    )
     payload["message"] = build_validation_retry_footer()
 
 

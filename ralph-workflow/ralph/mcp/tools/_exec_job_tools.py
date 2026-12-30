@@ -27,6 +27,7 @@ from ralph.mcp.tools._exec_jobs import (
     serialize_liveness_verdict,
     stopped_background_note,
 )
+from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.mcp.tools.coordination import (
     CoordinationSessionLike,
     InvalidParamsError,
@@ -114,7 +115,7 @@ def _redelivered_result(res: JobResult) -> ToolResult:
         "cancelled": res.cancelled,
         "elapsed_s": res.elapsed_s,
         "output_tail": combined[-_REDELIVERED_TAIL_CHARS:],
-        "instruction": _REDELIVERED_INSTRUCTION,
+        "instruction": name_tools_for_connected_client(_REDELIVERED_INSTRUCTION),
     }
     failed = res.kill_cause is not None or res.returncode not in (None, 0)
     return ToolResult(content=[ToolContent.json_content(payload)], is_error=failed)

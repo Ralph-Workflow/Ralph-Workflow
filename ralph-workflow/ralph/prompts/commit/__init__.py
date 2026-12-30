@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from ralph.mcp.tools.client_tool_names import fill_tool_name_prefix
 from ralph.mcp.tools.names import DECLARE_COMPLETE_TOOL, SUBMIT_MD_ARTIFACT_TOOL, WRITE_FILE_TOOL
 from ralph.phases.required_artifacts import read_validation_retry_hint
 from ralph.skills.resolver import skill_template_variables
@@ -68,7 +69,7 @@ def prompt_commit_message(
         "WRITE_FILE_TOOL_REFERENCE": (
             f"`{WRITE_FILE_TOOL.with_prefix(tool_name_prefix=tool_name_prefix)}`"
         ),
-        "LAST_RETRY_ERROR": _read_commit_retry_hint(workspace_root),
+        "LAST_RETRY_ERROR": _read_commit_retry_hint(workspace_root, tool_name_prefix),
         "CHANGE_AREAS": ", ".join(evidence.change_areas)
         if evidence is not None
         else "derive from the diff",
@@ -120,7 +121,7 @@ def prompt_commit_message_for_opencode(
         "WRITE_FILE_TOOL_REFERENCE": (
             f"`{WRITE_FILE_TOOL.with_prefix(tool_name_prefix=tool_name_prefix)}`"
         ),
-        "LAST_RETRY_ERROR": _read_commit_retry_hint(workspace_root),
+        "LAST_RETRY_ERROR": _read_commit_retry_hint(workspace_root, tool_name_prefix),
         "CHANGE_AREAS": ", ".join(evidence.change_areas)
         if evidence is not None
         else "derive from the diff",
@@ -157,10 +158,12 @@ def _evidence_facts(evidence: CommitEvidenceBundle | None, field: str) -> str:
     return "; ".join(facts) if facts else "none recorded"
 
 
-def _read_commit_retry_hint(workspace_root: Path | None) -> str:
+def _read_commit_retry_hint(workspace_root: Path | None, tool_name_prefix: str) -> str:
     if workspace_root is None:
         return ""
-    return read_validation_retry_hint(workspace_root, "commit")
+    return fill_tool_name_prefix(
+        read_validation_retry_hint(workspace_root, "commit"), tool_name_prefix
+    )
 
 
 def _select_template(template_registry: TemplateRegistry | None) -> str:

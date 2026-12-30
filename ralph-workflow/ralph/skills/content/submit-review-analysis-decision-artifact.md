@@ -1,10 +1,13 @@
 ---
 name: submit-review-analysis-decision-artifact
-description: Use when reporting whether a submitted review was thorough and correct as a markdown artifact via ralph_submit_md_artifact, or when a review_analysis_decision was rejected for a malformed status or a mismatched remediation section
+description: Use when reporting whether a submitted review was thorough and correct as a markdown artifact, or when a review_analysis_decision was rejected for a malformed status or a mismatched remediation section
 version: 2.2.0
 ---
 
 # submit-review-analysis-decision-artifact
+
+Tool names here have no client prefix. Call each tool by the name in your tool
+list, which may start with `mcp__ralph__` or with one more `ralph_`.
 
 Read `.agent/artifact-formats/review_analysis_decision.md`. Grade the
 submitted review, never the implementation.

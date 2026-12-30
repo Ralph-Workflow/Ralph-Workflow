@@ -4,10 +4,19 @@ from pathlib import Path
 
 import pytest
 
+from ralph.mcp.tools.client_tool_names import TOOL_NAME_PREFIX_PLACEHOLDER
 from ralph.pipeline.conflict_resolution.prompt import render_conflict_prompt
 from ralph.pipeline.conflict_resolution.sight import ConflictKind
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_exiting_without_declare_complete_is_stated_to_be_a_failed_round": (
+        "the prompt is written before the agent is chosen, so it marks where the prefix goes; "
+        "each agent's own names are filled in when it starts"
+    ),
+    "test_the_brokered_mcp_tool_surface_is_stated": (
+        "the prompt is written before the agent is chosen, so it marks where the prefix goes; "
+        "each agent's own names are filled in when it starts"
+    ),
     "test_conflict_prompt_leads_with_a_persisted_validation_hint_without_consuming_it": (
         "the resolver's MCP session writes its validation hints under its own "
         "rebase_conflict_resolution drain, so the prompt reads that file; the development "
@@ -111,8 +120,7 @@ def test_exiting_without_declare_complete_is_stated_to_be_a_failed_round(
     tmp_path: Path,
 ) -> None:
     rendered = _render(tmp_path)
-    assert "mcp__ralph__declare_complete" in rendered
-    assert "WITHOUT calling `mcp__ralph__declare_complete`" in rendered
+    assert f"WITHOUT calling `{TOOL_NAME_PREFIX_PLACEHOLDER}declare_complete`" in rendered
     assert "FAILED" in rendered
 
 
@@ -135,7 +143,7 @@ def test_the_granted_capabilities_are_stated(tmp_path: Path) -> None:
 def test_the_brokered_mcp_tool_surface_is_stated(tmp_path: Path) -> None:
     rendered = _render(tmp_path)
     assert "MCP TOOLS (Ralph Workflow Brokered)" in rendered
-    assert "mcp__ralph__write_file" in rendered
+    assert f"`{TOOL_NAME_PREFIX_PLACEHOLDER}write_file`" in rendered
 
 
 def test_the_preamble_does_not_offer_artifact_submission(tmp_path: Path) -> None:

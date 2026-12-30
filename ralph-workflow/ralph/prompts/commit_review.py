@@ -4,6 +4,7 @@ import json
 from typing import TYPE_CHECKING, cast
 
 from ralph.agents.invoke.completion_quiesce import partial_child_edits
+from ralph.mcp.tools.client_tool_names import fill_tool_name_prefix
 from ralph.mcp.tools.names import SUBMIT_MD_ARTIFACT_TOOL
 from ralph.phases._commit_review_catalog import render_delete_decision_rules_markdown
 from ralph.phases.required_artifacts import retry_hint_path
@@ -97,11 +98,14 @@ def render_commit_review_prompt(
     output_dir = workspace_root / ".agent/tmp/prompt_payloads"
     if worker_namespace:
         output_dir = worker_namespace / "tmp/prompt_payloads"
-    last_retry_error = _read_retry_hint(
-        workspace_root,
-        phase,
-        worker_namespace,
-        pipeline_policy,
+    last_retry_error = fill_tool_name_prefix(
+        _read_retry_hint(
+            workspace_root,
+            phase,
+            worker_namespace,
+            pipeline_policy,
+        ),
+        session_caps.tool_name_prefix,
     )
     bv = {
         "SUBMIT_MD_ARTIFACT_TOOL_INSTRUCTIONS": _format_submit_artifact_tool_instructions(

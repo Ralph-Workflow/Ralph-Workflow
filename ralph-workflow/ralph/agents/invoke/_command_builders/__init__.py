@@ -12,7 +12,8 @@ from ralph.agents.invoke._process_reader import _agent_command_name
 from ralph.config.enums import AgentTransport
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
-from ralph.mcp.tools.names import CLAUDE_NATIVE_TOOLS_TO_KEEP
+from ralph.mcp.tools.client_tool_names import tool_name_prefix_for_transport
+from ralph.mcp.tools.names import CLAUDE_NATIVE_TOOLS_TO_KEEP, READ_MEDIA_TOOL
 from ralph.mcp.transport.claude import claude_mcp_config
 from ralph.mcp.transport.pi import pi_mcp_extension_path
 from ralph.pro_support.prompt import resolve_effective_prompt_path
@@ -66,14 +67,19 @@ def _read_multimodal_sidecar(
     return None
 
 
-def _build_multimodal_appendix(artifacts: list[dict[str, object]]) -> str:
+def _build_multimodal_appendix(
+    artifacts: list[dict[str, object]], transport: AgentTransport
+) -> str:
+    read_media = READ_MEDIA_TOOL.with_prefix(
+        tool_name_prefix=tool_name_prefix_for_transport(transport)
+    )
     lines = [
         "",
         "",
         "## Multimodal Artifacts",
         "",
         "The following artifacts are available via Ralph's MCP surface.",
-        "Retrieve each artifact by calling the read_media tool"
+        f"Retrieve each artifact by calling the {read_media} tool"
         " with path=<ralph://media/...> replay handle:",
         "",
     ]
@@ -95,41 +101,43 @@ def _build_multimodal_appendix(artifacts: list[dict[str, object]]) -> str:
             lines.append(
                 f"  Note: the upstream artifact exists but cannot be delivered"
                 f" through the active runtime seam.{reason_suffix}"
-                " Do not use read_media, replay handles, or typed blocks for this artifact."
+                f" Do not use {read_media}, replay handles, or typed blocks for this artifact."
             )
         elif delivery == "resource_reference_replay":
             lines.append(
                 "  Note: if the artifact is from a previous session it may not be"
-                " replayable; read_media will return an explicit"
+                f" replayable; {read_media} will return an explicit"
                 " missing_replay_source failure in that case."
             )
         elif delivery == "typed_block":
             block_type_hint = f" (block_type={block_type!r})" if block_type else ""
             lines.append(
-                f"  Note: call read_media with this path to receive a typed block"
+                f"  Note: call {read_media} with this path to receive a typed block"
                 f"{block_type_hint} for direct delivery to the model."
             )
         elif delivery == "resource_reference":
             lines.append(
                 "  Note: this artifact references an external URI; the model may"
-                " access it directly via the URI without calling read_media."
+                f" access it directly via the URI without calling {read_media}."
             )
         elif delivery == "unsupported":
             reason_suffix = f" Reason: {reason}" if reason else ""
             lines.append(
                 f"  Note: this modality is unsupported by the active provider;"
                 f"{reason_suffix}"
-                " read_media will return an explicit unsupported_modality failure."
+                f" {read_media} will return an explicit unsupported_modality failure."
             )
         lines.append("")
     return "\n".join(lines)
 
 
-def _load_prompt_text(prompt_file: str, workspace_path: Path | None) -> str:
+def _load_prompt_text(
+    prompt_file: str, workspace_path: Path | None, transport: AgentTransport
+) -> str:
     text = _resolve_prompt_path(prompt_file, workspace_path).read_text(encoding="utf-8")
     artifacts = _read_multimodal_sidecar(prompt_file, workspace_path)
     if artifacts:
-        text += _build_multimodal_appendix(artifacts)
+        text += _build_multimodal_appendix(artifacts, transport)
     return text
 
 
@@ -137,8 +145,9 @@ def _load_prompt_with_master(
     prompt_file: str,
     workspace_path: Path | None,
     master_prompt_file: str | None,
+    transport: AgentTransport,
 ) -> str:
-    prompt = _load_prompt_text(prompt_file, workspace_path)
+    prompt = _load_prompt_text(prompt_file, workspace_path, transport)
     if master_prompt_file is None:
         return prompt
     master_path = Path(master_prompt_file)
@@ -176,6 +185,7 @@ def _materialize_generic_prompt_with_master(
         prompt_file,
         workspace_path,
         master_prompt_file,
+        AgentTransport.GENERIC,
     )
     return _materialize_prompt_file(combined_prompt, combined_path)
 
@@ -278,7 +288,7 @@ def _append_transport_prompt_arg(
         and build_options.mcp_endpoint
     ):
         cmd.append("--")
-        prompt_text = _load_prompt_text(prompt_file, build_options.workspace_path)
+        prompt_text = _load_prompt_text(prompt_file, build_options.workspace_path, transport)
         cmd.append(prompt_text)
         return
     if transport == AgentTransport.GENERIC and build_options.master_prompt_file:
@@ -416,6 +426,7 @@ class ConfigurableCommandBuilder:
                 prompt_file,
                 options.workspace_path,
                 master_prompt_file,
+                transport,
             )
             cmd.append(prompt_text)
 
@@ -597,6 +608,7 @@ class PiCommandBuilder(ConfigurableCommandBuilder):
             prompt_file,
             options.workspace_path,
             options.master_prompt_file,
+            _agent_transport(config),
         )
         cmd.append(prompt_text)
         return cmd

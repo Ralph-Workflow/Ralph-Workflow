@@ -3442,6 +3442,13 @@ ralph.mcp.tools.git_read
    :members:
    :show-inheritance:
 
+ralph.mcp.tools.client_tool_names
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.tools.client_tool_names
+   :members:
+   :show-inheritance:
+
 ralph.mcp.tools.names
 ~~~~~~~~~~~~~~~~~~~~~
 

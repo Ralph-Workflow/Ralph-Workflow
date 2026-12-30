@@ -12,6 +12,14 @@ if TYPE_CHECKING:
     from ralph.phases import PhaseContext
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_review_regression_stray_json_fails_closed": (
+        "the reason is recorded before the next agent is known, and clients name the tool "
+        "differently, so it says which tool is meant without a name"
+    ),
+}
+
+
 class _FakeReviewCollaborators:
     def __init__(
         self,
@@ -169,7 +177,7 @@ status: issues_found
         assert event.recoverable is True
         assert "unsupported legacy JSON" in event.reason
         assert ".agent/artifacts/issues.md" in event.reason
-        assert "ralph_submit_md_artifact" in event.reason
+        assert "the submit-artifact MCP tool" in event.reason
         ctx.workspace.read.assert_called_once_with(".agent/artifacts/issues.md")
 
     def test_invoke_agent_effect_without_issues_artifact_returns_phase_failure_recoverable(

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.mcp.tools.client_tool_names import name_tools_with_prefix
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -96,6 +97,7 @@ def materialize_format_doc(
     artifact_type: str,
     *,
     backend: FileBackend = DEFAULT_FILE_BACKEND,
+    tool_name_prefix: str = "",
 ) -> str | None:
     if artifact_type not in FORMAT_DOC_ARTIFACT_TYPES:
         return None
@@ -106,7 +108,7 @@ def materialize_format_doc(
     write_text_if_changed(
         backend,
         dest,
-        content,
+        name_tools_with_prefix(content, tool_name_prefix),
         encoding="utf-8",
         prepare_write=lambda: backend.mkdir(dest.parent, parents=True, exist_ok=True),
     )
@@ -117,8 +119,9 @@ def materialize_format_index(
     workspace_root: Path,
     *,
     backend: FileBackend = DEFAULT_FILE_BACKEND,
+    tool_name_prefix: str = "",
 ) -> str:
-    content = load_bundled_format_index()
+    content = name_tools_with_prefix(load_bundled_format_index(), tool_name_prefix)
     dest = workspace_root / FORMAT_DOCS_WORKSPACE_DIR / f"{ARTIFACT_FORMAT_INDEX_ARTIFACT_TYPE}.md"
     write_text_if_changed(
         backend,
@@ -171,17 +174,22 @@ def materialize_all_format_docs(
     workspace_root: Path,
     *,
     backend: FileBackend = DEFAULT_FILE_BACKEND,
+    tool_name_prefix: str = "",
 ) -> list[str]:
     result = []
     for artifact_type in FORMAT_DOC_ARTIFACT_TYPES:
-        path = materialize_format_doc(workspace_root, artifact_type, backend=backend)
+        path = materialize_format_doc(
+            workspace_root, artifact_type, backend=backend, tool_name_prefix=tool_name_prefix
+        )
         if path is not None:
             result.append(path)
     for artifact_type in EXAMPLE_ARTIFACT_TYPES:
         example_path = materialize_example(workspace_root, artifact_type, backend=backend)
         if example_path is not None:
             result.append(example_path)
-    result.append(materialize_format_index(workspace_root, backend=backend))
+    result.append(
+        materialize_format_index(workspace_root, backend=backend, tool_name_prefix=tool_name_prefix)
+    )
     prune_obsolete_format_docs(workspace_root, backend=backend)
     return result
 

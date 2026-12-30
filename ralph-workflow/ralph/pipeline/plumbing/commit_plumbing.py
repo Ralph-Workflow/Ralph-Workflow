@@ -7,6 +7,7 @@ import typing
 import uuid
 from collections import deque
 from collections.abc import Iterable
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -16,6 +17,8 @@ if TYPE_CHECKING:
     from rich.text import Text
 
 import inspect
+
+from loguru import logger
 
 from ralph.agents.invoke import (
     AgentInvocationError,
@@ -51,8 +54,8 @@ from ralph.mcp.artifacts.commit_message import (
 from ralph.mcp.multimodal.capabilities import (
     MultimodalModelIdentity,
     session_transport_is_ambiguous,
-    transport_decides_chain,
 )
+from ralph.mcp.server._mcp_server_error import McpServerError
 from ralph.mcp.server._process_secrecy import mint_and_protect_broker_secret
 from ralph.phases.required_artifacts import RequiredArtifact, build_retry_hint
 from ralph.pipeline.agent_entry_point import (
@@ -514,7 +517,6 @@ def run_commit_plumbing(
 
     template_dirs = (repo_root / ".agent" / "prompts" / "commit", *default_template_dirs(repo_root))
     template_registry = TemplateRegistry(template_dirs=template_dirs)
-    extra_env: dict[str, str] | None = None
     failure_details: list[str] = []
     sessions_by_agent: dict[str, str] = {}
     last_session_id: str | None = None
@@ -535,35 +537,47 @@ def run_commit_plumbing(
         repo_root=repo_root,
     )
     recovery_controller.register_phase_chain("commit", chain_config.agents)
-    with with_bridge_lifetime(
-        effective_core,
-        effective_bridge_factory,
-        repo_root=repo_root,
-        drain="commit",
-        session_id_prefix="commit",
-        agents_policy=chain_config.agents_policy,
-        transport=commit_chain_transport(chain_config),
-        drop_injected_identity=commit_chain_is_ambiguous(chain_config),
-    ) as bridge:
-        extra_env = _commit_bridge_env(bridge)
-        if extra_env is not None:
-            extra_env = _stringify_extra_env(extra_env)
-        max_attempts = max(
-            1, len(chain_config.agents) * recovery_controller.ledger.consecutive_limit
+    chain_is_ambiguous = commit_chain_is_ambiguous(chain_config)
+    agents_without_server: set[str] = set()
+    max_attempts = max(1, len(chain_config.agents) * recovery_controller.ledger.consecutive_limit)
+    for _ in range(max_attempts):
+        selection = recovery_controller.preferred_agent_index(
+            "commit",
+            chain_config.agents,
+            exclude=frozenset(agents_without_server),
         )
-        for _ in range(max_attempts):
-            selection = recovery_controller.preferred_agent_index(
-                "commit",
-                chain_config.agents,
+        agent_name = selection.agent
+        if agent_name is None:
+            break
+        cfg = chain_config.registry.get(agent_name)
+        if cfg is None:
+            recovery_controller.mark_agent_unavailable(
+                "commit", agent_name, reason=UnavailabilityReason.CANDIDATE_UNAVAILABLE
             )
-            agent_name = selection.agent
-            if agent_name is None:
-                break
-            cfg = chain_config.registry.get(agent_name)
-            if cfg is None:
-                recovery_controller.mark_agent_unavailable(
-                    "commit", agent_name, reason=UnavailabilityReason.CANDIDATE_UNAVAILABLE
+            continue
+        with ExitStack() as open_server:
+            try:
+                bridge = open_server.enter_context(
+                    with_bridge_lifetime(
+                        effective_core,
+                        effective_bridge_factory,
+                        repo_root=repo_root,
+                        drain="commit",
+                        session_id_prefix="commit",
+                        agents_policy=chain_config.agents_policy,
+                        transport=cfg.transport,
+                        drop_injected_identity=chain_is_ambiguous,
+                    )
                 )
+            except (McpServerError, OSError, RuntimeError, ValueError) as exc:
+                not_started = (
+                    f"Ralph's tool server did not start for commit agent '{agent_name}', "
+                    f"so the agent was not run: {exc}"
+                )
+                logger.warning("{}", not_started)
+                agents_without_server.add(agent_name)
+                failure_details.append(not_started)
+                last_error = exc
                 continue
             evidence = _resolve_commit_evidence(repo_root, diff, commit_evidence_source)
             prompt = _commit_prompt_for_agent(
@@ -576,7 +590,7 @@ def run_commit_plumbing(
             attempt_ctx = CommitAttemptContext(
                 repo_root=repo_root,
                 verbose=chain_config.verbose,
-                extra_env=_stringify_extra_env(extra_env) or {},
+                extra_env=_stringify_extra_env(_commit_bridge_env(bridge)) or {},
                 general_config=chain_config.general_config,
                 bridge=bridge,
             )
@@ -600,40 +614,40 @@ def run_commit_plumbing(
                     last_error=blocked,
                     outcome=CommitAgentOutcome.FAILED,
                 )
-            failure_details.extend(result.failure_details)
-            if result.session_id:
-                sessions_by_agent[agent_name] = result.session_id
-                last_session_id = result.session_id
-            else:
-                sessions_by_agent.pop(agent_name, None)
-            last_error = result.last_error or last_error
+        failure_details.extend(result.failure_details)
+        if result.session_id:
+            sessions_by_agent[agent_name] = result.session_id
+            last_session_id = result.session_id
+        else:
+            sessions_by_agent.pop(agent_name, None)
+        last_error = result.last_error or last_error
 
-            if result.skipped:
-                return CommitAgentResult(
-                    skipped=True,
-                    failure_details=failure_details,
-                    session_id=last_session_id,
-                    last_error=last_error,
-                    output=list(output_lines),
-                    outcome=CommitAgentOutcome.SKIPPED,
-                )
-            if result.message:
-                return CommitAgentResult(
-                    message=result.message,
-                    failure_details=failure_details,
-                    session_id=last_session_id,
-                    last_error=last_error,
-                    output=list(output_lines),
-                    outcome=CommitAgentOutcome.COMPLETED,
-                )
+        if result.skipped:
+            return CommitAgentResult(
+                skipped=True,
+                failure_details=failure_details,
+                session_id=last_session_id,
+                last_error=last_error,
+                output=list(output_lines),
+                outcome=CommitAgentOutcome.SKIPPED,
+            )
+        if result.message:
+            return CommitAgentResult(
+                message=result.message,
+                failure_details=failure_details,
+                session_id=last_session_id,
+                last_error=last_error,
+                output=list(output_lines),
+                outcome=CommitAgentOutcome.COMPLETED,
+            )
 
-            while recovery_controller.agent_eligibility("commit", agent_name).is_eligible:
-                recovery_controller.record_attempt_fact(
-                    "commit",
-                    agent_name,
-                    artifact_valid=False,
-                    workspace_changed=False,
-                )
+        while recovery_controller.agent_eligibility("commit", agent_name).is_eligible:
+            recovery_controller.record_attempt_fact(
+                "commit",
+                agent_name,
+                artifact_valid=False,
+                workspace_changed=False,
+            )
 
     if not failure_details:
         failure_details.append(_NO_COMMIT_MESSAGE_REASON)
@@ -1170,6 +1184,7 @@ def invoke_commit_agent_attempt(
         workspace_root=attempt_context.repo_root,
         name="commit",
         default_product_criteria="Commit message generation task.",
+        transport=agent.transport,
     )
     configured = attempt_context.general_config
     if configured is not None:
@@ -1612,26 +1627,6 @@ def _supported_kwargs(
         if kind_name in {"POSITIONAL_OR_KEYWORD", "KEYWORD_ONLY"}:
             accepted.add(name)
     return {name: value for name, value in candidates.items() if name in accepted}
-
-
-def commit_chain_transport(chain_config: CommitChainConfig) -> AgentTransport | None:
-    transports = _commit_chain_transports(chain_config)
-    if not transports:
-        return None
-    for transport in transports:
-        if transport_decides_chain(transport.value):
-            return transport
-    first = transports[0]
-    return first if all(t is first for t in transports) else None
-
-
-def _commit_chain_transports(chain_config: CommitChainConfig) -> list[AgentTransport]:
-    transports: list[AgentTransport] = []
-    for agent_name in chain_config.agents:
-        cfg = chain_config.registry.get(agent_name)
-        if cfg is not None and cfg.transport is not None:
-            transports.append(cfg.transport)
-    return transports
 
 
 def commit_chain_is_ambiguous(chain_config: CommitChainConfig) -> bool:

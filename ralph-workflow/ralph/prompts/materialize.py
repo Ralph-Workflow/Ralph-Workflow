@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from ralph.checked_accessors import optional_str
-from ralph.config.enums import AgentTransport
 from ralph.executor.process import ProcessRunOptions, run_process
 from ralph.mcp.artifacts.development_result import DEVELOPMENT_RESULT_ARTIFACT_TYPE
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
@@ -24,12 +23,12 @@ from ralph.mcp.artifacts.plan import PLAN_ARTIFACT_PATH
 from ralph.mcp.protocol.capability_mapping import Capability
 from ralph.mcp.protocol.cycle_deadline_env import read_published_epoch
 from ralph.mcp.protocol.env import DEV_DEADLINE_EPOCH_ENV, DEV_WARN_EPOCH_ENV
+from ralph.mcp.tools.client_tool_names import (
+    fill_tool_name_prefix,
+    tool_name_prefix_for_transport,
+)
 from ralph.mcp.tools.names import (
     SUBMIT_MD_ARTIFACT_TOOL,
-    claude_tool_name,
-    claude_tool_name_prefix,
-    opencode_tool_name,
-    opencode_tool_name_prefix,
 )
 from ralph.phases.required_artifacts import (
     resolve_required_artifact,
@@ -116,6 +115,7 @@ __all__ = [
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from ralph.config.enums import AgentTransport
     from ralph.phases.required_artifacts import RequiredArtifact
     from ralph.pipeline.work_units import WorkUnit
     from ralph.policy.models import ArtifactsPolicy, PhaseDefinition, PipelinePolicy
@@ -307,6 +307,7 @@ def read_retry_hint(
     *,
     worker_namespace: Path | None = None,
     pipeline_policy: PipelinePolicy | None = None,
+    tool_name_prefix: str = "",
 ) -> str:
     drain = _retry_hint_drain(phase, pipeline_policy)
     path = (
@@ -327,7 +328,7 @@ def read_retry_hint(
     except (OSError, UnicodeDecodeError, ValueError, RuntimeError):
         return ""
     else:
-        return content
+        return fill_tool_name_prefix(content, tool_name_prefix)
 
 
 def _retry_hint_drain(phase: str, pipeline_policy: PipelinePolicy | None) -> str:
@@ -539,6 +540,7 @@ def _render_planning_prompt(
             phase,
             worker_namespace=options.worker_namespace,
             pipeline_policy=context.pipeline_policy,
+            tool_name_prefix=session_caps.tool_name_prefix,
         )
         if preserve_planning_context or options.previous_phase == phase
         else ""
@@ -641,6 +643,7 @@ def _render_developer_prompt(
         phase,
         worker_namespace=options.worker_namespace,
         pipeline_policy=pipeline_policy,
+        tool_name_prefix=session_caps.tool_name_prefix,
     )
     has_docs_mcp = SkillManager().get_docs_mcp_available(workspace_root=workspace_root)
     skills_inline_content = get_inline_skill_content()
@@ -739,6 +742,7 @@ def _render_template_based_prompt(
         phase,
         worker_namespace=worker_namespace,
         pipeline_policy=pipeline_policy,
+        tool_name_prefix=session_caps.tool_name_prefix,
     )
     has_docs_mcp = SkillManager().get_docs_mcp_available(workspace_root=workspace_root)
     skills_inline_content = get_inline_skill_content()
@@ -811,29 +815,10 @@ def _render_template_based_prompt(
     return _append_retry_footer(rendered, last_retry_error)
 
 
-_CLAUDE_STYLE_TRANSPORTS = (
-    AgentTransport.CLAUDE,
-    AgentTransport.CLAUDE_INTERACTIVE,
-    AgentTransport.CODEX,
-    AgentTransport.CURSOR,
-    AgentTransport.KIMI,
-)
-
-
 def submit_artifact_tool_name_for_transport(transport: AgentTransport | None) -> str:
-    if transport in _CLAUDE_STYLE_TRANSPORTS:
-        return claude_tool_name(SUBMIT_MD_ARTIFACT_TOOL)
-    if transport == AgentTransport.OPENCODE:
-        return opencode_tool_name(SUBMIT_MD_ARTIFACT_TOOL)
-    return SUBMIT_MD_ARTIFACT_TOOL
-
-
-def tool_name_prefix_for_transport(transport: AgentTransport | None) -> str:
-    if transport in _CLAUDE_STYLE_TRANSPORTS:
-        return claude_tool_name_prefix()
-    if transport == AgentTransport.OPENCODE:
-        return opencode_tool_name_prefix()
-    return ""
+    return SUBMIT_MD_ARTIFACT_TOOL.with_prefix(
+        tool_name_prefix=tool_name_prefix_for_transport(transport)
+    )
 
 
 def _read_optional(workspace: Workspace, path: str) -> str | None:

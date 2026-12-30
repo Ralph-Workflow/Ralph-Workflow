@@ -1,10 +1,13 @@
 ---
 name: submit-development-analysis-decision-artifact
-description: Use when submitting a development_analysis_decision artifact as markdown via ralph_submit_md_artifact as a free-form body, or when a verdict was rejected for a malformed status value
+description: Use when submitting a development_analysis_decision artifact as markdown with a free-form body, or when a verdict was rejected for a malformed status value
 version: 1.0.0
 ---
 
 # submit-development-analysis-decision-artifact
+
+Tool names here have no client prefix. Call each tool by the name in your tool
+list, which may start with `mcp__ralph__` or with one more `ralph_`.
 
 ## Overview
 

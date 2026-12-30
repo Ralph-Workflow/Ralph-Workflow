@@ -1,10 +1,13 @@
 ---
 name: submit-planning-analysis-decision-artifact
-description: Use when reporting whether a plan is ready to execute as a markdown artifact via ralph_submit_md_artifact, or when a planning_analysis_decision was rejected for a missing criterion verdict, a missing Proposed revision, or a forbidden How To Fix section
+description: Use when reporting whether a plan is ready to execute as a markdown artifact, or when a planning_analysis_decision was rejected for a missing criterion verdict, a missing Proposed revision, or a forbidden How To Fix section
 version: 2.2.0
 ---
 
 # submit-planning-analysis-decision-artifact
+
+Tool names here have no client prefix. Call each tool by the name in your tool
+list, which may start with `mcp__ralph__` or with one more `ralph_`.
 
 Read `.agent/artifact-formats/planning_analysis_decision.md`. Judge the plan
 on substance, not on plan shape.

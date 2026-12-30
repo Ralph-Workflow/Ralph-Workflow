@@ -1,10 +1,13 @@
 ---
 name: submit-commit-review-artifact
-description: Use when submitting a commit_review artifact as markdown via ralph_submit_md_artifact with delete_file / add_to_gitignore / add_to_git_exclude actions, or when an action was rejected by the printable-ASCII rule or declined by the security boundary
+description: Use when submitting a commit_review artifact as markdown with delete_file / add_to_gitignore / add_to_git_exclude actions, or when an action was rejected by the printable-ASCII rule or declined by the security boundary
 version: 2.2.0
 ---
 
 # submit-commit-review-artifact
+
+Tool names here have no client prefix. Call each tool by the name in your tool
+list, which may start with `mcp__ralph__` or with one more `ralph_`.
 
 ## Overview
 

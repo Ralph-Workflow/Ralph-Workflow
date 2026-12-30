@@ -1,10 +1,13 @@
 ---
 name: submit-policy-remediation-analysis-decision-artifact
-description: Use when reporting whether every declared policy fact, command, marker, and script holds up as a markdown artifact via ralph_submit_md_artifact, or when a policy_remediation_analysis_decision was rejected for a missing criterion verdict or an unmatched shortfall
+description: Use when reporting whether every declared policy fact, command, marker, and script holds up as a markdown artifact, or when a policy_remediation_analysis_decision was rejected for a missing criterion verdict or an unmatched shortfall
 version: 2.2.0
 ---
 
 # submit-policy-remediation-analysis-decision-artifact
+
+Tool names here have no client prefix. Call each tool by the name in your tool
+list, which may start with `mcp__ralph__` or with one more `ralph_`.
 
 Read `.agent/artifact-formats/policy_remediation_analysis_decision.md`.
 Probe the policy's guard rails and commands, then report whether each one

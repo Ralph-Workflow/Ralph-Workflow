@@ -1,10 +1,13 @@
 ---
 name: submit-product-spec-artifact
-description: Use when turning a user's idea into a structured product specification as a markdown artifact via ralph_submit_md_artifact, or when a product_spec was rejected for a missing required section or a second Title or Scope item
+description: Use when turning a user's idea into a structured product specification as a markdown artifact, or when a product_spec was rejected for a missing required section or a second Title or Scope item
 version: 2.2.0
 ---
 
 # submit-product-spec-artifact
+
+Tool names here have no client prefix. Call each tool by the name in your tool
+list, which may start with `mcp__ralph__` or with one more `ralph_`.
 
 Read `.agent/artifact-formats/product_spec.md`. Turn the user's idea into a
 structured product specification, and submit it after the user approves the

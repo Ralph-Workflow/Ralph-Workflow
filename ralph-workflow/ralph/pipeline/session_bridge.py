@@ -11,6 +11,7 @@ from ralph.mcp.protocol.env import MCP_ENDPOINT_ENV, MCP_RUN_ID_ENV
 from ralph.mcp.protocol.session import AgentSession
 from ralph.mcp.server.lifecycle import McpServerExtras, SessionBridgeLike, start_mcp_server
 from ralph.mcp.session_plan import SessionModelOpts, build_session_mcp_plan
+from ralph.mcp.tools.client_tool_names import tool_name_prefix_for_transport
 from ralph.runtime_events import record_runtime_event
 from ralph.workspace.fs import FsWorkspace
 
@@ -166,7 +167,9 @@ def build_session_bridge(
         broker_secret=parent_broker_secret(),
     )
     workspace = workspace_fn(workspace_root)
-    materialize_all_format_docs(workspace_root)
+    materialize_all_format_docs(
+        workspace_root, tool_name_prefix=tool_name_prefix_for_transport(transport)
+    )
     try:
         from ralph.mcp.tools._exec_resource_uri import ExecResourceResolver
 

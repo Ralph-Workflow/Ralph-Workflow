@@ -17,6 +17,7 @@ from ralph.mcp.tools._exec_jobs import (
     JobResult,
     JobSnapshot,
 )
+from ralph.mcp.tools.client_tool_names import TOOL_NAME_PREFIX_ENV
 from ralph.mcp.tools.coordination import (
     CapabilityDeniedError,
     InvalidParamsError,
@@ -553,3 +554,25 @@ def test_a_running_job_without_a_declared_limit_states_that_polling_does_not_sav
     assert isinstance(snapshot, JobSnapshot)
     sentence = "Even while you poll it, it is stopped after 900 s without output, file activity"
     assert (sentence in snapshot.unpolled_limit) is told
+
+
+def test_a_running_job_names_exec_wait_as_the_client_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(TOOL_NAME_PREFIX_ENV, "mcp__ralph__")
+    env = _TestEnv()
+    job_id = env.registry.start(["work"], capability="ProcessExecBounded")
+
+    waited = handle_exec_wait(
+        MockSession({"ProcessExecBounded"}),
+        MockWorkspaceRoot(tmp_path),
+        {"job_id": job_id, "wait_ms": 1},
+        registry=env.registry,
+    )
+
+    content = waited.content[0]
+    assert isinstance(content, ToolContent)
+    payload = json.loads(content.text)
+    assert "call mcp__ralph__exec_wait" in payload["instruction"]
+    stated = payload["unpolled_limit"]
+    assert stated.count("mcp__ralph__exec_wait") == stated.count("exec_wait") > 0

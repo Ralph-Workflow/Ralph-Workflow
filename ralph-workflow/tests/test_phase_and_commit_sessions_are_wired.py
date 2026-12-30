@@ -21,6 +21,14 @@ from ralph.policy.models import (
 from ralph.policy.validation import PolicyValidationError
 from ralph.workspace.scope import WorkspaceScope
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_commit_call_site_asks_whether_the_chain_is_ambiguous": (
+        "each agent of a commit chain now gets its own bridge, so the chain under test needs "
+        "an agent before a bridge is opened, and a bridge that does not open is reported in the "
+        "result instead of ending the chain"
+    ),
+}
+
 
 class _RecordingBridgeFactory:
     def __init__(self) -> None:
@@ -211,6 +219,7 @@ def test_fan_out_propagates_policy_validation_without_reloading_policy(
 def test_the_commit_call_site_asks_whether_the_chain_is_ambiguous(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from ralph.config.models import UnifiedConfig
     from ralph.pipeline.plumbing import commit_plumbing
 
     asked: list[object] = []
@@ -231,14 +240,15 @@ def test_the_commit_call_site_asks_whether_the_chain_is_ambiguous(
 
     from unittest.mock import MagicMock
 
-    with pytest.raises(RuntimeError, match="stop after the decision"):
-        commit_plumbing.run_commit_plumbing(
-            diff="diff --git a/x b/x",
-            repo_root=MagicMock(),
-            chain_config=MagicMock(),
-            pipeline_core=MagicMock(model_identity=None),
-            bridge_factory=MagicMock(),
-        )
+    result = commit_plumbing.run_commit_plumbing(
+        diff="diff --git a/x b/x",
+        repo_root=MagicMock(),
+        chain_config=MagicMock(agents=["claude"], general_config=UnifiedConfig()),
+        pipeline_core=MagicMock(model_identity=None),
+        bridge_factory=MagicMock(),
+    )
+
+    assert "stop after the decision" in result.failure_details[0]
 
     assert recorded["drop_injected_identity"] is True
     assert asked, "the chain was never consulted"

@@ -1,10 +1,13 @@
 ---
 name: submit-design-verdict-artifact
-description: Use when reporting a visual review verdict as a markdown artifact via ralph_submit_md_artifact, or when a design_verdict document was rejected for missing capture provenance, a malformed finding, or a verdict that disagrees with its findings
+description: Use when reporting a visual review verdict as a markdown artifact, or when a design_verdict document was rejected for missing capture provenance, a malformed finding, or a verdict that disagrees with its findings
 version: 2.2.0
 ---
 
 # submit-design-verdict-artifact
+
+Tool names here have no client prefix. Call each tool by the name in your tool
+list, which may start with `mcp__ralph__` or with one more `ralph_`.
 
 Read `.agent/artifact-formats/design_verdict.md`. Report the outcome of a
 visual review of a captured multimodal cell.

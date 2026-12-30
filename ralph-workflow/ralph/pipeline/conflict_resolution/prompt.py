@@ -7,7 +7,7 @@ from loguru import logger
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.mcp.protocol.capability_mapping import SessionDrain
-from ralph.mcp.tools.names import claude_tool_name_prefix
+from ralph.mcp.tools.client_tool_names import TOOL_NAME_PREFIX_PLACEHOLDER
 from ralph.phases.required_artifacts import read_validation_retry_hint
 from ralph.pipeline.conflict_resolution.graph import PHASE_RESOLUTION
 from ralph.prompts.debug_dump import prompt_dump_path
@@ -140,9 +140,7 @@ def render_conflict_prompt(
 def _session_preamble_variables() -> dict[str, str]:
     capabilities, policy_flags = default_caps_and_flags_for_drain(_RESOLUTION_DRAIN)
     variables = capability_template_variables(
-        capabilities,
-        policy_flags,
-        tool_name_prefix=claude_tool_name_prefix(),
+        capabilities, policy_flags, tool_name_prefix=TOOL_NAME_PREFIX_PLACEHOLDER
     )
     variables["HIDE_ARTIFACT_SUBMISSION_GUIDANCE"] = "true"
     variables["SKILLS_INLINE_CONTENT"] = ""

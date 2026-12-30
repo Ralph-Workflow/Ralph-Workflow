@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from packaging.version import InvalidVersion, Version
 
+from ralph.mcp.tools.client_tool_names import connected_client_prefix
+from ralph.mcp.tools.names import READ_MEDIA_TOOL
+
 CODEX_MCP_CLIENT_NAME = "codex-mcp-client"
 OLDEST_CODEX_WITH_MCP_IMAGES = "0.152.0"
 UNKNOWN_CODEX_VERSION = "unknown"
@@ -41,6 +44,6 @@ def codex_image_refusal(
     return (
         f"{subject} is not available: {cause}, and an older Codex can fail the whole turn on "
         "an image. Do not retry: every read of this image or its handle gives this answer. Use "
-        "read_media with format='metadata' for its size, sha256 and, for a PNG, pixel "
+        f"{READ_MEDIA_TOOL.with_prefix(tool_name_prefix=connected_client_prefix())} with format='metadata' for its size, sha256 and, for a PNG, pixel "
         f"dimensions, and continue without seeing it.{remedy}"
     )

@@ -1,10 +1,13 @@
 ---
 name: submit-issues-artifact
-description: Use when reporting issues found in a review as a markdown artifact via ralph_submit_md_artifact, or when an issues document was rejected for a malformed status, a missing remediation section, or a wrong item shape
+description: Use when reporting issues found in a review as a markdown artifact, or when an issues document was rejected for a malformed status, a missing remediation section, or a wrong item shape
 version: 2.2.0
 ---
 
 # submit-issues-artifact
+
+Tool names here have no client prefix. Call each tool by the name in your tool
+list, which may start with `mcp__ralph__` or with one more `ralph_`.
 
 Read `.agent/artifact-formats/issues.md`. Report what is wrong, where it
 is, and how to fix it.

@@ -29,6 +29,7 @@ from ralph.mcp.tools._exec_job_output import (
     _merge_stream_buffers,
     serialize_liveness_verdict,
 )
+from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.process.manager import (
     ProcessManager,
     ProcessTerminationIssuer,
@@ -95,7 +96,7 @@ def _processes_left_behind(handle: ManagedProcess | None) -> int:
 def stopped_background_note(result: JobResult) -> str | None:
     if result.stopped_background_processes == 0:
         return None
-    return (
+    return name_tools_for_connected_client(
         "Note: this command finished with work still running in the background, and that work "
         "was stopped. `&` and `nohup` do not outlive a command here. Run long work in the "
         "foreground: after 45s you get a job_id and the work continues while you keep calling "
@@ -389,7 +390,7 @@ def _unpolled_limit_text(job: _ActiveJob) -> str:
         stall = f"its timeout_ms of {stall_s} s limits that once you stop polling for {abandon_s} s"
         remedy = "call"
         polled = ""
-    return (
+    return name_tools_for_connected_client(
         f"Without any exec_wait call this job keeps running {limit}. It is stopped sooner if it "
         f"shows no work and no exec_wait call arrives for {int(_idle_unpolled_limit_s(job))} s, or "
         f"for {abandon_s} s when a new command needs its slot. Waiting for a lock or a slot counts "
@@ -797,8 +798,10 @@ class ExecJobRegistry:
         )
         return (
             f"Running job limit exceeded (max {td.EXEC_MAX_RUNNING_JOBS}). Running jobs:\n{jobs}\n"
-            "Call exec_wait with a job_id until that job finishes, or exec_cancel to stop one "
-            "you no longer need, then retry this command."
+            + name_tools_for_connected_client(
+                "Call exec_wait with a job_id until that job finishes, or exec_cancel to stop one "
+                "you no longer need, then retry this command."
+            )
         )
 
     def _claim_slot(self, create: Callable[[], _ActiveJob], slot_wait_ms: int) -> _ActiveJob:
@@ -991,7 +994,9 @@ class ExecJobRegistry:
                         elapsed_s=max(0.0, now - active.start_time),
                         output=self._render_job_output(active),
                         verdict=active.latest_verdict,
-                        instruction="call exec_wait; do not re-run",
+                        instruction=name_tools_for_connected_client(
+                            "call exec_wait; do not re-run"
+                        ),
                         unpolled_limit=_unpolled_limit_text(active),
                     )
         finally:
