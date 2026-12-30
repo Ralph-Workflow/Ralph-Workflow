@@ -4,7 +4,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from git.exc import GitCommandError
+from git.exc import GitCommandError, GitError
 
 from ralph.git.git_run_result import (
     GitOutcome,
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 __all__ = [
     "GIT_CALL_FAILURES",
     "GIT_CALL_POLICIES",
+    "GIT_FAILURES",
     "GitCallClass",
     "GitCallPolicy",
     "GitKillPolicy",
@@ -49,6 +50,8 @@ GIT_CALL_FAILURES: tuple[type[Exception], ...] = (
     ValueError,
     KeyError,
 )
+
+GIT_FAILURES: tuple[type[Exception], ...] = (*GIT_CALL_FAILURES, GitError)
 
 GitKillPolicy = Literal["terminate_then_kill", "terminate_only"]
 

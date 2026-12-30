@@ -24,6 +24,7 @@ from ralph.git.commit_review import (
     is_recognized_secret_path,
 )
 from ralph.git.commit_tree_mismatch_error import CommitTreeMismatchError
+from ralph.git.git_call_policy import GIT_FAILURES
 from ralph.git.operations import (
     create_commit,
     get_head_sha,
@@ -284,6 +285,8 @@ def _attempt_repair_git_state(repo_root: Path, **opts: object) -> bool:
 COMMIT_TREE_SHA_MISMATCH_CODE = "COMMIT_TREE_SHA_MISMATCH"
 COMMIT_APPROVAL_MISSING_CODE = "COMMIT_APPROVAL_MISSING"
 COMMIT_BASE_KEEPS_MOVING_CODE = "COMMIT_BASE_KEEPS_MOVING"
+COMMIT_ALREADY_ADVANCED_CODE = "COMMIT_ALREADY_ADVANCED"
+COMMIT_INTERNAL_ERROR_CODE = "COMMIT_INTERNAL_ERROR"
 MAX_TRIES_ON_A_MOVING_BASE = 5
 
 
@@ -291,6 +294,15 @@ class CommitApprovalError(RuntimeError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(f"{code}: {message}")
         self.code = code
+
+
+def _programming_error_behind(exc: BaseException) -> BaseException | None:
+    cause: BaseException | None = exc
+    while cause is not None:
+        if isinstance(cause, (TypeError, AttributeError)) and not isinstance(cause, ValueError):
+            return cause
+        cause = cause.__cause__
+    return None
 
 
 def _verify_approved_tree(
@@ -353,9 +365,14 @@ def _create_approved_commit(
         result = create_commit(
             str(repo_root), message, expected_head=parent, expected_tree_sha=expected_tree
         )
-        base_moved = result.status is CommitCreationStatus.ALREADY_ADVANCED and result.sha != parent
-        if approved_base_sha is None or not base_moved:
+        if result.status is not CommitCreationStatus.ALREADY_ADVANCED:
             return result
+        if approved_base_sha is None or result.sha == parent:
+            raise CommitApprovalError(
+                COMMIT_ALREADY_ADVANCED_CODE,
+                f"the approved tree SHA {approved_tree_sha} no longer fits the branch at "
+                f"{result.sha}; nothing was committed and the work needs a new review",
+            )
         logger.info("The branch moved from {} during the commit; trying again", parent[:8])
         stage()
     raise CommitApprovalError(
@@ -545,8 +562,12 @@ def execute_commit_effect(
         with suppress(OSError):
             record_partial_development_commit(FsWorkspace(repo_root), sha)
         forget_ended_agents(repo_root)
-    except (GitError, OSError, RuntimeError, ValueError, KeyError) as exc:
+    except GIT_FAILURES as exc:
         err_msg = f"{type(exc).__name__}: {exc}"
+        bug = _programming_error_behind(exc)
+        if bug is not None:
+            err_msg = f"{COMMIT_INTERNAL_ERROR_CODE}: {type(bug).__name__}: {bug}"
+            logger.opt(exception=exc).error("The commit hit an error in the program")
         _commit_failure_pending.record_failure(err_msg, effect.expected_tree_sha)
         logger.error("Commit failed ({}): {}", type(exc).__name__, exc)
         _record_display_outcome(display, "failed", **opts)

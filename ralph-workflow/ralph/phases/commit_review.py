@@ -16,6 +16,7 @@ from ralph.git.commit_review import (
     ensure_git_initialized,
     untrack_engine_internal_files,
 )
+from ralph.git.git_call_policy import GIT_FAILURES
 from ralph.git.operations import append_to_gitignore
 from ralph.git.proposal_seal import DiffEntry, Seal, diff_tree, seal_pending
 from ralph.mcp.artifacts._commit_review_action import CommitReviewAction
@@ -587,14 +588,14 @@ def run_commit_review_stage1_preflight(
 
     try:
         seal = seal_pending(repo_root, run_id, iteration)
-    except (OSError, RuntimeError, ValueError, KeyError) as exc:
+    except GIT_FAILURES as exc:
         logger.error("{}: failed to seal proposal tree: {}", phase_name, exc)
         return CommitReviewGateFailed(detail=f"Failed to seal proposal tree: {exc}")
 
     base = _resolve_diff_base(repo_root)
     try:
         diff_entries = diff_tree(repo_root, seal.ref, base=base)
-    except (OSError, RuntimeError, ValueError, KeyError) as exc:
+    except GIT_FAILURES as exc:
         logger.error("{}: failed to compute diff-tree: {}", phase_name, exc)
         return CommitReviewGateFailed(detail=f"Failed to compute diff-tree: {exc}")
 
@@ -694,7 +695,7 @@ def _handle_actions_and_reseal(
         try:
             seal = seal_pending(repo_root, run_id, iteration)
             diff_entries = diff_tree(repo_root, seal.ref, base=base)
-        except (OSError, RuntimeError, ValueError, KeyError) as exc:
+        except GIT_FAILURES as exc:
             _consume_commit_review_artifact(ctx)
             return [CommitReviewGateFailed(detail=f"Failed to reseal proposal tree: {exc}")]
 

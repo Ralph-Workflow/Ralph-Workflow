@@ -206,7 +206,7 @@ from ralph.pipeline.rebase_state import (
     RebaseState,
     StartupRetentionReason,
 )
-from ralph.pipeline.reducer import redirect_expired_cycle_in_place
+from ralph.pipeline.reducer import pace_commit_recovery, redirect_expired_cycle_in_place
 from ralph.pipeline.reducer import reduce as reducer_reduce
 from ralph.pipeline.rollback_baseline import refresh_rollback_baseline_after_landing
 from ralph.pipeline.state import CommitState, PipelineState
@@ -2729,6 +2729,9 @@ def _handle_inline_effect(
             )
             .clear_waiting()
         )
+        phase_def = pipeline_policy.phases.get(state.phase)
+        if phase_def is not None and phase_def.role in ("commit", "commit_review"):
+            recovered_state = pace_commit_recovery(recovered_state)
         ckpt.save(recovered_state, checkpoint_path)
         _notify_pipeline_subscriber(effective_subscriber, recovered_state)
         return recovered_state

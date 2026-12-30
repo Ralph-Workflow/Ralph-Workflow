@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import errno
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
-from git import Repo
+from git import GitCommandError, Repo
 from loguru import logger
 
 from ralph.config.enums import Verbosity
@@ -13,9 +15,11 @@ from ralph.config.models import UnifiedConfig
 from ralph.git import operations
 from ralph.git.operations import create_commit, stage_all
 from ralph.git.proposal_seal import seal_pending
+from ralph.git.proposal_seal_error import ProposalSealError
 from ralph.mcp.artifacts.commit_message import COMMIT_MESSAGE_ARTIFACT
+from ralph.phases import commit_review
 from ralph.phases.commit_review import CommitReviewApproved
-from ralph.pipeline import commit_executor, run_loop, runner
+from ralph.pipeline import commit_executor, effect_router, run_loop, runner
 from ralph.pipeline.effects import CommitEffect, Effect, EmptyCommitEffect, InvokeAgentEffect
 from ralph.pipeline.events import PipelineEvent
 from ralph.pipeline.state import PipelineState
@@ -85,7 +89,11 @@ def _write_message(root: Path) -> None:
 
 
 def _run_from_the_approved_commit(
-    root: Path, monkeypatch: pytest.MonkeyPatch
+    root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    pauses: list[float] | None = None,
+    base_is_recorded: bool = True,
 ) -> tuple[int, list[str], PipelineState]:
     (root / "app.py").write_text("reviewed = True\n", encoding="utf-8")
     approval = _seal(root)
@@ -132,9 +140,10 @@ def _run_from_the_approved_commit(
         initial_state=PipelineState(
             phase="development_commit",
             approved_tree_sha=approval.tree_sha,
-            approved_base_sha=approval.base_sha,
+            approved_base_sha=approval.base_sha if base_is_recorded else None,
             commit_approval_required=True,
         ),
+        _recovery_sleep=(pauses if pauses is not None else []).append,
         verbosity=Verbosity.QUIET,
         counter_overrides={"iteration": 1},
     )
@@ -231,3 +240,157 @@ def test_a_commit_that_is_already_on_the_branch_is_not_made_twice(
 
     assert commit_executor.COMMIT_TREE_SHA_MISMATCH_CODE in error
     assert _subjects(tmp_git_repo) == ["feat: reviewed work", "initial commit"]
+
+
+def _fail_first(
+    monkeypatch: pytest.MonkeyPatch, owner: object, name: str, error: Exception, *, times: int
+) -> list[int]:
+    original = getattr(owner, name)
+    calls: list[int] = []
+
+    def _call(*args: object, **kwargs: object) -> object:
+        calls.append(len(calls))
+        if len(calls) <= times:
+            raise error
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, _call)
+    return calls
+
+
+def _always_land_after_the_approval(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    has_work = commit_executor.has_uncommitted_changes
+    landed: list[str] = []
+
+    def _has_work(repo_root: Path) -> bool:
+        if not landed:
+            landed.append(_land(root, "landed.py"))
+        return has_work(repo_root)
+
+    monkeypatch.setattr(commit_executor, "has_uncommitted_changes", _has_work)
+
+
+_FULL_DISK = OSError(errno.ENOSPC, "No space left on device")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(GitCommandError(["git", "diff-tree"], 128, "fatal: passing"), id="git"),
+        pytest.param(subprocess.TimeoutExpired(["git"], 30), id="timeout"),
+        pytest.param(_FULL_DISK, id="full disk"),
+        pytest.param(ProposalSealError("cannot read the proposal"), id="seal"),
+    ],
+)
+def test_a_passing_error_is_retried_with_the_same_approval(
+    tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    _always_land_after_the_approval(tmp_git_repo, monkeypatch)
+    calls = _fail_first(monkeypatch, commit_executor, "is_the_approved_change", error, times=1)
+    pauses: list[float] = []
+
+    code, phases, last = _run_from_the_approved_commit(tmp_git_repo, monkeypatch, pauses=pauses)
+
+    assert (code, last.phase) == (0, "complete")
+    assert (len(calls), pauses) == (2, [5.0])
+    assert _REVIEW not in phases
+    assert _subjects(tmp_git_repo).count("feat: reviewed work") == 1
+    assert _paths_of_head(tmp_git_repo) == ["app.py"]
+
+
+def test_an_error_that_stays_ends_the_run_with_its_cause_and_keeps_the_work(
+    tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _always_land_after_the_approval(tmp_git_repo, monkeypatch)
+    calls = _fail_first(
+        monkeypatch, commit_executor, "is_the_approved_change", _FULL_DISK, times=99
+    )
+    pauses: list[float] = []
+
+    code, _, last = _run_from_the_approved_commit(tmp_git_repo, monkeypatch, pauses=pauses)
+
+    assert (code, last.phase, last.previous_phase) == (1, "failed_terminal", "development_commit")
+    assert (len(calls), pauses) == (4, [5.0, 10.0, 20.0])
+    assert "No space left on device" in (last.last_error or "")
+    assert "ralph --resume" in (last.last_error or "")
+    assert str(Repo(tmp_git_repo).git.status("--short")) == "A  app.py"
+
+
+def test_a_git_timeout_while_the_branch_is_updated_does_not_end_the_run(
+    tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _time_out(_: int) -> None:
+        raise subprocess.TimeoutExpired(["git", "update-ref"], 30)
+
+    _land_before_the_swap(monkeypatch, _time_out, times=1)
+
+    code, _, last = _run_from_the_approved_commit(tmp_git_repo, monkeypatch)
+
+    assert (code, last.phase) == (0, "complete")
+    assert _subjects(tmp_git_repo) == ["feat: reviewed work", "initial commit"]
+
+
+def test_a_programming_error_ends_the_run_at_once_with_its_type(
+    tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _break(_: int) -> None:
+        raise AttributeError("no attribute 'staged'")
+
+    _land_before_the_swap(monkeypatch, _break, times=99)
+    pauses: list[float] = []
+
+    code, phases, last = _run_from_the_approved_commit(tmp_git_repo, monkeypatch, pauses=pauses)
+
+    assert (code, last.phase, pauses) == (1, "failed_terminal", [])
+    assert _REVIEW not in phases
+    assert "AttributeError: no attribute 'staged'" in (last.last_error or "")
+    assert str(Repo(tmp_git_repo).git.status("--short")) == "A  app.py"
+
+
+@pytest.mark.parametrize("cause", ["full disk", "corrupt repository"])
+def test_work_that_cannot_be_inspected_ends_the_run_with_the_cause(
+    tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    def _inspect(root: Path) -> list[str]:
+        if cause == "full disk":
+            raise _FULL_DISK
+        (root / ".git" / "index").write_bytes(b"not an index")
+        return inspect(root)
+
+    inspect = effect_router.list_changed_paths
+    monkeypatch.setattr(effect_router, "list_changed_paths", _inspect)
+
+    code, _, last = _run_from_the_approved_commit(tmp_git_repo, monkeypatch)
+
+    expected = {
+        "full disk": "OSError: [Errno 28] No space left on device",
+        "corrupt repository": "index file smaller than expected",
+    }
+    assert (code, last.phase) == (1, "failed_terminal")
+    assert "Unable to inspect effective commit work: " in (last.last_error or "")
+    assert expected[cause] in (last.last_error or "")
+    assert "above" not in (last.last_error or "")
+    assert (tmp_git_repo / "app.py").read_text(encoding="utf-8") == "reviewed = True\n"
+
+
+def test_a_moved_branch_without_a_recorded_base_goes_to_a_review_that_is_retried(
+    tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _fail_first(
+        monkeypatch, commit_review, "seal_pending", ProposalSealError("passing"), times=1
+    )
+    _land_before_the_swap(monkeypatch, lambda _: _land(tmp_git_repo, "landed.py"), times=1)
+    pauses: list[float] = []
+
+    code, phases, last = _run_from_the_approved_commit(
+        tmp_git_repo, monkeypatch, pauses=pauses, base_is_recorded=False
+    )
+
+    assert (code, last.phase) == (0, "complete")
+    assert (len(calls), pauses) == (2, [10.0])
+    assert phases.count(_REVIEW) == 1
+    subjects = _subjects(tmp_git_repo)
+    assert subjects[0] == "feat: reviewed work"
+    assert subjects.count("feat: reviewed work") == 1
+    assert _paths_of_head(tmp_git_repo) == ["app.py"]
+    assert Repo(tmp_git_repo).git.show("HEAD:landed.py") == "landed = True"

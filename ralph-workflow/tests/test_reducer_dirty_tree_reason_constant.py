@@ -11,6 +11,17 @@ from ralph.policy.models import PhaseDefinition, PhaseTransition, PipelinePolicy
 if TYPE_CHECKING:
     from ralph.pipeline.effects import Effect
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_non_dirty_tree_commit_failure_routes_to_terminal_failure (renamed)": (
+        "a commit error that names no known git state may pass, so it no longer ends the run "
+        "at once; renamed to test_non_dirty_tree_commit_failure_is_retried_in_place_and_then_ends, "
+        "which still requires the terminal failure once the retries are used up"
+    ),
+    "test_non_dirty_tree_commit_failure_is_retried_in_place_and_then_ends": (
+        "the same reason and policy, now checked for the first try and for the last one"
+    ),
+}
+
 
 def _commit_failure_policy() -> PipelinePolicy:
     return PipelinePolicy(
@@ -41,11 +52,13 @@ def _commit_failure_policy() -> PipelinePolicy:
 def _reduce_commit_failure(
     reason: str,
     policy: PipelinePolicy,
+    *,
+    recovery_epoch: int = 0,
 ) -> tuple[PipelineState, list[Effect]]:
     set_last_commit_error(reason)
     try:
         return reduce(
-            PipelineState(phase="development_commit"),
+            PipelineState(phase="development_commit", recovery_epoch=recovery_epoch),
             PipelineEvent.COMMIT_FAILURE,
             policy,
         )
@@ -71,14 +84,23 @@ class TestDirtyWorktreeFailureEncoding:
         assert next_state.pending_cycle_outcome is None
         assert effects == []
 
-    def test_non_dirty_tree_commit_failure_routes_to_terminal_failure(self) -> None:
+    def test_non_dirty_tree_commit_failure_is_retried_in_place_and_then_ends(self) -> None:
         policy = _commit_failure_policy()
         reason = "merge failed; see operator log for details"
 
         next_state, effects = _reduce_commit_failure(reason, policy)
 
-        assert next_state.phase == policy.recovery.failed_route
+        assert next_state.phase == "development_commit"
+        assert next_state.last_error == reason
+        assert next_state.last_retry_delay_ms > 0
         assert next_state.pending_cycle_outcome is None
+        assert effects == []
+
+        last_state, effects = _reduce_commit_failure(reason, policy, recovery_epoch=3)
+
+        assert last_state.phase == policy.recovery.failed_route
+        assert (last_state.last_error or "").startswith(reason)
+        assert last_state.pending_cycle_outcome is None
         assert effects == []
 
     def test_encoding_matches_as_substring_of_canonical_deferral_reason(self) -> None:

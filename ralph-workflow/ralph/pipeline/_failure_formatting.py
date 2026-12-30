@@ -30,3 +30,10 @@ def classified_failure_reason_for_event(event: PhaseFailureEvent) -> str:
 
 def commit_failure_reason(state: PipelineState) -> str:
     return f"{state.phase}: Commit failed"
+
+
+def commit_stop_reason(reason: str) -> str:
+    return (
+        f"{reason}\nThe work is not committed; it is kept in the worktree and the index. "
+        "Once the cause is fixed, continue with: ralph --resume"
+    )

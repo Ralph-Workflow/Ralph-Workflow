@@ -405,11 +405,11 @@ def _empty_commit_review_effect(
     *,
     has_uncommitted_changes_fn: Callable[[Path], bool],
 ) -> EmptyCommitEffect | ExitFailureEffect | None:
-    from git.exc import GitError
+    from ralph.git.git_call_policy import GIT_FAILURES
 
     try:
         has_pending_work = has_uncommitted_changes_fn(workspace_root)
-    except (GitError, OSError, RuntimeError, ValueError, KeyError):
+    except GIT_FAILURES:
         return None
     if not has_pending_work:
         return EmptyCommitEffect(phase_role="commit_review")
@@ -422,60 +422,62 @@ def _empty_commit_effect(
     phase_role: EmptyCommitPhaseRole = "commit",
     has_uncommitted_changes_fn: Callable[[Path], bool],
 ) -> EmptyCommitEffect | ExitFailureEffect | None:
+    from ralph.git.git_call_policy import GIT_FAILURES
     from ralph.mcp.artifacts.commit_message import delete_commit_message_artifacts
 
-    empty_commit = _is_empty_commit_phase(
-        workspace_root, has_uncommitted_changes_fn=has_uncommitted_changes_fn
-    )
-    if empty_commit is None:
+    try:
+        empty_commit = _is_empty_commit_phase(
+            workspace_root, has_uncommitted_changes_fn=has_uncommitted_changes_fn
+        )
+    except GIT_FAILURES as exc:
         delete_commit_message_artifacts(workspace_root)
-        return ExitFailureEffect(reason="Unable to inspect effective commit work")
+        return ExitFailureEffect(
+            reason=f"Unable to inspect effective commit work: {type(exc).__name__}: {exc}"
+        )
     if empty_commit:
         delete_commit_message_artifacts(workspace_root)
         return EmptyCommitEffect(phase_role=phase_role)
     return None
 
 
-def _is_empty_commit_phase(
+def _has_nothing_to_commit(
     workspace_root: Path,
     *,
     has_uncommitted_changes_fn: Callable[[Path], bool] = has_uncommitted_changes,
     has_staged_changes_fn: Callable[[Path], bool] = has_staged_changes,
-) -> bool | None:
-    from git.exc import GitError
-
+) -> bool:
     from ralph.git.commit_review import is_recognized_secret_path
     from ralph.git.operations import has_staged_changes as default_has_staged_changes
     from ralph.git.operations import has_uncommitted_changes as default_has_uncommitted_changes
     from ralph.phases._agent_internal_paths import is_agent_internal_path
 
-    try:
-        fast_path = has_uncommitted_changes_fn in (
-            has_uncommitted_changes,
-            default_has_uncommitted_changes,
-        ) and has_staged_changes_fn in (has_staged_changes, default_has_staged_changes)
-        changed_paths = list_changed_paths(workspace_root) if fast_path else None
-        if changed_paths is not None:
-            if not changed_paths:
-                return True
-        elif not has_uncommitted_changes_fn(workspace_root):
+    fast_path = has_uncommitted_changes_fn in (
+        has_uncommitted_changes,
+        default_has_uncommitted_changes,
+    ) and has_staged_changes_fn in (has_staged_changes, default_has_staged_changes)
+    changed_paths = list_changed_paths(workspace_root) if fast_path else None
+    if changed_paths is not None:
+        if not changed_paths:
             return True
+    elif not has_uncommitted_changes_fn(workspace_root):
+        return True
 
-        with suppress(Exception):
-            if has_staged_changes_fn(workspace_root):
-                return False
+    with suppress(Exception):
+        if has_staged_changes_fn(workspace_root):
+            return False
 
-        effective_changed = (
-            changed_paths if changed_paths is not None else list_changed_paths(workspace_root)
-        )
-        return not any(
-            path != ".agent/"
-            and not is_recognized_secret_path(path)
-            and not is_agent_internal_path(path)
-            for path in effective_changed
-        )
-    except (GitError, OSError, RuntimeError, ValueError, KeyError):
-        return None
+    effective_changed = (
+        changed_paths if changed_paths is not None else list_changed_paths(workspace_root)
+    )
+    return not any(
+        path != ".agent/"
+        and not is_recognized_secret_path(path)
+        and not is_agent_internal_path(path)
+        for path in effective_changed
+    )
+
+
+_is_empty_commit_phase = _has_nothing_to_commit
 
 
 def _agent_name_for_phase_from_policy(
@@ -541,4 +543,10 @@ def _agents_for_phase(
 agents_for_phase = _agents_for_phase
 
 
-is_empty_commit_phase = _is_empty_commit_phase
+def is_empty_commit_phase(workspace_root: Path) -> bool | None:
+    from ralph.git.git_call_policy import GIT_FAILURES
+
+    try:
+        return _has_nothing_to_commit(workspace_root)
+    except GIT_FAILURES:
+        return None

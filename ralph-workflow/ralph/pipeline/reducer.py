@@ -24,6 +24,7 @@ from ralph.pipeline._commit_failure_pending import PendingCommitFailure, consume
 from ralph.pipeline._failure_formatting import (
     classified_failure_reason_for_event,
     commit_failure_reason,
+    commit_stop_reason,
 )
 from ralph.pipeline._fan_out_authority import (
     handle_fan_out_started as _handle_fan_out_started,
@@ -49,8 +50,10 @@ from ralph.pipeline.agent_retry_intent import (
     resume_agent_retry_intent,
 )
 from ralph.pipeline.commit_executor import (
+    COMMIT_ALREADY_ADVANCED_CODE,
     COMMIT_APPROVAL_MISSING_CODE,
     COMMIT_BASE_KEEPS_MOVING_CODE,
+    COMMIT_INTERNAL_ERROR_CODE,
     COMMIT_TREE_SHA_MISMATCH_CODE,
 )
 from ralph.pipeline.cycle_timing import (
@@ -1737,6 +1740,7 @@ def _is_commit_approval_signal(reason: str | None) -> bool:
             COMMIT_TREE_SHA_MISMATCH_CODE,
             COMMIT_APPROVAL_MISSING_CODE,
             COMMIT_BASE_KEEPS_MOVING_CODE,
+            COMMIT_ALREADY_ADVANCED_CODE,
         )
     )
 
@@ -1773,6 +1777,14 @@ def _recoverable_git_failure_default_target(
     return state.phase
 
 
+def _commit_retry_delay_ms(reason: str | None, recovery_epoch: int) -> int:
+    from ralph.git._lock_recovery import names_a_lock_file
+
+    if names_a_lock_file(reason or ""):
+        return LOCK_RETRY_DELAY_MS
+    return LOCK_RETRY_DELAY_MS << min(recovery_epoch, _MAX_COMMIT_RECOVERY_ATTEMPTS)
+
+
 def _route_lock_contention_in_place(
     state: PipelineState,
     cleared_state: PipelineState,
@@ -1787,12 +1799,22 @@ def _route_lock_contention_in_place(
         return None
     if _resolve_commit_recovery_phase(cleared_state, policy) is not None:
         return None
+    return _retry_commit_in_place(state, cleared_state, policy, failure_reason, routing_timing)
+
+
+def _retry_commit_in_place(
+    state: PipelineState,
+    cleared_state: PipelineState,
+    policy: PipelinePolicy,
+    failure_reason: str,
+    routing_timing: RoutingTiming | None,
+) -> tuple[PipelineState, list[Effect]]:
     in_place_target = cleared_state.phase
+    delay_ms = _commit_retry_delay_ms(failure_reason, cleared_state.recovery_epoch)
     logger.bind(component="policy.routing").warning(
-        "Git lock blocked the commit; retrying {} in place after {}ms without consuming "
-        "the recovery budget (recovery_epoch={}/{}): {}",
+        "The commit failed; retrying {} in place after {}ms (recovery_epoch={}/{}): {}",
         in_place_target,
-        LOCK_RETRY_DELAY_MS,
+        delay_ms,
         cleared_state.recovery_epoch,
         _MAX_COMMIT_RECOVERY_ATTEMPTS,
         failure_reason,
@@ -1807,11 +1829,38 @@ def _route_lock_contention_in_place(
         "recovery_epoch": min(cleared_state.recovery_epoch + 1, _MAX_COMMIT_RECOVERY_ATTEMPTS),
         "pending_cycle_outcome": None,
         "last_execution_result_status": "failed",
-        "last_retry_delay_ms": LOCK_RETRY_DELAY_MS,
+        "last_retry_delay_ms": delay_ms,
     }
     if target == in_place_target:
         updates["previous_phase"] = state.previous_phase
     return advanced.copy_with(**updates), []
+
+
+def pace_commit_recovery(state: PipelineState) -> PipelineState:
+    if state.recovery_epoch >= _MAX_COMMIT_RECOVERY_ATTEMPTS:
+        return state.copy_with(last_error=commit_stop_reason(state.last_error or state.phase))
+    return state.copy_with(
+        last_execution_result_status=None,
+        last_retry_delay_ms=_commit_retry_delay_ms(state.last_error, state.recovery_epoch - 1),
+    )
+
+
+def _stop_commit_recovery(
+    state: PipelineState, policy: PipelinePolicy, failure_reason: str
+) -> tuple[PipelineState, list[Effect]]:
+    logger.bind(component="policy.routing").error(
+        "stopping automated commit recovery (epoch={}, cap={}): {}",
+        state.recovery_epoch,
+        _MAX_COMMIT_RECOVERY_ATTEMPTS,
+        failure_reason,
+    )
+    terminal_state, effects = _enter_failed_recovery(
+        state, commit_stop_reason(failure_reason), policy
+    )
+    return terminal_state.copy_with(
+        recovery_epoch=_MAX_COMMIT_RECOVERY_ATTEMPTS,
+        last_execution_result_status="failed",
+    ), effects
 
 
 def _pending_commit_failure_belongs_to_state(
@@ -1846,6 +1895,9 @@ def _handle_commit_failure(
     if last_error is None and _is_repairable_git_failure(state.last_error):
         last_error = state.last_error
 
+    if last_error is not None and last_error.startswith(COMMIT_INTERNAL_ERROR_CODE):
+        return _stop_commit_recovery(cleared_state, policy, last_error)
+
     approval_signal = _is_commit_approval_signal(last_error)
     if approval_signal or _is_repairable_git_failure(last_error):
         failure_reason = last_error or commit_failure_reason(state)
@@ -1860,22 +1912,7 @@ def _handle_commit_failure(
         if lock_retry is not None:
             return lock_retry
         if cleared_state.recovery_epoch >= _MAX_COMMIT_RECOVERY_ATTEMPTS:
-            logger.bind(component="policy.routing").error(
-                "commit-recovery counter exhausted (epoch={}, cap={}); "
-                "stopping automated recovery after persistent failure: {}",
-                cleared_state.recovery_epoch,
-                _MAX_COMMIT_RECOVERY_ATTEMPTS,
-                failure_reason,
-            )
-            terminal_state, effects = _enter_failed_recovery(
-                cleared_state,
-                failure_reason,
-                policy,
-            )
-            return terminal_state.copy_with(
-                recovery_epoch=_MAX_COMMIT_RECOVERY_ATTEMPTS,
-                last_execution_result_status="failed",
-            ), effects
+            return _stop_commit_recovery(cleared_state, policy, failure_reason)
 
         recovery_phase = _resolve_commit_recovery_phase(cleared_state, policy)
         if recovery_phase is not None:
@@ -1898,10 +1935,10 @@ def _handle_commit_failure(
                 "pending_cycle_outcome": None,
                 "last_execution_result_status": "failed",
             }
-            from ralph.git._lock_recovery import names_a_lock_file
-
-            if names_a_lock_file(last_error or ""):
-                recovery_updates["last_retry_delay_ms"] = LOCK_RETRY_DELAY_MS
+            if not approval_signal:
+                recovery_updates["last_retry_delay_ms"] = _commit_retry_delay_ms(
+                    last_error, cleared_state.recovery_epoch
+                )
             new_state = progress.advance_phase(advanced_state, target, policy=policy).copy_with(
                 **recovery_updates
             )
@@ -1950,8 +1987,11 @@ def _handle_commit_failure(
             new_state = advanced_after_progress.copy_with(**updates)
             return new_state, []
 
-    failure_reason = commit_failure_reason(state)
-    return _enter_failed_recovery(cleared_state, failure_reason, policy)
+    if last_error is None:
+        return _enter_failed_recovery(cleared_state, commit_failure_reason(state), policy)
+    if cleared_state.recovery_epoch >= _MAX_COMMIT_RECOVERY_ATTEMPTS:
+        return _stop_commit_recovery(cleared_state, policy, last_error)
+    return _retry_commit_in_place(state, cleared_state, policy, last_error, routing_timing)
 
 
 def _apply_invocation_gate(
