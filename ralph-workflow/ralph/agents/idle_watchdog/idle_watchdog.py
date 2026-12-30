@@ -256,6 +256,7 @@ class IdleWatchdog:
         self._subagent_progress_count = 0
         self._last_subagent_progress_at: float | None = None
         self._last_subagent_progress_description: str | None = None
+        self._subagent_progress_description_logged = False
         self._default_subagent_activity_listener: WaitingStatusListener | None = None
         self._subagent_output_count = 0
         self._last_subagent_output_at: float | None = None

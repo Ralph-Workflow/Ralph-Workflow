@@ -246,6 +246,15 @@ pytestmark = pytest.mark.subprocess_e2e
 
 _INFO_LOG_SUBSTRING = "idle watchdog: subagent activity:"
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_emit_info_log_fires_at_most_once_per_status_interval_when_no_subagent_listener": (
+        "the entry and first-call events no longer log the same recorded activity twice"
+    ),
+    "test_emit_info_log_carries_latest_recorded_description": (
+        "the entry and first-call events no longer log the same recorded activity twice"
+    ),
+}
+
 _MAX_DEFER_EMISSIONS = 2
 
 _NO_OUTPUT_AT_START_SECONDS = 30.0
@@ -3993,11 +4002,11 @@ def test_emit_info_log_fires_at_most_once_per_status_interval_when_no_subagent_l
         watchdog.evaluate(classify_quiet=_emit_info_log_throttle_waiting)
 
     info_records = _info_log_records(records)
-    max_emissions = 4
+    max_emissions = 3
     assert len(info_records) == max_emissions, (
         f"INFO log spam regression on the no-subagent-listener path:"
-        f" expected exactly {max_emissions} INFO records (1 ENTERED +"
-        f" 1 SUBAGENT_PROGRESS first-call + 2 PROGRESS windows) for"
+        f" expected exactly {max_emissions} INFO records (1 on entry,"
+        f" not repeated by the first-call event, + 2 PROGRESS windows) for"
         f" 22 record_subagent_work calls across 2 status intervals;"
         f" got {len(info_records)}. Records: {info_records[:5]}"
     )
@@ -4047,9 +4056,9 @@ def test_emit_info_log_carries_latest_recorded_description(
     watchdog.evaluate(classify_quiet=_emit_info_log_throttle_waiting)
 
     info_records = _info_log_records(records)
-    assert len(info_records) == 4, (
-        f"expected exactly 4 INFO records (1 ENTERED + 1"
-        f" SUBAGENT_PROGRESS first-call + 2 PROGRESS);"
+    assert len(info_records) == 3, (
+        f"expected exactly 3 INFO records (one per recorded"
+        f" description);"
         f" got {len(info_records)}. Records: {info_records}"
     )
     assert any("tool_use:Read" in r for r in info_records), (

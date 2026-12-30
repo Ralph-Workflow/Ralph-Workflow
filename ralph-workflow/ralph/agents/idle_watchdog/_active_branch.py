@@ -128,7 +128,8 @@ def emit(
                 self._log.debug(
                     "idle watchdog: default subagent activity listener raised (suppressed)"
                 )
-        else:
+        elif not self._subagent_progress_description_logged:
+            self._subagent_progress_description_logged = True
             self._log.info(
                 "idle watchdog: subagent activity: {}",
                 event.subagent_activity,

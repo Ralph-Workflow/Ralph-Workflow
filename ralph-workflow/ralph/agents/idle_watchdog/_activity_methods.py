@@ -71,6 +71,7 @@ def record_invocation_start(self: IdleWatchdog) -> None:
     self._last_deferred_kind = None
     self._last_alive_by = None
     self._last_subagent_progress_description = None
+    self._subagent_progress_description_logged = False
     self._default_subagent_activity_listener = None
     self._last_deferred_log_at = {}
     self._last_any_deferred_log_at = {}
@@ -220,6 +221,7 @@ def record_subagent_work(
     if description is not None:
         sanitized = _sanitize_subagent_description(description)
         self._last_subagent_progress_description = sanitized
+        self._subagent_progress_description_logged = False
 
 
 def poll_subagent_output(self: IdleWatchdog, now: float | None = None) -> int:
