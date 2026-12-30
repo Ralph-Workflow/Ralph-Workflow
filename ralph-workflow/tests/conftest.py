@@ -72,6 +72,7 @@ from ralph.test_suite_registry import REQUIRED_AUTO_INTEGRATE_E2E_FILES
 
 pytest_plugins = (
     "ralph.testing.pytest_timeout_plugin",
+    "tests._frozen_collection",
     "tests._per_test_budget",
     "tests._session_temp_containment",
 )
