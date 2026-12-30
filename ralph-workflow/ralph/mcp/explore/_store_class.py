@@ -188,6 +188,7 @@ class ExploreStore(
 
     def reopen(self) -> None:
         previous = self._thread_state.connection
+        self._db_inode = self._current_inode()
         self._connection_epoch += 1
         self._conn = self._connect()
         self._closed = False
@@ -197,7 +198,6 @@ class ExploreStore(
         self._conn.execute(f"PRAGMA busy_timeout={self._busy_timeout_ms}")
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
-        self._db_inode = self._current_inode()
 
     def publish_from(self, staged_db: Path, *, while_waiting: Callable[[], None]) -> None:
         def on_step(status: int, remaining: int, total: int) -> None:
@@ -205,10 +205,16 @@ class ExploreStore(
             if status in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                 while_waiting()
 
+        self.maybe_reopen_after_swap()
         with closing(sqlite3.connect(staged_db)) as staged:
             staged.backup(self._conn, progress=on_step, sleep=_PUBLISH_RETRY_SECONDS)
         with suppress(sqlite3.OperationalError):
             self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        if self._current_inode() != self._db_inode:
+            raise RuntimeError(
+                f"{self._db_path} was replaced while the rebuilt index was being published; "
+                "rebuild required"
+            )
 
     def maybe_reopen_after_swap(self) -> bool:
         try:

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from typing import TYPE_CHECKING
 
 import pytest
 
+from ralph.mcp.explore.index_guard import repair_index
 from ralph.mcp.explore.pipeline import ReindexOptions, reindex
 from ralph.mcp.explore.store import ExploreStore
 
@@ -109,3 +111,62 @@ def test_a_rebuild_waiting_for_another_writer_stops_when_cancelled(
         assert store.count_files() == _FILES + 1
     finally:
         writer.close()
+
+
+def _repair_from_another_session(store: ExploreStore) -> None:
+    before = store.db_path.stat().st_ino
+    with closing(sqlite3.connect(store.db_path)) as other, other:
+        other.execute("INSERT OR REPLACE INTO settings VALUES ('extractor_version', 'old')")
+    assert repair_index(store.index_dir, sqlite3.DatabaseError("damaged"))
+    assert store.db_path.stat().st_ino != before
+
+
+def _files_a_new_session_sees(store: ExploreStore) -> int:
+    with closing(sqlite3.connect(store.db_path)) as fresh:
+        return fresh.execute("SELECT count(*) FROM files").fetchone()[0]
+
+
+def test_a_rebuild_goes_into_the_file_that_a_repair_put_there_before_publishing(
+    store: ExploreStore, workspace: Path
+) -> None:
+    repaired = False
+
+    def cancel() -> bool:
+        nonlocal repaired
+        if not repaired:
+            repaired = True
+            _repair_from_another_session(store)
+        return False
+
+    result = reindex(store, workspace, options=ReindexOptions(mode="full"), cancel=cancel)
+
+    assert repaired
+    assert result.status == "ok"
+    assert _files_a_new_session_sees(store) == _FILES
+
+
+def test_a_rebuild_is_not_reported_as_done_when_the_file_is_replaced_while_publishing(
+    store: ExploreStore, workspace: Path
+) -> None:
+    writer = sqlite3.connect(store.db_path, isolation_level=None)
+    polls = 0
+
+    def cancel() -> bool:
+        nonlocal polls
+        polls += 1
+        if polls == 1:
+            writer.execute("BEGIN IMMEDIATE")
+        if polls == _POLLS_BEFORE_PUBLISHING:
+            writer.execute("ROLLBACK")
+            writer.close()
+            _repair_from_another_session(store)
+        return False
+
+    result = reindex(store, workspace, options=ReindexOptions(mode="full"), cancel=cancel)
+
+    assert polls >= _POLLS_BEFORE_PUBLISHING
+    assert _files_a_new_session_sees(store) == 0
+    assert result.status == "failed"
+    assert "was replaced while" in (result.error_summary or "")
+    assert _rebuild(store, workspace) == "ok"
+    assert _files_a_new_session_sees(store) == _FILES
