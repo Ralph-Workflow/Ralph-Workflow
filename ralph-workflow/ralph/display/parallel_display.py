@@ -2029,6 +2029,7 @@ class ParallelDisplay:
                     workdir=tool_workdir or None,
                     command=tool_command or None,
                     pattern=tool_pattern or None,
+                    arguments=repr(input_dict) if input_dict else None,
                 )
             header_metadata = self._preview_header_metadata(original_name, input_dict, metadata)
             if header_metadata is not None:

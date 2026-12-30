@@ -138,3 +138,33 @@ def test_the_failure_of_a_call_is_not_counted_as_another_call(tmp_path: Path) ->
 
     assert any("refused" in line for line in activity)
     assert not [line for line in activity if "(x2)" in line]
+
+
+@pytest.mark.parametrize(
+    ("parser", "calls"),
+    [
+        (
+            "codex",
+            [
+                *_call("1", "exec_wait", {"job_id": "job_a", "wait_ms": 1000}),
+                *_call("2", "exec_wait", {"job_id": "job_b", "wait_ms": 1000}),
+            ],
+        ),
+        ("pi", [*_failed_pi_launch("1", "build"), *_failed_pi_launch("2", "test")]),
+    ],
+)
+def test_calls_with_different_arguments_are_not_counted_as_repeats(
+    tmp_path: Path, parser: str, calls: list[str]
+) -> None:
+    activity = _activity(tmp_path, calls, parser=parser)
+
+    assert activity
+    assert not [line for line in activity if "(x2)" in line]
+
+
+def test_the_same_wait_repeated_is_still_counted(tmp_path: Path) -> None:
+    wait = {"job_id": "job_a", "wait_ms": 1000}
+
+    activity = _activity(tmp_path, [*_call("1", "exec_wait", wait), *_call("2", "exec_wait", wait)])
+
+    assert any("(x2)" in line for line in activity)

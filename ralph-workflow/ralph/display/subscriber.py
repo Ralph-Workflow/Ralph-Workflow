@@ -238,6 +238,7 @@ class PipelineSubscriber:
         workdir: str | None = None,
         command: str | None = None,
         pattern: str | None = None,
+        arguments: str | None = None,
     ) -> None:
         with self._lock:
             self._invalidate_snapshot_cache_locked()
@@ -261,6 +262,7 @@ class PipelineSubscriber:
                     self._activity.active_workdir,
                     self._activity.active_command,
                     self._activity.active_pattern,
+                    arguments,
                 )
                 same_call = identity == self._activity.last_tool_identity
                 self._activity.last_tool_repeat = (
