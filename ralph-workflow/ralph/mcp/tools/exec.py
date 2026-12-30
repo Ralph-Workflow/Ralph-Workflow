@@ -38,7 +38,7 @@ from ralph.mcp.tools._exec_safety import (
     check_network_exfiltration,
     check_privilege_escalation,
 )
-from ralph.mcp.tools._exec_shell_builtins import builtin_hint, lookup_shell_source
+from ralph.mcp.tools._exec_shell_builtins import builtin_hint, lookup_shell_source, uses_variable
 from ralph.mcp.tools._exec_stringified_argv import decode_stringified_argv, require_strings
 from ralph.mcp.tools._exec_vcs_scanner import (
     _GIT_BLOCKED_SUBCOMMANDS,
@@ -181,7 +181,7 @@ def _shell_command_source(params: Mapping[str, object]) -> str | None:
     else:
         return None
     stripped = source.strip()
-    if stripped and (
+    if uses_variable(stripped) or (
         _has_unquoted_shell_operator(stripped) or _starts_with_environment_assignment(stripped)
     ):
         explicit_args = _parse_exec_args(params.get("args"))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import shlex
 from typing import TYPE_CHECKING, Final
 
@@ -11,6 +12,28 @@ _WRAPPERS: Final[frozenset[str]] = frozenset({"builtin", "command", "exec", "tim
 _STATE_BUILTINS: Final[frozenset[str]] = frozenset(
     {".", "alias", "cd", "eval", "export", "set", "shopt", "source", "ulimit", "umask", "unset"}
 )
+_INLINE_SCRIPT: Final[re.Pattern[str]] = re.compile(
+    r"(?:^|[\s/])(?:ba|z|da|k)?sh\s+(?:-\S+\s+)*-\w*c\s"
+)
+_VARIABLE: Final[re.Pattern[str]] = re.compile(r"\$\{?[A-Za-z_]")
+
+
+def uses_variable(command: str) -> bool:
+    inline_script = _INLINE_SCRIPT.search(command)
+    end = inline_script.end() if inline_script else len(command)
+    in_single = in_double = escaped = False
+    for index, char in enumerate(command[:end]):
+        if escaped:
+            escaped = False
+        elif char == "\\" and not in_single:
+            escaped = True
+        elif char == "'" and not in_double:
+            in_single = not in_single
+        elif char == '"' and not in_single:
+            in_double = not in_double
+        elif not in_single and _VARIABLE.match(command, index):
+            return True
+    return False
 
 
 def lookup_shell_source(tokens: Sequence[str]) -> str | None:
@@ -40,4 +63,4 @@ def builtin_hint(command: str, failure: BaseException | None) -> str:
     return ""
 
 
-__all__ = ["builtin_hint", "lookup_shell_source"]
+__all__ = ["builtin_hint", "lookup_shell_source", "uses_variable"]

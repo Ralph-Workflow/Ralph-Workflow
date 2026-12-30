@@ -338,7 +338,7 @@ def git_exec_specs() -> list[ToolSpec]:
                     "Execute a bounded command in the workspace. Blocks up to 45s (soft reply "
                     "budget); if still running, detaches with a job_id snapshot to wait on via "
                     "exec_wait or cancel via exec_cancel. timeout_ms sets the stall window. "
-                    "Shell operators (|, &&, ;, >, <) in command string run through shell; safety "
+                    "A command string with operators (|, &&, ;, >, <) or $NAME runs in a shell; safety "
                     "policies enforced on every segment. Leftover & / nohup work is stopped. Git reads should prefer git_* tools. "
                     "On timeout/kill you get is_error (not retryable) — fix command or adjust timeout_ms."
                 ),
