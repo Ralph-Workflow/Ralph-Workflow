@@ -14,6 +14,7 @@ from ralph.mcp.server.exec_sse_streaming import get_current_progress_subscriptio
 from ralph.mcp.tools._exec_child_env import exec_child_env
 from ralph.mcp.tools._exec_completed_process import _CompletedProcessAdapter
 from ralph.mcp.tools._exec_execution_error import ExecutionError
+from ralph.mcp.tools._exec_heredoc import heredoc_text_segments, separate_heredoc_text
 from ralph.mcp.tools._exec_job_text import stopped_background_note
 from ralph.mcp.tools._exec_job_tools import get_exec_job_registry
 from ralph.mcp.tools._exec_jobs import (
@@ -273,7 +274,15 @@ def _is_operator_token(token: str) -> bool:
 
 
 def _shell_command_segments(command: str) -> list[tuple[str, list[str]]]:
-    tokens = _parse_shell_words(prepare_shell_text_for_policy(command), field_name="command")
+    bodies: list[str] = []
+    try:
+        tokens = _parse_shell_words(prepare_shell_text_for_policy(command), field_name="command")
+    except InvalidParamsError:
+        separated = separate_heredoc_text(command)
+        if separated is None:
+            raise
+        shell_text, bodies = separated
+        tokens = _parse_shell_words(prepare_shell_text_for_policy(shell_text), field_name="command")
     segments: list[tuple[str, list[str]]] = []
     current: list[str] = []
     skip_next = False
@@ -294,6 +303,7 @@ def _shell_command_segments(command: str) -> list[tuple[str, list[str]]]:
         current.append(token)
     if current:
         segments.append((current[0], current[1:]))
+    segments.extend(heredoc_text_segments(bodies))
     return mask_search_patterns(command, segments)
 
 
