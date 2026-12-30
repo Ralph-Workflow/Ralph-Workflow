@@ -283,3 +283,18 @@ def test_an_open_phase_times_itself_from_its_first_beginning() -> None:
     now[0] = 979.0
 
     assert pd.last_phase_elapsed_seconds == 48.0
+
+
+def test_a_call_and_its_result_count_as_one_tool_call() -> None:
+    pd, buf = _make_display()
+    pd.begin_phase("development_analysis")
+    pd.emit_activity_line("u", "tool_use", "read_file path=a.py")
+    pd.emit_activity_line("u", "tool_result", "contents of a.py")
+    pd.emit_activity_line("u", "tool_use", "read_file path=b.py")
+    pd.emit_activity_line("u", "tool_result", "contents of b.py")
+    buf.truncate(0)
+    buf.seek(0)
+    pd.emit_phase_close("development_analysis", "")
+
+    assert "tool_calls=2" in buf.getvalue()
+    assert pd.tool_calls_count == 2

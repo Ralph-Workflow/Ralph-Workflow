@@ -1086,9 +1086,10 @@ class ParallelDisplay:
             if self._phase_counters is not None:
                 self._phase_counters.thinking_blocks += 1
         elif kind in {"tool_use", "tool_result"}:
-            self._run_counters.tool_calls += 1
+            is_result = kind == "tool_result"
+            self._run_counters.count_tool_activity(is_result=is_result)
             if self._phase_counters is not None:
-                self._phase_counters.tool_calls += 1
+                self._phase_counters.count_tool_activity(is_result=is_result)
         elif kind == "error":
             self._run_counters.errors += 1
             if self._phase_counters is not None:

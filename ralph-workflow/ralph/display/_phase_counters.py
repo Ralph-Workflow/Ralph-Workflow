@@ -18,3 +18,13 @@ class PhaseCounters:
     phase: str = ""
     exit_words: dict[str, PhaseExitWord] = field(default_factory=dict)
     transition_detail: PhaseTransitionDetail | None = None
+    _calls_awaiting_a_result: int = 0
+
+    def count_tool_activity(self, *, is_result: bool) -> None:
+        if not is_result:
+            self.tool_calls += 1
+            self._calls_awaiting_a_result += 1
+        elif self._calls_awaiting_a_result:
+            self._calls_awaiting_a_result -= 1
+        else:
+            self.tool_calls += 1
