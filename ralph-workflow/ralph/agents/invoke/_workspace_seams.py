@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -9,11 +10,14 @@ from typing import TYPE_CHECKING, Protocol
 
 from ralph._typed_attrs import attr_or_none
 from ralph.agents.invoke._workspace_change_coalescer import WorkspaceChangeCoalescer
+from ralph.agents.invoke.missed_workspace_changes import path_changed_at
 from ralph.agents.invoke.watchdog_event_queue import DroppingEventQueue
 from ralph.workspace._shared_awareness import SharedAwarenessSidecar
 from ralph.workspace.awareness import awareness_for_workspace
 
 if TYPE_CHECKING:
+    import os
+
     from ralph.agents.invoke._workspace import WorkspaceMonitor
     from ralph.agents.invoke.watchdog_observer import (
         WatchObserverFactory,
@@ -45,6 +49,9 @@ class WorkspaceWatchSeams:
     observer_restart_sleep: Callable[[float], None] | None = None
     supervise_in_background: bool = True
     watch_count_probe: Callable[[], int | None] | None = None
+    wall_clock: Callable[[], float] = time.time
+    changed_at: Callable[[os.DirEntry[str]], float] = path_changed_at
+    scan_clock: Callable[[], float] = time.monotonic
 
 
 class _SharedWorkspaceWatch:
@@ -52,6 +59,7 @@ class _SharedWorkspaceWatch:
         "__weakref__",
         "cross_process_owner_id",
         "handler",
+        "healthy_at",
         "monitors",
         "observer",
         "restarts",
@@ -63,7 +71,9 @@ class _SharedWorkspaceWatch:
         handler: object,
         *,
         cross_process_owner_id: str | None = None,
+        healthy_at: float,
     ) -> None:
+        self.healthy_at = healthy_at
         self.observer = observer
         self.handler = handler
         self.monitors: weakref.WeakSet[WorkspaceMonitor] = weakref.WeakSet()

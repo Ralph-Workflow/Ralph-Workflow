@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from loguru import logger
 
 from ralph.agents.invoke._workspace import WorkspaceMonitor
 from ralph.agents.invoke._workspace_change_classifier import (
@@ -272,6 +273,60 @@ def test_start_failure_enters_live_fallback_and_allows_a_later_watch_registratio
     assert failing.joined is True
     assert len(succeeding.scheduled) == 1
     assert succeeding.started is True
+
+
+class _BrokenLibraryObserver(_FakeObserver):
+    def __init__(self, broken_step: str, error: Exception) -> None:
+        super().__init__()
+        self._broken_step = broken_step
+        self._error = error
+
+    def create(self) -> _BrokenLibraryObserver:
+        self._fail_at("create")
+        return self
+
+    def schedule(self, event_handler: object, path: str, recursive: bool = False) -> None:
+        super().schedule(event_handler, path, recursive)
+        self._fail_at("schedule")
+
+    def start(self) -> None:
+        self._fail_at("start")
+
+    def _fail_at(self, step: str) -> None:
+        if step == self._broken_step:
+            raise self._error
+
+
+@pytest.mark.parametrize("broken_step", ["create", "schedule", "start"])
+@pytest.mark.parametrize(
+    "error",
+    [
+        TypeError("_insert_node() takes 3 positional arguments but 4 were given"),
+        KeyError("watch"),
+        OSError(errno.EACCES, "permission denied"),
+    ],
+    ids=["changed-signature", "unlisted-error", "other-os-error"],
+)
+def test_a_file_monitor_that_cannot_start_never_stops_the_launch(
+    broken_step: str, error: Exception
+) -> None:
+    broken = _BrokenLibraryObserver(broken_step, error)
+    lock = _FakeCrossProcessWatchLock()
+    monitor = _monitor(Path("/ws"), broken.create, lock=lock)
+    lines: list[str] = []
+    sink = logger.add(lambda line: lines.append(str(line)), level="WARNING", format="{message}")
+    try:
+        monitor.start()
+    finally:
+        logger.remove(sink)
+
+    assert monitor.awareness_status["freshness"] == "live_fallback"
+    assert monitor.awareness_status["cause"] == "observer_start_failed"
+    assert lock.claimed_owner_id(Path("/ws")) is None
+    assert len(lines) == 1
+    assert lines[0].count("\n") == 1
+    assert "live reads" in lines[0]
+    assert type(error).__name__ in lines[0]
 
 
 def test_start_failure_after_registration_enters_live_fallback_and_remains_retryable() -> None:

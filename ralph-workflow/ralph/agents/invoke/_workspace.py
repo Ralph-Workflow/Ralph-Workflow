@@ -12,7 +12,11 @@ from typing import TYPE_CHECKING, ClassVar, cast
 from loguru import logger
 
 from ralph.agents.idle_watchdog._workspace_change_kind import WorkspaceChangeKind
-from ralph.agents.invoke._awareness_status import current_status, live_fallback_status
+from ralph.agents.invoke._awareness_status import (
+    current_status,
+    live_fallback_status,
+    unseen_changes_status,
+)
 from ralph.agents.invoke._callback_arity import (
     TWO_ARG_ARITY,
     VALID_CALLBACK_ARITIES,
@@ -28,6 +32,7 @@ from ralph.agents.invoke._workspace_seams import (
     make_change_tracker,
     shared_workspace_key,
 )
+from ralph.agents.invoke.missed_workspace_changes import find_missed_changes
 from ralph.agents.invoke.watchdog_observer import (
     MAX_OBSERVER_RESTARTS,
     OBSERVER_HEALTH_INTERVAL_SECONDS,
@@ -76,9 +81,25 @@ WATCH_BUDGET_CHECK_SECONDS = 10.0
 STOPPED_OBSERVER_JOIN_SECONDS = 5.0
 
 
+_OBSERVER_START_FAILURES: tuple[type[BaseException], ...] = (
+    ArithmeticError,
+    AssertionError,
+    AttributeError,
+    ImportError,
+    LookupError,
+    OSError,
+    RuntimeError,
+    TypeError,
+    ValueError,
+    SystemExit,
+    KeyboardInterrupt,
+)
+
+
 class WorkspaceMonitor:
     __slots__ = (
         "__weakref__",
+        "_awaiting_restart",
         "_awareness_status",
         "_classifier",
         "_cross_process_owner_id",
@@ -134,6 +155,7 @@ class WorkspaceMonitor:
         self._observer: _WatchObserverProtocol | None = None
         self._shared_key: str | None = None
         self._started = False
+        self._awaiting_restart = False
         self._event_count = 0
         self._seen_files: dict[str, None] = {}
         self._now: Callable[[], float] = now if now is not None else time.monotonic
@@ -183,51 +205,47 @@ class WorkspaceMonitor:
         factory = self._seams.observer_factory or _create_watchdog_observer
         return factory()
 
-    def start(self) -> None:
-        if self._started:
-            return
-
+    def start(self, *, resuming: bool = False) -> None:
         key = shared_workspace_key(self._workspace)
         with self._shared_lock:
+            if self._started or (resuming and not self._awaiting_restart):
+                return
             if self._attach_existing_watch(key):
                 return
-            if self._watch_capacity_is_predicted():
-                self._activate_live_fallback("watch_capacity_predicted")
-                logger.warning(
-                    "Workspace monitoring unavailable: predicted watch count exceeds host budget"
-                )
-                with suppress(OSError, RuntimeError, ValueError, AttributeError):
-                    from ralph.mcp.server._mcp_health_event import record_host_contention_signal
-
-                    record_host_contention_signal("watch_capacity_predicted")
+            if self._refuses_predicted_capacity() or not self._acquire_cross_process_watch_lock():
                 return
-            if not self._acquire_cross_process_watch_lock():
-                return
-            if not self._prepare_new_shared_watch(key):
-                return
-            observer = self._observer
-            handler = self._handler
-            if observer is None or handler is None:
-                msg = "prepared workspace watch is missing its observer or handler"
-                raise RuntimeError(msg)
-            if self._observer is None:
-                msg = "prepared workspace watch lost its lifecycle-owned observer"
-                raise RuntimeError(msg)
-            scheduled = True
             try:
+                self._prepare_new_shared_watch(key)
+                if self._observer is None or self._handler is None:
+                    return
+                observer, handler = self._observer, self._handler
                 self._observer.schedule(handler, str(self._workspace), recursive=True)
-            except OSError as exc:
-                self._abort_start_on_oserror(exc, observer)
-                scheduled = False
-            except BaseException:
-                self._abort_unexpected_watch_start(observer)
-                raise
-            if not scheduled or not self._start_observer_within_budget(observer):
+                started = self._start_observer_within_budget(observer)
+            except BaseException as exc:
+                self._abort_start()
+                if not isinstance(exc, Exception):
+                    raise
+                self._fall_back_after_failed_start(exc)
+                return
+            if not started:
                 return
             self._register_new_shared_watch(key, observer, handler)
             if self._seams.supervise_in_background:
                 WorkspaceMonitor._ensure_observer_supervisor()
         logger.debug("Started workspace monitoring: {}", self._workspace)
+
+    def _refuses_predicted_capacity(self) -> bool:
+        if not self._watch_capacity_is_predicted():
+            return False
+        self._activate_live_fallback("watch_capacity_predicted")
+        logger.warning(
+            "Workspace monitoring unavailable: predicted watch count exceeds host budget"
+        )
+        with suppress(OSError, RuntimeError, ValueError, AttributeError):
+            from ralph.mcp.server._mcp_health_event import record_host_contention_signal
+
+            record_host_contention_signal("watch_capacity_predicted")
+        return True
 
     def _attach_existing_watch(self, key: str) -> bool:
         shared = self._shared_watches.get(key)
@@ -238,12 +256,20 @@ class WorkspaceMonitor:
         if shared is None:
             return False
         shared.monitors.add(self)
-        self._shared_key = key
         self._handler = shared.handler
+        self._note_watch_joined(key)
+        if observer_has_dead_thread(shared.observer):
+            self._activate_live_fallback("watch_observer_restarting")
+        return True
+
+    def _note_watch_joined(self, key: str) -> None:
+        self._shared_key = key
         self._started = True
         self._awareness_status = current_status()
-        awareness_for_workspace(self._workspace).set_watch_active()
-        return True
+        awareness_for_workspace(self._workspace).set_watch_active(
+            events_were_missed=self._awaiting_restart
+        )
+        self._awaiting_restart = False
 
     def _watch_capacity_is_predicted(self) -> bool:
         return watch_capacity_is_predicted(
@@ -258,12 +284,12 @@ class WorkspaceMonitor:
         self._awareness_status = live_fallback_status(reason)
         awareness_for_workspace(self._workspace).set_live_fallback(reason)
 
-    def _prepare_new_shared_watch(self, key: str) -> bool:
+    def _prepare_new_shared_watch(self, key: str) -> None:
         observer = self._create_observer()
         if observer is None:
             self._release_cross_process_watch_lock()
             self._activate_live_fallback("observer_unavailable")
-            return False
+            return
         self._observer = observer
         self._handler = make_change_tracker(
             self._workspace,
@@ -271,43 +297,25 @@ class WorkspaceMonitor:
             partial(WorkspaceMonitor._record_access_for_key, key),
         )
         bind_observer_overflow(observer, self._workspace)
-        return True
 
     def _start_observer_within_budget(self, observer: _WatchObserverProtocol) -> bool:
-        failure: list[OSError] = []
-        unexpected: list[BaseException] = []
+        failure: list[BaseException] = []
 
         def _start_observer() -> bool:
             try:
                 observer.start()
-            except OSError as exc:
+            except _OBSERVER_START_FAILURES as exc:
                 failure.append(exc)
-                return False
-            except (
-                RuntimeError,
-                ValueError,
-                TypeError,
-                AttributeError,
-                SystemExit,
-                KeyboardInterrupt,
-            ) as exc:
-                unexpected.append(exc)
-                return False
             return True
 
-        started: bool | None = call_within_budget(
-            _start_observer, fallback=None, budget_seconds=self._probe_budget_seconds
+        answered = call_within_budget(
+            _start_observer, fallback=False, budget_seconds=self._probe_budget_seconds
         )
-        if started is None:
-            self._abandon_slow_watch_start()
-            return False
-        if unexpected:
-            self._abort_unexpected_watch_start(observer)
-            raise unexpected[0]
         if failure:
-            self._abort_start_on_oserror(failure[0], observer)
-            return False
-        return started
+            raise failure.pop()
+        if not answered:
+            self._abandon_slow_watch_start()
+        return answered
 
     def _abandon_slow_watch_start(self) -> None:
         self._observer = None
@@ -315,25 +323,39 @@ class WorkspaceMonitor:
         self._release_cross_process_watch_lock()
         self._activate_live_fallback("watch_start_timed_out")
 
-    def _abort_unexpected_watch_start(self, observer: _WatchObserverProtocol) -> None:
-        with suppress(BaseException):
-            self._stop_observer(observer)
+    def _abort_start(self) -> None:
+        observer = self._observer
+        if observer is not None:
+            with suppress(BaseException):
+                self._stop_observer(observer)
         self._observer = None
         self._handler = None
         self._release_cross_process_watch_lock()
+
+    def _fall_back_after_failed_start(self, exc: Exception) -> None:
+        if isinstance(exc, OSError) and exc.errno in {errno.EMFILE, errno.ENOSPC}:
+            self._activate_live_fallback("watch_capacity")
+            logger.warning("Workspace monitoring unavailable: inotify limit reached")
+            return
+        self._activate_live_fallback("observer_start_failed")
+        logger.warning(
+            "Workspace monitoring could not start, using live reads instead: {}: {}",
+            type(exc).__name__,
+            exc,
+        )
 
     def _register_new_shared_watch(
         self, key: str, observer: _WatchObserverProtocol, handler: object
     ) -> None:
         shared = _SharedWorkspaceWatch(
-            observer, handler, cross_process_owner_id=self._cross_process_owner_id
+            observer,
+            handler,
+            cross_process_owner_id=self._cross_process_owner_id,
+            healthy_at=self._seams.wall_clock(),
         )
         shared.monitors.add(self)
         self._shared_watches[key] = shared
-        self._shared_key = key
-        self._started = True
-        self._awareness_status = current_status()
-        awareness_for_workspace(self._workspace).set_watch_active()
+        self._note_watch_joined(key)
 
     def record_event(self, src_path: str) -> None:
         if is_sidecar_path(self._workspace, src_path):
@@ -404,14 +426,17 @@ class WorkspaceMonitor:
         self._sidecar_publisher.add(relative.as_posix())
 
     def stop(self) -> None:
-        if not self._started:
+        with self._shared_lock:
+            was_running = self._started or self._awaiting_restart
+            key = self._shared_key
+            self._started = False
+            self._awaiting_restart = False
+            self._shared_key = None
+        if not was_running:
             from ralph.mcp.explore.dirty_paths import _dirty_scheduler
 
             _dirty_scheduler.on_workflow_complete()
             return
-        key = self._shared_key
-        self._started = False
-        self._shared_key = None
         if self._sidecar_publisher is not None:
             self._sidecar_publisher.close()
             self._sidecar_publisher = None
@@ -483,26 +508,6 @@ class WorkspaceMonitor:
         if failed:
             kind, message = failed[0]
             raise kind(message)
-
-    def _abort_start_on_oserror(self, exc: OSError, observer: _WatchObserverProtocol) -> None:
-        with suppress(BaseException):
-            self._stop_observer(observer)
-        self._observer = None
-        self._handler = None
-        self._release_cross_process_watch_lock()
-        if exc.errno in (errno.EMFILE, errno.ENOSPC):
-            self._awareness_status = live_fallback_status("watch_capacity")
-            awareness_for_workspace(self._workspace).set_live_fallback("watch_capacity")
-            logger.warning("Workspace monitoring unavailable: inotify limit reached")
-            return
-        if exc.errno is None:
-            self._awareness_status = live_fallback_status("observer_start_failed")
-            awareness_for_workspace(self._workspace).set_live_fallback("observer_start_failed")
-            logger.opt(exception=True).warning(
-                "Workspace watch registration failed; falling back to live reads"
-            )
-            return
-        raise exc
 
     def _release_cross_process_watch_lock(self) -> None:
         if self._cross_process_owner_id is None:
@@ -641,17 +646,21 @@ class WorkspaceMonitor:
                 if not cls._shared_watches:
                     cls._observer_supervisor = None
                     return
-            cls.supervise_observers_once()
+            cls.supervise_observers_once(in_background=True)
 
     @classmethod
-    def supervise_observers_once(cls) -> int:
+    def supervise_observers_once(cls, *, in_background: bool = False) -> int:
+        crashed: list[tuple[str, _SharedWorkspaceWatch]] = []
         with cls._shared_lock:
-            crashed = [
-                (key, shared)
-                for key, shared in cls._shared_watches.items()
-                if shared.restarts <= MAX_OBSERVER_RESTARTS
-                and observer_has_dead_thread(shared.observer)
-            ]
+            for key, shared in cls._shared_watches.items():
+                seams = next((monitor._seams for monitor in shared.monitors), None)
+                if seams is None or (in_background and not seams.supervise_in_background):
+                    continue
+                checked_at = seams.wall_clock()
+                if not observer_has_dead_thread(shared.observer):
+                    shared.healthy_at = checked_at
+                elif shared.restarts <= MAX_OBSERVER_RESTARTS:
+                    crashed.append((key, shared))
         for key, shared in crashed:
             cls._restart_crashed_watch(key, shared)
         cls._enforce_watch_budget()
@@ -708,65 +717,132 @@ class WorkspaceMonitor:
 
     @classmethod
     def _restart_crashed_watch(cls, key: str, shared: _SharedWorkspaceWatch) -> None:
-        monitors = tuple(shared.monitors)
+        with cls._shared_lock:
+            monitors = tuple(shared.monitors)
         if not monitors:
             return
-        owner = next(
-            (
-                monitor
-                for monitor in monitors
-                if monitor._cross_process_owner_id is not None
-                and monitor._cross_process_owner_id == shared.cross_process_owner_id
-            ),
-            monitors[0],
-        )
+        workspace, seams = monitors[0]._workspace, monitors[0]._seams
         if shared.restarts >= MAX_OBSERVER_RESTARTS:
             logger.warning(
                 "Workspace watcher for {} died again after {} restarts; falling back to live "
                 "reads for the rest of the run",
-                owner._workspace,
+                workspace,
                 shared.restarts,
             )
             shared.restarts += 1
             for monitor in monitors:
                 monitor._activate_live_fallback("watch_observer_died")
             return
-        restarts = shared.restarts + 1
+        for monitor in monitors:
+            monitor._activate_live_fallback("watch_observer_restarting")
         delay = observer_restart_delay_seconds(shared.restarts)
-        if owner._seams.observer_restart_sleep is not None:
-            owner._seams.observer_restart_sleep(delay)
+        if seams.observer_restart_sleep is not None:
+            seams.observer_restart_sleep(delay)
         else:
             cls._supervisor_pacing.wait(delay)
-        with cls._shared_lock:
-            if cls._shared_watches.get(key) is not shared:
-                return
-            cls._shared_watches.pop(key, None)
+        waiting = cls._detach_crashed_watch(key, shared)
+        if waiting is None:
+            return
         with suppress(OSError, RuntimeError, ValueError, TypeError, AttributeError):
             shared.observer.stop()
             shared.observer.join(STOPPED_OBSERVER_JOIN_SECONDS)
-        owner._release_cross_process_watch_lock()
-        for monitor in monitors:
-            monitor._started = False
-            monitor._shared_key = None
-            monitor._observer = None
-            monitor._handler = None
-        owner.start()
-        with cls._shared_lock:
-            replacement = cls._shared_watches.get(key)
+        waiting[0]._release_cross_process_watch_lock()
+        replacement = cls._resume_monitors(key, waiting)
         if replacement is None:
-            logger.warning("Workspace watcher restart failed for {}", owner._workspace)
-            for monitor in monitors:
-                monitor._activate_live_fallback("watch_observer_restart_failed")
+            cls._give_up_restart(workspace, seams, waiting)
             return
-        replacement.restarts = restarts
-        for monitor in monitors:
-            if monitor is not owner:
-                monitor.start()
+        replacement.restarts = shared.restarts + 1
+        cls._record_missed_changes(key, workspace, seams, shared.healthy_at)
         logger.warning(
             "Workspace watcher thread for {} died; restarted the observer ({}/{})",
-            owner._workspace,
-            restarts,
+            workspace,
+            replacement.restarts,
             MAX_OBSERVER_RESTARTS,
+        )
+
+    @classmethod
+    def _detach_crashed_watch(
+        cls, key: str, shared: _SharedWorkspaceWatch
+    ) -> tuple[WorkspaceMonitor, ...] | None:
+        with cls._shared_lock:
+            if cls._shared_watches.get(key) is not shared:
+                return None
+            cls._shared_watches.pop(key, None)
+            monitors: list[WorkspaceMonitor] = []
+            for monitor in shared.monitors:
+                monitors.insert(
+                    len(monitors) if monitor._cross_process_owner_id is None else 0, monitor
+                )
+                monitor._started = False
+                monitor._awaiting_restart = True
+                monitor._shared_key = None
+                monitor._observer = None
+                monitor._handler = None
+                monitor._cross_process_owner_id = None
+            if monitors:
+                monitors[0]._cross_process_owner_id = shared.cross_process_owner_id
+        return tuple(monitors)
+
+    @classmethod
+    def _resume_monitors(
+        cls, key: str, waiting: tuple[WorkspaceMonitor, ...]
+    ) -> _SharedWorkspaceWatch | None:
+        replacement: _SharedWorkspaceWatch | None = None
+        for monitor in waiting:
+            monitor.start(resuming=True)
+            with cls._shared_lock:
+                replacement = cls._shared_watches.get(key)
+                if replacement is None and monitor._awaiting_restart:
+                    return None
+        return replacement
+
+    @classmethod
+    def _give_up_restart(
+        cls, workspace: Path, seams: WorkspaceWatchSeams, waiting: tuple[WorkspaceMonitor, ...]
+    ) -> None:
+        with cls._shared_lock:
+            stranded = [monitor for monitor in waiting if monitor._awaiting_restart]
+            for monitor in stranded:
+                monitor._awaiting_restart = False
+        for monitor in stranded:
+            monitor._activate_live_fallback("watch_observer_restart_failed")
+        if stranded:
+            logger.warning("Workspace watcher restart failed for {}", workspace)
+            return
+        release_workspace_awareness(workspace)
+        (seams.sidecar_remover or remove_shared_awareness_sidecar)(workspace)
+
+    @classmethod
+    def _record_missed_changes(
+        cls, key: str, workspace: Path, seams: WorkspaceWatchSeams, since: float
+    ) -> None:
+        monitors = cls._monitors_for_key(key)
+        if not monitors:
+            return
+        classifier = monitors[0]._classifier
+        root = PurePosixPath(workspace.absolute().as_posix())
+        missed = find_missed_changes(
+            workspace.absolute(),
+            since,
+            ignores_tree=lambda directory: classifier.ignores_tree(directory, workspace_root=root),
+            changed_at=seams.changed_at,
+            now=seams.scan_clock,
+        )
+        for path in missed.paths:
+            cls._record_event_for_key(key, path)
+        if missed.complete:
+            logger.info(
+                "Workspace watcher for {} recovered {} changes made while it was down",
+                workspace,
+                len(missed.paths),
+            )
+            return
+        awareness_for_workspace(workspace).note_unseen_changes()
+        logger.warning(
+            "Workspace watcher for {} recovered {} changes made while it was down, but the scan "
+            "reached its limit; the index stays stale until its next refresh",
+            workspace,
+            len(missed.paths),
         )
 
     @classmethod
@@ -795,6 +871,11 @@ class WorkspaceMonitor:
 
     @property
     def awareness_status(self) -> dict[str, object]:
+        shared = self._shared_watches.get(self._shared_key) if self._shared_key else None
+        if shared is not None and observer_has_dead_thread(shared.observer):
+            return live_fallback_status("watch_observer_died")
+        if shared is not None and awareness_for_workspace(self._workspace).has_unseen_changes:
+            return unseen_changes_status()
         return dict(self._awareness_status)
 
     @property

@@ -52,15 +52,15 @@ def test_the_real_inotify_thread_killed_by_the_deleted_directory_race_is_restart
 ) -> None:
     inotify_c = importlib.import_module("watchdog.observers.inotify_c")
     crashes: list[int] = []
-    original = inotify_c.Inotify.read_events
+    original = inotify_c.InotifyFD.handle_event
 
-    def read_events(self: object, *args: object, **kwargs: object) -> list[object]:
+    def handle_event(self: object, event: object) -> None:
         if not crashes:
             crashes.append(threading.get_ident())
             raise KeyError(_RACE_PATH)
-        return original(self, *args, **kwargs)
+        original(self, event)
 
-    monkeypatch.setattr(inotify_c.Inotify, "read_events", read_events)
+    monkeypatch.setattr(inotify_c.InotifyFD, "handle_event", handle_event)
     source = tmp_path / "app.py"
     source.write_text("print('hello')\n", encoding="utf-8")
     monitor = WorkspaceMonitor(
@@ -68,6 +68,7 @@ def test_the_real_inotify_thread_killed_by_the_deleted_directory_race_is_restart
     )
     monitor.start()
     try:
+        source.write_text("print('crash the reader')\n", encoding="utf-8")
         assert _wait_until(lambda: len(crashes) == 1)
         edits: list[int] = []
 
@@ -79,6 +80,7 @@ def test_the_real_inotify_thread_killed_by_the_deleted_directory_race_is_restart
             return isinstance(count, int) and count >= 1
 
         assert _wait_until(edit_and_observe)
+        assert _wait_until(lambda: monitor.awareness_status["freshness"] == "current")
         assert monitor.awareness_status["mode"] != "live_fallback"
     finally:
         monitor.stop()

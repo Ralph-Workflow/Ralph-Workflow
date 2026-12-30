@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-__all__ = ["current_status", "live_fallback_status"]
+__all__ = ["current_status", "live_fallback_status", "unseen_changes_status"]
 
 
 def current_status() -> dict[str, object]:
@@ -20,4 +20,14 @@ def live_fallback_status(cause: str) -> dict[str, object]:
         "cause": cause,
         "automatic_recovery": True,
         "safe_next_action": "Ralph will retry observation on the next workspace lease.",
+    }
+
+
+def unseen_changes_status() -> dict[str, object]:
+    return {
+        "mode": "watch",
+        "freshness": "stale",
+        "cause": "missed_changes_scan_incomplete",
+        "automatic_recovery": False,
+        "safe_next_action": "Run a bounded refresh before relying on indexed knowledge.",
     }

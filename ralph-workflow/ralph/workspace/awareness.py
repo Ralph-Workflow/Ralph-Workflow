@@ -17,6 +17,7 @@ class WorkspaceAwareness:
         self._mode = "watch"
         self._cause: str | None = None
         self._freshness_override: str | None = None
+        self._has_unseen_changes = False
         self._lock = threading.Lock()
 
     def record(self, absolute_path: str) -> None:
@@ -37,17 +38,34 @@ class WorkspaceAwareness:
             self._cause = cause
             self._freshness_override = None
 
-    def set_watch_active(self) -> None:
+    def set_watch_active(self, *, events_were_missed: bool = False) -> None:
         with self._lock:
+            if events_were_missed:
+                self._cause = "watch_observer_restarted"
+                self._freshness_override = "stale"
+            elif self._mode != "watch":
+                self._cause = None
+                self._freshness_override = None
             self._mode = "watch"
-            self._cause = None
-            self._freshness_override = None
+
+    def note_unseen_changes(self) -> None:
+        with self._lock:
+            self._has_unseen_changes = True
+            self._freshness_override = "stale"
+            self._cause = "missed_changes_scan_incomplete"
+
+    @property
+    def has_unseen_changes(self) -> bool:
+        with self._lock:
+            return self._has_unseen_changes
 
     def set_freshness(self, freshness: str, *, cause: str | None = None) -> None:
         if freshness not in _FRESHNESS_STATES - {"live_fallback"}:
             raise ValueError(f"unsupported workspace freshness: {freshness}")
         with self._lock:
             self._freshness_override = None if freshness == "current" else freshness
+            if freshness == "current":
+                self._has_unseen_changes = False
             self._cause = cause
 
     def requeue(self, paths: list[str], *, cause: str) -> None:
@@ -78,13 +96,18 @@ class WorkspaceAwareness:
             self._dirty_paths.clear()
             return paths
 
+    def _freshness_without_override(self) -> str:
+        if self._has_unseen_changes:
+            return "stale"
+        return "pending" if self._dirty_paths else "current"
+
     def snapshot(self) -> dict[str, object]:
         with self._lock:
             live_fallback = self._mode == "live_fallback"
             freshness = (
                 "live_fallback"
                 if live_fallback
-                else (self._freshness_override or ("pending" if self._dirty_paths else "current"))
+                else (self._freshness_override or self._freshness_without_override())
             )
             return {
                 "workspace": str(self._workspace_root),

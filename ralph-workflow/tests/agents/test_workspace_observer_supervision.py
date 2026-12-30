@@ -90,6 +90,35 @@ def test_a_dead_watcher_thread_is_restarted_with_the_same_watch(tmp_path: Path) 
         release_workspace_awareness(tmp_path)
 
 
+def test_the_status_is_not_current_while_nothing_reads_events(tmp_path: Path) -> None:
+    created: list[_FakeObserver] = []
+    while_restarting: list[object] = []
+    monitor = WorkspaceMonitor(
+        tmp_path,
+        seams=WorkspaceWatchSeams(
+            observer_factory=lambda: _FakeObserver(created),
+            observer_restart_sleep=lambda _seconds: while_restarting.append(
+                awareness_for_workspace(tmp_path).snapshot()["freshness"]
+            ),
+            supervise_in_background=False,
+        ),
+    )
+    monitor.start()
+    try:
+        assert monitor.awareness_status["freshness"] == "current"
+        created[0].alive = False
+        assert monitor.awareness_status["freshness"] == "live_fallback"
+
+        WorkspaceMonitor.supervise_observers_once()
+
+        assert while_restarting == ["live_fallback"]
+        assert monitor.awareness_status["freshness"] == "current"
+        assert awareness_for_workspace(tmp_path).snapshot()["freshness"] != "live_fallback"
+    finally:
+        monitor.stop()
+        release_workspace_awareness(tmp_path)
+
+
 def test_restarts_back_off_are_bounded_and_then_fall_back_to_live_reads(tmp_path: Path) -> None:
     created: list[_FakeObserver] = []
     delays: list[float] = []
@@ -115,6 +144,8 @@ def test_restarts_back_off_are_bounded_and_then_fall_back_to_live_reads(tmp_path
     "relative",
     [
         "tmp/ralph-pytest-shards/shard-5/repo/test_parity.py",
+        ".agent/scratch/webgl/chrome-profile/Default/Extensions/Temp/_locales/en/messages.json",
+        ".agent/scratch/browser/Default/Extensions/Temp/_locales/en/messages.json",
         "ralph-workflow/tmp/ralph-pytest-shards/shard-5/repo/test_parity.py",
         "ralph-workflow/.pytest_cache/v/cache/nodeids",
         "ralph-workflow/__pycache__/mod.cpython-314.pyc",
@@ -134,6 +165,21 @@ def test_events_under_throwaway_trees_are_never_recorded(tmp_path: Path, relativ
 
         assert monitor.event_count == 0
         assert _dirty_count(tmp_path) == 0
+    finally:
+        monitor.stop()
+        release_workspace_awareness(tmp_path)
+
+
+def test_a_script_the_agent_writes_to_its_scratch_directory_is_activity(tmp_path: Path) -> None:
+    script = tmp_path / ".agent" / "scratch" / "webgl" / "probe.js"
+    script.parent.mkdir(parents=True)
+    script.write_text("draw()\n", encoding="utf-8")
+    monitor = _monitor(tmp_path, [])
+    monitor.start()
+    try:
+        monitor.dispatch_event(FileModifiedEvent(str(script)))
+
+        assert monitor.event_count == 1
     finally:
         monitor.stop()
         release_workspace_awareness(tmp_path)

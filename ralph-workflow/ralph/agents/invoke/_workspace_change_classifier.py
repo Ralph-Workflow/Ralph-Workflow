@@ -54,7 +54,9 @@ CACHE_PARENT_DIRS: frozenset[str] = frozenset(
     }
 )
 
-THROWAWAY_TREE_DIRS: frozenset[str] = frozenset({"tmp", "ralph-pytest-shards"})
+THROWAWAY_TREE_DIRS: frozenset[str] = frozenset(
+    {"tmp", "ralph-pytest-shards", "chrome-profile", "chromium-profile", "Default/Extensions"}
+)
 
 WORKER_ENGINE_CACHE_DIRS: frozenset[str] = frozenset({"tmp", "logs", "handoffs"})
 WORKER_MANIFEST_BASENAME: str = "worker-manifest.json"
@@ -221,6 +223,12 @@ class WorkspaceChangeClassifier:
                 return kind, self._weight(kind)
 
         return WorkspaceChangeKind.OTHER, self._weight(WorkspaceChangeKind.OTHER)
+
+    def ignores_tree(self, directory: str, *, workspace_root: PurePosixPath | None = None) -> bool:
+        posix = PurePosixPath(directory.replace("\\", "/"))
+        return _matches_parent_walk(posix.parts, CACHE_PARENT_DIRS) or _matches_parent_walk(
+            _workspace_relative_parts(posix, workspace_root), THROWAWAY_TREE_DIRS
+        )
 
     def _weight(self, kind: WorkspaceChangeKind) -> float:
         return self.weights.get(kind.value, 0.0)

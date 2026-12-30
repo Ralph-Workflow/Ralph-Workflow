@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import importlib
+import sys
 from collections.abc import Callable, Iterable
+from functools import lru_cache
 from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
+
+from loguru import logger
 
 from ralph._typed_attrs import attr_or_none
 from ralph.agents.invoke.watchdog_event_queue import DroppingEventQueue
@@ -37,18 +41,44 @@ class ObserverProtocol(Protocol):
 WatchObserverFactory = Callable[[], _WatchObserverProtocol | None]
 
 
+class _WatchdogObserversModule(Protocol):
+    Observer: Callable[[], ObserverProtocol]
+
+
+class _MoveSafeObserverModule(Protocol):
+    InotifyWatchGroup: type
+    observer_class_for: Callable[[type], Callable[[], ObserverProtocol]]
+
+
+def _load_move_safe_observer_class() -> Callable[[], ObserverProtocol] | None:
+    if sys.platform != "linux":
+        return None
+    try:
+        module = cast(
+            "_MoveSafeObserverModule",
+            importlib.import_module("ralph.agents.invoke.move_safe_observer"),
+        )
+    except ImportError as exc:
+        logger.warning(
+            "The installed watchdog library cannot follow moved directories; using its own "
+            "observer: {}",
+            exc,
+        )
+        return None
+    return module.observer_class_for(module.InotifyWatchGroup)
+
+
+_move_safe_observer_class = lru_cache(maxsize=1)(_load_move_safe_observer_class)
+
+
 def create_watchdog_observer() -> ObserverProtocol | None:
-
-    class _WatchdogObserversModule(Protocol):
-        Observer: type[ObserverProtocol]
-
     try:
         observers_module = cast(
             "_WatchdogObserversModule", importlib.import_module("watchdog.observers")
         )
     except ImportError:
         return None
-    observer = observers_module.Observer()
+    observer = (_move_safe_observer_class() or observers_module.Observer)()
     observer._event_queue = DroppingEventQueue(MAX_WATCHDOG_EVENT_QUEUE)
     return observer
 
@@ -73,14 +103,16 @@ def observer_threads(observer: object) -> tuple[_LiveThread, ...]:
     threads: list[_LiveThread] = []
     if isinstance(observer, _LiveThread):
         threads.append(observer)
+    reader = attr_or_none(observer, "_inotify_fd")
+    if isinstance(reader, _LiveThread):
+        threads.append(reader)
     emitters = attr_or_none(observer, "emitters")
     if isinstance(emitters, (set, frozenset, list, tuple)):
-        for emitter in cast("Iterable[object]", emitters):
-            if isinstance(emitter, _LiveThread):
-                threads.append(emitter)
-            buffer = attr_or_none(emitter, "_inotify")
-            if isinstance(buffer, _LiveThread):
-                threads.append(buffer)
+        threads.extend(
+            emitter
+            for emitter in cast("Iterable[object]", emitters)
+            if isinstance(emitter, _LiveThread)
+        )
     return tuple(threads)
 
 

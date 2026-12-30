@@ -1940,7 +1940,7 @@ requires-dist = [
     { name = "typer", specifier = ">=0.12" },
     { name = "types-psutil", marker = "extra == 'dev'", specifier = ">=5.9" },
     { name = "vulture", marker = "extra == 'dev'", specifier = ">=2.16" },
-    { name = "watchdog", specifier = ">=7.1.1" },
+    { name = "watchdog", specifier = "==7.1.1" },
 ]
 provides-extras = ["bundle", "dev", "docs", "web-search"]
 

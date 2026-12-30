@@ -32,6 +32,7 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
             "_load_prompt_with_master",
             "raw_path_read_text",
         ),
+        ("ralph/agents/invoke/missed_workspace_changes.py", "find_missed_changes", "raw_scandir"),
         ("ralph/agents/watch_capacity.py", "_count_watchable_directories", "raw_walk"),
         (
             "ralph/agents/watch_capacity.py",
