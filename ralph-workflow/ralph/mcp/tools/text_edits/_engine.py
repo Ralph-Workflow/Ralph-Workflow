@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ralph.mcp.tools.text_edits._applied import AppliedTextEdits
-from ralph.mcp.tools.text_edits._diff import unified_text_diff
+from ralph.mcp.tools.text_edits._miss import describe_miss
 from ralph.mcp.tools.text_edits._rejected import RejectedTextEdits
 
 if TYPE_CHECKING:
@@ -37,13 +37,7 @@ def apply_text_edits(
     for index, edit in enumerate(edits):
         match_index = current.find(edit.old_text)
         if match_index == -1:
-            return RejectedTextEdits(
-                payload={
-                    "status": "no_match",
-                    "edit_index": index,
-                    "preview": unified_text_diff(original, current, label=label),
-                }
-            )
+            return RejectedTextEdits(payload=describe_miss(original, current, edit.old_text, index))
         if anchor is not None:
             rejection = _check_anchor(current, edit, index, anchor, match_index)
             if rejection is not None:

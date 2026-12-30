@@ -24,6 +24,7 @@ from ralph.mcp.tools.text_edits import (
     RejectedTextEdits,
     TextEditAnchor,
     apply_text_edits,
+    diff_that_arrives_whole,
     parse_text_edits,
     sha256_text,
 )
@@ -492,7 +493,7 @@ def handle_edit_file(
     payload = _with_freshness(
         {
             "status": "applied",
-            "diff": diff_text,
+            "diff": diff_that_arrives_whole(diff_text),
             "bytes_written": len(current_content),
         },
         freshness,

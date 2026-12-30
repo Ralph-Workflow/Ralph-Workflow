@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from ralph.mcp.tools.text_edits._anchor import MATCH_STRATEGIES, TextEditAnchor
 from ralph.mcp.tools.text_edits._applied import AppliedTextEdits
-from ralph.mcp.tools.text_edits._diff import sha256_text, unified_text_diff
+from ralph.mcp.tools.text_edits._diff import (
+    diff_that_arrives_whole,
+    sha256_text,
+    unified_text_diff,
+)
 from ralph.mcp.tools.text_edits._engine import (
     apply_text_edits,
     line_range_to_byte_offsets,
@@ -18,6 +22,7 @@ __all__ = [
     "TextEdit",
     "TextEditAnchor",
     "apply_text_edits",
+    "diff_that_arrives_whole",
     "line_range_to_byte_offsets",
     "parse_text_edits",
     "sha256_text",
