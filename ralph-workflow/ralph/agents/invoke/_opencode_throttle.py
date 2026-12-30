@@ -11,6 +11,7 @@ from ralph.agents.invoke._quota_detection import provider_quota_stderr_line_matc
 from ralph.agents.invoke._quota_exhausted_error import QuotaExhaustedError
 from ralph.agents.parsers.content_channel import ProviderText
 from ralph.checked_accessors import as_str_list
+from ralph.recovery._provider_stated_reset import provider_stated_reset_ms
 from ralph.recovery.failure_classifier import is_provider_overload_message
 from ralph.timeout_defaults import PROVIDER_THROTTLE_GRACE_SECONDS
 
@@ -24,6 +25,20 @@ _MODEL_REQUEST: Final = re.compile(
     r"session\.id=(\S+) small=false "
 )
 _ERROR_TEXT: Final = re.compile(r'\berror\.error(?:\.message)?=(?P<detail>"(?:[^"\\]|\\.)*")')
+
+_USED_UP_MARKERS: Final = (
+    "token plan usage limit",
+    "insufficient_quota",
+    "insufficient quota",
+    "insufficient credits",
+    "insufficient balance",
+    "credit balance is too low",
+    "credits exhausted",
+    "out of credits",
+    "no credits remaining",
+    "billing hard limit reached",
+    "spend limit reached",
+)
 
 
 class _Refusal(NamedTuple):
@@ -70,6 +85,7 @@ def _output_time_ms(stdout_line: str) -> float | None:
 class OpenCodeThrottle:
     __slots__ = (
         "__weakref__",
+        "_child_progress_at",
         "_clock",
         "_first",
         "_latest",
@@ -89,6 +105,7 @@ class OpenCodeThrottle:
         self._first: _LoggedAt | None = None
         self._latest: _LoggedAt | None = None
         self._waiting_since = 0.0
+        self._child_progress_at: float | None = None
 
     def consume_log_line(self, stderr_line: str) -> bool:
         if _LOG_LINE.match(stderr_line) is None:
@@ -144,7 +161,26 @@ class OpenCodeThrottle:
 
     def observe_child_progress(self) -> None:
         with self._lock:
-            self._waiting_since = self._clock.monotonic()
+            self._waiting_since = self._child_progress_at = self._clock.monotonic()
+
+    def used_up_refusal(self) -> _Refusal | None:
+        with self._lock:
+            refusal = self._refusal
+            if self._request_pending or refusal is None or not self._names_a_used_up_plan(refusal):
+                return None
+            if self._child_progress_at is None:
+                return refusal
+            silent_for = self._clock.monotonic() - self._child_progress_at
+            return refusal if silent_for >= PROVIDER_THROTTLE_GRACE_SECONDS else None
+
+    def _names_a_used_up_plan(self, refusal: _Refusal) -> bool:
+        if refusal.error_type is not QuotaExhaustedError:
+            return False
+        reset_ms = provider_stated_reset_ms(refusal.detail, now_utc=self._clock.now_utc())
+        if reset_ms is not None:
+            return reset_ms > PROVIDER_THROTTLE_GRACE_SECONDS * 1000
+        detail = refusal.detail.casefold()
+        return any(marker in detail for marker in _USED_UP_MARKERS)
 
     def unrelieved_refusal(self) -> _Refusal | None:
         with self._lock:

@@ -28,7 +28,9 @@ from ralph.recovery.unavailability_reason import UnavailabilityReason
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_a_lead_that_stays_throttled_ends_on_the_provider_limit_not_on_silence": (
-        "the grace before a refused lead is stopped rose from 60 s to 90 s; the window is still asserted on both sides"
+        "the grace before a refused lead is stopped rose from 60 s to 90 s; the window is still asserted on both sides; "
+        "the two limits that state a reset hours away moved to test_a_used_up_plan_ends_the_attempt_at_the_first_refusal, "
+        "which asserts the same stop without the wait, and three short limits were added here"
     ),
     "test_children_that_keep_working_postpone_the_stop": (
         "the grace before a refused lead is stopped rose from 60 s to 90 s; the window is still asserted on both sides"
@@ -67,6 +69,15 @@ _CODEX_THRESHOLD = (
     "AI_APICallError: [codex/gpt-5.6-sol-low] All codex accounts reached configured quota "
     "threshold (reset after 1m 26s)"
 )
+_TOKEN_PLAN_USED_UP = (
+    "AI_APICallError: The Token Plan usage limit has been reached. To avoid interruption, please "
+    "upgrade your plan or buy credits and turn on auto consumption. (2067)"
+)
+_TOKEN_PLAN_RATE = (
+    "AI_APICallError: Token Plan rate limit reached: Upgrade your Token Plan or switch to "
+    "pay-as-you-go API usage. (2062)"
+)
+_TOKENS_PER_MINUTE = "AI_APICallError: rate limit exceeded(TPM) (1002)"
 _RESOURCE_PRESSURE = (
     "AI_APICallError: Service temporarily unavailable due to resource pressure. Retry shortly."
 )
@@ -125,13 +136,17 @@ _EARLIER_OUTPUT = json.dumps(
 class _Pipe:
     def __init__(self, lines: list[str], *, stay_open: bool) -> None:
         self._lines = lines
+        self.opened = threading.Event()
         self._stay_open = stay_open
         self.consumed = threading.Event()
         self.closed = threading.Event()
 
     def __iter__(self) -> Iterator[str]:
-        yield from self._lines
-        self.consumed.set()
+        assert self.opened.wait(5)
+        try:
+            yield from self._lines
+        finally:
+            self.consumed.set()
         if self._stay_open:
             self.closed.wait(5)
 
@@ -142,6 +157,7 @@ class _Handle:
 
     def __init__(self, stdout: list[str], stderr: list[str]) -> None:
         self.stdout = _Pipe(stdout, stay_open=True)
+        self.stdout.opened.set()
         self.stderr = _Pipe(stderr, stay_open=False)
         self.returncode: int | None = None
 
@@ -159,13 +175,18 @@ class _Handle:
 
 
 class _ClockThatStartsOnceBothPipesAreRead(FakeClock):
-    def __init__(self, handle: _Handle) -> None:
+    def __init__(self, handle: _Handle, *, stderr_starts_at: float = 0.0) -> None:
         super().__init__(start=0.0)
         self.handle = handle
+        self._stderr_starts_at = stderr_starts_at
+        if not stderr_starts_at:
+            handle.stderr.opened.set()
 
     def wait_for_event(self, event: threading.Event, seconds: float) -> bool:
         assert self.handle.stdout.consumed.wait(5)
-        assert self.handle.stderr.consumed.wait(5)
+        if self.monotonic() >= self._stderr_starts_at:
+            self.handle.stderr.opened.set()
+            assert self.handle.stderr.consumed.wait(5)
         return super().wait_for_event(event, seconds)
 
 
@@ -191,10 +212,14 @@ class _ChildStore:
 
 
 def _read_until_stopped(
-    *, stdout: list[str], stderr: list[str], children_write_until: float = -1.0
+    *,
+    stdout: list[str],
+    stderr: list[str],
+    children_write_until: float = -1.0,
+    stderr_starts_at: float = 0.0,
 ) -> tuple[Exception, float]:
     handle = _Handle([line + "\n" for line in stdout], stderr)
-    clock = _ClockThatStartsOnceBothPipesAreRead(handle)
+    clock = _ClockThatStartsOnceBothPipesAreRead(handle, stderr_starts_at=stderr_starts_at)
     with pytest.raises((QuotaExhaustedError, IdleStreamTimeoutError)) as stopped:
         list(
             read_lines_from_process(
@@ -217,7 +242,15 @@ def _read_until_stopped(
 
 
 @pytest.mark.parametrize(
-    "detail", [_FAIR_USE, _FIVE_HOUR, _ONE_CREDENTIAL_FAIR_USE, _KIMI_WEEKLY, _CODEX_THRESHOLD]
+    "detail",
+    [
+        _FAIR_USE,
+        _ONE_CREDENTIAL_FAIR_USE,
+        _CODEX_THRESHOLD,
+        _TOKEN_PLAN_RATE,
+        _TOKENS_PER_MINUTE,
+        f"{_TOKEN_PLAN_USED_UP} (reset after 20s)",
+    ],
 )
 def test_a_lead_that_stays_throttled_ends_on_the_provider_limit_not_on_silence(
     detail: str,
@@ -228,6 +261,61 @@ def test_a_lead_that_stays_throttled_ends_on_the_provider_limit_not_on_silence(
     assert detail in stopped.provider_quota_detail
     assert "ses_lead" not in str(stopped)
     assert 90.0 <= elapsed < 120.0
+
+
+@pytest.mark.parametrize("detail", [_TOKEN_PLAN_USED_UP, _FIVE_HOUR, _KIMI_WEEKLY])
+@pytest.mark.parametrize("stdout", [[], [_EARLIER_OUTPUT]])
+def test_a_used_up_plan_ends_the_attempt_at_the_first_refusal(
+    detail: str, stdout: list[str]
+) -> None:
+    stopped, elapsed = _read_until_stopped(
+        stdout=stdout, stderr=[_request_started(), _stream_error(detail)]
+    )
+
+    failure = FailureClassifier().classify(
+        stopped,
+        phase="development",
+        agent="opencode/minimax/MiniMax-M3",
+        connectivity_state="online",
+        facts=attempt_facts_for_failure(stopped),
+    )
+
+    assert isinstance(stopped, QuotaExhaustedError)
+    assert failure.unavailability_reason is UnavailabilityReason.OUT_OF_CREDITS
+    assert detail in stopped.provider_quota_detail
+    assert elapsed < 10.0
+
+
+def test_children_at_work_keep_a_lead_with_a_used_up_plan_alive() -> None:
+    stopped, elapsed = _read_until_stopped(
+        stdout=[_EARLIER_OUTPUT],
+        stderr=[_stream_error(_TOKEN_PLAN_USED_UP)],
+        children_write_until=200.0,
+        stderr_starts_at=5.0,
+    )
+
+    assert isinstance(stopped, QuotaExhaustedError)
+    assert 290.0 <= elapsed < 300.0
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param(
+            _stream_error(_TOKEN_PLAN_USED_UP, session="ses_child", mode="subagent"), id="child"
+        ),
+        pytest.param(_stream_error(_TOKEN_PLAN_USED_UP, small="true"), id="title request"),
+        pytest.param(f"quoted: {_stream_error(_TOKEN_PLAN_USED_UP)}", id="quoted log line"),
+        pytest.param(f"note: {_TOKEN_PLAN_USED_UP}\n", id="prose"),
+    ],
+)
+def test_a_used_up_plan_named_elsewhere_does_not_end_the_attempt(line: str) -> None:
+    stopped, elapsed = _read_until_stopped(
+        stdout=[_EARLIER_OUTPUT], stderr=[_request_started(), line]
+    )
+
+    assert isinstance(stopped, IdleStreamTimeoutError)
+    assert elapsed >= 300.0
 
 
 @pytest.mark.parametrize("detail", [_RESOURCE_PRESSURE, _ZAI_OVERLOADED])

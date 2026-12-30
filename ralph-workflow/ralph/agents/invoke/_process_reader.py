@@ -1024,6 +1024,8 @@ class ProcessLineReader:
                 if self._opencode_throttle is not None and self._opencode_throttle.consume_log_line(
                     line
                 ):
+                    if self._stopped_on_a_used_up_plan(self._opencode_throttle):
+                        break
                     continue
                 self._append_stderr(line)
                 evidence = provider_quota_line_evidence(line, channel=self._quota_channel_for(line))
@@ -1095,6 +1097,13 @@ class ProcessLineReader:
             and self._opencode_throttle is not None
         ):
             self._opencode_throttle.observe_child_progress()
+
+    def _stopped_on_a_used_up_plan(self, throttle: OpenCodeThrottle) -> bool:
+        refusal = throttle.used_up_refusal()
+        if refusal is None:
+            return False
+        self._terminate_for_provider_quota(refusal.detail, refusal.error_type)
+        return True
 
     def _stop_when_provider_stays_throttled(self) -> None:
         if self._pi_retry_ladder is not None:

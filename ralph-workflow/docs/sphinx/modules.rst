@@ -4204,6 +4204,13 @@ ralph.recovery.attribution
    :members:
    :show-inheritance:
 
+ralph.recovery.cooldown_end_text
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.recovery.cooldown_end_text
+   :members:
+   :show-inheritance:
+
 ralph.recovery.typed_signal
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -131,6 +131,7 @@ from ralph.project_policy.pipeline_graph import PHASE_ANALYSIS as PHASE_POLICY_A
 from ralph.project_policy.pipeline_graph import PHASE_REMEDIATION as PHASE_POLICY_REMEDIATION
 from ralph.recovery.attempt_failure_log_line import render_attempt_failure_log_line
 from ralph.recovery.classifier import SESSION_NOT_FOUND_SUBSTRINGS as _SESSION_NOT_FOUND_SUBSTRINGS
+from ralph.recovery.cooldown_end_text import cooldown_end_text
 from ralph.recovery.failure_classifier import is_unsubmitted_artifact_failure
 from ralph.recovery.failure_details import contains_casefolded_marker, failure_detail_parts
 from ralph.recovery.retry_prompt import (
@@ -929,10 +930,10 @@ def _handle_recovery_attempt_failure(
         state.last_observation = charged_observation
     if cooldown is not None and charged_observation is not None:
         logger.warning(
-            "Stopping agent '{}' retries: agent is on cooldown until {} ms (reason={}); "
+            "Stopping agent '{}' retries: agent is on cooldown until {} (reason={}); "
             "it is retried once the cooldown expires.",
             agent,
-            cooldown.until_ms,
+            cooldown_end_text(cooldown.until_ms, _cooldown_clock(controller, ledger)),
             cooldown.reason,
         )
         _set_last_captured_retry_intent(
@@ -1076,6 +1077,14 @@ def _cooldown_after_finalization(
 
 
 cooldown_after_finalization = _cooldown_after_finalization
+
+
+def _cooldown_clock(
+    controller: RecoveryController | None, ledger: AgentFailureLedger | None
+) -> Clock:
+    if controller is not None:
+        return controller.clock
+    return ledger.clock if ledger is not None else SystemClock()
 
 
 def _charged_observation(
