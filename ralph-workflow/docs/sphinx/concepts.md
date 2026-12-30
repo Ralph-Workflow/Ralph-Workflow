@@ -334,7 +334,7 @@ and plan adherence.
 
    **Soft findings** do not reject at Stage 1; they are passed to Stage 2 as structured evidence:
    - **Out-of-scope paths:** Modified or added files outside `allowed_directories` when configured.
-   - **Secrets and binaries:** Recognized secret filenames or patterns and binaries exceeding `binary_size_limit` (default 1,000,000 bytes / 1 MB) are surfaced as evidence for cleanup. When the edit step cannot untrack or ignore them, the unsafe content is still in the re-sealed proposal and the engine rejects it on its own evidence (path, size, and the policy limit).
+   - **Secrets and binaries:** Recognized secret filenames or patterns and binaries exceeding `binary_size_limit` (default 1,000,000 bytes / 1 MB) are surfaced as evidence for cleanup. When the edit step cannot untrack or ignore them, the unsafe content is still in the re-sealed proposal and the engine rejects it on its own evidence (path, size, and the policy limit) and says what to do instead. A value assigned to `aws_secret_access_key` or `SecretAccessKey` counts as a secret, also in a YAML block or a Kubernetes `name`/`value` pair. The example keys printed in the AWS documentation, such as `AKIAIOSFODNN7EXAMPLE`, do not; only those exact values are accepted.
 
 2. **Stage 2 — Housekeeping edit phase:**
    When no hard tripwire fires, an agent classifies only content that does not

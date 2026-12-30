@@ -9,6 +9,7 @@ from loguru import logger
 
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.multimodal._resource_link import (
+    gone_file_message,
     opening_advice,
     resource_link_text,
     unknown_handle_advice,
@@ -222,6 +223,18 @@ def _make_non_inline_workspace_block(
     return ref, DeliveryMode.RESOURCE_REFERENCE_REPLAY
 
 
+def _gone_file_result(uri: str, source_path: str) -> ToolResult:
+    return ToolResult(
+        content=[
+            ToolContent.text_content(
+                f"{MultimodalFailureKind.MISSING_REPLAY_SOURCE}: "
+                f"{gone_file_message(uri, source_path)}"
+            )
+        ],
+        is_error=True,
+    )
+
+
 def _replay_from_manifest_entry(
     session: CoordinationSessionLike,
     entry: ManifestEntry,
@@ -229,21 +242,13 @@ def _replay_from_manifest_entry(
     refused = _image_refusal_result(session, entry.modality, f"Image '{entry.title}' ({entry.uri})")
     if refused is not None:
         return refused
+    raw_bytes = entry.load_bytes()
+    if raw_bytes is None:
+        return _gone_file_result(entry.uri, entry.source_path)
     profile = session_capability_profile(session)
     verdict = profile.verdict_for(entry.modality)
     advice = _opening_advice_for(entry.uri, verdict, entry.modality, entry.mime_type)
-    raw_bytes = entry.load_bytes()
     if _inline_image_deliverable(verdict, entry.modality, entry.mime_type):
-        if raw_bytes is None:
-            return ToolResult(
-                content=[
-                    ToolContent.text_content(
-                        f"{MultimodalFailureKind.MISSING_REPLAY_SOURCE}: "
-                        f"Artifact '{entry.uri}' is no longer available from its replay source."
-                    )
-                ],
-                is_error=True,
-            )
         if inline_image_requires_text_handle(profile.identity):
             return ToolResult(
                 content=[ToolContent.text_content(f"Replay handle: {entry.uri}")],
@@ -290,18 +295,7 @@ def _replay_from_persisted_entry(
 
     raw_bytes = _load_artifact_bytes(workspace, cache_path, source_path)
     if raw_bytes is None:
-        return ToolResult(
-            content=[
-                ToolContent.text_content(
-                    f"{MultimodalFailureKind.MISSING_REPLAY_SOURCE}: "
-                    f"Artifact '{original_path}' was found in the registry but its "
-                    f"cached bytes are no longer available "
-                    f"(cache_path={cache_path!r}, source_path={source_path!r}). "
-                    f"The original source may have been modified or removed."
-                )
-            ],
-            is_error=True,
-        )
+        return _gone_file_result(uri, source_path)
 
     refused = _image_refusal_result(session, modality, f"Image '{title}' ({uri})")
     if refused is not None:

@@ -30,7 +30,7 @@ optional progress log, not a synchronization mechanism.
 {% endif %}
 PARENT SESSION ONLY: the brokered-only workspace rule does not apply to native sub-agents.
 {% if WEB_SEARCH_TOOL_REFERENCE %}
-WEB / MEDIA: {{WEB_SEARCH_TOOL_REFERENCE}}{% if VISIT_URL_TOOL_REFERENCE %}, {{VISIT_URL_TOOL_REFERENCE}}{% endif %}{% if DOWNLOAD_URL_TOOL_REFERENCE %}, {{DOWNLOAD_URL_TOOL_REFERENCE}}{% endif %}{% if READ_IMAGE_TOOL_REFERENCE %}, {{READ_IMAGE_TOOL_REFERENCE}}{% endif %}{% if READ_MEDIA_TOOL_REFERENCE %}, {{READ_MEDIA_TOOL_REFERENCE}}{% endif %}{% if MEDIA_CAPTURE_TOOL_REFERENCE %}, {{MEDIA_CAPTURE_TOOL_REFERENCE}}{% endif %}
+WEB / MEDIA: {{WEB_SEARCH_TOOL_REFERENCE}}{% if VISIT_URL_TOOL_REFERENCE %}, {{VISIT_URL_TOOL_REFERENCE}}{% endif %}{% if DOWNLOAD_URL_TOOL_REFERENCE %}, {{DOWNLOAD_URL_TOOL_REFERENCE}}{% endif %}{% if READ_IMAGE_TOOL_REFERENCE %}, {{READ_IMAGE_TOOL_REFERENCE}}{% endif %}{% if READ_MEDIA_TOOL_REFERENCE %}, {{READ_MEDIA_TOOL_REFERENCE}}{% endif %}{% if MEDIA_CAPTURE_TOOL_REFERENCE %}, {{MEDIA_CAPTURE_TOOL_REFERENCE}}{% endif %}{% if READ_MEDIA_TOOL_REFERENCE %}. Open a `ralph://media/...` link by passing it as `path` to {{READ_MEDIA_TOOL_REFERENCE}}; file-reading tools cannot open it{% endif %}
 {% endif %}
 
 {% if not (HIDE_ARTIFACT_SUBMISSION_GUIDANCE|default(false)) %}

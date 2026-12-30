@@ -27,6 +27,10 @@ from ralph.pipeline.effects import InvokeAgentEffect
 from ralph.workspace.fs import FsWorkspace
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_staged_secret_content_scanning": (
+        "the seed was the example key from the AWS documentation, which is no longer a finding; "
+        "the test now uses a key that is not a documented example"
+    ),
     "test_protected_prompt_and_agents_md": (
         "ordinary textual edits to protected instructions require commit review rather than a "
         "deterministic rejection; deletion remains destructive and hard-rejected"
@@ -483,7 +487,7 @@ def test_staged_secret_content_scanning() -> None:
         DiffEntry(
             path="config/tokens.py",
             status="A",
-            content="AWS_KEY = '" + "AKIA" + "IOSFODNN7EXAMPLE" + "'\n",
+            content="AWS_KEY = '" + "AKIA" + "Z7XY3QWERTY12345" + "'\n",
         ),
         DiffEntry(
             path="auth/github.py",

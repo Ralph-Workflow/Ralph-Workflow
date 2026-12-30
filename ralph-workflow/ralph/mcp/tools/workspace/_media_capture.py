@@ -136,29 +136,6 @@ def _resolve_command(*, design_capture_command: str, target: str) -> tuple[str, 
             cell_id="<command>",
             reason="capture target must be a non-empty string",
         )
-    if _TARGET_PLACEHOLDER in design_capture_command:
-        resolved = design_capture_command.replace(_TARGET_PLACEHOLDER, target)
-        try:
-            tokens = shlex.split(resolved)
-        except ValueError as exc:
-            raise MediaCaptureError(
-                target=target,
-                cell_id="<command>",
-                reason=f"design_capture_command is not shell-parseable: {exc}",
-            ) from exc
-        if not tokens:
-            raise MediaCaptureError(
-                target=target,
-                cell_id="<command>",
-                reason="design_capture_command resolved to zero tokens",
-            )
-        if len(tokens) > MAX_CAPTURE_COMMAND_TOKENS:
-            raise MediaCaptureError(
-                target=target,
-                cell_id="<command>",
-                reason="design_capture_command declares too many argv tokens",
-            )
-        return (tokens[0], tuple(tokens[1:]))
     try:
         tokens = shlex.split(design_capture_command)
     except ValueError as exc:
@@ -173,13 +150,17 @@ def _resolve_command(*, design_capture_command: str, target: str) -> tuple[str, 
             cell_id="<command>",
             reason="design_capture_command resolved to zero tokens",
         )
-    if len(tokens) + 1 > MAX_CAPTURE_COMMAND_TOKENS:
+    if any(_TARGET_PLACEHOLDER in token for token in tokens):
+        tokens = [token.replace(_TARGET_PLACEHOLDER, target) for token in tokens]
+    else:
+        tokens.append(target)
+    if len(tokens) > MAX_CAPTURE_COMMAND_TOKENS:
         raise MediaCaptureError(
             target=target,
             cell_id="<command>",
             reason="design_capture_command declares too many argv tokens",
         )
-    return (tokens[0], (*tuple(tokens[1:]), target))
+    return (tokens[0], tuple(tokens[1:]))
 
 
 def _cell_output_path(*, output_dir_abs: Path, cell_id: str) -> Path:

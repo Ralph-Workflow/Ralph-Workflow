@@ -196,6 +196,28 @@ def _extract_facts(policy_markdown: str) -> dict[str, str]:
     return facts
 
 
+def _without_quotes(value: str) -> str:
+    quote = value[:1]
+    if quote in {"'", '"'} and value[1:].find(quote) == len(value) - 2:
+        return value[1:-1]
+    return value
+
+
+def fact_named_in(problem: str) -> str:
+    named = [key for key in _KNOWN_KEYS if key in problem]
+    return min(named, key=problem.index, default=_KEY_VIEWPORTS)
+
+
+def design_target_problem(policy_markdown: str) -> str | None:
+    declared = _extract_facts(policy_markdown).get(_KEY_DESIGN_TARGET, "")
+    if _without_quotes(declared) != declared or len(declared.split()) <= 1:
+        return None
+    return (
+        f"{_KEY_DESIGN_TARGET} must be one plain value, a URL, route or path without spaces, "
+        f"because the capture command receives it as it is; got {declared!r}"
+    )
+
+
 def capture_command_problem(policy_markdown: str) -> str | None:
     command = _extract_facts(policy_markdown).get(_KEY_DESIGN_CAPTURE_COMMAND)
     if command is None:
@@ -220,7 +242,8 @@ def parse_policy_facts(policy_markdown: str, *, target: str | None = None) -> Po
     command = facts[_KEY_DESIGN_CAPTURE_COMMAND]
     validate_capture_command(command)
 
-    resolved_target = target if target is not None else facts.get(_KEY_DESIGN_TARGET)
+    declared_target = facts.get(_KEY_DESIGN_TARGET, "")
+    resolved_target = target if target is not None else _without_quotes(declared_target)
     if not resolved_target or not resolved_target.strip():
         raise ValueError(
             "policy is missing required fact "
@@ -269,13 +292,18 @@ def parse_policy_facts(policy_markdown: str, *, target: str | None = None) -> Po
         )
     states = tuple(_split_csv(facts[_KEY_STATES]))
 
-    return PolicyFacts(
+    policy_facts = PolicyFacts(
         design_capture_command=command,
         target=resolved_target.strip(),
         viewports=tuple(viewports),
         themes=themes,
         states=states,
     )
+    if target is None:
+        target_problem = design_target_problem(policy_markdown)
+        if target_problem is not None:
+            raise ValueError(target_problem)
+    return policy_facts
 
 
 def default_policy_facts(*, target: str, command: str) -> PolicyFacts:
@@ -339,6 +367,8 @@ __all__ = [
     "capture_policy_is_usable",
     "declares_visual_capture",
     "default_policy_facts",
+    "design_target_problem",
+    "fact_named_in",
     "offers_visual_capture",
     "parse_policy_facts",
 ]

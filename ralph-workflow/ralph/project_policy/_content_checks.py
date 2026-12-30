@@ -32,7 +32,11 @@ from ralph.project_policy._scanners import (
     _pending_values,
 )
 from ralph.project_policy.models import PolicyFinding
-from ralph.visual.policy_facts import DESIGN_SYSTEM_POLICY_RELPATH, capture_command_problem
+from ralph.visual.policy_facts import (
+    DESIGN_SYSTEM_POLICY_RELPATH,
+    capture_command_problem,
+    design_target_problem,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -151,10 +155,12 @@ def _check_capture_command_fact(content: str, path: str, filename: str) -> list[
             missing_evidence=f"the visual capture cannot use this policy's facts: {problem}",
             required_outcome=(
                 "give each visual fact ONLY its bare value: `design_capture_command:` the bare "
-                "capture command (e.g. `make visual-capture`), each viewport as WxH "
+                "capture command (e.g. `make visual-capture`), `design_target:` one URL, route or "
+                "path without spaces (e.g. `http://localhost:3000/`), each viewport as WxH "
                 "(e.g. `375x812`), themes and states as comma-separated names; move every "
                 "explanation into the surrounding prose"
             ),
+            blocking=problem != design_target_problem(content),
         )
     ]
 

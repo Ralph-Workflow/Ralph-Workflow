@@ -3993,6 +3993,13 @@ ralph.git.rebase.rebase_state_machine
    :members:
    :show-inheritance:
 
+ralph.git.secret_content
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.secret_content
+   :members:
+   :show-inheritance:
+
 ralph.git.shared_config_guard
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

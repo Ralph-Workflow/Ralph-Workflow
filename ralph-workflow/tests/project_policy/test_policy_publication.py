@@ -42,7 +42,14 @@ _SCRIPT = "tools/audit_bypasses.sh"
 _CONFIG = "lint.toml"
 _COMMAND = f"{markers.POLICY_SCHEMA_MARKER}\nRALPH-COMMAND: sh {_SCRIPT}\n"
 _ROW = "| Run every gate | Owner | outcome | {} |\n"
-_FAKE_KEY = "AKIA" + "IOSFODNN7" + "EXAMPLE"
+_FAKE_KEY = "AKIA" + "Z7XY3QWERTY12345"
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_file_commit_review_would_reject_as_a_secret_refuses_the_whole_commit": (
+        "the seed was the example key from the AWS documentation, which is accepted now; "
+        "the test uses a key that is not a documented example"
+    ),
+}
 
 
 def _write(root: Path, path: str, text: str) -> None:
@@ -241,6 +248,14 @@ def test_a_file_commit_review_would_reject_as_a_secret_refuses_the_whole_commit(
     assert _FAKE_KEY not in reason
     assert remedy in reason
     assert _head(tmp_git_repo) == before
+
+
+def test_a_seed_with_the_documented_example_key_is_committed(tmp_git_repo: Path) -> None:
+    _write(tmp_git_repo, _DOC, _COMMAND)
+    _write(tmp_git_repo, _SCRIPT, "KEY=AKIAIOSFODNN7EXAMPLE\n")
+
+    assert _publish(tmp_git_repo) == ()
+    assert _head(tmp_git_repo)[1] == {_DOC, _SCRIPT}
 
 
 def test_untracked_files_the_corpus_names_are_reported_and_never_committed(

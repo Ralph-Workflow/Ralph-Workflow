@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.project_policy.capture_failure_record import capture_block_notice
 from ralph.prompts import template_engine
 from ralph.prompts.developer.developer_prompt_inputs import DeveloperPromptInputs
 from ralph.prompts.payload_refs import build_prompt_payload_variables, write_payload_to_directory
@@ -77,6 +78,7 @@ def prompt_developer_iteration_xml_with_context(
         "SKILLS_INLINE_CONTENT": inputs.skills_inline_content,
         "ANALYSIS_FEEDBACK_STATUS": inputs.analysis_feedback_status,
         "HAS_DOCS_MCP": "true" if inputs.has_docs_mcp else "",
+        "VISUAL_CAPTURE_BLOCKED": capture_block_notice(workspace),
         "DOCS_MCP_PORT": DEFAULT_DOCS_MCP_PORT,
         "IS_CONTINUATION": "true" if is_continuation else "",
         "LAST_REVIEW_REJECTION_REASON": inputs.last_review_rejection_reason,

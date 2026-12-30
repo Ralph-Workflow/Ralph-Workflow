@@ -111,7 +111,20 @@ COMMIT_REVIEW_ARTIFACT_PATH = ".agent/artifacts/commit_review.md"
 _IDENTITY_STATE_PATH = ".agent/tmp/commit_review_identity.json"
 _COMMIT_REVIEW_CONTEXT_PATH = ".agent/tmp/commit_review_context.json"
 
-_UNSAFE_SURVIVAL_CATEGORIES: Final[frozenset[str]] = frozenset({"secret", "binary_size"})
+_CREDENTIAL_WAY_OUT: Final[str] = (
+    "Remove a real credential from the file, revoke it, and read it from the environment or "
+    "a secret store. A test that needs a key-shaped value uses the example key from the AWS "
+    "documentation, AKIAIOSFODNN7EXAMPLE, which is accepted. Untrack or ignore a file only "
+    "if it exists to hold secrets. Keep a file that other files need."
+)
+_LARGE_BINARY_WAY_OUT: Final[str] = (
+    "Make the binary smaller than the limit, or untrack or ignore it if it is generated."
+)
+_UNSAFE_CONTENT_WAYS_OUT: Final[dict[str, str]] = {
+    "secret": _CREDENTIAL_WAY_OUT,
+    "binary_size": _LARGE_BINARY_WAY_OUT,
+}
+_UNSAFE_SURVIVAL_CATEGORIES: Final[frozenset[str]] = frozenset(_UNSAFE_CONTENT_WAYS_OUT)
 
 _TREE_SHA_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-fA-F]{40}$")
 
@@ -709,16 +722,20 @@ def _surviving_unsafe_findings(
     )
 
 
-def _render_surviving_unsafe_reason(findings: tuple[Finding, ...]) -> str:
+def surviving_unsafe_reason(findings: tuple[Finding, ...]) -> str:
     rendered = []
     for finding in findings:
         location = finding.path or "<unknown path>"
         count = f" (count {finding.count})" if finding.count is not None else ""
         rendered.append(f"{finding.category} at {location!r}{count}: {finding.message}")
+    ways_out = " ".join(
+        _UNSAFE_CONTENT_WAYS_OUT[category]
+        for category in sorted({finding.category for finding in findings})
+    )
     return (
         f"Unsafe content survived the commit-review edit step: {len(findings)} finding(s) "
         f"remain in the sealed proposal ({'; '.join(rendered)}). The proposal is rejected on "
-        "the engine's own evidence: untrack or ignore the affected paths and resubmit."
+        f"the engine's own evidence. {ways_out}"
     )
 
 
@@ -781,7 +798,7 @@ def _engine_rejection_reason(
 ) -> str | None:
     surviving = _surviving_unsafe_findings(diff_entries, phase_name, ctx)
     reasons = (
-        _render_surviving_unsafe_reason(surviving) if surviving else "",
+        surviving_unsafe_reason(surviving) if surviving else "",
         _render_lint_bypass_reason(bypasses) if bypasses else "",
         render_policy_churn_reason(churn) if churn else "",
         render_landed_revert_reason(reverts) if reverts else "",
@@ -1011,5 +1028,6 @@ __all__ = [
     "handle_commit_review_phase",
     "is_agent_internal_path",
     "run_commit_review_stage1_preflight",
+    "surviving_unsafe_reason",
     "verify_reject_citations",
 ]

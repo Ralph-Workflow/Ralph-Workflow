@@ -16,7 +16,7 @@ from ralph.mcp.multimodal._codex_images import (
     UNKNOWN_CODEX_VERSION,
     codex_version_from_user_agent,
 )
-from ralph.mcp.multimodal._resource_link import unknown_handle_advice
+from ralph.mcp.multimodal._resource_link import gone_file_message, unknown_handle_advice
 from ralph.mcp.multimodal._session_delivery import session_image_refusal
 from ralph.mcp.multimodal.artifacts import infer_modality_and_mime
 from ralph.mcp.multimodal.resources import parse_media_uri
@@ -47,6 +47,7 @@ from ralph.mcp.tools.coordination import (
     ToolResult,
 )
 from ralph.mcp.tools.names import RALPH_MCP_SERVER_NAME, RalphToolName, claude_tool_name
+from ralph.mcp.tools.workspace._media_io import persisted_media_entry
 from ralph.mcp.upstream.client import carries_upstream_media_blocks
 
 if TYPE_CHECKING:
@@ -468,6 +469,8 @@ class McpServer:
             )
 
         entry = self._session.media_manifest.get(artifact_id)
+        if entry is None and is_policy_approved(self._session.check_capability("media.read")):
+            entry = persisted_media_entry(self._workspace, artifact_id)
         if entry is None:
             error = {
                 "code": -32602,
@@ -487,7 +490,7 @@ class McpServer:
         if raw_bytes is None:
             error = {
                 "code": -32602,
-                "message": refusal or f"Resource bytes no longer available: '{uri}'",
+                "message": refusal or gone_file_message(uri, entry.source_path),
             }
             return (
                 JsonRpcResponse(jsonrpc="2.0", error=error, msg_id=request.msg_id),

@@ -87,3 +87,11 @@ def test_a_project_with_a_capture_policy_keeps_the_full_visual_lane(
     assert "  - media.capture" in prompt
     assert "server-minted `capture_id`" in prompt
     assert "own capture or preview command" not in prompt
+
+
+def test_the_prompt_says_how_to_open_a_media_link(tmp_path: Path, policy: PolicyBundle) -> None:
+    prompt = _development_prompt(tmp_path, policy)
+
+    (line,) = [line for line in prompt.splitlines() if "ralph://media/..." in line]
+    assert "by passing it as `path` to `read_media`" in line
+    assert "file-reading tools cannot open it" in line

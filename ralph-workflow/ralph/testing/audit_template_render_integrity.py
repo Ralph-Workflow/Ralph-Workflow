@@ -122,6 +122,7 @@ _BRANCH_VALUES: dict[str, tuple[str, ...]] = {
     "shipped_skills_mode": ("planning", "development"),
     "show_plan_edit_guidance": ("true",),
     "strategy_history": ("rebase_resolver: unresolved shared.txt",),
+    "VISUAL_CAPTURE_BLOCKED": ("Visual capture is blocked: the capture command failed.",),
 }
 
 _MUTUALLY_EXCLUSIVE_BRANCH_GROUPS: tuple[frozenset[str], ...] = (

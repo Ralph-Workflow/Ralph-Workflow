@@ -53,7 +53,7 @@ Keep user interfaces concise and direct, so generic AI artifacts and commentary 
 
 {% if HAS_MEDIA_CAPTURE|default('') %}When any plan item edits the managed repo's user-facing surface, the visual review lane is part of the proof, not optional:
 
-1. Use the retained pre-change capture handles, matrix key, and run id; never recapture current pixels as `before`. A missing retained baseline blocks this lane.
+1. Use the retained pre-change capture handles, matrix key, and run id; never recapture current pixels as `before`. A missing retained baseline blocks this lane.{% if VISUAL_CAPTURE_BLOCKED|default('') %} {{ VISUAL_CAPTURE_BLOCKED }}{% endif %}
 2. Use `media.capture` for a fresh post-change capture of the same targets, narrow/wide viewports, themes, and default/empty/loading/error/overflow states.
 3. Compare exactly the retained baseline, post-change captures, and design intent. Cite each finding's server-minted `capture_id` and rectangular region; code, DOM, CSS, and functional appearance assertions are not visual-verdict evidence.
 4. Use only dimensions `hierarchy`, `alignment`, `spacing`, `typography`, `legibility`, `density`, `completeness`, `clipping` and severities `blocker`, `major`, `minor`, `nit`, or non-defect `info`. Submit a `design_verdict`; cite it and its capture handles in the `development_result`.

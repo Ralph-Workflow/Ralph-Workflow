@@ -4,6 +4,7 @@ import contextlib
 import json
 from collections import OrderedDict
 from collections.abc import Iterator
+from functools import partial
 from itertools import count
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -11,6 +12,7 @@ from typing import TYPE_CHECKING
 from ralph._typed_attrs import read_attr
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.mcp.artifacts.idempotent_write import write_bytes_if_changed
+from ralph.mcp.multimodal.resources import ManifestEntry, build_media_uri
 from ralph.mcp.tools._cache_retention import prune_cache_files
 from ralph.prompts.debug_dump import (
     media_cache_artifact_path,
@@ -205,6 +207,24 @@ def _load_artifact_bytes(
         with contextlib.suppress(OSError, RuntimeError, ValueError, KeyError, AttributeError):
             return DEFAULT_FILE_BACKEND.read_bytes(Path(workspace.absolute_path(source_path)))
     return None
+
+
+def persisted_media_entry(workspace: Workspace, artifact_id: str) -> ManifestEntry | None:
+    persisted = _load_persisted_registry_entry(workspace, artifact_id)
+    if persisted is None:
+        return None
+    cache_path = persisted.get("cache_path", "")
+    source_path = persisted.get("source_path", "")
+    return ManifestEntry(
+        artifact_id=artifact_id,
+        uri=build_media_uri(artifact_id),
+        mime_type=persisted.get("mime_type", "application/octet-stream"),
+        title=persisted.get("title", ""),
+        modality=persisted.get("modality", "file"),
+        cache_path=cache_path,
+        source_path=source_path,
+        _byte_loader=partial(_load_artifact_bytes, workspace, cache_path, source_path),
+    )
 
 
 def _persist_media_session_entry(

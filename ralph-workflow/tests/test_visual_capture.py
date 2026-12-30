@@ -514,3 +514,37 @@ def test_handle_media_capture_skips_ledger_when_secret_is_none(tmp_path: Path) -
     )
     assert result.cells
     assert _read_ledger_rows(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    "command", ["python3 capture.py --url={target} --fast", "python3 capture.py"]
+)
+def test_a_target_with_prose_is_never_split_into_arguments(tmp_path: Path, command: str) -> None:
+    target = "http://localhost:4004/ (served by bin/dev; it's in config/routes.rb)"
+    calls: list[tuple[str, ...]] = []
+
+    def refuse(
+        name: str, args: Sequence[str] = (), *, options: ProcessRunOptions | None = None
+    ) -> ProcessResult:
+        del options
+        calls.append((name, *args))
+        return ProcessResult((name, *args), 2, "", "usage")
+
+    with pytest.raises(MediaCaptureError, match="usage"):
+        handle_media_capture(
+            tmp_path,
+            run_id="run",
+            capture_request=CaptureRequest.build(
+                target=target,
+                viewports=(Viewport("narrow", 375, 812), Viewport("wide", 1440, 900)),
+                themes=("light",),
+                states=REQUIRED_STATES,
+            ),
+            design_capture_command=command,
+            executor=refuse,
+        )
+
+    assert [argument for argument in calls[0] if target in argument] == [
+        argument for argument in calls[0] if "localhost" in argument
+    ]
+    assert len(calls[0]) == (4 if "{target}" in command else 3)

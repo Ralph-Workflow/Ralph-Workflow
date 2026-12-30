@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_prompt_has_credential_shaped_seeds_assembled_at_run_time": "the example values from the AWS documentation are accepted now, so the prompt offers them first; every other value is still assembled at run time",
     "test_prompt_puts_role_first_and_limits_subagents_to_read_only_discovery": "user requirement: the policy remediation agent is the project's build engineer, whose job is guard rails that enforce the policy and who is done when they work, not a documentation agent or a developer making the build pass, so the role line the prompt leads with changed",
     "test_analysis_feedback_reaches_the_prompt": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
     "test_launch_failure_propagates_to_the_driver": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
@@ -267,7 +268,8 @@ def test_prompt_carries_the_original_findings() -> None:
 def test_prompt_has_credential_shaped_seeds_assembled_at_run_time() -> None:
     prompt = " ".join(remediation.render_remediation_prompt([_stub_finding()]).split())
 
-    assert "assemble it at run time" in prompt
+    assert "`AKIAIOSFODNN7EXAMPLE`" in prompt
+    assert "Assemble any other value at run time" in prompt
     assert "never write the complete value into a file" in prompt
 
 

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
@@ -9,6 +8,7 @@ from typing import TYPE_CHECKING, Final, Protocol, TypeGuard, runtime_checkable
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+from ralph.git.secret_content import secret_labels
 from ralph.phases._tripwire_finding import Finding
 from ralph.phases._tripwire_report import TripwireReport
 from ralph.phases.integrity import DEFAULT_PROMPT_PATH
@@ -219,14 +219,6 @@ BINARY_EXTENSIONS: Final[frozenset[str]] = frozenset(
     }
 )
 
-SECRET_CONTENT_PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
-    ("AWS access key", re.compile(r"\b(AKIA|ABIA|ACCA|ASIA)[0-9A-Z]{16}\b")),
-    ("GitHub personal access token", re.compile(r"\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{36,255}\b")),
-    ("GitHub fine-grained token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{82}\b")),
-    ("Private key PEM header", re.compile(r"-----BEGIN (RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----")),
-    ("Slack token", re.compile(r"\bxox[baprs]-[0-9]{10,13}-[0-9]{10,13}[a-zA-Z0-9-]*\b")),
-)
-
 
 @runtime_checkable
 class _DiffEntryProtocol(Protocol):
@@ -306,15 +298,14 @@ def _check_content_secrets(norm_path_str: str, content: str | None) -> list[Find
     findings: list[Finding] = []
     if not content:
         return findings
-    for label, pattern in SECRET_CONTENT_PATTERNS:
-        if pattern.search(content):
-            findings.append(
-                Finding(
-                    category="secret",
-                    message=f"Staged secret detected in {norm_path_str}: {label}",
-                    path=norm_path_str,
-                )
-            )
+    findings.extend(
+        Finding(
+            category="secret",
+            message=f"Staged secret detected in {norm_path_str}: {label}",
+            path=norm_path_str,
+        )
+        for label in secret_labels(content)
+    )
     return findings
 
 
@@ -738,7 +729,6 @@ __all__ = [
     "DEFAULT_PROTECTED_DOCUMENTS",
     "DEFAULT_TOP_LEVEL_SOURCE_TEST_DIRS",
     "RECOGNIZED_SECRET_PATTERNS",
-    "SECRET_CONTENT_PATTERNS",
     "SOURCE_CODE_EXTENSIONS",
     "TEST_CODE_EXTENSIONS",
     "TEST_DIRECTORY_NAMES",

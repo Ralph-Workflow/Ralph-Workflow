@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import base64
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from ralph.mcp.multimodal.capabilities import MultimodalModelIdentity
+from ralph.mcp.multimodal.resources import MediaManifest
 from ralph.mcp.server.runtime import JsonRpcRequest, McpServer, ServerState
 from tests._support.typed_accessors import must_dict_list, must_mapping, must_str
 from tests.integration._multimodal_e2e_fixtures import (
@@ -155,3 +157,50 @@ def test_an_unknown_resource_names_the_correct_next_call() -> None:
     message = must_str(error["message"])
     assert "sha256" in message
     assert "Call read_media with path set to the file's own path" in message
+
+
+def test_a_handle_from_an_earlier_session_opens(monkeypatch: pytest.MonkeyPatch) -> None:
+    server, workspace, backend, session = build_multimodal_harness()
+    install_media_backend(monkeypatch, backend)
+    read: dict[str, object] = {"uri": _read_media_uri(server, ServerState.RUNNING, "report.pdf", 1)}
+    session.media_manifest = MediaManifest()
+    backend.unlink(Path(workspace.absolute_path("report.pdf")))
+
+    result, error, _ = _rpc(server, ServerState.RUNNING, "resources/read", read, 2)
+
+    assert error is None, error
+    assert result is not None
+    block = must_mapping(must_dict_list(result["contents"])[0])
+    assert base64.b64decode(must_str(block["blob"])) == TINY_PDF_BYTES
+    assert block["mimeType"] == "application/pdf"
+
+    session.capabilities.discard("media.read")
+    denied, error, _ = _rpc(server, ServerState.RUNNING, "resources/read", read, 3)
+    assert denied is None
+    assert error is not None
+
+
+@pytest.mark.parametrize("earlier_session", [False, True])
+@pytest.mark.parametrize("method", ["resources/read", "tools/call"])
+def test_a_handle_whose_file_is_gone_names_the_next_step(
+    monkeypatch: pytest.MonkeyPatch, method: str, earlier_session: bool
+) -> None:
+    server, workspace, backend, session = build_multimodal_harness()
+    install_media_backend(monkeypatch, backend)
+    uri = _read_media_uri(server, ServerState.RUNNING, "report.pdf", 1)
+    entry = session.media_manifest.list_entries()[0]
+    for path in (entry.cache_path, entry.source_path):
+        backend.unlink(Path(workspace.absolute_path(path)))
+    if earlier_session:
+        session.media_manifest = MediaManifest()
+    params: dict[str, object] = (
+        {"uri": uri}
+        if method == "resources/read"
+        else {"name": "read_media", "arguments": {"path": uri}}
+    )
+
+    result, error, _ = _rpc(server, ServerState.RUNNING, method, params, 2)
+
+    text = str(error or result)
+    assert "Call read_media with path='report.pdf'" in text
+    assert "recreate" in text

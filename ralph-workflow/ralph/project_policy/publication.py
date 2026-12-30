@@ -7,11 +7,9 @@ from git import InvalidGitRepositoryError, NoSuchPathError, Repo
 
 from ralph.git._dirty_paths import list_dirty_paths
 from ralph.git.operations import create_commit
+from ralph.git.secret_content import secret_labels
 from ralph.git.subprocess_runner import run_git
-from ralph.phases._commit_review_tripwires import (
-    SECRET_CONTENT_PATTERNS,
-    is_recognized_secret_path,
-)
+from ralph.phases._commit_review_tripwires import is_recognized_secret_path
 from ralph.project_policy import _auto_commit as policy_auto_commit
 from ralph.project_policy.guard_downgrades import downgraded_guards
 from ralph.project_policy.markers import (
@@ -33,7 +31,8 @@ _DIFF_FILE_HEADER: Final[str] = "+++ "
 _ENFORCEMENT_CELL: Final[str] = "deterministic:"
 _PATH_PUNCTUATION: Final[str] = "`'\"()[],;|"
 _RUN_TIME_SEED_REMEDY: Final[str] = (
-    "commit review rejects it, so assemble a credential-shaped test value at run time; if the "
+    "commit review rejects it, so use an example value from the AWS documentation "
+    "(AKIAIOSFODNN7EXAMPLE) or assemble a credential-shaped test value at run time; if the "
     "value was already there before your edit, revert your edit to this file and leave the value"
 )
 
@@ -167,8 +166,7 @@ def _secrets(root: Path, changed: Sequence[str]) -> tuple[str, ...]:
         content = _read(root, path)
         reasons.extend(
             f"{path}: contains a value shaped like a {label}; {_RUN_TIME_SEED_REMEDY}"
-            for label, pattern in SECRET_CONTENT_PATTERNS
-            if pattern.search(content)
+            for label in secret_labels(content)
         )
     return tuple(reasons)
 

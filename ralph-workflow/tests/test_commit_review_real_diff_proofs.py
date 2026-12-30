@@ -20,6 +20,13 @@ from ralph.pipeline.reducer import reduce
 from ralph.pipeline.state import PipelineState
 from ralph.policy.loader import load_policy
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_staged_secret_is_detected_by_content_in_a_real_diff": (
+        "the seed was the example key from the AWS documentation, which is no longer a finding; "
+        "the test now uses a key that is not a documented example"
+    ),
+}
+
 _DEFAULTS_DIR = Path(__file__).resolve().parents[1] / "ralph" / "policy" / "defaults"
 
 pytestmark = [
@@ -148,7 +155,7 @@ def test_a_staged_secret_is_detected_by_content_in_a_real_diff(tmp_git_repo: Pat
     _init_repo(repo_root, {"config.txt": "placeholder\n"})
 
     (repo_root / "config.txt").write_text(
-        "AWS_ACCESS_KEY_ID=" + "AKIA" + "IOSFODNN7EXAMPLE\n",
+        "AWS_ACCESS_KEY_ID=" + "AKIA" + "Z7XY3QWERTY12345\n",
         encoding="utf-8",
     )
     seal = seal_pending(repo_root, "run-secret", 1)
