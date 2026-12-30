@@ -485,3 +485,20 @@ def test_every_worker_brief_carries_the_scratch_directory_rule(
 
     flat = " ".join(rendered.split())
     assert "tell it to keep temporary files under `$RALPH_SCRATCH_DIR`, not `/tmp`" in flat
+
+
+@pytest.mark.parametrize("template_name", _COORDINATOR_TEMPLATES)
+def test_a_worker_limit_is_a_backstop_rather_than_an_estimate_of_the_work(
+    tmp_path: Path, template_name: str
+) -> None:
+    rendered = _render_with_feedback(
+        template_name,
+        tmp_path,
+        analysis_feedback_status="request_changes",
+        analysis_feedback_content="Split the remaining work into independent units.",
+    )
+
+    flat = " ".join(rendered.split())
+    assert "give it all the time until you must start integrating" in flat
+    assert "never your estimate of how long the unit takes" in flat
+    assert "size it to the unit" not in flat
