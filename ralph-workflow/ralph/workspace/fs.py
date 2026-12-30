@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.workspace._snapshot import WorkspaceSnapshot
 from ralph.workspace._text_part import LONGEST_CHARACTER_TAIL, decode_text_part
 from ralph.workspace.skip import RECURSIVE_SKIP_DIRECTORY_NAMES
@@ -57,6 +58,12 @@ def _open_regular(path: Path) -> BufferedReader:
 
 def _open_regular_text(path: Path) -> TextIOWrapper:
     return os.fdopen(_open_regular_fd(path), "r", encoding="utf-8")
+
+
+def allowed_roots_hint() -> str:
+    return name_tools_for_connected_client(
+        "The file tools accept only paths under the folders that list_allowed_roots names."
+    )
 
 
 def _require_regular_file(path: Path) -> None:
@@ -112,7 +119,7 @@ class FsWorkspace:
         candidate = self._lexical_path(path)
         if self._is_allowed(candidate) and self._is_allowed(_real_path(candidate)):
             return candidate
-        raise ValueError(f"Path '{path}' resolves outside workspace root")
+        raise ValueError(f"Path '{path}' resolves outside workspace root. {allowed_roots_hint()}")
 
     def _abs_entry(self, path: str) -> Path:
         candidate = self._lexical_path(path)

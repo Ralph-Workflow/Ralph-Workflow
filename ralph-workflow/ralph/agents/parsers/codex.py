@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar, cast
+import re
+from typing import TYPE_CHECKING, ClassVar, Final, cast
 
+from ._failed_call_reason import failed_call_reason
 from ._ndjson_base import NdjsonParserBase
 from .agent_output_line import AgentOutputLine
 from .base import extract_error_message
@@ -11,6 +13,11 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from ralph.agents.idle_watchdog import SubagentPidRegistry
+
+
+_STACK_FRAME: Final[re.Pattern[str]] = re.compile(
+    r"\s.{0,400}[./\\][^\s:]{0,300}:\d++(?::\d++)?+(?!:\s)"
+)
 
 
 def _parse_codex_object(
@@ -191,7 +198,9 @@ class _CodexDispatch:
                 result = item_obj.get("result", item_obj.get("error", ""))
                 yield AgentOutputLine(
                     type="tool_result",
-                    content=_item_result_content(result),
+                    content=failed_call_reason(item_obj.get("error"), result, shown_tool=tool_name)
+                    if is_error
+                    else _item_result_content(result),
                     raw=stripped,
                     metadata={
                         **metadata,
@@ -218,7 +227,11 @@ class _CodexDispatch:
                     result = item_obj.get("result", item_obj.get("error", ""))
                     yield AgentOutputLine(
                         type="tool_result",
-                        content=_item_result_content(result),
+                        content=failed_call_reason(
+                            item_obj.get("error"), result, _failed_command_summary(item_obj)
+                        )
+                        if is_error
+                        else _item_result_content(result),
                         raw=stripped,
                         metadata={
                             **metadata,
@@ -244,6 +257,10 @@ class _CodexDispatch:
             tool_name = str(item_obj.get("tool", "unknown"))
             result_obj = item_obj.get("result", item_obj.get("output", item_obj.get("content", "")))
             content = result_obj if isinstance(result_obj, str) else ""
+            if is_error:
+                content = failed_call_reason(
+                    item_obj.get("error"), result_obj, shown_tool=tool_name
+                )
             yield AgentOutputLine(
                 type="tool_result",
                 content=content,
@@ -253,6 +270,22 @@ class _CodexDispatch:
             return
 
         yield AgentOutputLine(type=f"item_{item_type}", raw=stripped, metadata=item_obj)
+
+
+def _failed_command_summary(item: dict[str, object]) -> str:
+    output = item.get("aggregated_output")
+    lines = output.rstrip().splitlines() if isinstance(output, str) else []
+    exit_code = item.get("exit_code")
+    parts = [] if exit_code is None else [f"exit code {exit_code}"]
+    return ": ".join([*parts, *_telling_line(lines)])
+
+
+def _telling_line(lines: list[str]) -> list[str]:
+    above = len(lines)
+    while above and _STACK_FRAME.match(lines[above - 1]):
+        above -= 1
+    error = lines[above - 1].rstrip() if above else ""
+    return [error] if error and not error.endswith(":") else lines[-1:]
 
 
 def _item_result_content(result: object) -> str:

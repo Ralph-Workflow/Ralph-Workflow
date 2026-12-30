@@ -9,6 +9,12 @@ from ralph.agents.parsers.kimi import KimiParser
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_error_tool_frame_with_empty_content_gets_default_text": (
+        "a failed call without a reason now says that no reason was given"
+    ),
+}
+
 
 def _lines(*raw: str) -> Iterator[str]:
     return iter(raw)
@@ -353,7 +359,7 @@ class TestKimiToolMessages:
         results = list(parser.parse(_lines(_line(self._tool_frame(is_error=True, content="")))))
         assert len(results) == 1
         assert results[0].type == "error"
-        assert results[0].content == "tool execution failed"
+        assert results[0].content == "failed, no reason given"
 
 
 class TestKimiMetaFrames:

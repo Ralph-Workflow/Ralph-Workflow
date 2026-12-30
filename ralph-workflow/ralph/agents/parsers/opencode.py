@@ -4,6 +4,7 @@ import contextlib
 from collections import deque
 from typing import TYPE_CHECKING, ClassVar, cast
 
+from ._failed_call_reason import failed_call_reason
 from ._ndjson_base import NdjsonParserBase
 from .agent_output_line import AgentOutputLine
 from .base import extract_error_message, stringify_text_blocks
@@ -185,7 +186,7 @@ class _OpenCodeDispatch:
                     metadata=metadata,
                 )
             self._owner._finish_tool_call(part)
-            err = str(state_obj.get("error", "tool error"))
+            err = failed_call_reason(state_obj.get("error"), state_obj.get("output"))
             yield AgentOutputLine(
                 type="error",
                 content=err,

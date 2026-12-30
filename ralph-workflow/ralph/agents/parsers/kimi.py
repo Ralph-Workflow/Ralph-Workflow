@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, cast
 
+from ._failed_call_reason import failed_call_reason
 from ._ndjson_base import NdjsonParserBase
 from .agent_output_line import AgentOutputLine
 from .content_channel import ContentChannel
@@ -151,7 +152,7 @@ class KimiParser(NdjsonParserBase):
         raw: str,
     ) -> Iterator[AgentOutputLine]:
         if _tool_payload_declares_error(obj):
-            error_text = _message_content_text(obj.get("content")) or "tool execution failed"
+            error_text = failed_call_reason(obj.get("content"))
             yield AgentOutputLine(
                 type="error",
                 content=error_text,

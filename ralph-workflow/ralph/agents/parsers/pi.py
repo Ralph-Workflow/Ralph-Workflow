@@ -3,6 +3,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, assert_never, cast
 
+from ._failed_call_reason import failed_call_reason
 from ._ndjson_base import NdjsonParserBase
 from .agent_output_line import AgentOutputLine
 from .content_channel import ContentChannel
@@ -318,11 +319,10 @@ class _PiDispatch:
     ) -> Iterator[AgentOutputLine]:
         is_error = obj.get("isError", False)
         result = obj.get("result", "")
-        extracted = _extract_tool_result_text(result)
         if is_error:
             yield AgentOutputLine(
                 type="error",
-                content=extracted if extracted else "tool execution failed",
+                content=failed_call_reason(result, obj.get("error")),
                 raw=stripped,
                 metadata={
                     **obj,
@@ -334,7 +334,7 @@ class _PiDispatch:
             return
         yield AgentOutputLine(
             type="tool_result",
-            content=extracted,
+            content=_extract_tool_result_text(result),
             raw=stripped,
             metadata={
                 **obj,
@@ -560,11 +560,10 @@ class _PiDispatch:
     ) -> Iterator[AgentOutputLine]:
         is_error = block_dict.get("isError", False)
         result = block_dict.get("result", "")
-        extracted = _extract_tool_result_text(result)
         if is_error:
             yield AgentOutputLine(
                 type="error",
-                content=extracted if extracted else "tool result error",
+                content=failed_call_reason(result, block_dict.get("content")),
                 raw=stripped,
                 metadata=block_dict,
                 channel=ContentChannel.TOOL_RESULT,
@@ -572,7 +571,7 @@ class _PiDispatch:
             return
         yield AgentOutputLine(
             type="tool_result",
-            content=extracted,
+            content=_extract_tool_result_text(result),
             raw=stripped,
             metadata=block_dict,
         )

@@ -11,6 +11,7 @@ from ._assistant_envelope import (
     classify_assistant_record,
 )
 from ._event_classification import is_lifecycle_event
+from ._failed_call_reason import failed_call_reason
 from ._ndjson_base import NdjsonParserBase
 from .agent_output_line import AgentOutputLine
 from .base import extract_error_message, stringify_text_blocks
@@ -589,11 +590,19 @@ class ClaudeParser(NdjsonParserBase):
         block: dict[str, object],
         raw: str,
     ) -> Iterator[AgentOutputLine]:
-        result_type = "error" if block.get("is_error") else "tool_result"
         content = block.get("content")
+        if block.get("is_error"):
+            yield AgentOutputLine(
+                type="error",
+                content=failed_call_reason(content),
+                raw=raw,
+                metadata=block,
+                channel=ContentChannel.TOOL_RESULT,
+            )
+            return
         if content is None:
             yield AgentOutputLine(
-                type=result_type,
+                type="tool_result",
                 content="",
                 raw=raw,
                 metadata=block,
@@ -604,7 +613,7 @@ class ClaudeParser(NdjsonParserBase):
         if isinstance(content, list):
             tool_result = stringify_text_blocks(content, require_text_type=True)
             yield AgentOutputLine(
-                type=result_type,
+                type="tool_result",
                 content=tool_result,
                 raw=raw,
                 metadata=block,
@@ -613,7 +622,7 @@ class ClaudeParser(NdjsonParserBase):
             return
 
         yield AgentOutputLine(
-            type=result_type,
+            type="tool_result",
             content=str(content),
             raw=raw,
             metadata=block,

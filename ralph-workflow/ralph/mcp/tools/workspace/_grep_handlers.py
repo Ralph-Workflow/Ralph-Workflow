@@ -36,6 +36,7 @@ from ralph.mcp.tools.workspace._utils import (
     required_string_param,
     search_path_param,
 )
+from ralph.workspace.fs import allowed_roots_hint
 
 if TYPE_CHECKING:
     from ralph.mcp.tools.workspace._found_line import FoundLine
@@ -158,7 +159,7 @@ def _resolve_target(workspace: Workspace, path: str) -> tuple[Path, Path]:
         None,
     )
     if base is None:
-        raise InvalidParamsError(f"Path {path!r} is outside the workspace")
+        raise InvalidParamsError(f"Path {path!r} is outside the workspace. {allowed_roots_hint()}")
     if not VCS_METADATA_NAMES.isdisjoint(target.relative_to(base).parts):
         raise InvalidParamsError(
             f"Path {path!r} is version-control metadata, which is not searched"

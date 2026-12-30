@@ -15,6 +15,7 @@ from ._assistant_envelope import (
     AssistantEnvelopeDecision,
     classify_assistant_record,
 )
+from ._failed_call_reason import failed_call_reason
 from .interactive_transcript_event import InteractiveTranscriptEvent
 from .subagent_launch import only_launches_a_subagent
 
@@ -176,14 +177,16 @@ def _extract_error_text(value: object) -> str:
 
 
 def _tool_result_event(item: dict[str, object]) -> InteractiveTranscriptEvent | None:
-    text = _extract_message_text(item.get("content")).strip()
+    failed = bool(item.get("is_error"))
+    content = item.get("content")
+    text = failed_call_reason(content) if failed else _extract_message_text(content).strip()
     if not text:
         return None
     metadata: dict[str, object] = {}
     tool_use_id = item.get("tool_use_id")
     if isinstance(tool_use_id, str) and tool_use_id:
         metadata["tool_use_id"] = tool_use_id
-    if bool(item.get("is_error")):
+    if failed:
         metadata["is_error"] = True
     return InteractiveTranscriptEvent(
         kind="tool_result",

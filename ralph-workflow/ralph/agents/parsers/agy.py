@@ -10,6 +10,7 @@ from pygments.util import ClassNotFound
 from ralph.display.language_inference import lexer_for_path
 from ralph.display.vt_normalizer import normalize_vt_text
 
+from ._failed_call_reason import failed_call_reason
 from ._ndjson_base import NdjsonParserBase
 from .agent_output_line import AgentOutputLine
 from .content_channel import ContentChannel
@@ -92,12 +93,6 @@ def _completion_summary(label: str, step: dict[str, object], info: dict[str, obj
     if isinstance(duration, int | float) and not isinstance(duration, bool):
         parts.append(f"({_format_duration(duration)})")
     return " ".join(parts)
-
-
-def _tool_error_message(info: dict[str, object]) -> str | None:
-    error = info.get("error")
-    message = error.get("message") if isinstance(error, dict) else error
-    return message if isinstance(message, str) else None
 
 
 def _result_summary(res: dict[str, object]) -> str:
@@ -450,10 +445,12 @@ class AgyParser(NdjsonParserBase):
                     metadata=metadata,
                     channel=frame_channel,
                 )
-            output = _tool_error_message(info) if failed else info.get("output")
-            if isinstance(output, str) and output:
+            output = info.get("output")
+            if failed:
+                result_content = failed_call_reason(info.get("error"), output, shown_tool=tool_name)
+            elif isinstance(output, str) and output:
                 result_content = output
-            elif is_subagent and not failed:
+            elif is_subagent:
                 result_content = f"{content_label} launched"
             else:
                 result_content = _completion_summary(content_label, step, info)
