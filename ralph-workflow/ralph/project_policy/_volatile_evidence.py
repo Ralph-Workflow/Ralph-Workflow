@@ -174,6 +174,7 @@ _RUN_MEASUREMENT_RE: Final[re.Pattern[str]] = re.compile(
 )
 
 _SAME_LINE_RATIO: Final[float] = 0.6
+_PENDING_VALUE: Final[str] = "RALPH-PENDING"
 
 
 def _run_measurements(line: str) -> list[str]:
@@ -227,8 +228,8 @@ def measurement_fact_key(line: str) -> str | None:
 
 
 def refreshed_measurement_facts(diff_text: str) -> list[str]:
-    removed: set[tuple[str, str]] = set()
-    added: list[tuple[str, str]] = []
+    removed: dict[tuple[str, str], list[str | None]] = {}
+    added: dict[tuple[str, str], list[str | None]] = {}
     current_file = ""
     for line in diff_text.splitlines():
         if line.startswith("+++ "):
@@ -237,13 +238,22 @@ def refreshed_measurement_facts(diff_text: str) -> list[str]:
             continue
         if line.startswith(("---", "+++")) or not current_file:
             continue
-        sign, body = line[:1], line[1:]
-        match = _MEASUREMENT_FACT_RE.match(body.strip())
-        if match is None:
+        sign, body = line[:1], line[1:].strip()
+        match = _MEASUREMENT_FACT_RE.match(body)
+        if match is None or sign not in {"+", "-"}:
             continue
-        if sign == "-":
-            removed.add((current_file, match.group("key")))
-        elif sign == "+":
-            added.append((current_file, match.group("key")))
-    refreshed = [entry for entry in added if entry in removed]
-    return sorted({f"{path}: {key}" for path, key in refreshed})
+        lines = added if sign == "+" else removed
+        lines.setdefault((current_file, match.group("key")), []).append(
+            _digits_if_pending(body[match.end() :])
+        )
+    return [
+        f"{path}: {key}"
+        for (path, key), now in sorted(added.items())
+        if (path, key) in removed and (None in now or now != removed[path, key])
+    ]
+
+
+def _digits_if_pending(value: str) -> str | None:
+    if not value.strip().startswith(_PENDING_VALUE):
+        return None
+    return "".join(char for char in value if char.isnumeric())
