@@ -68,6 +68,11 @@ _OTHER_FAILURE = re.compile(
 )
 _CITED_OUTPUT_SECTION = re.compile(r"\S+\.md \u00a7 Failure output\b")
 _LONGEST_LINE_CHARS: Final[int] = 1000
+_MAKE_STOPPED = re.compile(
+    r"^\s*\S*make(?:\[\d+\])?: \*\*\* (?!Waiting for unfinished jobs)"
+    r"(?!.*(?:\bError 124|\] (?:Terminated|Killed|Interrupt|Hangup))\b)"
+)
+_PLAIN_MAKE_COMMAND = re.compile(r"^\s*make\s+(?P<target>[A-Za-z_][\w.-]*)\s*$")
 _RAISED = re.compile(r"\b(?!Timeout)\w*(?:Error|Exception):")
 
 
@@ -158,7 +163,46 @@ def _more_follows_the_last_limit(lines: Sequence[str]) -> bool:
     return False
 
 
-def failed_on_time_only(lines: Sequence[str], *, stopped_by_limit: bool) -> bool:
+def _closing_line_of(command: str) -> re.Pattern[str] | None:
+    plain = _PLAIN_MAKE_COMMAND.match(command)
+    if plain is None:
+        return None
+    target = re.escape(plain.expand(r"\g<target>"))
+    return re.compile(rf"^make: \*\*\* \[(?:[^\]\s]+:\d+: )?{target}\] Error [12]\s*$")
+
+
+def _a_passed_step_hides_a_failure(lines: Sequence[str]) -> bool:
+    doubtful = False
+    for line in _telling_lines(lines):
+        step = _step_result(line)
+        if step is None:
+            doubtful = doubtful or any(
+                (_RAISED.search(line), _OTHER_FAILURE.search(line), FAILURE_WORDS.finds(line))
+            )
+        elif not step.is_the_whole_run:
+            if doubtful and not step.failed:
+                return True
+            doubtful = False
+    return False
+
+
+def failed_on_time_only(lines: Sequence[str], *, stopped_by_limit: bool, command: str = "") -> bool:
+    closing = _closing_line_of(command)
+    stops = [at for at, line in enumerate(lines) if "***" in line and _MAKE_STOPPED.match(line)]
+    if not stops:
+        return _only_time_failed(lines, stopped_by_limit=stopped_by_limit)
+    if closing is None or len(stops) > 1 or not closing.match(lines[stops[0]]):
+        return False
+    before, after = lines[: stops[0]], lines[stops[0] + 1 :]
+    others = [*before, *after]
+    return (
+        bool(steps_that_failed(before))
+        and not _a_passed_step_hides_a_failure(others)
+        and _only_time_failed(others, stopped_by_limit=stopped_by_limit)
+    )
+
+
+def _only_time_failed(lines: Sequence[str], *, stopped_by_limit: bool) -> bool:
     limit: float | None = None
     failed_on_time = False
     unexplained = False

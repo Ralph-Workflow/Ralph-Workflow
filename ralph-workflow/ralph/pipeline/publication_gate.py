@@ -755,7 +755,7 @@ def _with_the_time_facts(
 ) -> PublicationGateResult:
     told = telling_lines(lines)
     missing = unreported_steps(result.pass_steps, reported_steps(told))
-    cut_off = failed_on_time_only(lines, stopped_by_limit=result.timed_out)
+    cut_off = failed_on_time_only(lines, stopped_by_limit=result.timed_out, command=result.command)
     too_slow = cut_off and (result.timed_out or not missing)
     passed, failed = steps_that_passed(told), steps_that_failed(told)
     output = "\n".join(lines)
