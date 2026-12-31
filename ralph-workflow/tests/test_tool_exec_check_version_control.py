@@ -439,3 +439,122 @@ def _result_text(result: ToolResult) -> str:
         f"the handler must answer with a ToolContent block; got {content!r}"
     )
     return content.text
+
+
+_REFUSED_AS_A_PLAIN_COMMAND: tuple[tuple[str, str], ...] = (
+    ("commit", "-m x"),
+    ("push", "origin main"),
+    ("reset", "--hard"),
+    ("clean", "-fd"),
+    ("stash", ""),
+    ("checkout", "-- ."),
+    ("reflog", "expire --all"),
+    ("branch", "-D x"),
+    ("diff", "--output=x"),
+)
+_SPELLINGS: tuple[str, ...] = (
+    r"bash -c 'git {0} {1}'",
+    r"""bash -c 'git "{0}" {1}'""",
+    r"""bash -c "git '{0}' {1}" """,
+    r"""bash -c 'git ""{0} {1}'""",
+    r"""bash -c 'git {0}"" {1}'""",
+    r"""bash -c 'g""it {0} {1}'""",
+    r"""bash -c '"git" {0} {1}'""",
+    r"bash -c 'git \{0} {1}'",
+    "bash -c 'git \\\n{0} {1}'",
+    'bash -c \'# it"s time\ngit "{0}" {1}\'',
+    r"""bash -c 'git -C "my dir" {0} {1}'""",
+    r"""bash -c 'git -c "user.name=A B" {0} {1}'""",
+    r"""bash -c 'timeout 5 git "{0}" {1}'""",
+    r"""bash -c 'cd sub && git "{0}" {1}'""",
+    r"""bash -c 'sh -c "git \"{0}\" {1}"'""",
+    r"""bash -c "git $'{0}' {1}" """,
+    r"""bash -c 'git $"{0}" {1}'""",
+    r"""bash -c 'git 2>log {0} {1}'""",
+    r"git 2>log {0} {1}",
+    r"""watch 'the-wrapper git "{0}" {1}'""",
+    r"""doas -u me sh -c 'git "{0}" {1}'""",
+    r"""bash -c 'some-wrapper git "{0}" {1}'""",
+    r"""bash -c 'if true; then GIT_DIR=x git "{0}" {1}; fi'""",
+    r"""find . -exec sh -c 'git "{0}" {1}' \;""",
+    r"""flock lock -c '/usr/bin/git "{0}" {1}'""",
+    r"""echo "$(git '{0}' {1})" """,
+    r"git -C 'my dir' {0} {1}",
+    r"timeout 5 git -C 'my dir' {0} {1}",
+)
+
+
+@pytest.mark.parametrize("tool", ["exec", "unsafe_exec"])
+@pytest.mark.parametrize("spelling", _SPELLINGS)
+def test_quotes_do_not_hide_a_refused_git_command(tmp_path: Path, tool: str, spelling: str) -> None:
+    ran = [
+        command
+        for subcommand, args in _REFUSED_AS_A_PLAIN_COMMAND
+        if not _is_refused(tmp_path, tool, command := spelling.format(subcommand, args))
+    ]
+
+    assert ran == []
+
+
+@pytest.mark.parametrize("tool", ["exec", "unsafe_exec"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"""bash -c 'git log --format="%h %s" -n 3'""",
+        r"""bash -c 'git log --grep="add commit" | head -5'""",
+        r"""bash -c 'git -C "my dir" status --short'""",
+        r"""bash -c 'git diff -- "a file.py" | grep -c "^+"'""",
+        r"""bash -c 'git branch --list "wt-*"'""",
+        r"""bash -c 'git show "HEAD:docs/commit guide.md"'""",
+        r"""bash -c 'for name in "a b" c; do git log -n 1 -- "$name"; done'""",
+        r"""bash -c 'grep -rn "clean up" src; echo "it is done"'""",
+        r"""bash -c "echo 'don'\''t' && git status" """,
+        r"""python3 -c 'import subprocess; subprocess.run(["git", "status"])'""",
+        r"""node -e 'console.log("git"); process.exit(0)'""",
+        r"git -C 'my dir' log -n 2",
+        r"git log --author='Add Commit'",
+        r"""echo 'it is "done"'""",
+        r"""echo 'the "git" commit hook'""",
+        r"""echo "don't use 'git' push" """,
+        'cat > a.py <<\'EOF\'\nrun(["git", "commit"])\nEOF',
+        "python3 - <<'EOF'\nprint('git', \"commit\")\nEOF",
+        "grep -rn 'git commit' docs",
+        r"""grep -rn '"git" commit' docs""",
+        r"""rg "git 'push'" src""",
+        r"""grep -n "git \"push\"" a.md | head""",
+        r"""bash -c 'echo "git"; echo commit'""",
+        r"""bash -c 'echo "the git" commit'""",
+        r"""bin/tool --message 'feat: hide the "git" commit button'""",
+        r"""bin/tool . --message 'the "git" commit button'""",
+        r"""bin/tool --message 'Use "git" for this; add tests'""",
+        r"""bin/tool --message "docs: explain git's commit flow" """,
+        r"""bin/tool --message 'say "git", commit, push'""",
+        "bin/tool -m 'git: add a note'",
+        "bin/tool -m 'the git-commit skill'",
+        "pytest -k 'git and commit'",
+        'pytest -k "git or push"',
+        r"""jq -r '.git "commit"' a.json""",
+        r"""node -e 'spawn("git", ["commit"])'""",
+    ],
+)
+def test_ordinary_commands_with_quotes_still_run(tmp_path: Path, tool: str, command: str) -> None:
+    assert not _is_refused(tmp_path, tool, command)
+
+
+def _is_refused(root: Path, tool: str, command: str) -> bool:
+    handler, capability = {
+        "exec": (handle_exec_command, "ProcessExecBounded"),
+        "unsafe_exec": (handle_unsafe_exec, PROCESS_EXEC_UNBOUNDED_CAPABILITY),
+    }[tool]
+    deps = _deps(stdout=b"x")
+    try:
+        handler(MockSession({capability}), MockWorkspaceRoot(root), {"command": command}, deps)
+    except CapabilityDeniedError:
+        return True
+    return False
+
+
+@pytest.mark.timeout_seconds(2)
+@pytest.mark.parametrize("text", ["find " + " " * 40_000, "\n" * 40_000, "a=b " * 10_000])
+def test_a_very_long_argument_does_not_hold_up_the_check(text: str) -> None:
+    assert check_version_control("bin/tool", ["-m", text]) is None

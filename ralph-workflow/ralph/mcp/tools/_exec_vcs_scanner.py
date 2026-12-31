@@ -8,6 +8,7 @@ from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 
 if TYPE_CHECKING:
     from collections import deque
+    from collections.abc import Iterable, Iterator
 
 _VCS_COMMANDS: frozenset[str] = frozenset({"git", "hg", "svn"})
 _VCS_USAGE_PATTERN = re.compile(r"\b(" + "|".join(sorted(_VCS_COMMANDS)) + r")\b", re.IGNORECASE)
@@ -76,6 +77,14 @@ _HARMLESS_REDIRECT = re.compile(
 )
 _OPERATOR_TEXT = re.compile(r"[|&;<>\n]+")
 _SUBCOMMAND = re.compile(r"[^\s;|&<>()`\"']+")
+_QUOTED_OR_ESCAPED = re.compile(
+    r"""(?<![^\s;|&(])#[^\n]*|\\(.)|\$?'([^']*)'"""
+    r"""|\$?"((?:\\.|[^"\\])*)\"""",
+    re.DOTALL,
+)
+_REDIRECT = re.compile(r"[\d&]?(?:>[>|]?|<)&?[ \t]*[^\s;|&<>()]+")
+_ESCAPED_IN_DOUBLE_QUOTES = re.compile(r'\\(?:\n|([$`"\\]))')
+_SPLITS_WORDS = re.compile(r"[\s;|&<>()`\"']")
 _COMMAND_END = re.compile(r"[;)`\"']")
 _SEARCH_COMMANDS: frozenset[str] = frozenset({"rg", "grep", "egrep", "fgrep"})
 _OPTIONS_OF_THE_READ_TOOLS: Final[dict[str, re.Pattern[str]]] = {
@@ -92,6 +101,47 @@ _SEARCH_VALUE_FLAGS: frozenset[str] = frozenset(
 _SEARCH_PATTERN_FLAG = re.compile(r"-[A-Za-z]*e|--regexp")
 _EVALUATED_SHELL_TEXT = re.compile(r"""[`\n]|\$[({'"]|[<>]\(|<<""")
 _SHELL_INTERPRETERS: frozenset[str] = frozenset({"sh", "bash", "zsh", "dash", "ksh", "source", "."})
+_RUNS_ITS_ARGUMENT: frozenset[str] = (_SHELL_INTERPRETERS - {".", "source"}) | {
+    "ash",
+    "eval",
+    "fish",
+    "su",
+    "watch",
+}
+_RUNS_ANOTHER_COMMAND: frozenset[str] = _RUNS_ITS_ARGUMENT | {
+    "!",
+    "if",
+    "then",
+    "elif",
+    "else",
+    "while",
+    "until",
+    "do",
+    "time",
+    "timeout",
+    "env",
+    "nohup",
+    "nice",
+    "ionice",
+    "setsid",
+    "stdbuf",
+    "exec",
+    "command",
+    "builtin",
+    "xargs",
+    "parallel",
+    "find",
+    "flock",
+    "sudo",
+    "doas",
+    "strace",
+    "script",
+    "uv",
+    "npx",
+}
+_COMMAND_START = re.compile(r"[;|&(){}`\n]")
+_ASSIGNMENT = re.compile(r"\w+=")
+_LONGEST_COMMAND_PREFIX = 400
 _SCRIPT_EXTENSIONS = (".sh", ".bash", ".zsh", ".ksh")
 _SCRIPT_SCAN_LIMIT_BYTES = 256 * 1024
 _SHEBANG_PREFIX = b"#!"
@@ -124,7 +174,7 @@ def _extract_git_subcommand_and_args(remainder: str) -> tuple[str | None, str]:
             continue
         if token in _GIT_BOOLEAN_GLOBAL_FLAGS:
             continue
-        if token.startswith("-"):
+        if token.startswith("-") or token.isdigit():
             continue
         subcommand = _SUBCOMMAND.match(token)
         if subcommand is None:
@@ -203,12 +253,15 @@ def _drop_harmless_redirects(shell_text: str) -> str:
     return _HARMLESS_REDIRECT.sub(without_redirect, shell_text)
 
 
-def _scan_text_for_vcs_violation(text: str) -> str | None:
+def _scan_text_for_vcs_violation(text: str, *, anywhere: bool = True) -> str | None:
     pos = 0
     while True:
         match = _VCS_USAGE_PATTERN.search(text, pos)
         if match is None:
             return None
+        if not anywhere and not _starts_a_command(text, match.start()):
+            pos = match.end()
+            continue
         word = match.group(0).lower()
         if word in {"hg", "svn"}:
             return (
@@ -242,9 +295,72 @@ def _scan_text_for_vcs_violation(text: str) -> str | None:
         pos = match.end()
 
 
+def _as_one_word(literal: str) -> str:
+    return _SPLITS_WORDS.sub("_", literal)
+
+
+def _without_escapes(double_quoted: str) -> str:
+    return _ESCAPED_IN_DOUBLE_QUOTES.sub(r"\1", double_quoted)
+
+
+def _quoted_texts(shell_text: str) -> Iterator[str]:
+    for quoted in _QUOTED_OR_ESCAPED.finditer(shell_text):
+        text = _literal(quoted)
+        if len(text) > 1 and _SPLITS_WORDS.search(text):
+            yield text
+
+
+def _literal(match: re.Match[str]) -> str:
+    groups: tuple[str | None, ...] = match.groups()
+    escaped, single, double = groups
+    if escaped is not None:
+        return escaped.replace("\n", "")
+    return single or _without_escapes(double or "")
+
+
+def _as_the_shell_joins_it(shell_text: str) -> str:
+    def joined(match: re.Match[str]) -> str:
+        return _as_one_word(_literal(match))
+
+    return _REDIRECT.sub(" ", _QUOTED_OR_ESCAPED.sub(joined, shell_text))
+
+
+def _starts_a_command(text: str, position: int) -> bool:
+    before = text[max(0, position - _LONGEST_COMMAND_PREFIX) : position]
+    parts: list[str] = _COMMAND_START.split(before)
+    words = parts[-1].split()
+    if words and not before[-1].isspace() and not words.pop().endswith("/"):
+        return False
+    called = [word for word in words if not _ASSIGNMENT.match(word)]
+    return not called or called[0] in _RUNS_ANOTHER_COMMAND
+
+
+def _first_violation(shell_texts: Iterable[str], *, anywhere: bool) -> str | None:
+    for shell_text in shell_texts:
+        reason = (
+            _scan_text_for_vcs_violation(shell_text)
+            or _scan_text_for_vcs_violation(_as_the_shell_joins_it(shell_text), anywhere=anywhere)
+            or _first_violation(_quoted_texts(shell_text), anywhere=False)
+        )
+        if reason is not None:
+            return reason
+    return None
+
+
+def _runs_a_shell(words: list[str]) -> bool:
+    return any(word.rsplit("/", 1)[-1] in _RUNS_ITS_ARGUMENT for word in words)
+
+
 def check_version_control(command: str, args: list[str]) -> str | None:
     words = [_drop_harmless_redirects(arg) if len(arg.split()) > 1 else arg for arg in args]
-    reason = _scan_text_for_vcs_violation(" ".join([command, *words]))
+    reason = (
+        _scan_text_for_vcs_violation(" ".join([command, *words]))
+        or _scan_text_for_vcs_violation(" ".join(map(_as_one_word, [command, *words])))
+        or _first_violation(
+            (word for word in words if _SPLITS_WORDS.search(word)),
+            anywhere=_runs_a_shell([command, *words]),
+        )
+    )
     return None if reason is None else name_tools_for_connected_client(reason)
 
 
@@ -320,7 +436,7 @@ def find_vcs_usage_in_scripts(
         if not (token.endswith(_SCRIPT_EXTENSIONS) or head_bytes.startswith(_SHEBANG_PREFIX)):
             continue
         script_text = head_bytes.decode("utf-8", errors="replace").replace("\x00", "")
-        reason = _scan_text_for_vcs_violation(_drop_harmless_redirects(script_text))
+        reason = _first_violation([_drop_harmless_redirects(script_text)], anywhere=True)
         if reason is not None:
             return token, "git/hg/svn"
     return None
