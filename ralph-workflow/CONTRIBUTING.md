@@ -770,7 +770,7 @@ phase's work.
 | `developer_iteration_continuation.jinja` | Development | the same four, through the same shared fragments | includes `_development_skills.j2`, `_verification_commitments.j2`, `_developer_iteration_guidance.j2` |
 | `developer_iteration_fallback.jinja` | Development | the same four, through the same shared fragments | same includes, so a fallback run behaves like the primary one |
 | `development_analysis.jinja` | Development analysis | `verification-before-completion` (judging the developer's evidence), `systematic-debugging` (judging a failing check) | `shared/_skill_cues.j2::render_development_analysis_evidence_cue`, `shared/_skill_cues.j2::render_development_analysis_failures_cue`; `tests/test_prompts_skills_cues.py::test_skill_cue_macro_follows_only_its_own_installed_flag` |
-| `planning.jinja` via `shared/_planning_thinking.jinja` | Planning | `test-driven-development`, `systematic-debugging`, `verification-before-completion` — named as the executor skills for the plan's own steps | `shared/_planning_thinking.jinja:23-28,40-42`, included by `planning.jinja:7`; `planning.jinja:22` also pulls `shared/_verification_commitments.j2:8-9`, which names `verification-before-completion` a second time in the same phase prompt; `tests/test_prompts_skills_cues.py::test_phase_prompt_names_only_its_installed_universal_skills` |
+| `planning.jinja` via `shared/_planning_thinking.jinja` | Planning | `test-driven-development`, `systematic-debugging`, `verification-before-completion` — named as the executor skills for the plan's own steps | `shared/_planning_thinking.jinja:23-28,40-42`, included by `planning.jinja:7`; `tests/test_prompts_skills_cues.py::test_phase_prompt_names_only_its_installed_universal_skills` |
 | `planning_edit.jinja` via `shared/_planning_thinking.jinja` | Planning edit | the same three executor skills | `shared/_planning_thinking.jinja:23-28,40-42`, included by `planning_edit.jinja:10`; same test |
 | `planning_fallback.jinja` via `shared/_planning_thinking.jinja` | Planning fallback | the same three executor skills | `shared/_planning_thinking.jinja:23-28,40-42`, included by `planning_fallback.jinja:5` |
 | `planning_edit_fallback.jinja` via `shared/_planning_thinking.jinja` | Planning edit fallback | the same three executor skills | `shared/_planning_thinking.jinja:23-28,40-42`, included by `planning_edit_fallback.jinja:5` |
@@ -809,6 +809,7 @@ reference names none.
 | `shared/_no_git_commit.jinja` | none | carries the no-commit rule, a policy floor |
 | `shared/_parallel_execution.jinja` | none | carries the parallel-execution dispatch rules |
 | `shared/_payload_section.jinja` | none | carries the artifact payload section |
+| `shared/_planning_checks.j2` | none | says which checks a planner may run and which it leaves to the plan, and carries the bans of `shared/_verification_commitments.j2` word for word |
 | `shared/_planning_submission_mechanics.j2` | none | carries plan-submission mechanics |
 | `shared/_run_budget.j2` | none | carries the run-budget contract |
 | `shared/_session_capabilities.jinja` | none | carries the session-capability list |
@@ -826,10 +827,8 @@ ships. Each cue attaches to a different workflow step and no step names a
 skill that does not apply to it, so the phase carries the largest set its
 mapping allows. `antislop` appears twice in the development prompt because
 the session-mode line and the user-interface step cue are different
-statements, and the planning phase names `verification-before-completion`
-twice for the same reason: once as an executor skill the planner names for
-the plan's final verification step, and once through
-`shared/_verification_commitments.j2`.
+statements. The planning phase names `verification-before-completion` once, as
+an executor skill the planner names for the plan's final verification step.
 The `antislop` line in `shared/_unattended_mode.jinja` is a session-mode
 resolution, not a step cue, and renders only inside the visual-review lane.
 

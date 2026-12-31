@@ -81,6 +81,16 @@ Return criterion-level verdicts, not a holistic quality score. Review coverage, 
 6. **execution conflicts** — Concurrent units do not write the same file, and
    no consumer precedes its shared-contract producer.
 
+For every criterion: neither the planner nor you may start the full gate, a long
+test run, a build, a render, or a game or browser run, and neither may a subagent,
+whatever the delegation guidance above says about checks and the full gate.
+When only such a run can settle a point, a plan is complete on that point if it
+makes the run the first step of the work unit that depends on it, or a unit of its
+own before the several units that depend on it, and says what to do for each
+outcome: do not fault it for the missing result, and do not call the criterion
+`not evaluable` because of it. Fault a plan that states an unchecked point as fact,
+omits an outcome, or defers what reading the code settles.
+
 Find substantive defects, not stylistic preferences. Do not return
 `request_changes` for a style preference, optional heading, harmless implementation
 choice, absence of irrelevant risk sections, or because an adversarial review was

@@ -384,7 +384,11 @@ def last_cycle_note(
             f"`{workspace.absolute_path(LAST_CYCLE_PATH)}`",
             f"- {said}",
             "- These are hints from an earlier cycle: check each against the current tree before "
-            "planning it. The request comes first.",
+            "planning it. To check means to read the current code and the last results. If only the "
+            "full gate, a long test run, a build, a render, or a game or browser run can settle a "
+            "hint, do not start that run now: make it the first step of the work unit that depends "
+            "on it, or a unit of its own before them if several depend on it, and say what to do "
+            "for each outcome. The request comes first.",
         ]
     try:
         _replace_file(workspace, LAST_CYCLE_PATH, document)

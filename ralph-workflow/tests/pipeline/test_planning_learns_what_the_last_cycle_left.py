@@ -232,6 +232,11 @@ def test_a_failed_verdict_and_the_unchecked_fixes_reach_the_next_planning(
         in prompt
     )
     assert "hints from an earlier cycle: check each against the current tree" in prompt
+    assert "To check means to read the current code and the last results" in prompt
+    assert (
+        "do not start that run now: make it the first step of the work unit that depends on it"
+        in prompt
+    )
     assert "The request comes first." in prompt
     assert _FINDING not in prompt
     assert "Fixed the fusion." not in prompt
