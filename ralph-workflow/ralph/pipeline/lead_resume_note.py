@@ -3,11 +3,15 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Final
 
+from ralph.agents.answer_cut_off import last_answer_cut_off
 from ralph.agents.invoke.opencode_subagent_sessions import default_opencode_db_path
 from ralph.agents.invoke.opencode_subagent_sessions.aborted_subagents import (
     aborted_subagent_titles,
 )
 from ralph.checked_accessors import as_object_dict, loads_json
+from ralph.config.enums import AgentTransport
+from ralph.mcp.tools.client_tool_names import name_tools_for_transport
+from ralph.mcp.tools.names import FINALIZE_MD_ARTIFACT_TOOL, STAGE_MD_ARTIFACT_TOOL
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -62,6 +66,18 @@ def _quoted_title(title: str) -> str:
 
 def lead_resume_note(raw_lines: Sequence[str], aborted_subagents: Sequence[str]) -> str:
     parts: list[str] = []
+    cut_off = last_answer_cut_off(raw_lines)
+    if cut_off is not None:
+        way_out = (
+            "Write a long artifact in parts: append each part to its draft with "
+            f"`{STAGE_MD_ARTIFACT_TOOL}`, then submit the draft with "
+            f"`{FINALIZE_MD_ARTIFACT_TOOL}`."
+        )
+        parts.append(
+            f"Your last message ended early: {cut_off.text}, thinking included. Only what your "
+            "tools had already saved is kept. Think in shorter steps and act between them. "
+            f"{name_tools_for_transport(way_out, AgentTransport.OPENCODE)}"
+        )
     tool = tool_call_sent_as_text(raw_lines)
     if tool is not None:
         parts.append(

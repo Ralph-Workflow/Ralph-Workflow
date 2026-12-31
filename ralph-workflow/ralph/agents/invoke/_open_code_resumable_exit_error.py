@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from ralph.agents.invoke._agent_invocation_error import AgentInvocationError
+
+if TYPE_CHECKING:
+    from ralph.agents.answer_cut_off import AnswerCutOff
 
 
 class OpenCodeResumableExitError(AgentInvocationError):
@@ -23,6 +28,7 @@ class OpenCodeResumableExitError(AgentInvocationError):
         transcript_tail: tuple[str, ...] = (),
         returncode: int = 0,
         issuer: str | None = None,
+        cut_off: AnswerCutOff | None = None,
     ) -> None:
         self.resumable_session_id = session_id
         self.last_observed_tool_call = last_observed_tool_call
@@ -33,6 +39,8 @@ class OpenCodeResumableExitError(AgentInvocationError):
             "agent session exited without required completion evidence "
             "(completion sentinel missing, or required artifact receipt missing)"
         )
+        if cut_off is not None:
+            base_message = f"{base_message}: {cut_off.text}"
         diagnostic_suffix_parts: list[str] = []
         if last_observed_tool_call is not None:
             diagnostic_suffix_parts.append(f"last_tool_call={last_observed_tool_call}")

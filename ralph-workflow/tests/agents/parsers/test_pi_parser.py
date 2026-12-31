@@ -11,6 +11,13 @@ if TYPE_CHECKING:
 
     from ralph.agents.parsers.agent_output_line import AgentOutputLine
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_message_update_done_length_surfaces_context_exhaustion": (
+        "Pi reports stopReason=length when the model reaches its output limit, not when the "
+        "context is full; the shown text now says so, and the line stays an error"
+    ),
+}
+
 
 def _lines(*raw: str) -> Iterator[str]:
     return iter(raw)
@@ -960,7 +967,7 @@ class TestPiParserMessageUpdateErrorAndDone:
             }
         )
         results = list(parser.parse(_lines(line)))
-        assert any(r.type == "error" and "context length" in r.content for r in results)
+        assert any(r.type == "error" and "output limit" in r.content for r in results)
         assert any(r.type == "stop" for r in results)
 
 

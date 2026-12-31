@@ -4,6 +4,8 @@ import contextlib
 from collections import deque
 from typing import TYPE_CHECKING, ClassVar, cast
 
+from ralph.agents.answer_cut_off import cut_off_in_step
+
 from ._failed_call_reason import failed_call_reason
 from ._ndjson_base import NdjsonParserBase
 from .agent_output_line import AgentOutputLine
@@ -287,15 +289,20 @@ class OpenCodeParser(NdjsonParserBase):
             if isinstance(step_id, str) and step_id:
                 self._current_part_id = step_id
         elif event_type in {"step_finish", "done"}:
-            return self._flush_lifecycle(event_type)
+            return self._flush_lifecycle(event_type, obj)
         return iter(())
 
-    def _flush_lifecycle(self, event_type: str) -> Iterator[AgentOutputLine]:
+    def _flush_lifecycle(
+        self, event_type: str, obj: dict[str, object]
+    ) -> Iterator[AgentOutputLine]:
         if event_type == "step_finish":
             current = self._current_part_id
             if current and current in self._accumulators:
                 yield from self._dispatcher._flush_accumulator(current)
             self._current_part_id = None
+            cut_off = cut_off_in_step(obj)
+            if cut_off is not None:
+                yield AgentOutputLine(type="error", content=cut_off.text, metadata=obj)
             return
         yield from self.flush_accumulators()
         self._current_part_id = None

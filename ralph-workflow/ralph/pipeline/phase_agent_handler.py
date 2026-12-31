@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Final, Protocol, cast, runtime_checkable
 from loguru import logger
 
 from ralph.agents._broker_secret import parent_broker_secret
+from ralph.agents.answer_cut_off import last_answer_cut_off
 from ralph.agents.chain import ChainManager
 from ralph.agents.completion_signals import evaluate_completion, graded_phase_verdict
 from ralph.agents.invoke import AgentInvocationError
@@ -324,6 +325,26 @@ def _terminal_transport_failure_message(obj: dict[str, object]) -> str | None:
     return ""
 
 
+def _transcript_tail(raw_path: Path, start: int = 0) -> list[str]:
+    try:
+        with raw_path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(start, handle.tell() - _TRANSPORT_FAILURE_TAIL_BYTES))
+            return handle.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+
+
+def _answer_cut_off_detail(workspace_root: Path, agent_config: AgentConfig | None) -> str | None:
+    unit_id = raw_log_unit_id_for(agent_config) if agent_config is not None else None
+    if agent_config is None or not unit_id:
+        return None
+    raw_path = raw_log_path_for(workspace_root, unit_id, model=agent_config.model)
+    attempt = _transcript_tail(raw_path, raw_transcript_attempt_start(raw_path))
+    cut_off = last_answer_cut_off(attempt)
+    return cut_off.text if cut_off is not None else None
+
+
 def _transport_failure_detail(workspace_root: Path, agent_config: AgentConfig | None) -> str | None:
     if agent_config is None:
         return None
@@ -331,16 +352,8 @@ def _transport_failure_detail(workspace_root: Path, agent_config: AgentConfig | 
     if not unit_id:
         return None
     raw_path = raw_log_path_for(workspace_root, unit_id, model=agent_config.model)
-    try:
-        with raw_path.open("rb") as handle:
-            handle.seek(0, os.SEEK_END)
-            size = handle.tell()
-            handle.seek(max(0, size - _TRANSPORT_FAILURE_TAIL_BYTES))
-            tail = handle.read()
-    except OSError:
-        return None
     message: str | None = None
-    for raw_line in tail.decode("utf-8", errors="replace").splitlines():
+    for raw_line in _transcript_tail(raw_path):
         stripped = raw_line.strip()
         if not stripped.startswith("{"):
             continue
@@ -391,9 +404,11 @@ def _compute_graded_phase_verdict(
     )
     label, weakest, detail = graded_phase_verdict(signals, required_artifact=required_artifact)
     if label == "FAILED" and not shared_capture:
-        transport_detail = _transport_failure_detail(workspace_root, agent_config)
-        if transport_detail is not None:
-            detail = f"{detail}; {transport_detail}" if detail else transport_detail
+        ending = _answer_cut_off_detail(workspace_root, agent_config) or _transport_failure_detail(
+            workspace_root, agent_config
+        )
+        if ending is not None:
+            detail = f"{detail}; {ending}" if detail else ending
     break_detail = _raw_transcript_break_detail(
         workspace_root, agent_config, stopped_after_completion=label == "PASS"
     )

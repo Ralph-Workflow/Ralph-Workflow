@@ -3,6 +3,8 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, assert_never, cast
 
+from ralph.agents.answer_cut_off import AnswerCutOff
+
 from ._failed_call_reason import failed_call_reason
 from ._ndjson_base import NdjsonParserBase
 from .agent_output_line import AgentOutputLine
@@ -467,7 +469,7 @@ class _PiDispatch:
         if isinstance(stop_reason, str) and stop_reason.casefold() == "length":
             yield AgentOutputLine(
                 type="error",
-                content="context length exhausted",
+                content=AnswerCutOff().text,
                 raw=stripped,
                 metadata=sub,
             )

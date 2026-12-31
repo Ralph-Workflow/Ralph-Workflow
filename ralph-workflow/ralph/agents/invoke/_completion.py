@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ralph.agents._agy_upstream_diagnostic import agy_fresh_cli_log_tail
+from ralph.agents.answer_cut_off import last_answer_cut_off
 from ralph.agents.completion_signals import evaluate_completion
 from ralph.agents.execution_state import AgentExecutionState
 from ralph.agents.invoke._agy_incomplete_exit_error import raise_missing_completion_evidence
@@ -271,6 +272,7 @@ def _check_process_result(
                 transcript_tail=opts.transcript_tail,
                 returncode=observed_returncode(handle) or 0,
                 issuer=_recorded_issuer_value(supervisor.recorder),
+                cut_off=last_answer_cut_off(bounded_output),
             )
     elif (
         opts is not None
