@@ -1,0 +1,87 @@
+Style: Ruby
+Inspecting 96 files
+................................................................................................
+
+96 files inspected, no offenses detected
+Gate duration: 2.57s (exit 0)
+✅ Style: Ruby passed in 2.66s
+== Overview ==
+
+Controllers: 4
+Models: 5
+Templates: 4
+Errors: 0
+Security Warnings: 0
+
+== Warning Types ==
+
+
+No warnings found
+
+Gate duration: 10.12s (exit 0)
+✅ Security: Brakeman code analysis passed in 10.21s
+Types: TypeScript
+$ tsc --noEmit
+Gate duration: 5.30s (exit 0)
+✅ Types: TypeScript passed in 5.43s
+13 files left unchanged
+Generated deterministic synthetic avatar and validated GLB: storage/synthetic-20261230-1136746-1vnj4o/synthetic
+
+== Importing synthetic fixture and clearing old logs/tempfiles ==
+Replaced stale synthetic revision revision_280ee3aa5829fbfcf06bb74d7fb539a3086683e11846ee87c348b85bbaa673c8
+Imported synthetic avatar avatar_f722f9094f9b481db820fffe81d7c03eb4c8d38688e6fa50e6911af0212c14d7
+Gate duration: 20.87s (exit 0)
+✅ Setup passed in 20.98s
+
+Types: Python
+$ uv run --project python pyright --warnings python/src python/tests
+0 errors, 0 warnings, 0 informations
+Gate duration: 44.41s (exit 0)
+✅ Types: Python passed in 44.50s
+
+OK
+OK: 6 policy audit(s) and the gate-script harness passed.
+Gate duration: 37.39s (exit 0)
+✅ Policy: audits and gate scripts passed in 37.48s
+
+Contracts: regeneration
+OK: the regenerated contract types match HEAD.
+Gate duration: 6.69s (exit 0)
+✅ Contracts: regeneration passed in 6.79s
+
+Test: Cucumber
+Using the default profile...
+@javascript @synthetic_avatar
+Feature: Synthetic avatar WebGL review
+  Scenario: Missing experiment report artifact                                  # features/avatar_review.feature:90
+    Given the stored experiment report is missing                               # features/step_definitions/avatar_review_steps.rb:140
+    When the visitor opens the avatar review                                    # features/step_definitions/avatar_review_steps.rb:172
+    Then the review error should be exactly "The experiment report is missing." # features/step_definitions/avatar_review_steps.rb:345
+
+
+  Scenario: WebGL unavailable before page load                      # features/avatar_review.feature:115
+    Given WebGL is disabled before the page loads                   # features/step_definitions/avatar_review_steps.rb:164
+    When the visitor opens the avatar review                        # features/step_definitions/avatar_review_steps.rb:172
+    Then the review error should be exactly "WebGL is unavailable." # features/step_definitions/avatar_review_steps.rb:345
+
+  Scenario: WebGL recovers in the next scenario          # features/avatar_review.feature:120
+    Given a visitor opens the synthetic avatar review    # features/step_definitions/avatar_review_steps.rb:120
+    Then the review shows the imported revision metadata # features/step_definitions/avatar_review_steps.rb:196
+
+Feature: Starter page
+
+  @javascript
+  Scenario: Visitor sees the React starter  # features/starter_page.feature:4
+    Given I visit the root page             # features/step_definitions/starter_page_steps.rb:3
+    Then I should see "LikenessCraft"       # features/step_definitions/starter_page_steps.rb:7
+    And I should see a "Get started" button # features/step_definitions/starter_page_steps.rb:11
+
+14 scenarios (14 passed)
+97 steps (97 passed)
+0m43.755s
+Gate duration: 48.81s (exit 0)
+✅ Test: Cucumber passed in 48.93s
+TIMEOUT: command exceeded 120.0s limit (120.58s elapsed).
+Enforcement mechanism: script/run_with_timeout.py starts the command in its own session (subprocess start_new_session=True) and, at the wall-clock cap, terminates the whole process group with SIGTERM and then SIGKILL, so the cap is enforced by the runner and never by the command itself.
+Requirement: the verification time budget and its enforcement mechanism are declared in docs/ralph-workflow-policy/verification-policy.md § Default requirements; a slow or hung gate is a DEFECT to diagnose and optimize, never a budget to raise.
+Fix the gate that owns this step per docs/ralph-workflow-policy/verification-policy.md § Verification. Diagnostic contract: docs/ralph-workflow-policy/gate-script-policy.md § Failure output.

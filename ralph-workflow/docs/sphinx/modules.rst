@@ -1872,6 +1872,13 @@ ralph.pipeline.design_review_notice
    :members:
    :show-inheritance:
 
+ralph.pipeline.gate_time_facts
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_time_facts
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_time_limit
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

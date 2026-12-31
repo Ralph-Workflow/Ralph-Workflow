@@ -61,6 +61,7 @@ _OTHER_FAILURE = re.compile(
     r"|\berror(?:\[\w+\])?:|\bfound [1-9]\d* (?:errors?|vulnerabilit(?:y|ies))\b",
     re.IGNORECASE,
 )
+_CITED_OUTPUT_SECTION = re.compile(r"\S+\.md \u00a7 Failure output\b")
 _LONGEST_LINE_CHARS: Final[int] = 1000
 _RAISED = re.compile(r"\b(?!Timeout)\w*(?:Error|Exception):")
 
@@ -166,7 +167,7 @@ def failed_on_time_only(lines: Sequence[str], *, stopped_by_limit: bool) -> bool
             limit = reached
         elif _RAISED.search(line) or _OTHER_FAILURE.search(line):
             unexplained = True
-        elif FAILURE_WORDS.finds(line):
+        elif FAILURE_WORDS.finds(line if limit is None else _CITED_OUTPUT_SECTION.sub("", line)):
             unexplained = unexplained or limit is None
             doubtful = True
     if unexplained or (doubtful and not failed_on_time):
@@ -175,7 +176,7 @@ def failed_on_time_only(lines: Sequence[str], *, stopped_by_limit: bool) -> bool
     return failed_on_time or stopped_by_limit or ends_at_a_limit
 
 
-def slowest_steps(lines: Sequence[str]) -> list[str]:
+def _seconds_by_step(lines: Sequence[str]) -> dict[str, float]:
     seconds: dict[str, float] = {}
     for line in _telling_lines(lines):
         step = _step_result(line)
@@ -183,8 +184,32 @@ def slowest_steps(lines: Sequence[str]) -> list[str]:
             continue
         name = step.name[:_STEP_NAME_CHARS]
         seconds[name] = max(seconds.get(name, 0.0), step.seconds)
+    return seconds
+
+
+def reported_steps(lines: Sequence[str]) -> tuple[str, ...]:
+    return tuple(name for name in _seconds_by_step(lines) if not name[0].isdigit())
+
+
+def limit_that_ended(lines: Sequence[str], elapsed_seconds: float) -> float:
+    ends = [elapsed_seconds]
+    limits: list[float] = []
+    for line in _telling_lines(lines):
+        step = _step_result(line)
+        limit = _reached_limit(line)
+        if step is not None and step.failed:
+            ends.append(step.seconds)
+        elif limit is not None and 0 < limit < math.inf:
+            limits.append(limit)
+    return next(
+        (limit for limit in reversed(limits) if any(_ended_at(limit, end) for end in ends)), 0.0
+    )
+
+
+def slowest_steps(lines: Sequence[str]) -> list[str]:
+    seconds = _seconds_by_step(lines)
     slowest = heapq.nlargest(_SHOWN_SLOW_STEPS, seconds.items(), key=itemgetter(1))
     return [f"{name} ({took:.0f} s)" for name, took in slowest]
 
 
-__all__ = ["failed_on_time_only", "slowest_steps"]
+__all__ = ["failed_on_time_only", "limit_that_ended", "reported_steps", "slowest_steps"]

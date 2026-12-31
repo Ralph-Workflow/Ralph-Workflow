@@ -35,7 +35,13 @@ from ralph.pipeline.gate_failure_lines import (
     shows_correctness_failure,
 )
 from ralph.pipeline.gate_output import keep_gate_output, readable_gate_output
-from ralph.pipeline.gate_time_limit import failed_on_time_only, slowest_steps
+from ralph.pipeline.gate_time_facts import hang_hint, points_to_a_hang, time_facts
+from ralph.pipeline.gate_time_limit import (
+    failed_on_time_only,
+    limit_that_ended,
+    reported_steps,
+    slowest_steps,
+)
 from ralph.pipeline.gate_warnings import warn_gate_failed, warn_time_only
 from ralph.pipeline.planner_gate_notice import remember_planner_notice
 from ralph.pipeline.publication_block import PublicationBlock
@@ -67,6 +73,7 @@ _INVOCATION_EXIT_CODES: Final[frozenset[int]] = frozenset({2, 127})
 _NO_SLOT_EXIT_CODE: Final[int] = -1
 _INVOCATION_EXIT_CODE: Final[int] = 2
 _NOTICE_LINES: Final[int] = 3
+_MOST_STEPS_KEPT: Final[int] = 60
 _NOTICE_LINE_CHARS: Final[int] = 200
 _NO_MASS_CLEAN_UP: Final[str] = (
     "The failures may be older than this run, and other runs may see the same ones: plan no mass "
@@ -97,6 +104,9 @@ class PublicationGateResult:
     slowest_steps: str = ""
     cpu_pressure_percent: float | None = None
     earlier_failures: str = ""
+    pass_steps: tuple[str, ...] = ()
+    unreported_steps: tuple[str, ...] = ()
+    reached_limit_seconds: float = 0.0
 
     @property
     def failure_evidence(self) -> str:
@@ -165,13 +175,16 @@ class PublicationGateResult:
             f"\n\nLines around the failure:\n{self.failure_excerpt}" if self.failure_excerpt else ""
         )
         if self.only_time_failed:
-            summary = f"{self._round}{self._slow_steps}\n{summary}"
+            summary = f"{self._round}{time_facts(self)}\n{summary}"
+        elif self.timed_out:
+            summary = f"{time_facts(self).lstrip()}\n{summary}".lstrip()
         steps = failed_steps(self.failure_evidence)
         named = f" Failed steps named in the output: {', '.join(steps)}." if steps else ""
         task = (
             "It fails on time only: Ralph found no other failure in its output. "
-            "Make the slow steps faster; do not raise a limit and do not drop a check."
-            if self.only_time_failed and not self.timed_out
+            "Find out why the gate did not finish in time and make the slow steps faster; do not "
+            "raise a limit and do not drop a check."
+            if self.only_time_failed
             else "Fix the failures below so the gate passes."
             if not self.timed_out or shows_correctness_failure(self.failure_evidence)
             else "Find out from the output why the gate did not finish in time, and fix that."
@@ -306,19 +319,12 @@ class PublicationGateResult:
     @property
     def _hang_hint(self) -> str:
         if (
-            not self.timed_out
-            or self.pass_command != self.command
-            or not 0 < self.pass_seconds < self.elapsed_seconds
-            or failed_steps(self.failure_evidence)
+            failed_steps(self.failure_evidence)
             or shows_correctness_failure(self.failure_evidence)
+            or not points_to_a_hang(self, passes_long=PASS_TIME_TIMEOUT_MULTIPLIER)
         ):
             return ""
-        return (
-            f" The gate's last passing run took {self.pass_seconds:.0f}s and no step is reported "
-            "as failed, so a test may be hung or crash-looping: look in the output tail for the "
-            "step that never finished, fix it, and give the suite a runner-level timeout that "
-            "kills a hung test (testing-policy.md rule 8)."
-        )
+        return hang_hint(self)
 
 
 GateRunner = Callable[[str, Path, float], PublicationGateRun]
@@ -445,6 +451,9 @@ def _load_record(root: Path) -> PublicationGateResult | None:
             slowest_steps=slowest,
             cpu_pressure_percent=None if pressure is None else _as_seconds(pressure),
             earlier_failures=str(fields.get("earlier_failures", "")),
+            pass_steps=_as_names(fields.get("pass_steps")),
+            unreported_steps=_as_names(fields.get("unreported_steps")),
+            reached_limit_seconds=_as_seconds(fields.get("reached_limit_seconds", 0.0)),
         )
     except (KeyError, TypeError, ValueError):
         return None
@@ -487,7 +496,14 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "slowest_steps": result.slowest_steps,
         "cpu_pressure_percent": result.cpu_pressure_percent,
         "earlier_failures": result.earlier_failures,
+        "pass_steps": list(result.pass_steps),
+        "unreported_steps": list(result.unreported_steps),
+        "reached_limit_seconds": result.reached_limit_seconds,
     }
+
+
+def _as_names(value: object) -> tuple[str, ...]:
+    return tuple(map(str, value)) if isinstance(value, list) else ()
 
 
 def _as_seconds(value: object) -> float:
@@ -648,6 +664,11 @@ def check_publication_gate(
             else (previous.pass_seconds if previous is not None else 0.0)
         ),
         pass_command=command if result.passed else _pass_command_of(previous, command),
+        pass_steps=(
+            _comparable_steps(run.output.splitlines())
+            if result.passed
+            else (previous.pass_steps if previous is not None else ())
+        ),
         earlier_failures=(
             previous.open_failures
             if previous is not None and previous.command == command and not result.passed
@@ -662,11 +683,16 @@ def check_publication_gate(
         and not invocation_error
         and failed_on_time_only(run.output.splitlines(), stopped_by_limit=result.timed_out)
     )
-    result = replace(
-        result,
-        only_time_failed=on_time,
-        slowest_steps=", ".join(slowest_steps(run.output.splitlines())) if on_time else "",
-    )
+    lines = run.output.splitlines()
+    if on_time or result.timed_out:
+        result = replace(result, reached_limit_seconds=limit_that_ended(lines, run.elapsed_seconds))
+    if on_time:
+        result = replace(
+            result,
+            only_time_failed=True,
+            slowest_steps=", ".join(slowest_steps(lines)),
+            unreported_steps=_unreported(result.pass_steps, reported_steps(lines)),
+        )
     failures = 0 if cleared else (previous.consecutive_failures if previous else 0) + 1
     result = replace(
         result,
@@ -682,6 +708,17 @@ def check_publication_gate(
     return result
 
 
+def _comparable_steps(lines: list[str]) -> tuple[str, ...]:
+    steps = reported_steps(lines)
+    return steps if len(steps) <= _MOST_STEPS_KEPT else ()
+
+
+def _unreported(expected: tuple[str, ...], reported: tuple[str, ...]) -> tuple[str, ...]:
+    if not set(reported) <= set(expected):
+        return ()
+    return tuple(step for step in expected if step not in reported)
+
+
 def _without_counts(result: PublicationGateResult) -> PublicationGateResult:
     return replace(
         result,
@@ -689,6 +726,7 @@ def _without_counts(result: PublicationGateResult) -> PublicationGateResult:
         route_backs=0,
         inconclusive_runs=0,
         pass_seconds=0.0,
+        pass_steps=(),
     )
 
 

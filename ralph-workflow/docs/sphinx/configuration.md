@@ -496,7 +496,11 @@ passed yet.
 The feedback names the failed step, the lines around it and the output file.
 When nothing but a time limit went wrong (exit code 124, or an output that says
 that a limit was reached and shows no other failure), the feedback names the
-slowest steps and the rounds left. After the fifth round the run moves on with a
+limit, the time of the last pass, the CPU pressure, the slowest steps, the steps
+that reported in the last pass but not now if the step names are comparable, and
+the rounds left. When a time limit and another failure come together, it still
+names the limit, the last pass and the CPU pressure. A hung test is suggested only when Ralph's own limit stopped the gate or it ran ten times as
+long as the last pass. After the fifth round the run moves on with a
 warning, and planning is told that the gate is red or too slow. When the verify
 command changes, the count restarts and the new command counts as not passed
 yet. A new Ralph Workflow run with the same command continues the count.
