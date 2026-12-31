@@ -64,6 +64,7 @@ from ralph.project_policy.preflight import run_policy_readiness_preflight
 from ralph.project_policy.publication import refusal_report, uncommitted_wiring_report
 from ralph.project_policy.readiness_catchup import CatchupFactory, catchup_during_readiness
 from ralph.project_policy.reset import reset_policy_state
+from ralph.project_policy.resumed_development import gaps_that_wait
 from ralph.project_policy.round_landing import (
     PolicyRoundLanding,
     ReadinessLanding,
@@ -924,6 +925,11 @@ def _run_policy_readiness(
         },
     )
     remediation_writes.record_remediation_writes(workspace, pre_run_dirty, dirty)
+    root = Path(workspace_scope.root)
+    waiting = gaps_that_wait(result, load_result.initial_state, root, stack, pre_run_dirty)
+    if waiting and not mode.is_explicit():
+        emit(waiting)
+        return _EXIT_SUCCESS
     refusals: tuple[str, ...] = ()
     if result.is_ready() and not mode.is_explicit():
         refusals = _publish_policy_work(

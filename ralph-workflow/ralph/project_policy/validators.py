@@ -763,7 +763,9 @@ def _check_extra_policy_file_evidence(
     return findings
 
 
-def validate_readiness(workspace: Workspace, stack: ProjectStack) -> list[PolicyFinding]:
+def validate_readiness(
+    workspace: Workspace, stack: ProjectStack, *, uncommitted_additions: bool = True
+) -> list[PolicyFinding]:
     findings: list[PolicyFinding] = []
     findings.extend(_check_agents_md(workspace))
     findings.extend(_check_claude_md(workspace))
@@ -791,7 +793,8 @@ def validate_readiness(workspace: Workspace, stack: ProjectStack) -> list[Policy
         )
 
     findings.extend(_check_extra_policy_file_evidence(workspace, frozenset(core_manifest)))
-    findings.extend(_check_working_tree_additions())
+    if uncommitted_additions:
+        findings.extend(_check_working_tree_additions())
     findings.extend(_check_per_language_coverage(workspace, stack))
     ban_spec = markers.VERSION_SPECS.get(frozen_version) if frozen_version is not None else None
     if ban_spec is None or ban_spec.requires_ban_table_coverage:

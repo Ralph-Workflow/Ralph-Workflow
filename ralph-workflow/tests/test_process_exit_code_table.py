@@ -231,6 +231,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "changes aside for a rebase continuation; a failure of any of them is a real error, so "
         "the pinned digest of emitted labels changes"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.policy_resume_read_head": (
+        "the reviewed process-label inventory now includes the ls-tree and show that read the "
+        "committed policy when a run resumes; both only name what HEAD holds, so any failure is "
+        "a real error and the pinned digest of emitted labels changes"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.lint_bypass_diff": (
         "the reviewed process-label inventory now includes commit review's lint-bypass diff, "
         "a git diff without --exit-code whose only answer is rc=0, so the pinned digest of "
@@ -259,7 +264,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "5130278f48fccf3344082beb359188870696ae2a57fff1bd24836fd47eb19c2a"
+    "62ad47de3d05356d60abb11fda7901c04a0a868ef40c488cc34fd072534d5c67"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "

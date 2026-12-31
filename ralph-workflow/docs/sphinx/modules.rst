@@ -1865,6 +1865,13 @@ ralph.project_policy.open_points
    :members:
    :show-inheritance:
 
+ralph.project_policy.resumed_development
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.resumed_development
+   :members:
+   :show-inheritance:
+
 ralph.project_policy.verify_command
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
