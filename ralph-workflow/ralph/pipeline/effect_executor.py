@@ -117,6 +117,7 @@ from ralph.pipeline.phase_transition import show_phase_start_with_context
 from ralph.pipeline.previous_agents import (
     EndedAgent,
     forget_ended_agents,
+    head_commit,
     how_the_attempt_ended,
     record_ended_agent,
 )
@@ -1041,7 +1042,12 @@ def _subagents_of(
 
 
 def _remember_ended_agent(
-    ctx: _AgentInvocationCtx, state: _AttemptState, *, ended: str, used_subagents: bool = False
+    ctx: _AgentInvocationCtx,
+    state: _AttemptState,
+    *,
+    ended: str,
+    used_subagents: bool = False,
+    interrupted: bool = False,
 ) -> None:
     if not _works_on_an_execution_phase(
         ctx.effect, ctx.policy_bundle, parallel_worker=ctx.parallel_worker
@@ -1071,6 +1077,8 @@ def _remember_ended_agent(
             subagent_reports=(
                 children.reports_dir if isinstance(children, PiSubagentRuns) else None
             ),
+            interrupted=interrupted,
+            head_at_stop=head_commit(root) if interrupted else None,
         ),
         run=ctx.state.run_id if ctx.state is not None else "",
     )
@@ -1402,18 +1410,29 @@ def _invoke_agent_with_recovery(
                     bridge_ctx.bridge.reset_session_budget()
                 state.artifact_baseline = _artifact_fingerprint(ctx, resolved_required_artifact)
                 _observe_attempt_workspace(ctx, state, workspace_probe, attempt_workspace)
-                carried_ended = _consume_attempt_output(
-                    ctx,
-                    bridge_ctx,
-                    state.prompt_file,
-                    options,
-                    raw_output,
-                    rendered_output,
-                    observe_session_id,
-                    pipeline_deps,
-                    agent_label_scope=effective_run_id,
-                    raw_line_sink=raw_line_sink,
-                )
+                try:
+                    carried_ended = _consume_attempt_output(
+                        ctx,
+                        bridge_ctx,
+                        state.prompt_file,
+                        options,
+                        raw_output,
+                        rendered_output,
+                        observe_session_id,
+                        pipeline_deps,
+                        agent_label_scope=effective_run_id,
+                        raw_line_sink=raw_line_sink,
+                    )
+                except KeyboardInterrupt as stop:
+                    try:
+                        _remember_ended_agent(
+                            ctx,
+                            state,
+                            ended="the run was stopped while it was working",
+                            interrupted=True,
+                        )
+                    finally:
+                        raise stop
                 _raise_if_transcript_ended_on_provider_failure(
                     ctx,
                     raw_output,

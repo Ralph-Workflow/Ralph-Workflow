@@ -87,13 +87,15 @@ def test_agent_commits_of_an_interrupted_development_are_still_reviewed_after_a_
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cli: bool
 ) -> None:
     seen: list[str] = []
+    prompts: list[str] = []
 
     def killed_after_committing(soak: SoakRun, call: AgentCall) -> None:
         _agent_commits(soak, call)
         raise KeyboardInterrupt
 
-    def resumed(soak: SoakRun, _call: AgentCall) -> None:
+    def resumed(soak: SoakRun, call: AgentCall) -> None:
         seen.append(git(soak.primary, "log", "--format=%s", TARGET))
+        prompts.append(call.prompt)
 
     soak = SoakRun(tmp_path, monkeypatch, hooks={("development", 1): killed_after_committing})
     soak.seed()
@@ -107,6 +109,11 @@ def test_agent_commits_of_an_interrupted_development_are_still_reviewed_after_a_
     assert _SUBJECT not in git(soak.primary, "log", "--format=%s", TARGET)
     assert git(soak.primary, "show", f"{TARGET}:agent.txt") == "from the agent"
     assert [_SUBJECT in log for log in seen] == [False, False], outcome.describe()
+    assert "the run was stopped while it was working" in prompts[0]
+    assert "which does not contain it" in prompts[0]
+    assert "older than HEAD" not in prompts[0]
+    changed = next(line for line in prompts[0].splitlines() if "by any agent" in line)
+    assert "`agent.txt`" in changed
 
 
 def test_a_run_interrupted_before_the_commit_review_keeps_the_folded_commits(
@@ -128,9 +135,15 @@ def test_a_run_interrupted_before_the_commit_review_keeps_the_folded_commits(
 def test_a_commit_by_hand_between_stop_and_resume_lands_unchanged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, killed: bool
 ) -> None:
+    prompts: list[str] = []
+
     def stopped_after_committing(soak: SoakRun, call: AgentCall) -> None:
         _agent_commits(soak, call)
         raise KeyboardInterrupt
+
+    def resumed(soak: SoakRun, call: AgentCall) -> None:
+        prompts.append(call.prompt)
+        _agent_commits_again(soak, call)
 
     soak = SoakRun(tmp_path, monkeypatch, hooks={("development", 1): stopped_after_committing})
     soak.seed()
@@ -141,7 +154,7 @@ def test_a_commit_by_hand_between_stop_and_resume_lands_unchanged(
     (soak.root / "by-hand.txt").write_text("by hand", encoding="utf-8")
     git(soak.root, "add", "--", "by-hand.txt")
     git(soak.root, "commit", "-q", "-m", "docs: written by hand", "-m", "The full reason.")
-    soak.hooks = {("development", 1): _agent_commits_again}
+    soak.hooks = {("development", 1): resumed}
 
     outcome = soak.resume(cli=True)
 
@@ -151,3 +164,4 @@ def test_a_commit_by_hand_between_stop_and_resume_lands_unchanged(
     assert _SUBJECT in landed
     assert "feat: agent step after the resume" not in landed
     assert git(soak.primary, "show", f"{TARGET}:later.txt") == "later"
+    assert "what is recorded above is older than HEAD" in prompts[0]

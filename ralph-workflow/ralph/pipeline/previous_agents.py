@@ -18,9 +18,10 @@ from ralph.checked_accessors import (
     optional_str,
 )
 from ralph.git.git_operation_error import GitOperationError
-from ralph.git.operations import list_changed_paths
+from ralph.git.merge import is_ancestor
+from ralph.git.operations import get_head_sha, list_changed_paths
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
-from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
 from ralph.pipeline.retryable_failure import retryable_agent_failure_reason
 from ralph.process.session_orphan_reaper import processes_of_session
 from ralph.prompts.prompt_digest import current_prompt_digest, recorded_prompt_digest
@@ -35,6 +36,7 @@ _MAX_NAMES: Final = 12
 _MAX_NAME_CHARS: Final = 60
 _MAX_PATH_CHARS: Final = 120
 _MAX_LIST_CHARS: Final = 360
+_SHOWN_SHA_CHARS: Final = 12
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,15 @@ class EndedAgent:
     unfinished_subagents: tuple[str, ...] = ()
     unlisted_subagents: bool = False
     subagent_reports: str | None = None
+    interrupted: bool = False
+    head_at_stop: str | None = None
+
+
+def head_commit(workspace_root: Path) -> str | None:
+    try:
+        return get_head_sha(workspace_root)
+    except GitOperationError:
+        return None
 
 
 def how_the_attempt_ended(exc: Exception, cooldown_reason: str | None) -> str:
@@ -83,6 +94,8 @@ def _ended_agent(entry: dict[str, object]) -> EndedAgent:
         unfinished_subagents=tuple(as_str_list(entry["unfinished_subagents"])),
         unlisted_subagents=as_bool(entry["unlisted_subagents"]),
         subagent_reports=optional_str(entry.get("subagent_reports")),
+        interrupted=entry.get("interrupted") is True,
+        head_at_stop=optional_str(entry.get("head_at_stop")),
     )
 
 
@@ -97,6 +110,8 @@ def _record_of(entry: EndedAgent) -> dict[str, object]:
         "unfinished_subagents": list(entry.unfinished_subagents),
         "unlisted_subagents": entry.unlisted_subagents,
         "subagent_reports": entry.subagent_reports,
+        "interrupted": entry.interrupted,
+        "head_at_stop": entry.head_at_stop,
     }
 
 
@@ -111,10 +126,11 @@ def record_ended_agent(workspace_root: Path, phase: str, ended: EndedAgent, *, r
     }
     destination = workspace_root / _RECORD_RELPATH
     with suppress(OSError):
-        write_text_if_changed(
+        atomic_write_text_if_changed(
             DEFAULT_FILE_BACKEND,
             destination,
             json.dumps(record),
+            tmp_path=destination.with_name(f".{destination.name}.tmp"),
             prepare_write=lambda: destination.parent.mkdir(parents=True, exist_ok=True),
         )
 
@@ -171,6 +187,11 @@ def _agent_lines(entry: EndedAgent, *, own: bool) -> list[str]:
         )
     if entry.unlisted_subagents:
         lines.append("  - It used subagents; Ralph did not record which, or how they ended.")
+    if entry.interrupted:
+        lines.append(
+            "  - Its work may be half done. None of its subagents will report to you, so do not "
+            "wait for them."
+        )
     return lines
 
 
@@ -182,6 +203,27 @@ def _changed_line(workspace_root: Path, changed_paths: Callable[[Path], list[str
     if not paths:
         return "- No file has changed since the last commit."
     return f"- Changed since the last commit, by any agent ({len(paths)}): {_paths(paths)}."
+
+
+def _moved_head_line(workspace_root: Path, agents: list[EndedAgent], head: str | None) -> list[str]:
+    stopped = next((entry.head_at_stop for entry in reversed(agents) if entry.head_at_stop), None)
+    if stopped is None or head is None or stopped == head:
+        return []
+    before, now = stopped[:_SHOWN_SHA_CHARS], head[:_SHOWN_SHA_CHARS]
+    moved = f"- HEAD was `{before}` when the run was stopped and is `{now}` now"
+    try:
+        only_added = is_ancestor(workspace_root, stopped, head)
+    except (OSError, RuntimeError, ValueError, GitOperationError):
+        return [f"{moved}."]
+    if only_added:
+        return [
+            f"{moved}, so what is recorded above is older than HEAD: `git log {before}..{now}`."
+        ]
+    return [
+        f"{moved}, which does not contain it. When a run resumes, Ralph turns commits that agents "
+        "made themselves back into uncommitted changes, so look for that work in the changed "
+        f"files. `git log {now}..{before}` shows the commits that are no longer in the branch."
+    ]
 
 
 def _process_line(
@@ -207,10 +249,12 @@ def previous_agents_note(
     agent: str,
     changed_paths: Callable[[Path], list[str]] = list_changed_paths,
     running: Callable[[str], dict[int, str] | None] = processes_of_session,
+    head: Callable[[Path], str | None] = head_commit,
 ) -> str:
     task = [run, phase, current_prompt_digest(workspace_root) or ""]
     agents = _load(workspace_root, task)
-    before = agents[:-1] if agents and agents[-1].agent == agent else agents
+    retried = bool(agents) and agents[-1].agent == agent and not agents[-1].interrupted
+    before = agents[:-1] if retried else agents
     if not before:
         return ""
     return "\n".join(
@@ -223,6 +267,7 @@ def previous_agents_note(
             "you.",
             "",
             *(line for entry in before for line in _agent_lines(entry, own=entry.agent == agent)),
+            *_moved_head_line(workspace_root, agents, head(workspace_root)),
             _changed_line(workspace_root, changed_paths),
             *_process_line(agents, running),
         )
@@ -232,6 +277,7 @@ def previous_agents_note(
 __all__ = [
     "EndedAgent",
     "forget_ended_agents",
+    "head_commit",
     "how_the_attempt_ended",
     "previous_agents_note",
     "record_ended_agent",

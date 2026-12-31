@@ -19,6 +19,7 @@ from ralph.config.general_config import GeneralConfig
 from ralph.config.models import AgentConfig, UnifiedConfig
 from ralph.display.context import make_display_context
 from ralph.git.commit_result import CommitCreationResult, CommitCreationStatus
+from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.phases.required_artifacts import RequiredArtifact
 from ralph.pipeline.checkpoint import run_state_path, save
 from ralph.pipeline.commit_executor import execute_commit_effect
@@ -43,8 +44,9 @@ from tests._session_fake_mcp_bridge import _FakeMcpBridge
 from tests._session_registry_factory import _RegistryFactory
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
+    from ralph.mcp.artifacts.file_backend import FileBackend
     from ralph.policy.models import PolicyBundle
 
 _DEFAULTS_DIR = Path(__file__).resolve().parents[2] / "ralph" / "policy" / "defaults"
@@ -55,6 +57,8 @@ _HEADING = "## Agents that worked on this phase before you"
 _SECRET = "sk-secret-in-the-output"
 _RUN = "run-1"
 _TASK = "Do the work"
+_HEAD = "a" * 40
+_STOPPED = "the run was stopped while it was working"
 
 
 @lru_cache(maxsize=1)
@@ -93,12 +97,23 @@ def _store_with_children(path: Path) -> None:
         store.commit()
 
 
-def _run_agent(tmp_path: Path, phase: str, agent: str, *, fails: bool, run: str = _RUN) -> None:
+def _run_agent(
+    tmp_path: Path,
+    phase: str,
+    agent: str,
+    *,
+    fails: bool,
+    run: str = _RUN,
+    stopped: bool = False,
+    finalizer: Callable[[object], object] | None = None,
+) -> None:
     def invoke(
         config: AgentConfig, prompt_file: str, *, options: object | None = None
     ) -> Iterable[object]:
         del config, prompt_file, options
         yield json.dumps({"type": "step_start", "sessionID": _SESSION, "part": {"id": "p"}})
+        if stopped:
+            raise KeyboardInterrupt
         if fails:
             raise AgentInvocationError(agent, 1, f"401 for key {_SECRET}")
 
@@ -120,7 +135,7 @@ def _run_agent(tmp_path: Path, phase: str, agent: str, *, fails: bool, run: str 
         state=PipelineState(phase=phase, run_id=run),
         invoke_agent=invoke,
         agent_invocation_error=AgentInvocationError,
-        attempt_finalizer=None,
+        attempt_finalizer=finalizer,
         required_artifact=RequiredArtifact(
             phase=phase,
             artifact_type="development_result",
@@ -159,6 +174,8 @@ def _isolated_from_git(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _bundle()
     import_module("ralph.telemetry")
     monkeypatch.setitem(previous_agents_note.__kwdefaults__, "changed_paths", changed)
+    monkeypatch.setattr("ralph.pipeline.effect_executor.head_commit", lambda _root: _HEAD)
+    monkeypatch.setitem(previous_agents_note.__kwdefaults__, "head", lambda _root: _HEAD)
     monkeypatch.setenv("OPENCODE_DB", str(tmp_path / "store.db"))
 
 
@@ -412,3 +429,125 @@ def test_only_a_resumed_run_keeps_the_facts_and_the_partial_result(
 
     assert (f"- `{_FIRST}`: it ended" in prompt) is resume
     assert ("Built half of it." in prompt) is resume
+
+
+def _stop_agent(root: Path, phase: str, agent: str, *, run: str = _RUN) -> None:
+    with pytest.raises(KeyboardInterrupt):
+        _run_agent(root, phase, agent, fails=False, run=run, stopped=True)
+
+
+@pytest.mark.parametrize("phase", ["development", "planning"])
+@pytest.mark.parametrize(
+    ("agent", "whose"), [(_FIRST, " (this was your own earlier attempt)"), (_SECOND, "")]
+)
+def test_after_a_stop_every_agent_learns_what_was_interrupted(
+    tmp_path: Path, phase: str, agent: str, whose: str
+) -> None:
+    _store_with_children(tmp_path / "store.db")
+
+    _stop_agent(tmp_path, phase, _FIRST)
+    prompt = _prompt_for(tmp_path, phase, agent)
+
+    note = prompt[prompt.index(_HEADING) :]
+    assert f"- `{_FIRST}`{whose}: {_STOPPED}" in note
+    assert "None of its subagents will report to you, so do not wait for them." in note
+    assert 'that had not finished, by title: "Fix the runway", "Never answered".' in note
+    assert "any agent (2): `src/runway.gd`, `new_file.gd`." in note
+    assert "older than HEAD" not in note
+
+
+def test_a_stop_is_not_reported_to_another_phase_or_a_new_run(tmp_path: Path) -> None:
+    _stop_agent(tmp_path, "planning", _FIRST)
+
+    assert _HEADING not in _prompt_for(tmp_path, "development", _FIRST)
+    assert _HEADING not in _prompt_for(tmp_path, "planning", _FIRST, run="run-2")
+
+
+def test_a_head_ralph_cannot_relate_to_the_stop_is_only_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_args: object) -> bool:
+        raise OSError("git is not available")
+
+    monkeypatch.setattr("ralph.pipeline.previous_agents.is_ancestor", refuse)
+    _stop_agent(tmp_path, "development", _FIRST)
+
+    note = previous_agents_note(
+        tmp_path,
+        run=_RUN,
+        phase="development",
+        agent=_FIRST,
+        changed_paths=lambda _root: [],
+        running=lambda _session: {},
+        head=lambda _root: "b" * 40,
+    )
+
+    assert "- HEAD was `aaaaaaaaaaaa` when the run was stopped and is `bbbbbbbbbbbb` now.\n" in note
+    assert "git log" not in note
+
+
+def test_a_stop_stays_a_stop_when_its_facts_cannot_be_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("no record")
+
+    monkeypatch.setattr("ralph.pipeline.effect_executor.record_ended_agent", refuse)
+
+    _stop_agent(tmp_path, "development", _FIRST)
+
+
+def test_the_next_failure_of_a_stopped_agent_replaces_its_stop(tmp_path: Path) -> None:
+    _stop_agent(tmp_path, "development", _FIRST)
+    _run_agent(tmp_path, "development", _FIRST, fails=True)
+
+    assert _HEADING not in _prompt_for(tmp_path, "development", _FIRST)
+    assert _STOPPED not in _prompt_for(tmp_path, "development", _SECOND)
+
+
+def test_a_second_stop_while_the_facts_are_written_leaves_the_earlier_record_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _run_agent(tmp_path, "development", _FIRST, fails=True)
+    record = tmp_path / ".agent" / "tmp" / "previous_agents.json"
+    earlier = record.read_text(encoding="utf-8")
+    backend = type(DEFAULT_FILE_BACKEND)
+    write_text = backend.write_text
+
+    def half_written(
+        files: FileBackend, path: Path, content: str, *, encoding: str = "utf-8"
+    ) -> None:
+        if "previous_agents" in path.name:
+            write_text(files, path, content[: len(content) // 2], encoding=encoding)
+            raise KeyboardInterrupt
+        write_text(files, path, content, encoding=encoding)
+
+    monkeypatch.setattr(backend, "write_text", half_written)
+    _stop_agent(tmp_path, "development", _SECOND)
+
+    assert record.read_text(encoding="utf-8") == earlier
+    assert [path.name for path in record.parent.glob("*previous_agents*")] == [record.name]
+
+
+@pytest.mark.parametrize("resume", [True, False])
+def test_only_a_resumed_run_hears_about_the_stop(tmp_path: Path, *, resume: bool) -> None:
+    started = _start(tmp_path, None).copy_with(phase="development")
+    _prompt_for(tmp_path, "development", _FIRST, run=started.run_id)
+    _stop_agent(tmp_path, "development", _FIRST, run=started.run_id)
+    save(started, run_state_path(tmp_path))
+    save_interrupt_checkpoint(tmp_path, started)
+
+    state = _start(tmp_path, load_resume_state(WorkspaceScope(tmp_path)) if resume else None)
+
+    assert (_STOPPED in _prompt_for(tmp_path, "development", _FIRST, run=state.run_id)) is resume
+
+
+def test_a_stop_after_the_agent_ended_is_not_reported_as_interrupted_work(tmp_path: Path) -> None:
+    def stop(*_args: object, **_kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        _run_agent(tmp_path, "development", _FIRST, fails=True, finalizer=stop)
+
+    assert _STOPPED not in _prompt_for(tmp_path, "development", _FIRST)
+    assert _STOPPED not in _prompt_for(tmp_path, "development", _SECOND)
