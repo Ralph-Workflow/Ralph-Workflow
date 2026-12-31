@@ -4,11 +4,13 @@ import heapq
 import math
 import re
 import signal
+from itertools import chain, zip_longest
 from operator import itemgetter
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from ralph.failure_digest import FAILURE_WORDS
 from ralph.pipeline.gate_failure_lines import CORRECTNESS_FAILURE, TIME_BUDGET_MARKER
+from ralph.pipeline.gate_listed_names import lists_a_name, shows_an_exception_below_a_step
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -131,9 +133,9 @@ def _says_something(line: str) -> bool:
 
 def _telling_lines(lines: Sequence[str]) -> Iterator[str]:
     half = _LONGEST_LINE_CHARS // 2
-    for line in lines:
+    for line, following in zip_longest(lines, lines[1:], fillvalue=""):
         shown = line if len(line) <= 2 * half else f"{line[:half]} {line[-half:]}"
-        if _says_something(shown):
+        if _says_something(shown) and not lists_a_name(shown, following):
             yield shown
 
 
@@ -155,8 +157,8 @@ def _ended_at(limit: float, seconds: float) -> bool:
 
 
 def _more_follows_the_last_limit(lines: Sequence[str]) -> bool:
-    for line in reversed(lines):
-        if _reached_limit(line) is not None:
+    for line, following in zip(reversed(lines), chain(("",), reversed(lines)), strict=False):
+        if _reached_limit(line) is not None and not lists_a_name(line, following):
             return False
         if line.strip() and not _CLOSING_LINE.search(line):
             return True
@@ -207,7 +209,8 @@ def _only_time_failed(lines: Sequence[str], *, stopped_by_limit: bool) -> bool:
     failed_on_time = False
     unexplained = False
     doubtful = False
-    if any(map(_has_a_failed_test_in_its_progress, lines)):
+    failed_tests = any(map(_has_a_failed_test_in_its_progress, lines))
+    if failed_tests or shows_an_exception_below_a_step(lines):
         return False
     for line in _telling_lines(lines):
         step = _step_result(line)

@@ -1956,6 +1956,13 @@ ralph.pipeline.design_review_notice
    :members:
    :show-inheritance:
 
+ralph.pipeline.gate_listed_names
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_listed_names
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_loop_phase
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
