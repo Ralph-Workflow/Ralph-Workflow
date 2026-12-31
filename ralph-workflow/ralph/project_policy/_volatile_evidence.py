@@ -165,7 +165,7 @@ def check_added_volatile_citations(diff_text: str) -> list[PolicyFinding]:
 
 
 _MEASUREMENT_FACT_RE: Final[re.Pattern[str]] = re.compile(
-    r"^RALPH-FACT:\s*(?P<key>[a-z0-9_]*(?:budget|cost_floor|overage|breach)[a-z0-9_]*)\s*:"
+    r"^RALPH-FACT:\s*(?P<key>(?:[a-z0-9]+_)*(?:budget|cost_floor|overage)s?(?:_[a-z0-9]+)*)\s*:"
 )
 
 
