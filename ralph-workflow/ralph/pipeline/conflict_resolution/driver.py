@@ -1122,7 +1122,8 @@ def _can_continue_controller_rounds(
     chain_statuses = controller.chain_eligibility(PHASE_RESOLUTION, live)
     wait_ms = controller.earliest_available_wait_ms(PHASE_RESOLUTION, live)
     provider_fallover_pending = len(live) > 1 and any(
-        isinstance(status, Cooldown) and status.reason == "provider_unavailable"
+        isinstance(status, Cooldown)
+        and status.reason in {"provider_unavailable", "request_rate_limited"}
         for _agent, status in chain_statuses
     )
     return any(status.is_eligible for _agent, status in chain_statuses) or (

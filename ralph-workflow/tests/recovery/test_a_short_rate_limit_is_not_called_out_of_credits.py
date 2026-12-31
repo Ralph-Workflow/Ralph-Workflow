@@ -20,6 +20,21 @@ from ralph.recovery.failure_classifier import (
 )
 from ralph.recovery.unavailability_reason import UnavailabilityReason
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_cooldown_lasts_as_long_as_before_and_expires": (
+        "a limit on the request rate now has the reason request_rate_limited of its own instead of "
+        "provider_unavailable; the durations are unchanged and still asserted"
+    ),
+    "test_a_typed_refusal_gets_the_matching_reason": (
+        "a limit on the request rate now has the reason request_rate_limited of its own instead of "
+        "provider_unavailable"
+    ),
+    "test_a_refusal_in_the_output_gets_the_matching_reason": (
+        "a limit on the request rate now has the reason request_rate_limited of its own instead of "
+        "provider_unavailable"
+    ),
+}
+
 _PHASE = "planning"
 _AGENT = "opencode/cliproxy/zai/glm-5.3"
 _COOLING = "AI_APICallError: All credentials for model zai/glm-5.3 are cooling down (last error: "
@@ -65,7 +80,7 @@ _ONLY_ANNOUNCED = [
     "indexed files (429)",
 ]
 _CASES = [
-    *((text, UnavailabilityReason.PROVIDER_UNAVAILABLE) for text in _REQUEST_RATE),
+    *((text, UnavailabilityReason.REQUEST_RATE_LIMITED) for text in _REQUEST_RATE),
     *((text, UnavailabilityReason.OUT_OF_CREDITS) for text in _USED_UP),
 ]
 
@@ -123,7 +138,7 @@ def test_the_cooldown_lasts_as_long_as_before_and_expires(text: str) -> None:
         _refuse(controller, text)
         status = controller.agent_eligibility(_PHASE, _AGENT)
         assert isinstance(status, Cooldown)
-        assert status.reason == str(UnavailabilityReason.PROVIDER_UNAVAILABLE)
+        assert status.reason == str(UnavailabilityReason.REQUEST_RATE_LIMITED)
         assert status.until_ms - int(clock.monotonic() * 1000) == seconds * 1000
         clock.advance(seconds)
         assert controller.agent_eligibility(_PHASE, _AGENT).is_eligible

@@ -7,6 +7,7 @@ from enum import StrEnum
 class UnavailabilityReason(StrEnum):
     OUT_OF_CREDITS = "out_of_credits"
     PROVIDER_UNAVAILABLE = "provider_unavailable"
+    REQUEST_RATE_LIMITED = "request_rate_limited"
     CONTEXT_EXHAUSTED = "context_exhausted"
     PROCESS_EXITED = "process_exited"
     AUTH_CONFIG = "auth_config"
@@ -40,6 +41,7 @@ PROVIDER_UNAVAILABILITY_REASONS: frozenset[UnavailabilityReason] = frozenset(
     {
         UnavailabilityReason.OUT_OF_CREDITS,
         UnavailabilityReason.PROVIDER_UNAVAILABLE,
+        UnavailabilityReason.REQUEST_RATE_LIMITED,
         UnavailabilityReason.AUTH_CONFIG,
     }
 )
@@ -67,6 +69,10 @@ DEFAULT_UNAVAILABILITY_BACKOFF_POLICY = {
         max_backoff_ms=_UNIVERSAL_COOLDOWN_CAP_MS,
     ),
     UnavailabilityReason.PROVIDER_UNAVAILABLE: ReasonBackoffPolicy(
+        base_backoff_ms=60_000,
+        max_backoff_ms=_UNIVERSAL_COOLDOWN_CAP_MS,
+    ),
+    UnavailabilityReason.REQUEST_RATE_LIMITED: ReasonBackoffPolicy(
         base_backoff_ms=60_000,
         max_backoff_ms=_UNIVERSAL_COOLDOWN_CAP_MS,
     ),

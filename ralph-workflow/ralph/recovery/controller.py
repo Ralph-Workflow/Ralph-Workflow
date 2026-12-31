@@ -29,7 +29,6 @@ from ralph.policy.validation import (
     CheckpointPolicyMismatchError,
     PolicyValidationError,
 )
-from ralph.recovery._provider_stated_reset import provider_stated_reset_ms
 from ralph.recovery.agent_failure_ledger import (
     AgentFailureLedger,
     AgentStatus,
@@ -68,6 +67,7 @@ from ralph.recovery.dead_agent_verdict import TypedSignal
 from ralph.recovery.end_attempt import end_attempt
 from ralph.recovery.events import FailureEvent, FailureEventBus, FalloverEvent
 from ralph.recovery.failure_classifier import (
+    provider_reset_ms_for_failure,
     transport_frame_unavailability_reason,
     typed_signal_unavailability_reason,
     watchdog_unavailability_reason,
@@ -75,7 +75,6 @@ from ralph.recovery.failure_classifier import (
 from ralph.recovery.false_cooldown_feedback import FalseCooldownFeedback
 from ralph.recovery.recovery_controller_options import RecoveryControllerOptions
 from ralph.recovery.restored_cooldowns import persisted_cooldowns
-from ralph.recovery.transport_failure_frames import transport_failure_messages
 from ralph.recovery.unavailability_reason import (
     PROVIDER_UNAVAILABILITY_REASONS,
     UnavailabilityReason,
@@ -1405,13 +1404,7 @@ class RecoveryController:
     ) -> int | None:
         if exc is None or cooldown_reason not in PROVIDER_UNAVAILABILITY_REASONS:
             return None
-        messages = transport_failure_messages(exc)
-        if not messages:
-            detail = read_attr(exc, "provider_quota_detail", None)
-            if not isinstance(detail, str) or not detail:
-                return None
-            messages = (detail,)
-        return provider_stated_reset_ms("\n".join(messages), now_utc=self._clock.now_utc())
+        return provider_reset_ms_for_failure(exc, now_utc=self._clock.now_utc())
 
     def record_confirmed_unavailability(
         self,

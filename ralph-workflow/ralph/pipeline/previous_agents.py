@@ -22,6 +22,7 @@ from ralph.git.merge_obstructions import ancestry_state
 from ralph.git.operations import get_head_sha, list_changed_paths
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
+from ralph.pipeline.request_rate_pause import stopped_by_the_request_rate
 from ralph.pipeline.retryable_failure import retryable_agent_failure_reason
 from ralph.process.session_orphan_reaper import processes_of_session
 from ralph.prompts.prompt_digest import current_prompt_digest, recorded_prompt_digest
@@ -66,7 +67,11 @@ def how_the_attempt_ended(exc: Exception, cooldown_reason: str | None) -> str:
         rule = exc.reason.value if exc.reason is not None else "unclassified"
         ended = f"Ralph's watchdog stopped it (rule `{rule}`)"
     else:
-        phrase = retryable_agent_failure_reason(exc, AgentInactivityTimeoutError)
+        phrase = (
+            "the provider's request rate limit"
+            if stopped_by_the_request_rate(exc)
+            else retryable_agent_failure_reason(exc, AgentInactivityTimeoutError)
+        )
         ended = f"it ended on {phrase}" if phrase else "it ended with an error"
     return f"{ended}; on cooldown for `{cooldown_reason}`" if cooldown_reason else ended
 

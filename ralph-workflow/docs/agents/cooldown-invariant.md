@@ -103,7 +103,7 @@ doubles it, up to the reason's cap.
 
 | Reason | Started by | Base | Cap |
 | --- | --- | --- | --- |
-| `out_of_credits`, `provider_unavailable` | a used-up quota, plan or credit (`out_of_credits`); a limit on the request rate or a provider overload (`provider_unavailable`) | 60 s | 5 h |
+| `out_of_credits`, `request_rate_limited`, `provider_unavailable` | a used-up quota, plan or credit (`out_of_credits`); a limit on the request rate alone (`request_rate_limited`); a provider overload (`provider_unavailable`) | 60 s | 5 h |
 | `context_exhausted`, `process_exited`, `auth_config`, `broken_agent`, `no_output_at_start` | a full context window, an unexplained non-zero exit, credential or configuration failures, `BrokenAgentExitError`, no output at start | 5 s | 5 h |
 | `no_output_after_activity`, `suspicious_timeout_no_output`, `dead_agent_no_progress` | silence after activity, a suspicious timeout, a confirmed dead-agent verdict | 10 s | 5 h |
 | `stale_child_quiet`, `strictly_stuck` | a quiet stale child process, a strictly stuck session | 15 s | 5 h |
@@ -202,9 +202,18 @@ An attempt is unproductive when it ends without a valid artifact.
   child sessions have made progress, the attempt ends only after they have
   been silent for 90 seconds.
 - Any other opencode refusal starts a cooldown when it lasts 90 seconds with
-  no lead output and no child-session write: `provider_unavailable` for a limit
-  on the request rate or an overload, `out_of_credits` for any other limit. A retry that gets through sooner
+  no lead output and no child-session write: `request_rate_limited` for a limit
+  on the request rate, `provider_unavailable` for an overload, `out_of_credits`
+  for any other limit. A retry that gets through sooner
   starts none, and neither does one that is still in progress.
+- When opencode ends on a limit on the request rate, the cooldown starts as
+  usual. If the session is known, Ralph then waits 60 seconds, or the longer
+  time the provider names, and reopens that session with a note that names the
+  subagents that were lost. The wait is at most 90 seconds and happens once per
+  launch. It ignores the doubling after earlier refusals and the floor for long
+  attempts; both still apply to the cooldown that decides when the agent is
+  chosen again. Every other refusal, a longer time from the provider and a
+  second refusal hand over to the next agent at once.
 - False-cooldown measurement: each dead-agent cooldown opens a candidate
   keyed by the agent configuration fingerprint (agent name, binary, model,
   model flag, parser, transport). A later success under the same

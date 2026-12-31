@@ -29,10 +29,12 @@ from tests.fake_handle import _FakeHandle
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_one_refusal_reported_by_pi_cools_the_agent_for_the_status_the_provider_sent": (
         "a limit on the request frequency is no longer called out_of_credits; the helper now takes the "
-        "signal from the raised error instead of a fixed name"
+        "signal from the raised error instead of a fixed name; a limit on the request rate now has the reason "
+        "request_rate_limited of its own instead of provider_unavailable"
     ),
     "test_silence_after_a_refusal_cools_the_agent_for_the_refusal": (
-        "a limit on the request frequency is no longer called out_of_credits; the cooldown is still asserted"
+        "a limit on the request frequency is no longer called out_of_credits; the cooldown is still asserted; "
+        "its reason is now request_rate_limited instead of provider_unavailable"
     ),
 }
 
@@ -161,7 +163,7 @@ def _controller_after(
         (_ROUTER_LOCKED_UNTIL_WEEKLY_RESET, UnavailabilityReason.PROVIDER_UNAVAILABLE),
         (_NO_STATED_RESET, UnavailabilityReason.PROVIDER_UNAVAILABLE),
         (_PROVIDER_WEEKLY_LIMIT, UnavailabilityReason.OUT_OF_CREDITS),
-        (_ROUTED_FAIR_USE_REFUSAL, UnavailabilityReason.PROVIDER_UNAVAILABLE),
+        (_ROUTED_FAIR_USE_REFUSAL, UnavailabilityReason.REQUEST_RATE_LIMITED),
     ],
 )
 def test_one_refusal_reported_by_pi_cools_the_agent_for_the_status_the_provider_sent(
@@ -198,7 +200,7 @@ def test_silence_after_a_refusal_cools_the_agent_for_the_refusal(tmp_path: Path)
 
     status = controller.agent_eligibility(_PHASE, _KIMI)
     assert isinstance(status, Cooldown)
-    assert status.reason == str(UnavailabilityReason.PROVIDER_UNAVAILABLE)
+    assert status.reason == str(UnavailabilityReason.REQUEST_RATE_LIMITED)
 
 
 def test_a_stated_reset_beyond_the_cooldown_cap_cools_the_agent_for_the_whole_cap(

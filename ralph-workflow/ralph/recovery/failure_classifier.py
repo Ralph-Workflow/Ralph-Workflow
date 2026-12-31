@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, cast
 
 from loguru import logger
 
+from ralph._typed_attrs import read_attr
 from ralph.agents.idle_watchdog_kill import IdleWatchdogKilledError
 from ralph.agents.provider_limit_texts import (
     REQUEST_RATE_LIMITED_SIGNAL,
@@ -19,6 +20,7 @@ from ralph.agents.provider_limit_texts import (
     only_the_request_rate_is_limited,
 )
 
+from ._provider_stated_reset import provider_stated_reset_ms
 from .classified_failure import ClassifiedFailure
 from .conflict_attempt_outcome import ConflictAttemptOutcome
 from .failure_category import FailureCategory
@@ -31,6 +33,7 @@ from .unavailability_reason import PROVIDER_UNAVAILABILITY_REASONS, Unavailabili
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from datetime import datetime
 
     from .attempt_facts import AttemptFacts
     from .typed_signal import TypedSignal
@@ -283,8 +286,10 @@ def typed_signal_unavailability_reason(signal: TypedSignal | None) -> Unavailabi
         return None
     if signal.name == "QuotaExhaustedError":
         return UnavailabilityReason.OUT_OF_CREDITS
-    if signal.name in {"ProviderOverloadedError", REQUEST_RATE_LIMITED_SIGNAL}:
+    if signal.name == "ProviderOverloadedError":
         return UnavailabilityReason.PROVIDER_UNAVAILABLE
+    if signal.name == REQUEST_RATE_LIMITED_SIGNAL:
+        return UnavailabilityReason.REQUEST_RATE_LIMITED
     if signal.name == "MissingCredentialsError":
         return UnavailabilityReason.AUTH_CONFIG
     return None
@@ -292,7 +297,7 @@ def typed_signal_unavailability_reason(signal: TypedSignal | None) -> Unavailabi
 
 def _limit_unavailability_reason(texts: tuple[str, ...] | list[str]) -> UnavailabilityReason:
     if only_the_request_rate_is_limited("\n".join(_provider_parts(texts))):
-        return UnavailabilityReason.PROVIDER_UNAVAILABLE
+        return UnavailabilityReason.REQUEST_RATE_LIMITED
     return UnavailabilityReason.OUT_OF_CREDITS
 
 
@@ -347,6 +352,14 @@ def transport_frame_unavailability_reason(
         or provider_text_unavailability_reason(texts)
         or _frame_status_unavailability_reason(texts)
     )
+
+
+def provider_reset_ms_for_failure(exc: BaseException, *, now_utc: datetime) -> int | None:
+    messages = transport_failure_messages(exc)
+    if not messages:
+        detail = read_attr(exc, "provider_quota_detail", None)
+        messages = (detail,) if isinstance(detail, str) and detail else ()
+    return provider_stated_reset_ms("\n".join(messages), now_utc=now_utc) if messages else None
 
 
 def terminal_transport_unavailability_reason(lines: list[str]) -> UnavailabilityReason | None:

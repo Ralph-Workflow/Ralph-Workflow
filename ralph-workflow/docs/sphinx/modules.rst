@@ -1991,6 +1991,13 @@ ralph.pipeline.agent_retry_intent
    :members:
    :show-inheritance:
 
+ralph.pipeline.request_rate_pause
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.request_rate_pause
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.retryable_failure
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -8,7 +8,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from inspect import signature
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, NoReturn, Protocol, cast
 
 from loguru import logger
 
@@ -111,7 +111,7 @@ from ralph.pipeline.integration_resolution import (
     assert_non_resolution_dispatch_allowed,
     inspect_integration_resolution,
 )
-from ralph.pipeline.lead_resume_note import note_for_ended_lead
+from ralph.pipeline.lead_resume_note import note_after_request_rate_limit, note_for_ended_lead
 from ralph.pipeline.phase_rendering import VERBOSITY_RANK, verbosity_rank
 from ralph.pipeline.phase_transition import show_phase_start_with_context
 from ralph.pipeline.previous_agents import (
@@ -123,6 +123,7 @@ from ralph.pipeline.previous_agents import (
 )
 from ralph.pipeline.rebase_state import RebaseState
 from ralph.pipeline.refused_fallback import keep_refused_fallback, take_result_file
+from ralph.pipeline.request_rate_pause import pause_before_resuming
 from ralph.pipeline.retryable_failure import retryable_agent_failure_reason
 from ralph.pipeline.session_bridge import build_session_bridge, scoped_reset_tool_registry_callback
 from ralph.pipeline.waiting_dispatch import dispatch_waiting_event
@@ -708,6 +709,7 @@ class _AttemptState:
     last_agent_session_id: str | None = None
     resume_note: str = ""
     completion_reprompt_used: bool = False
+    request_rate_pause_used: bool = False
     attempts_started: int = 0
     last_observation: AgentFailureEvent | None = None
     attempt_observed: bool = False
@@ -890,7 +892,7 @@ def _handle_recovery_attempt_failure(
     *,
     attempt_finalizer: AttemptFinalizer | None = None,
     recovery_controller: RecoveryController | None = None,
-) -> _AttemptResult:
+) -> _AttemptResult | None:
     phase = str(ctx.effect.phase)
     agent = ctx.effect.agent_name
     workspace_changed: bool | None = (
@@ -943,6 +945,10 @@ def _handle_recovery_attempt_failure(
             exc=exc,
         )
     )
+    if cooldown is not None and _paused_for_the_request_rate(
+        ctx, state, exc, session_id, _cooldown_clock(controller, ledger)
+    ):
+        return None
     _remember_ended_agent(
         ctx,
         state,
@@ -1021,6 +1027,67 @@ def _handle_recovery_attempt_failure(
     else:
         _set_last_captured_retry_intent(AgentRetryIntent())
     raise exc
+
+
+def _paused_for_the_request_rate(
+    ctx: _AgentInvocationCtx,
+    state: _AttemptState,
+    exc: Exception,
+    resumed_session_id: str | None,
+    clock: Clock,
+) -> bool:
+    session_id = state.observed_session_id or resumed_session_id
+    if (
+        session_id is None
+        or state.request_rate_pause_used
+        or ctx.agent_config.transport != AgentTransport.OPENCODE
+        or not ctx.agent_config.session_flag
+        or ctx.parallel_worker
+        or ctx.effect.activity_only_supervision
+    ):
+        return False
+    pause = pause_before_resuming(exc, now_utc=clock.now_utc())
+    if pause is None:
+        return False
+    children = _subagents_of(AgentTransport.OPENCODE, session_id)
+    lost = (*children.unfinished, *children.failed) if children is not None else ()
+    state.request_rate_pause_used = True
+    state.resume_session_id = session_id
+    state.resume_note = note_after_request_rate_limit(lost)
+    logger.warning(
+        "Agent '{}': request rate limited; resuming its session in {:.0f} s ({} subagents lost)",
+        ctx.effect.agent_name,
+        pause,
+        len(lost),
+    )
+    emit_activity_line(
+        ctx.display,
+        None,
+        status_text(
+            "WAITING",
+            f"{ctx.effect.agent_name}: request rate limited; resuming its session in {pause:.0f} s",
+            "yellow",
+        ),
+    )
+    try:
+        clock.sleep(pause)
+    except KeyboardInterrupt as stop:
+        _remember_stopped_agent(
+            ctx,
+            state,
+            ended="the run was stopped while it waited for the provider's request rate limit",
+            stop=stop,
+        )
+    return True
+
+
+def _remember_stopped_agent(
+    ctx: _AgentInvocationCtx, state: _AttemptState, *, ended: str, stop: KeyboardInterrupt
+) -> NoReturn:
+    try:
+        _remember_ended_agent(ctx, state, ended=ended, interrupted=True)
+    finally:
+        raise stop
 
 
 def _works_on_an_execution_phase(
@@ -1406,10 +1473,10 @@ def _invoke_agent_with_recovery(
 
         terminal_mcp_error = False
 
-        def attempt_fn(
+        def single_attempt(
             retry_session_id: str | None,
             capture_session_id: Callable[[str], None],
-        ) -> _AttemptResult:
+        ) -> _AttemptResult | None:
             session_id = retry_session_id or state.resume_session_id
             options = _prepare_recovery_attempt(
                 ctx,
@@ -1456,15 +1523,9 @@ def _invoke_agent_with_recovery(
                         raw_line_sink=raw_line_sink,
                     )
                 except KeyboardInterrupt as stop:
-                    try:
-                        _remember_ended_agent(
-                            ctx,
-                            state,
-                            ended="the run was stopped while it was working",
-                            interrupted=True,
-                        )
-                    finally:
-                        raise stop
+                    _remember_stopped_agent(
+                        ctx, state, ended="the run was stopped while it was working", stop=stop
+                    )
                 _raise_if_transcript_ended_on_provider_failure(
                     ctx,
                     raw_output,
@@ -1510,25 +1571,37 @@ def _invoke_agent_with_recovery(
                         session_id,
                     )
                 _keep_refused_fallback(ctx, state, resolved_required_artifact)
-                return _report_terminal_invocation_error(
-                    ctx,
-                    _handle_recovery_attempt_failure(
-                        ctx=ctx,
-                        exc=exc,
-                        state=state,
-                        session_id=session_id,
-                        effective_run_id=effective_run_id,
-                        raw_output=raw_output,
-                        rendered_output=rendered_output,
-                        observation=_attempt_failure_observation(
-                            ctx, state, workspace_probe, attempt_workspace, exc
-                        ),
-                        attempt_finalizer=attempt_finalizer,
-                        recovery_controller=recovery_controller,
+                recovered = _handle_recovery_attempt_failure(
+                    ctx=ctx,
+                    exc=exc,
+                    state=state,
+                    session_id=session_id,
+                    effective_run_id=effective_run_id,
+                    raw_output=raw_output,
+                    rendered_output=rendered_output,
+                    observation=_attempt_failure_observation(
+                        ctx, state, workspace_probe, attempt_workspace, exc
                     ),
-                    agent_invocation_error_sink,
-                    exc,
+                    attempt_finalizer=attempt_finalizer,
+                    recovery_controller=recovery_controller,
                 )
+                return (
+                    _report_terminal_invocation_error(
+                        ctx, recovered, agent_invocation_error_sink, exc
+                    )
+                    if recovered is not None
+                    else None
+                )
+
+        def attempt_fn(
+            retry_session_id: str | None,
+            capture_session_id: Callable[[str], None],
+        ) -> _AttemptResult:
+            while (result := single_attempt(retry_session_id, capture_session_id)) is None:
+                raw_output.clear()
+                rendered_output.clear()
+                retry_session_id = state.resume_session_id
+            return result
 
         try:
             return _event_from_attempt_result(
