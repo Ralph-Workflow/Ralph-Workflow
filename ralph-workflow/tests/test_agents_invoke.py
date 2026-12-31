@@ -3978,6 +3978,11 @@ def test_codex_strict_mode_only_exposes_ralph_server(
 def test_provider_strict_mode_passes_upstream_proxy_payload_to_ralph(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    agent_temp_root = tmp_path / "agent-temp-root"
+    agent_temp_root.mkdir()
+    monkeypatch.setattr(
+        "ralph.agents.invoke.agent_scratch.default_temp_roots", lambda: (agent_temp_root,)
+    )
     prompt_file = tmp_path / "PROMPT.md"
     prompt_file.write_text("hello", encoding="utf-8")
     sentinel = tmp_path / ".agent" / "completion_seen_test.json"
