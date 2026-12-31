@@ -15,6 +15,7 @@ from ralph.pipeline.conflict_resolution.conflict_versions import (
     work_is_being_put_back,
 )
 from ralph.pipeline.conflict_resolution.graph import PHASE_RESOLUTION
+from ralph.pipeline.conflict_resolution.unfinished_round import round_feedback
 from ralph.prompts.debug_dump import prompt_dump_path
 from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.prompts.template_engine import render_template
@@ -118,7 +119,7 @@ def render_conflict_prompt(
         "auto_merged_block": "\n".join(f"- `{path}`" for path in auto_merged_paths if path.strip()),
         "round_index": str(round_index),
         "round_cap": str(round_cap),
-        "feedback_block": _feedback_block(surviving_marker_paths),
+        "feedback_block": round_feedback(root, surviving_marker_paths),
         "replaying_commit_sha": replaying_commit_sha or "",
         "replaying_commit_subject": replaying_commit_subject or "",
         "stop_index": str(stop_index) if stop_index is not None else "",
@@ -205,19 +206,4 @@ def _conflicted_block(
         + "".join(f"\n  - {version}" for version in versions.get(path, ()))
         for path in listed
         if not kinds or path in eligible
-    )
-
-
-def _feedback_block(surviving_marker_paths: Sequence[str]) -> str:
-    listed = [path for path in surviving_marker_paths if path.strip()]
-    if not listed:
-        return ""
-    bullets = "\n".join(f"- `{path}`" for path in listed)
-    return (
-        "\n## Why this round exists\n\n"
-        "After the previous round these files STILL contained conflict "
-        "markers:\n\n"
-        f"{bullets}\n\n"
-        "Resolve them completely this time. Every `<<<<<<<`, `=======` and "
-        "`>>>>>>>` line must be gone.\n"
     )

@@ -1072,6 +1072,7 @@ def _execute_round_loop(
                 clock,
                 decision_paths,
                 candidates=candidates,
+                root=root,
             )
             if action in (
                 ResolutionAction.PROCEED_TO_FAST_FORWARD,

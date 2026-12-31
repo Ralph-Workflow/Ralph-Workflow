@@ -1419,6 +1419,13 @@ ralph.pipeline.conflict_resolution.status
    :members:
    :show-inheritance:
 
+ralph.pipeline.conflict_resolution.unfinished_round
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.conflict_resolution.unfinished_round
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.conflict_resolution.worktree_observer
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

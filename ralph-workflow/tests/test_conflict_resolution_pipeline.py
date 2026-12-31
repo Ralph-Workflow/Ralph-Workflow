@@ -87,6 +87,8 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from ralph.pipeline.factory import PipelineDeps
     from ralph.policy.models import PolicyBundle
 
@@ -225,6 +227,7 @@ def _run(
     display: _FakeDisplay | None = None,
     session: ResolutionSession | None = None,
     pipeline_deps: PipelineDeps | None = None,
+    clock: Callable[[], float] | None = None,
 ) -> bool:
     if pipeline_deps is None:
         pipeline_deps = _probe_reachable_deps(_policy_bundle())
@@ -244,6 +247,7 @@ def _run(
             display_context=None,
             invoke=invoke,
             session=session,
+            clock=clock,
         )
     )
 
@@ -827,6 +831,37 @@ def test_a_deletion_is_still_unresolved_on_the_round_after_it(
     assert _run(tmp_path, invoke=_deletes_then_heartbeats, session=session) is False
     assert len(rounds) > 1, "the later rounds are where the guard used to lapse"
     assert session.unresolved_paths == ("src/alpha.py",)
+
+
+def test_the_round_after_a_deletion_is_told_about_the_deletion(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, _no_real_cooldown_waits: FakeClock
+) -> None:
+    target = tmp_path / "src" / "alpha.py"
+    target.parent.mkdir()
+    target.write_text("<<<<<<< HEAD\na\n=======\nb\n>>>>>>> x\n")
+    monkeypatch.setattr(driver_module, "unmerged_paths", lambda _root: ["src/alpha.py"])
+    monkeypatch.setattr(driver_module, "resolution_chain_agents", lambda _b: ("claude",))
+    display = _FakeDisplay()
+    session = ResolutionSession(max_rounds_per_stop=2)
+    prompts: list[str] = []
+
+    def _deletes(name: str, prompt: Path, round_index: int) -> bool:
+        prompts.append(prompt.read_text(encoding="utf-8"))
+        _no_real_cooldown_waits.advance(420.0)
+        target.unlink(missing_ok=True)
+        session.last_attempt_result = attempt_result_showing_work(True)
+        return True
+
+    clock = _no_real_cooldown_waits.monotonic
+    assert _run(tmp_path, invoke=_deletes, display=display, session=session, clock=clock) is False
+    assert "Why this round exists" not in prompts[0]
+    assert "These files were deleted in an earlier round" in prompts[1]
+    assert "STILL contain conflict markers" not in prompts[1]
+    told = [line for line in display.warn_lines if "not accepted" in line]
+    assert len(told) == 2, display.warn_lines
+    assert "round 1 of 2 not accepted after 420 s; src/alpha.py was deleted" in told[0]
+    assert "next: round 2" in told[0]
+    assert "no round is left for this stop" in told[1]
 
 
 def test_a_truncated_conflict_is_not_a_resolution(

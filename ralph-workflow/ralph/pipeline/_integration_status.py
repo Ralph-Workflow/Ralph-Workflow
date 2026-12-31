@@ -83,9 +83,12 @@ class IntegrationStatus:
         clause = self.next_eligible_clause
         if self.agent_reasons:
             count = len(self.agent_reasons)
+            reasons = "; ".join(self.agent_reasons)
             cooldown = (
-                f"all {count} resolver {'agent is' if count == 1 else 'agents are'} "
-                f"on cooldown ({'; '.join(self.agent_reasons)})"
+                f"on cooldown: {reasons}"
+                if self.an_agent_is_ready
+                else f"all {count} resolver {'agent is' if count == 1 else 'agents are'} "
+                f"on cooldown ({reasons})"
             )
             parts.append(f"{cooldown} ({clause})" if clause else cooldown)
         elif self.an_agent_is_ready:
@@ -230,7 +233,7 @@ def cooldown_next_eligible(
     statuses = controller.chain_eligibility(phase, tuple(agents))
     eligible = tuple(agent for agent, status in statuses if status.is_eligible)
     if eligible:
-        return (eligible[0], "now")
+        return (eligible[0], NEXT_ELIGIBLE_NOW)
     cooling: list[tuple[str, int]] = []
     for agent, status in statuses:
         if isinstance(status, Cooldown):
@@ -244,4 +247,9 @@ def cooldown_next_eligible(
     return (next_agent, _format_expiry(until_ms + epoch_offset_ms))
 
 
-__all__ = ["IntegrationStatus", "build_integration_status", "cooldown_next_eligible"]
+__all__ = [
+    "NEXT_ELIGIBLE_NOW",
+    "IntegrationStatus",
+    "build_integration_status",
+    "cooldown_next_eligible",
+]

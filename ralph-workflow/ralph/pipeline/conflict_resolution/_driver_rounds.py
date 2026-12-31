@@ -27,6 +27,7 @@ from ralph.pipeline.conflict_resolution.resolution_action import (
 from ralph.pipeline.conflict_resolution.round_verdict import (
     round_termination_reason as _round_termination_reason,
 )
+from ralph.pipeline.conflict_resolution.unfinished_round import UnfinishedRound
 from ralph.pipeline.resolution_outcome import (
     ConfigFailureOutcome,
     NextStrategyOutcome,
@@ -87,6 +88,8 @@ def _evaluate_round_attempt(
     clock: Callable[[], float],
     decision_paths: tuple[str, ...],
     candidates: Sequence[str] = (),
+    *,
+    root: Path,
 ) -> ResolutionAction:
     succeeded = attempt.succeeded
     agent_ran = attempt.invoked and attempt.agent_ran
@@ -99,13 +102,27 @@ def _evaluate_round_attempt(
         else _round_termination_reason(session, invoked=attempt.invoked, candidates=candidates)
     )
     session.terminal_reason = round_reason
+    if attempt.invoked and session.last_duration_seconds is None:
+        session.last_duration_seconds = clock() - attempt_started
     if resolved_now:
         outcome: StopResolutionOutcome = ResolvedOutcome()
     else:
         outcome = NextStrategyOutcome(
             strategy=round_reason.value if round_reason is not None else "resolution_incomplete"
         )
-    _emit_attempt_outcome(display, outcome, session=session)
+    _emit_attempt_outcome(
+        display,
+        outcome,
+        session=session,
+        round_=UnfinishedRound(
+            root=root,
+            index=round_index,
+            cap=round_cap,
+            another_round=action is ResolutionAction.CONTINUE_AGENT_ROUND,
+        )
+        if attempt.invoked
+        else None,
+    )
     return action
 
 

@@ -3,10 +3,18 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, assert_never
 
 from ralph._typed_attrs import read_attr
-from ralph.pipeline._integration_status import build_integration_status, cooldown_next_eligible
+from ralph.pipeline._integration_status import (
+    NEXT_ELIGIBLE_NOW,
+    build_integration_status,
+    cooldown_next_eligible,
+)
 from ralph.pipeline.conflict_resolution._operator_command import operator_command_for_paths
+from ralph.pipeline.conflict_resolution._resolution_termination_reason import (
+    ResolutionTerminationReason,
+)
 from ralph.pipeline.conflict_resolution.graph import PHASE_RESOLUTION
 from ralph.pipeline.conflict_resolution.status import emit_conflict_phase_line
+from ralph.pipeline.conflict_resolution.unfinished_round import unresolved_reasons
 from ralph.pipeline.resolution_outcome import (
     ConfigFailureOutcome,
     NextStrategyOutcome,
@@ -26,6 +34,7 @@ if TYPE_CHECKING:
     from ralph.pipeline._integration_status import IntegrationStatus
     from ralph.pipeline.conflict_resolution.rebase_loop import RebaseStop
     from ralph.pipeline.conflict_resolution.session import ResolutionSession
+    from ralph.pipeline.conflict_resolution.unfinished_round import UnfinishedRound
 
 
 class _DriverEventsState:
@@ -107,7 +116,7 @@ def _session_status(
     return build_integration_status(
         cause=cause,
         paths_with_reasons=tuple((path, path_reason) for path in paths),
-        command=operator_command_for_paths(paths),
+        command="" if until_when == NEXT_ELIGIBLE_NOW else operator_command_for_paths(paths),
         agents_can_finish=agents_can_finish,
         agent_reasons=_cooldown_reasons(session),
         done_count=done,
@@ -146,10 +155,52 @@ def emit_success(
     _emit(display, f"conflicts resolved in round {round_index}; {next_action}")
 
 
+def _measured(session: ResolutionSession) -> tuple[str, ...]:
+    facts: list[str] = []
+    if session.last_duration_seconds is not None:
+        facts.append(f"duration={session.last_duration_seconds:.1f}s")
+    if session.last_activity_kind is not None:
+        facts.append(f"last_activity_kind={session.last_activity_kind}")
+    if session.last_activity_at is not None:
+        facts.append(f"last_activity_at={session.last_activity_at}")
+    return tuple(facts)
+
+
+def _round_not_accepted(session: ResolutionSession, round_: UnfinishedRound) -> str:
+    reasons = unresolved_reasons(round_.root, session.unresolved_paths)
+    done, remaining = _progress_counts(session)
+    took = session.last_duration_seconds
+    parts = [
+        f"{ResolutionTerminationReason.RESOLUTION_INCOMPLETE.value}: "
+        f"round {round_.index} of {round_.cap} not accepted"
+        + (f" after {took:.0f} s" if took is not None else ""),
+        *(f"{path} {reason}" for path, reason in reasons.items()),
+    ]
+    if done is not None and remaining is not None:
+        parts.append(f"{done} of {done + remaining} files resolved")
+    parts.append(_after_round(session, round_))
+    return "; ".join(parts)
+
+
+def _after_round(session: ResolutionSession, round_: UnfinishedRound) -> str:
+    if not round_.another_round:
+        return "no round is left for this stop"
+    following = f"next: round {round_.index + 1}"
+    agent, when = cooldown_next_eligible(
+        session.recovery_controller, PHASE_RESOLUTION, _chain_agents(session)
+    )
+    if agent is None:
+        return following
+    if when == NEXT_ELIGIBLE_NOW:
+        return f"{following}, {agent} is ready now"
+    return f"{following}, {agent} is available again at {when}"
+
+
 def emit_attempt_outcome(
     display: ParallelDisplay | None,
     outcome: StopResolutionOutcome,
     session: ResolutionSession | None = None,
+    round_: UnfinishedRound | None = None,
 ) -> None:
     if isinstance(outcome, ResolvedOutcome):
         _state.last_waiting_key = None
@@ -160,10 +211,13 @@ def emit_attempt_outcome(
         or session.last_duration_seconds is not None
     ):
         _state.last_waiting_key = None
-        from ralph.pipeline.conflict_resolution._resolution_termination_reason import (
-            ResolutionTerminationReason,
-        )
-
+        if (
+            round_ is not None
+            and session.unresolved_paths
+            and session.terminal_reason is ResolutionTerminationReason.RESOLUTION_INCOMPLETE
+        ):
+            _emit(display, _round_not_accepted(session, round_))
+            return
         strategy_fallback = (
             outcome.strategy
             if isinstance(outcome, NextStrategyOutcome)
@@ -174,24 +228,13 @@ def emit_attempt_outcome(
             if isinstance(session.terminal_reason, ResolutionTerminationReason)
             else str(session.terminal_reason or strategy_fallback)
         )
-        duration = (
-            session.last_duration_seconds if session.last_duration_seconds is not None else 0.0
-        )
         status = _session_status(
             session,
             cause=reason_label,
             path_reason="unresolved conflict",
             agents_can_finish=False,
         )
-        line = (
-            f"{status.summary}; "
-            f"duration={duration:.1f}s; "
-            f"last_activity_kind={session.last_activity_kind or 'none'}; "
-            f"last_activity_at={session.last_activity_at or 'never'}; "
-            "next=inspect typed reason, keep landed rebase stops, "
-            "and retry only if identity changed"
-        )
-        _emit(display, line)
+        _emit(display, "; ".join((status.summary, *_measured(session))))
         return
     match outcome:
         case WaitingOutcome(external_condition=condition, resumes_when=resumes_when):
