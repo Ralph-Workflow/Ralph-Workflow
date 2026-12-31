@@ -1823,6 +1823,13 @@ ralph.pipeline.publication_block
    :members:
    :show-inheritance:
 
+ralph.pipeline.planner_gate_notice
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.planner_gate_notice
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.publication_gate
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections import deque
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 from loguru import logger
@@ -160,15 +160,42 @@ def readiness_line(result: ReadinessResult) -> str:
     return f"project-policy-readiness: {state} ({len(result.changed_files)} files updated)"
 
 
-def unrunnable_command_planning_notice(root: Path) -> str:
+def review_of_asked_work(uncovered: str) -> str:
+    return (
+        f"It asks for work in the plan: a plan in which {uncovered} is incomplete, so coverage is "
+        "not met. A plan that does this work is not out of scope because of it."
+    )
+
+
+@dataclass(frozen=True)
+class GateNotice:
+    for_planner: str
+    how_to_review: str
+
+    @property
+    def for_reviewer(self) -> str:
+        return (
+            f"{self.for_planner}\n\nRalph Workflow itself gave the planner the notice above. "
+            f"{self.how_to_review}"
+        )
+
+
+def unrunnable_command_notice(root: Path) -> GateNotice | None:
     declaration = unrunnable_verify_command(root)
     if declaration is None:
-        return ""
-    return (
-        "## THE PROJECT CHECK DID NOT RUN\n\n"
-        f"{declaration.source}: {declaration.problem}, so landed commits are not checked. Nothing "
-        "is blocked. Plan one small early unit that repairs only this line, unless another unit "
-        f"already does: {_REPAIR}."
+        return None
+    return GateNotice(
+        for_planner=(
+            "## THE PROJECT CHECK DID NOT RUN\n\n"
+            f"{declaration.source}: {declaration.problem}, so landed commits are not checked. "
+            "Nothing is blocked. Plan one small early unit that repairs only this line, unless "
+            f"another unit already does: {_REPAIR}."
+        ),
+        how_to_review=(
+            f"{review_of_asked_work('no unit repairs that line')} The fault is that the declared "
+            "line is not a runnable command, not that the command it means fails: a passing run "
+            "of that command does not refute the unit."
+        ),
     )
 
 
@@ -211,6 +238,7 @@ def check_workspace_verify_command(workspace: Workspace) -> list[PolicyFinding]:
 __all__ = [
     "UNRUNNABLE_VERIFY_COMMAND_ID",
     "VERIFICATION_POLICY_RELPATH",
+    "GateNotice",
     "check_verify_command_fact",
     "check_workspace_verify_command",
     "declared_verify_command",
@@ -218,7 +246,8 @@ __all__ = [
     "emit_missing_project_check",
     "project_check_note",
     "readiness_line",
-    "unrunnable_command_planning_notice",
+    "review_of_asked_work",
+    "unrunnable_command_notice",
     "unrunnable_verify_command",
     "verify_command_in",
 ]

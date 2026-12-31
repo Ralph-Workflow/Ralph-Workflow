@@ -45,6 +45,7 @@ from ralph.pipeline.phase_entry_cleaner import (
 from ralph.pipeline.phase_entry_cleaner import (
     is_fresh_phase_entry,
 )
+from ralph.pipeline.planner_gate_notice import notice_given_to_planner
 from ralph.pipeline.publication_gate import red_gate_planning_notice
 from ralph.policy.models import ROLE_REVIEW
 from ralph.pro_support.env import PROMPT_PATH as _PROMPT_PATH_ENV
@@ -827,6 +828,8 @@ def _render_template_based_prompt(
     )
     if template_name.endswith("development_analysis.jinja"):
         rendered = _append_notice(rendered, design_review_analysis_notice(workspace_root))
+    if template_name.endswith("planning_analysis.jinja"):
+        rendered = _append_notice(rendered, notice_given_to_planner(workspace_root))
     return _append_retry_footer(rendered, last_retry_error)
 
 

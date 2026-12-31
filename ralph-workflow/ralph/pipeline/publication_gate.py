@@ -37,13 +37,16 @@ from ralph.pipeline.gate_failure_lines import (
 from ralph.pipeline.gate_output import keep_gate_output, readable_gate_output
 from ralph.pipeline.gate_time_limit import failed_on_time_only, slowest_steps
 from ralph.pipeline.gate_warnings import warn_gate_failed, warn_time_only
+from ralph.pipeline.planner_gate_notice import remember_planner_notice
 from ralph.pipeline.publication_block import PublicationBlock
 from ralph.pipeline.publication_gate_run import PublicationGateRun
 from ralph.pipeline.publication_gate_slots import publication_gate_slot
 from ralph.process.session_orphan_reaper import reaped_process_scope
 from ralph.project_policy.verify_command import (
+    GateNotice,
     declared_verify_command,
-    unrunnable_command_planning_notice,
+    review_of_asked_work,
+    unrunnable_command_notice,
 )
 from ralph.verify_budget import contended_step_timeout, host_load_share
 
@@ -179,9 +182,29 @@ class PublicationGateResult:
             f"{summary}{excerpt}{self._output_location}\n\nOutput tail:\n{self.output_tail}"
         )
 
-    def planning_notice(self) -> str:
+    def planning_notice(self) -> GateNotice:
+        return GateNotice(self._planner_text, self._how_to_review)
+
+    @property
+    def _only_informs(self) -> bool:
+        return self.never_passed and not self.invocation_error
+
+    @property
+    def _how_to_review(self) -> str:
+        if self._only_informs:
+            return (
+                "It is only information and asks for no unit: a plan that leaves these failures "
+                "alone is not incomplete because of them. A unit that repairs what this run's own "
+                "work caused is not out of scope."
+            )
+        if self.only_time_failed:
+            return review_of_asked_work("no unit covers making the command faster")
+        return review_of_asked_work("no unit covers the repair")
+
+    @property
+    def _planner_text(self) -> str:
         why = self._failure_lines
-        if self.never_passed and not self.invocation_error:
+        if self._only_informs:
             verdict = (
                 f"ended without a result (exit {self.exit_code})"
                 if self.inconclusive or self.time_only
@@ -759,18 +782,24 @@ def _record_with_earlier_failures(root: Path) -> PublicationGateResult | None:
     return record if declared_publication_gate(root) == record.command else None
 
 
-def red_gate_planning_notice(root: Path, *, tree_of: TreeLookup | None = None) -> str:
+def _gate_notice(root: Path, tree_of: TreeLookup | None) -> GateNotice | None:
     try:
-        unrunnable = unrunnable_command_planning_notice(root)
-        if unrunnable:
+        unrunnable = unrunnable_command_notice(root)
+        if unrunnable is not None:
             return unrunnable
         result = _red_record(root) or _record_with_earlier_failures(root)
         if result is not None and result.routes_back_to_development:
             result = red_publication_gate(root, tree_of=tree_of)
     except (OSError, RuntimeError, ValueError) as exc:
         logger.warning("The publication gate record could not be checked for planning: {}", exc)
-        return ""
-    return result.planning_notice() if result is not None else ""
+        return None
+    return result.planning_notice() if result is not None else None
+
+
+def red_gate_planning_notice(root: Path, *, tree_of: TreeLookup | None = None) -> str:
+    notice = _gate_notice(root, tree_of)
+    remember_planner_notice(root, notice)
+    return notice.for_planner if notice is not None else ""
 
 
 def commit_tree(root: Path, commit: str) -> str:
