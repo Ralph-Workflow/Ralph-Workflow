@@ -4328,6 +4328,13 @@ ralph.workspace
 .. automodule:: ralph.workspace
    :no-members:
 
+ralph.workspace.checkout_moves
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.workspace.checkout_moves
+   :members:
+   :show-inheritance:
+
 ralph.workspace.context
 ~~~~~~~~~~~~~~~~~~~~~~~
 

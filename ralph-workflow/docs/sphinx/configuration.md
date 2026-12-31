@@ -631,6 +631,16 @@ already-fetched remote tip on every tick. A dirty checkout of the target, or a
 diverged target whose reconciliation conflicts, is left untouched and retried
 later.
 
+When the ticker moves a checkout while an agent works in it, the agent is told
+once, with its next Ralph Workflow tool reply: the old and the new commit, the
+time and the number of changed files. An agent that starts later in the same
+phase reads the same note in its prompt. An analysis agent's prompt also names
+the moves since the development round it reviews began, as changes from others
+and not by that developer. If the changed files cannot be counted, the note comes
+without their number. Two limits: policy remediation runs get no note, and an
+agent and its subagents share it, so only the first of them to call a tool reads
+it.
+
 When Ralph Workflow must reclaim the target-owning worktree, it first writes a recoverable
 snapshot ref under `refs/ralph-reclaim/<target>/...`, then resets that worktree.
 Recover contents without replacing target history with

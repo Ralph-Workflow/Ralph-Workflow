@@ -146,6 +146,7 @@ from ralph.recovery.retry_prompt import (
     premise_check_line,
 )
 from ralph.workspace import FsWorkspace
+from ralph.workspace.checkout_moves import prompt_naming_the_move
 from ralph.workspace.probe import DefaultWorkspaceChangeProbe, WorkspaceChangeProbe
 
 if TYPE_CHECKING:
@@ -1514,7 +1515,9 @@ def _invoke_agent_with_recovery(
                     carried_ended = _consume_attempt_output(
                         ctx,
                         bridge_ctx,
-                        state.prompt_file,
+                        state.prompt_file
+                        if session_id
+                        else prompt_naming_the_move(ctx.workspace_scope.root, state.prompt_file),
                         options,
                         raw_output,
                         rendered_output,

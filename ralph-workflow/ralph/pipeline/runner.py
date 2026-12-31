@@ -253,6 +253,7 @@ from ralph.visual.capture_lifecycle import BaselineError
 from ralph.visual.capture_set import CaptureSet
 from ralph.visual.development_start import load_development_start
 from ralph.workspace import FsWorkspace
+from ralph.workspace.checkout_moves import begin_agent_work
 from ralph.workspace.probe import DefaultWorkspaceChangeProbe
 from ralph.workspace.scope import WorkspaceScope, resolve_workspace_scope
 
@@ -523,6 +524,11 @@ def _keyword_effect_invoker(execute: AttemptInvoke) -> AttemptInvoke:
     return invoke
 
 
+def _role_of(policy_bundle: PolicyBundle | None, phase: str) -> str | None:
+    definition = policy_bundle.pipeline.phases.get(phase) if policy_bundle is not None else None
+    return definition.role if definition is not None else None
+
+
 def _execute_effect(
     effect: Effect,
     config: UnifiedConfig,
@@ -543,6 +549,12 @@ def _execute_effect(
         pipeline_deps = DefaultPipelineFactory().build(config, resolved_display_context)
     if isinstance(effect, InvokeAgentEffect):
         with process_agent_phases().agent_phase(workspace_scope.root):
+            with process_agent_phases().mutation_window():
+                begin_agent_work(
+                    workspace_scope.root,
+                    str(effect.phase),
+                    _role_of(policy_bundle, str(effect.phase)),
+                )
             if policy_bundle is not None and commits_go_through_ralph(policy_bundle.pipeline):
                 mark_agent_work_started(workspace_scope.root)
             deps = AttemptRunnerDeps(

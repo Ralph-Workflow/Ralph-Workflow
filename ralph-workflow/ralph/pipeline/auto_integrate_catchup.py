@@ -62,6 +62,7 @@ from ralph.pipeline.integration_attempt_ledger import AttemptLedger
 from ralph.pipeline.integration_observation import InProgressKind, read_in_progress_kind
 from ralph.pipeline.integration_owner import RecordFactOutcome
 from ralph.pipeline.integration_preservation_bundle import prune_expired_preservation_bundles
+from ralph.workspace.checkout_moves import record_checkout_move
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -882,14 +883,19 @@ def _git_paths(root: Path, args: tuple[str, ...], label: str) -> frozenset[str] 
     return frozenset(path for path in result.stdout.split("\0") if path)
 
 
+def _changed_paths(root: Path, old: str, new: str) -> frozenset[str] | None:
+    return _git_paths(root, ("diff", "--name-only", "-z", old, new), "catchup-incoming-paths")
+
+
+def _count_changed_files(root: Path, old: str, new: str) -> int | None:
+    changed = _changed_paths(root, old, new)
+    return None if changed is None else len(changed)
+
+
 def local_edits_overlapping_incoming(
     root: Path, current_sha: str, target_sha: str
 ) -> tuple[str, ...]:
-    incoming = _git_paths(
-        root,
-        ("diff", "--name-only", "-z", current_sha, target_sha),
-        "catchup-incoming-paths",
-    )
+    incoming = _changed_paths(root, current_sha, target_sha)
     unstaged = _git_paths(root, ("diff", "--name-only", "-z"), "catchup-unstaged-paths")
     staged = _git_paths(root, ("diff", "--cached", "--name-only", "-z"), "catchup-staged-paths")
     untracked = _git_paths(
@@ -936,6 +942,12 @@ def _execute_fast_forward(
                 "the incoming commit",
                 len(absorbed),
             )
+        record_checkout_move(
+            root,
+            observation.current_sha,
+            observation.target_sha,
+            lambda old, new: _count_changed_files(root, old, new),
+        )
         return CATCHUP_FAST_FORWARDED
     restore_absorbed_copies(root, observation.target_sha, absorbed)
     return _failure_reason(kind, observation.summary)

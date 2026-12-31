@@ -4,6 +4,7 @@ import base64 as _base64
 import hashlib
 import json
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 
 from loguru import logger
@@ -53,6 +54,7 @@ from ralph.mcp.tools.coordination import (
 from ralph.mcp.tools.names import RALPH_MCP_SERVER_NAME, RalphToolName, claude_tool_name
 from ralph.mcp.tools.workspace._media_io import missing_handle_message, persisted_media_entry
 from ralph.mcp.upstream.client import carries_upstream_media_blocks
+from ralph.workspace.checkout_moves import take_untold_move
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -696,10 +698,15 @@ class McpServer:
             if development_warning_is_active(now_epoch=time.time())
             else None,
         )
+        self._maybe_append_notice(payload, self._untold_move)
         return (
             JsonRpcResponse(jsonrpc="2.0", result=payload, msg_id=request.msg_id),
             ServerState.RUNNING,
         )
+
+    def _untold_move(self) -> str:
+        root: object = getattr(self._workspace, "root", None)
+        return take_untold_move(root) if isinstance(root, Path) else ""
 
     def _maybe_append_notice(
         self,
