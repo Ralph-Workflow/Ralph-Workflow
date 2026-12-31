@@ -183,6 +183,30 @@ def test_every_dispatch_states_a_worker_time_limit_from_the_remaining_session(
         "developer_iteration_fallback.jinja",
     ),
 )
+def test_the_lead_is_told_how_to_wait_for_pi_workers(tmp_path: Path, template_name: str) -> None:
+    section = " ".join(
+        _extract_parallel_section(
+            _render_raw_with_caps(
+                template_name,
+                tmp_path,
+                session_caps=SessionCapabilities.defaults_for_drain(SessionDrain.DEVELOPMENT),
+            )
+        ).split()
+    )
+
+    assert "`subagent_wait` with `stopOnAttention: false`" in section
+    assert "`nonBlocking` never works" in section
+    assert "never poll with `sleep`" in section
+
+
+@pytest.mark.parametrize(
+    "template_name",
+    (
+        "developer_iteration.jinja",
+        "developer_iteration_continuation.jinja",
+        "developer_iteration_fallback.jinja",
+    ),
+)
 def test_every_dispatch_forbids_reverting_the_tree_workers_share(
     tmp_path: Path, template_name: str
 ) -> None:
