@@ -42,7 +42,9 @@ if TYPE_CHECKING:
 _REPAIR_DECLARATION = Path(".agent") / "tmp" / "pending_commit_repair_paths.json"
 
 
-def _config_failure_record(record: IntegrationRecord, reason_text: str) -> IntegrationRecord:
+def _config_failure_record(
+    record: IntegrationRecord, reason_text: str, file: Path | None
+) -> IntegrationRecord:
     stamped = _bump_attempt(record, reason_text)
     return stamped.model_copy(
         update={
@@ -50,6 +52,7 @@ def _config_failure_record(record: IntegrationRecord, reason_text: str) -> Integ
             "repair_last_error": reason_text,
             "repair_cap_reason": record.repair_cap_reason,
             "last_failure_cause": ResolutionFailureCause.CONFIG_FAILURE,
+            "config_failure_file": str(file) if file is not None else None,
         }
     )
 
@@ -115,7 +118,7 @@ def repair_pending_merge(
         if retained is not None:
             write_record(
                 record_root,
-                _config_failure_record(retained, reason_text),
+                _config_failure_record(retained, reason_text, exc.file),
                 backend=backend,
             )
         return False
@@ -222,7 +225,7 @@ def _repair_owned_merge(
         if retained is not None:
             write_record(
                 root,
-                _config_failure_record(retained, reason_text),
+                _config_failure_record(retained, reason_text, exc.file),
                 backend=backend,
             )
         return False
@@ -249,18 +252,18 @@ def handoff_pending_merge_repair(
     backend: FileBackend = DEFAULT_FILE_BACKEND,
     protected_paths: Sequence[str] = (),
 ) -> bool:
-    from ralph.pipeline._integration_diagnostic_handoff import check_target_worktree_context
+    from ralph.pipeline._integration_diagnostic_handoff import target_worktree_problem
 
     if not agents:
         terminal_emitter.critical("Pending integration retained: no installed repair agent")
         return False
-    failure_reason = check_target_worktree_context(root)
-    if failure_reason is not None:
+    problem = target_worktree_problem(root)
+    if problem is not None:
         logger.warning(
             "Pending integration retained; configuration error: {}",
-            failure_reason,
+            problem.reason,
         )
-        target_record = _config_failure_record(record, failure_reason)
+        target_record = _config_failure_record(record, problem.reason, problem.file)
         write_record(root, target_record, backend=backend)
         return False
     choice = choose_resolver(controller, agents)

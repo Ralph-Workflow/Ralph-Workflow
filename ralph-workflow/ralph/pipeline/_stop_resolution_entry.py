@@ -38,6 +38,7 @@ from ralph.pipeline.resolution_outcome_producer import (
     classify_resolution_failure,
 )
 from ralph.pipeline.stop_resolution_blocked import StopResolutionBlocked
+from ralph.program_name import check_config_hint, started_command
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -51,12 +52,6 @@ if TYPE_CHECKING:
     from ralph.pipeline.stop_resolution_trigger import StopResolutionTrigger
     from ralph.recovery.controller import RecoveryController
 
-_WAITING_ACTION_MESSAGE = (
-    "WAITING: continuation retry gate active; continuation resolution deferred; conflict "
-    "identity, eligible agents, and configuration unchanged. Operator action: run "
-    "'ralph --retry' to retry resolution, reset agent backoff, or fix configuration and "
-    "run 'ralph --check-config'."
-)
 _GATE_ACTIVE_REASON = (
     "WAITING: continuation retry gate active; conflict identity and eligible agents unchanged"
 )
@@ -66,6 +61,15 @@ _KEY_UNAVAILABLE_PREFIX = "WAITING: continuation retry key unavailable"
 @dataclass(frozen=True)
 class DeferredStopResolution(StopResolutionBlocked):
     failure_cause: ResolutionFailureCause = ResolutionFailureCause.NONE
+
+
+def _waiting_action_message() -> str:
+    return (
+        "WAITING: continuation retry gate active; continuation resolution deferred; conflict "
+        "identity, eligible agents, and configuration unchanged. Operator action: run "
+        f"'{started_command('--retry')}' to retry resolution, reset agent backoff, or fix configuration and "
+        f"run '{started_command('--check-config')}'."
+    )
 
 
 def decide_resolution_attempt(facts: ResolutionGateFacts) -> ResolutionGateDecision:
@@ -176,7 +180,7 @@ def _present_block(
     serialized_key = (key.stop_identity, key.eligible_agents, key.config_fingerprint)
     if current is not None and current.waiting_notification_key == serialized_key:
         return
-    logger.bind(recovery=True).info("{}", _WAITING_ACTION_MESSAGE)
+    logger.bind(recovery=True).info("{}", _waiting_action_message())
     if current is not None:
         write_record(root, current.with_waiting_notification_key(serialized_key))
 
@@ -186,6 +190,7 @@ def _record_failed_attempt(
     key: ResolutionAttemptKey,
     failure_cause: ResolutionFailureCause,
     failure_reason: str | None = None,
+    config_file: str | None = None,
 ) -> None:
     if trigger.record is None:
         return
@@ -198,6 +203,7 @@ def _record_failed_attempt(
     updates: dict[str, object] = {
         "resolution_gate_key": tuple(key),
         "last_failure_cause": effective_cause,
+        "config_failure_file": config_file or current.config_failure_file,
     }
     if failure_reason is not None and not (
         current.rebase_continue_pending or current.rebase_continue_error
@@ -338,7 +344,7 @@ def _failure_reason_from_outcome(outcome: StopResolutionOutcome) -> str | None:
     if isinstance(outcome, RetryLaterOutcome):
         return outcome.on_change
     if isinstance(outcome, ConfigFailureOutcome):
-        return f"fix {outcome.file} then run ralph --check-config"
+        return check_config_hint(outcome.file)
     if isinstance(outcome, WaitingOutcome):
         return outcome.external_condition
     if isinstance(outcome, NextStrategyOutcome):
@@ -365,14 +371,20 @@ def _record_outcome_attempt(
     if isinstance(outcome, RetryLaterOutcome):
         failure_reason = outcome.on_change
     elif isinstance(outcome, ConfigFailureOutcome):
-        failure_reason = f"fix {outcome.file} then run ralph --check-config"
+        failure_reason = check_config_hint(outcome.file)
     elif isinstance(outcome, WaitingOutcome):
         failure_reason = outcome.external_condition
     elif isinstance(outcome, NextStrategyOutcome):
         failure_reason = outcome.strategy
     elif isinstance(outcome, UnknownOutcome):
         failure_reason = str(outcome.error)
-    _record_failed_attempt(trigger, key, attempt_cause, failure_reason=failure_reason)
+    _record_failed_attempt(
+        trigger,
+        key,
+        attempt_cause,
+        failure_reason=failure_reason,
+        config_file=str(outcome.file) if isinstance(outcome, ConfigFailureOutcome) else None,
+    )
 
 
 def attempt_stop_resolution(
@@ -437,10 +449,17 @@ def attempt_stop_resolution(
         )
 
     _adopt_owned_rebase(trigger)
+    _forget_config_file_of_earlier_attempt(trigger.root)
     result = _execute_trigger(trigger)
     post_key = _post_attempt_key(stop_identity, trigger, key)
     _record_post_attempt(trigger, post_key, result)
     return result
+
+
+def _forget_config_file_of_earlier_attempt(root: Path) -> None:
+    current = read_record(root)
+    if current is not None and current.config_failure_file is not None:
+        write_record(root, current.model_copy(update={"config_failure_file": None}))
 
 
 def _adopt_owned_rebase(trigger: StopResolutionTrigger) -> None:
@@ -651,7 +670,13 @@ def _handle_uncharged_session(
 ) -> RebaseResolutionResult:
     _warn_conflict_budget_uncharged(target, session)
     outcome, reason = _uncharged_resolution_outcome(session, carried_cause)
-    _persist_resolution_cause(root, carried_cause, reason=reason, record=record)
+    _persist_resolution_cause(
+        root,
+        carried_cause,
+        reason=reason,
+        record=record,
+        config_file=session.config_failure_file,
+    )
     return RebaseResolutionResult(outcome, reason, carried_cause, session.terminal_reason)
 
 
@@ -697,7 +722,13 @@ def _handle_charged_session(
             reason=reason,
             paths=session.unresolved_paths,
         )
-    _persist_resolution_cause(root, effective_cause, reason=reason, record=record)
+    _persist_resolution_cause(
+        root,
+        effective_cause,
+        reason=reason,
+        record=record,
+        config_file=session.config_failure_file,
+    )
     return RebaseResolutionResult(
         outcome,
         reason,
@@ -736,10 +767,14 @@ def _persist_resolution_cause(
     cause: ResolutionFailureCause,
     reason: str | None = None,
     record: IntegrationRecord | None = None,
+    config_file: str | None = None,
 ) -> None:
     current = read_record(root) or record
     if current is not None:
-        updates: dict[str, object] = {"last_failure_cause": cause}
+        updates: dict[str, object] = {
+            "last_failure_cause": cause,
+            "config_failure_file": config_file,
+        }
         if reason is not None and not (
             current.rebase_continue_pending or current.rebase_continue_error
         ):

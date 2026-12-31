@@ -68,7 +68,7 @@ def _target_serialization_lock(target: Path) -> Iterator[None]:
             f"Conflict detected while writing {target} (trigger: lock-timeout): "
             f"timed out waiting for target serialization lock. "
             f"Aborting write to preserve operator edits without overwrite. "
-            f"Inspect {target} or re-run with explicit recovery (e.g. ralph --regenerate-config)."
+            f"Inspect {target} or re-run with explicit recovery (`--regenerate-config`)."
         )
         logger.warning(msg)
         _std_logger.warning(msg)
@@ -90,7 +90,7 @@ def _target_serialization_lock(target: Path) -> Iterator[None]:
                 f"Conflict detected while writing {target} (trigger: lock-failure): "
                 f"failed to acquire OS lock: {exc}. "
                 f"Aborting write to preserve operator edits without overwrite. "
-                f"Inspect {target} or re-run with explicit recovery (e.g. ralph --regenerate-config)."
+                f"Inspect {target} or re-run with explicit recovery (`--regenerate-config`)."
             )
             logger.warning(msg)
             _std_logger.warning(msg)
@@ -111,7 +111,7 @@ def _raise_conflict(path: Path, trigger: str) -> None:
         f"Conflict detected while writing {path} (trigger: {trigger}): "
         f"the file was modified concurrently. "
         f"Aborting write to preserve operator edits without overwrite. "
-        f"Inspect {path} or re-run with explicit recovery (e.g. ralph --regenerate-config)."
+        f"Inspect {path} or re-run with explicit recovery (`--regenerate-config`)."
     )
     logger.warning(msg)
     _std_logger.warning(msg)

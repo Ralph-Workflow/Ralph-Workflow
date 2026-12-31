@@ -30,6 +30,7 @@ from ralph.pipeline.resolution_outcome import (
     WaitingOutcome,
     assert_never,
 )
+from ralph.program_name import check_config_hint
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -570,7 +571,7 @@ def _resolution_reason(
         case NextStrategyOutcome(strategy=strategy):
             return f"continue with autonomous strategy: {strategy}"
         case ConfigFailureOutcome(file=file):
-            return f"fix {file} then run ralph --check-config"
+            return check_config_hint(file)
         case UnknownOutcome(error=error):
             return str(error)
         case _ as unreachable:

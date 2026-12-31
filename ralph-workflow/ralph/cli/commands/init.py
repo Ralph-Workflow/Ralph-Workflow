@@ -35,6 +35,7 @@ from ralph.onboarding import (
     resolve_starter_template,
 )
 from ralph.pipeline._auto_integrate_reclaim import target_worktree_lookup
+from ralph.program_name import started_command
 from ralph.project_policy.preflight import seed_project_policy_starters
 from ralph.workspace.fs import FsWorkspace
 
@@ -124,7 +125,7 @@ def init_command(
             raise typer.Exit(code=1) from exc
         display.emit_warning(
             f'PROMPT.md already exists; the "{template}" starter template was NOT applied. '
-            f"Edit PROMPT.md directly, or delete it and run `ralph --init {template}`."
+            f"Edit PROMPT.md directly, or delete it and run `{started_command('--init ' + template)}`."
         )
 
     auto_seed_default_gitignore(target)
@@ -145,8 +146,8 @@ def init_command(
     else:
         if config_path is not None:
             display.emit_warning(
-                f"Config file does not exist: {config_path}. `ralph --init` does not create "
-                "project-local configuration; run `ralph --init-local-config` to create "
+                f"Config file does not exist: {config_path}. `{started_command('--init')}` does not create "
+                f"project-local configuration; run `{started_command('--init-local-config')}` to create "
                 "the optional local override set."
             )
         global_results: list[BootstrapResult] = [
@@ -212,7 +213,7 @@ def _try_load_registry() -> AgentRegistry | None:
     except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError) as exc:
         logger.warning(
             "Could not load configured agents after setup: {}. "
-            "Run `ralph --diagnose` to see the configuration problem and fix it.",
+            f"Run `{started_command('--diagnose')}` to see the configuration problem and fix it.",
             exc,
         )
         return None
@@ -320,8 +321,8 @@ def _print_fallback_next_steps(
         )
         display.emit_warning(
             "No agent CLIs found on PATH. Install one of: "
-            f"{install_options}. Then re-run `ralph --init`."
+            f"{install_options}. Then re-run `{started_command('--init')}`."
         )
     if failures:
         display.emit_skill_failure_warning(failures)
-    display.emit_status("\nTo reset configs later: ralph --regenerate-config")
+    display.emit_status(f"\nTo reset configs later: {started_command('--regenerate-config')}")

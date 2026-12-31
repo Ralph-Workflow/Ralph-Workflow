@@ -32,6 +32,7 @@ from ralph.pipeline.resolution_outcome import (
     UnknownOutcome,
     WaitingOutcome,
 )
+from ralph.program_name import check_config_hint
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -255,7 +256,7 @@ def _rebase_run_result(
     outcome: StopResolutionOutcome,
 ) -> RebaseRunResult:
     failure_reason = _outcome_reason(outcome)
-    from ralph.pipeline.config_file_fingerprint import extract_config_path_from_reason
+    from ralph.workspace.errors import WorkspaceContextError
 
     outcome_cause: ResolutionFailureCause = ResolutionFailureCause.NONE
     if isinstance(outcome, (ResolvedOutcome, RetryLaterOutcome)):
@@ -271,7 +272,8 @@ def _rebase_run_result(
             if outcome_cause != ResolutionFailureCause.NONE
             else (
                 ResolutionFailureCause.CONFIG_FAILURE
-                if extract_config_path_from_reason(failure_reason) is not None
+                if isinstance(outcome, UnknownOutcome)
+                and isinstance(outcome.error, WorkspaceContextError)
                 else (
                     ResolutionFailureCause.CONTEXT_FAILURE
                     if "target worktree context failed" in failure_reason
@@ -346,7 +348,7 @@ def _rebase_run_result(
         case ConfigFailureOutcome(file=file):
             return _conflict_run(
                 target,
-                f"fix {file} then run ralph --check-config",
+                check_config_hint(file),
                 ResolutionFailureCause.CONFIG_FAILURE,
             )
         case _ as unreachable:
@@ -364,7 +366,7 @@ def _outcome_reason(outcome: StopResolutionOutcome) -> str:
         case NextStrategyOutcome(strategy=strategy):
             return f"continue with autonomous strategy: {strategy}"
         case ConfigFailureOutcome(file=file):
-            return f"fix {file} then run ralph --check-config"
+            return check_config_hint(file)
         case UnknownOutcome(error=error):
             return str(error)
         case _ as unreachable:

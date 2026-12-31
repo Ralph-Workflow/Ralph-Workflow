@@ -10,6 +10,7 @@ from loguru import logger
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
 from ralph.pipeline import RebaseOutcomeKind, resolve_conflicted_rebase
 from ralph.pipeline.auto_integrate_agent import build_agent_rebase_stop_resolver
+from ralph.pipeline.auto_integrate_record import IntegrationRecord, write_record
 from ralph.pipeline.conflict_resolution import (
     RebaseStop,
     ResolutionTerminationReason,
@@ -97,6 +98,10 @@ def test_workspace_context_wraps_system_exit(tmp_path: Path) -> None:
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_run_loop_self_recovery_on_repaired_config_triggers_single_retry": (
+        "the broken file now comes from the integration record and lies in another worktree; the "
+        "reason names no file, so the retry cannot read the path out of a sentence for people"
+    ),
     "test_resolution_failure_cause_and_termination_reason": (
         "operator rule: agent availability is cooldown-only and the cooldown system is its only name; the check is unchanged and now reads the renamed cooldown vocabulary (benches_agent -> starts_cooldown, verdict_benches_agent -> verdict_starts_cooldown, false_bench_* -> false_cooldown_*, CANDIDATE_EXHAUSTED -> NO_RUNNABLE_CANDIDATE, exhaustion_reason -> halt_reason, 'spent/unavailable' -> 'on cooldown')"
     ),
@@ -147,6 +152,7 @@ def test_auto_integrate_agent_resolver_catches_workspace_context_error(tmp_path:
     assert session.charge_conflict_budget is False
     assert session.terminal_reason == ResolutionTerminationReason.CONFIG_FAILURE
     assert session.last_failure_cause == ResolutionFailureCause.CONFIG_FAILURE
+    assert session.config_failure_file == str(cfg_file)
 
 
 def test_rebase_resolution_result_typed_surface() -> None:
@@ -417,12 +423,23 @@ def test_run_loop_logs_carried_reason() -> None:
 def test_run_loop_self_recovery_on_repaired_config_triggers_single_retry(tmp_path: Path) -> None:
     from ralph.pipeline.retry_diagnostic import RetryDiagnosticHooks
 
-    agent_dir = tmp_path / ".agent"
+    agent_dir = tmp_path / "target worktree" / ".agent"
     agent_dir.mkdir(parents=True)
     cfg_file = agent_dir / "ralph-workflow.toml"
     cfg_file.write_text("invalid_toml = [broken", encoding="utf-8")
+    write_record(
+        tmp_path,
+        IntegrationRecord(
+            phase="integrating",
+            target="main",
+            pre_feature_sha="a" * 40,
+            pre_target_sha=None,
+            last_failure_cause=ResolutionFailureCause.CONFIG_FAILURE,
+            config_failure_file=str(cfg_file),
+        ),
+    )
 
-    reason_str = f"fix {cfg_file} then run ralph --check-config"
+    reason_str = "the wording of this sentence is for people"
     rebase = RebaseState(
         last_outcome=RebaseOutcomeKind.CONFLICT,
         last_reason=reason_str,
@@ -436,6 +453,7 @@ def test_run_loop_self_recovery_on_repaired_config_triggers_single_retry(tmp_pat
     mock_ctx.sleep = MagicMock()
     mock_ctx.config_failure_watcher = None
     mock_ctx.hooks = RetryDiagnosticHooks(recovery_preamble=lambda *_: None)
+    mock_ctx.workspace_scope.root = tmp_path
     mock_backend = MagicMock()
 
     records: list[dict[str, str]] = []

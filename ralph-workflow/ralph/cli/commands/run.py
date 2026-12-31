@@ -57,6 +57,7 @@ from ralph.policy.validation import (
     validate_required_inputs,
 )
 from ralph.pro_support.prompt import resolve_effective_prompt_path
+from ralph.program_name import started_command
 from ralph.project_policy.policy_mode import PolicyMode
 from ralph.prompts.prompt_digest import PromptCopyReconciliation, reconcile_materialized_prompt
 from ralph.skills._installer import (
@@ -597,8 +598,8 @@ def _print_user_global_update_hint() -> None:
     display = resolve_active_display(None, make_display_context())
     display.emit_warning(
         "Baseline skills have an update available. "
-        "Run `ralph --force-init-skills` to apply, "
-        "or `ralph --diagnose` for details."
+        f"Run `{started_command('--force-init-skills')}` to apply, "
+        f"or `{started_command('--diagnose')}` for details."
     )
 
 

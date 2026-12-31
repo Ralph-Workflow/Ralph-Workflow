@@ -20,7 +20,7 @@ from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.pipeline._integration_status import build_integration_status
 from ralph.pipeline.auto_integrate_backup_refs import create_stale_resolution_snapshot
-from ralph.pipeline.auto_integrate_recovery_terminal import RESUME_COMMAND
+from ralph.pipeline.auto_integrate_recovery_terminal import resume_command
 from ralph.pipeline.integration_decision import (
     AttemptState,
     DecisionContext,
@@ -488,7 +488,7 @@ def _operator_message(
     *,
     cause: str,
     paths_with_reasons: Sequence[tuple[str, str]] = (),
-    command: str = RESUME_COMMAND,
+    command: str | None = None,
     done_count: int | None = None,
     remaining_count: int | None = None,
     strategy: str | None = None,
@@ -497,7 +497,7 @@ def _operator_message(
     status = build_integration_status(
         cause=cause,
         paths_with_reasons=paths_with_reasons,
-        command=command,
+        command=command or resume_command(),
         agents_can_finish=True,
         done_count=done_count,
         remaining_count=remaining_count,

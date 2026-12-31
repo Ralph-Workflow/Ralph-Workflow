@@ -330,6 +330,7 @@ def _record_resolver_outcome_on_session(
             active_session.halt_reason = outcome.strategy
         case ConfigFailureOutcome():
             active_session.last_failure_cause = ResolutionFailureCause.CONFIG_FAILURE
+            active_session.config_failure_file = str(outcome.file)
             active_session.halt_reason = (
                 str(outcome.parse_error) if outcome.parse_error is not None else None
             )

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ralph.program_name import started_command
 from ralph.recovery.failure_category import FailureCategory
 
 if TYPE_CHECKING:
@@ -35,5 +36,5 @@ def commit_failure_reason(state: PipelineState) -> str:
 def commit_stop_reason(reason: str) -> str:
     return (
         f"{reason}\nThe work is not committed; it is kept in the worktree and the index. "
-        "Once the cause is fixed, continue with: ralph --resume"
+        f"Once the cause is fixed, continue with: {started_command('--resume')}"
     )

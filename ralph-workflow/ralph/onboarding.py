@@ -3,6 +3,7 @@ from __future__ import annotations
 from importlib import import_module
 from typing import TYPE_CHECKING, Final, Protocol, TypeGuard, cast
 
+from ralph.program_name import STABLE_PROGRAM_NAME, started_command, started_program_name
 from ralph.project_urls import GETTING_STARTED_URL, GITHUB_REPOSITORY_URL
 from ralph.skills._agent_paths import sibling_agent_skill_roots
 
@@ -11,10 +12,6 @@ if TYPE_CHECKING:
 
 GETTING_STARTED_DOC: Final[str] = GETTING_STARTED_URL
 PROMPT_FILE: Final[str] = "PROMPT.md"
-INIT_COMMAND: Final[str] = "ralph --init"
-INIT_LOCAL_CONFIG_COMMAND: Final[str] = "ralph --init-local-config"
-DIAGNOSE_COMMAND: Final[str] = "ralph --diagnose"
-RUN_COMMAND: Final[str] = "ralph"
 PROJECT_CANONICAL_SKILLS_PATH: Final[str] = "./.opencode/skills/"
 PROJECT_SIBLING_SKILL_PATHS: Final[tuple[str, ...]] = (
     "./.claude/skills/",
@@ -26,16 +23,19 @@ ERROR_REPORTING_DISCLOSURE: Final[str] = (
     "Error reporting: Ralph Workflow sends anonymous crash data and performance metrics. "
     "No personal data is collected. See ~/.config/ralph-workflow-user.ini for details."
 )
-GITHUB_STAR_CTA: Final[str] = (
-    f"⭐ Star {GITHUB_REPO} so we know you're using it — "
-    "stars drive development priority. Run `ralph star` to star from your terminal."
-)
 RUN_COMPLETION_STAR_CTA: Final[str] = (
     f"⭐ If Ralph Workflow saved you time, star the repo: {GITHUB_REPO}"
 )
 STARTER_PROMPT_SENTINEL: Final[str] = (
     "<!-- ralph:starter-prompt: edit this file before running `ralph` -->"
 )
+
+
+def github_star_cta() -> str:
+    return (
+        f"⭐ Star {GITHUB_REPO} so we know you're using it — "
+        f"stars drive development priority. Run `{started_command('star')}` to star from your terminal."
+    )
 
 
 def getting_started_pointer_sentence() -> str:
@@ -52,7 +52,7 @@ def init_help_text() -> str:
         "Initialize Ralph Workflow in the current directory (creates user-global config and "
         "PROMPT.md). Use `--init feature-spec`, `guardrail` (or `bug-fix`), `refactor`, "
         "`test-coverage`, or `docs` to choose a prompt shape. "
-        f"Use `{INIT_LOCAL_CONFIG_COMMAND}` only when you want an {explanation}. "
+        f"Use `--init-local-config` only when you want an {explanation}. "
         "Also seeds project-scope skills and the batteries-included `.gitignore` when missing."
     )
 
@@ -69,9 +69,9 @@ def init_local_config_help_text() -> str:
 def fresh_workspace_next_steps() -> tuple[str, ...]:
     return (
         "From a human-operated shell outside any Ralph-managed agent session, "
-        f"run {INIT_COMMAND} to scaffold {PROMPT_FILE} and user-global config",
+        f"run {started_command('--init')} to scaffold {PROMPT_FILE} and user-global config",
         f"Edit {PROMPT_FILE} with your task",
-        f"From that same human-operated shell, run {RUN_COMMAND} to start the pipeline",
+        f"From that same human-operated shell, run {started_program_name()} to start the pipeline",
     )
 
 
@@ -100,15 +100,15 @@ def welcome_panel_next_steps() -> tuple[str, ...]:
     config_path = _global_main_config_path()
     return (
         f"Edit {PROMPT_FILE} with your implementation task",
-        f"Run `{DIAGNOSE_COMMAND}` to check your setup",
-        f"Run `{RUN_COMMAND}` to start the pipeline",
+        f"Run `{started_command('--diagnose')}` to check your setup",
+        f"Run `{started_program_name()}` to start the pipeline",
         "Optional: install an AI agent if diagnose says none are available (for example, "
         "`claude`, `opencode`, `nanocoder`, or `agy`).",
         f"Optional: skills are in ~/.claude/skills/ and symlinked to {siblings}.",
         f"Optional: project skills are in {PROJECT_CANONICAL_SKILLS_PATH} and symlinked to "
         f"{project_siblings}; edit its SKILL.md to customize.",
         f"Optional: change which model does which job by editing section 1 (`[agent_chains]`) of {config_path}.",
-        f"Optional: run {INIT_LOCAL_CONFIG_COMMAND} when this repo needs an {explanation}.",
+        f"Optional: run {started_command('--init-local-config')} when this repo needs an {explanation}.",
     )
 
 
@@ -117,13 +117,13 @@ def fallback_next_steps() -> tuple[str, ...]:
     config_path = _global_main_config_path()
     return (
         f"Edit {PROMPT_FILE} with your implementation task",
-        f"Run `{DIAGNOSE_COMMAND}` to check your setup",
-        f"Run `{RUN_COMMAND}` to start the pipeline",
+        f"Run `{started_command('--diagnose')}` to check your setup",
+        f"Run `{started_program_name()}` to start the pipeline",
         f"Optional: read {GETTING_STARTED_DOC} for the walkthrough.",
         "Optional: re-running init is idempotent; it does not overwrite your PROMPT.md or "
         "your skills/.gitignore customizations.",
         f"Optional: change which model does which job by editing section 1 (`[agent_chains]`) of {config_path}.",
-        f"Optional: run {INIT_LOCAL_CONFIG_COMMAND} when this repo needs an {explanation}.",
+        f"Optional: run {started_command('--init-local-config')} when this repo needs an {explanation}.",
     )
 
 
@@ -209,16 +209,16 @@ def starter_prompt_template() -> str:
         + "---\n\n"
         + "**Next steps**\n\n"
         + "1. Edit the sections above to describe YOUR task and remove the sentinel comment.\n"
-        + f"2. Run `{DIAGNOSE_COMMAND}` to verify agents, MCP servers, and config "
+        + f"2. Run `{STABLE_PROGRAM_NAME} --diagnose` to verify agents, MCP servers, and config "
         + "before the first real run.\n"
-        + f"3. Run `{RUN_COMMAND}` to start the planning → development pipeline.\n"
+        + f"3. Run `{STABLE_PROGRAM_NAME}` to start the planning → development pipeline.\n"
     )
 
 
 def missing_prompt_validation_hint() -> str:
     return (
         "PROMPT.md is the goal/acceptance-criteria document Ralph Workflow reads as its "
-        f"task input. Run `{INIT_COMMAND}` to scaffold PROMPT.md and user-global config, "
+        f"task input. Run `{started_command('--init')}` to scaffold PROMPT.md and user-global config, "
         "then edit PROMPT.md with the task you want Ralph Workflow to run. "
         f"{getting_started_pointer_sentence()}"
     )
@@ -228,7 +228,7 @@ def starter_prompt_validation_hint() -> str:
     return (
         "Edit PROMPT.md to describe YOUR task and remove the `<!-- ralph:starter-prompt "
         "... -->` marker once you have replaced the example content. "
-        f"{DIAGNOSE_COMMAND} is a recommended verification step after initialization. "
-        f"Then re-run `{RUN_COMMAND}`. New to Ralph Workflow? See {GETTING_STARTED_DOC} "
+        f"{started_command('--diagnose')} is a recommended verification step after initialization. "
+        f"Then re-run `{started_program_name()}`. New to Ralph Workflow? See {GETTING_STARTED_DOC} "
         "for a walkthrough."
     )

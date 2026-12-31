@@ -4,6 +4,8 @@ import contextlib
 from importlib import import_module
 from typing import TYPE_CHECKING, cast
 
+from ralph.program_name import started_command
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -533,9 +535,9 @@ def _collect_unknown_field_rows(
 
     for field_path, suggestion in findings:
         fix = (
-            f"did you mean `{suggestion}`? fix in TOML, then `ralph --check-config`"
+            f"did you mean `{suggestion}`? fix in TOML, then `{started_command('--check-config')}`"
             if suggestion is not None
-            else "fix in TOML, then `ralph --check-config`"
+            else f"fix in TOML, then `{started_command('--check-config')}`"
         )
         rows.append(
             (
@@ -684,7 +686,7 @@ def _check_workspace_files(workspace_scope: WorkspaceScope, *, display: object) 
             )
         else:
             missing = (
-                "Optional — not created; run `ralph --init-local-config` to add it"
+                f"Optional — not created; run `{started_command('--init-local-config')}` to add it"
                 if "config" in file_path.lower()
                 else "Not found"
             )

@@ -16,6 +16,13 @@ from loguru import logger as loguru_logger
 from ralph.config.agents_file_writer import AgentsFileConflictError, write_agents_toml
 from ralph.config.bootstrap import ensure_global_config
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_interleaved_operator_write_after_backup_aborts_without_overwrite_or_stale_backup": (
+        "the command may be rdev or ralph and this module may not import Ralph, so the message "
+        "names the option alone; the assertion now covers the whole phrase"
+    ),
+}
+
 
 @contextmanager
 def _capture_loguru_lines() -> Iterator[list[str]]:
@@ -567,7 +574,7 @@ def test_interleaved_operator_write_after_backup_aborts_without_overwrite_or_sta
     assert "Conflict detected while writing" in combined_logs
     assert "test_conflict_after_backup" in combined_logs
     assert "Aborting write to preserve operator edits without overwrite" in combined_logs
-    assert "ralph --regenerate-config" in combined_logs
+    assert "re-run with explicit recovery (`--regenerate-config`)" in combined_logs
 
 
 def test_interleaved_operator_write_during_staging_aborts_without_backup_or_overwrite(

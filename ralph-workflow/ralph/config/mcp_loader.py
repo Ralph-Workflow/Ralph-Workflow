@@ -13,6 +13,7 @@ from ralph.config.config_error_messages import warn_unknown_top_level_fields
 from ralph.config.loader import deep_merge as _deep_merge
 from ralph.config.mcp_models import McpConfig
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
+from ralph.program_name import started_command
 from ralph.pydantic_validation_errors import format_validation_error_messages
 
 if TYPE_CHECKING:
@@ -59,7 +60,7 @@ def _raise_mcp_validation_error(exc: ValidationError, path: Path) -> None:
         "backends you asked for, so it stops before launching anything.\n"
         f"FIX: fix the field-level errors in {path} (or "
         f"{global_mcp_config_path()} / {bundled_default_mcp_config_path()}, depending on "
-        "where the bad value came from), then re-run `ralph --check-config`.\n"
+        f"where the bad value came from), then re-run `{started_command('--check-config')}`.\n"
         f"DETAILS:\n{detail_block}"
     )
     logger.error(message)
@@ -89,7 +90,7 @@ def _load_mcp_toml(
             "WHY: settings in a malformed TOML file are not safe to use, "
             "so Ralph refuses to guess what you meant and exits instead.\n"
             f"FIX: correct the TOML syntax in {path_obj}, then re-run "
-            "`ralph --check-config`."
+            f"`{started_command('--check-config')}`."
         )
         logger.error(message)
         raise McpConfigError(message) from exc

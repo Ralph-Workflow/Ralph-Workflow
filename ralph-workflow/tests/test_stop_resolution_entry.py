@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from ralph.agents.timeout_clock import FakeClock
+from ralph.git.resolution_failure_cause import ResolutionFailureCause
 from ralph.pipeline import (
     StopResolutionTrigger,
     attempt_stop_resolution,
@@ -105,3 +109,33 @@ def test_key_change_reopens_exactly_one_attempt(tmp_path: Path) -> None:
     second = attempt_stop_resolution("stop", _trigger(tmp_path, persisted, new_key, launches))
     assert isinstance(second, StopResolutionBlocked)
     assert launches == ["launched"]
+
+
+@pytest.mark.parametrize("file_of_this_attempt", [None, "/w/.agent/pipeline.toml"])
+def test_a_config_failure_keeps_only_the_file_its_own_attempt_found(
+    tmp_path: Path, file_of_this_attempt: str | None
+) -> None:
+    key = ResolutionAttemptKey("stop", ("agent-a",), "config")
+    record = _record(tmp_path).model_copy(
+        update={"config_failure_file": "/w/.agent/ralph-workflow.toml"}
+    )
+    write_record(tmp_path, record)
+
+    def launch() -> RetryLaterOutcome:
+        if file_of_this_attempt is not None:
+            current = read_record(tmp_path)
+            assert current is not None
+            write_record(
+                tmp_path,
+                current.model_copy(update={"config_failure_file": file_of_this_attempt}),
+            )
+        return RetryLaterOutcome(
+            on_change="a setting is wrong", failure_cause=ResolutionFailureCause.CONFIG_FAILURE
+        )
+
+    attempt_stop_resolution("stop", replace(_trigger(tmp_path, record, key, []), launcher=launch))
+
+    persisted = read_record(tmp_path)
+    assert persisted is not None
+    assert persisted.last_failure_cause == ResolutionFailureCause.CONFIG_FAILURE
+    assert persisted.config_failure_file == file_of_this_attempt

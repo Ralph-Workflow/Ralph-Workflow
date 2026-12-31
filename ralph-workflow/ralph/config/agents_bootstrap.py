@@ -14,6 +14,7 @@ from ralph.git.scoped_auto_commit import (
     classify_target_for_commit,
     commit_deterministic_writes,
 )
+from ralph.program_name import started_command
 
 __all__ = ["BootstrapResult", "write_agents_with_backup"]
 
@@ -97,7 +98,9 @@ def write_agents_with_backup(
         return BootstrapResult(target, "skipped", None)
 
     text = source.read_text(encoding="utf-8")
-    actual_trigger = trigger or ("ralph --regenerate-config" if force else "ralph-workflow")
+    actual_trigger = trigger or (
+        started_command("--regenerate-config") if force else "ralph-workflow"
+    )
     plan = _prepare_config_commit(target)
     written = write_agents_toml(target, text, trigger=actual_trigger)
 

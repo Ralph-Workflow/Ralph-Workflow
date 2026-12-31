@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
+from ralph.program_name import started_command
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
@@ -119,7 +121,7 @@ def ensure_global_agents_config(
         source,
         target,
         force=force,
-        trigger="ralph --regenerate-config" if force else "ralph --init",
+        trigger=started_command("--regenerate-config" if force else "--init"),
     )
 
 
@@ -326,7 +328,9 @@ def _regenerate_existing_local_configs(
         },
     }
     return [
-        write_agents_with_backup(source, target, force=True, trigger="ralph --regenerate-config")
+        write_agents_with_backup(
+            source, target, force=True, trigger=started_command("--regenerate-config")
+        )
         if filename in _ADVANCED_LOCAL_POLICY_FILENAMES
         else _copy_with_backup(source, target, force=True)
         for filename, source in sources.items()

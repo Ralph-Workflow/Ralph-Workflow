@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, overload
 
 from loguru import logger
 
+from ralph.program_name import started_command
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -115,23 +117,20 @@ def describe_config_failure(exc: BaseException) -> str:
     return _format_error_detail(exc)
 
 
-_AGENTS_RECOVERY_COMMAND = "ralph --regenerate-config"
-_CHECK_CONFIG_COMMAND = "ralph --check-config"
-
-
 def effective_fix_hint(path: Path, kind: str, fix_hint: str) -> str:
     path_obj = Path(path)
     if not _is_agents_config(path_obj, kind):
         return fix_hint
-    if _AGENTS_RECOVERY_COMMAND in fix_hint:
+    recovery = started_command("--regenerate-config")
+    if recovery in fix_hint:
         return fix_hint
-    check_config = f"`{_CHECK_CONFIG_COMMAND}`"
+    check_config = f"`{started_command('--check-config')}`"
     if check_config in fix_hint:
         return fix_hint.replace(
             check_config,
-            f"`{_AGENTS_RECOVERY_COMMAND}` or {check_config}",
+            f"`{recovery}` or {check_config}",
         )
-    return f"{fix_hint} Fix: run `{_AGENTS_RECOVERY_COMMAND}`."
+    return f"{fix_hint} Fix: run `{recovery}`."
 
 
 def emit_config_failure_warning(
@@ -172,11 +171,11 @@ def _emit_fallback_warning(
     raw_bytes: bytes | None = None,
 ) -> None:
     if _is_agents_config(path, kind):
-        fix_hint = "Fix: run `ralph --regenerate-config` or `ralph --check-config`."
+        fix_hint = f"Fix: run `{started_command('--regenerate-config')}` or `{started_command('--check-config')}`."
     else:
         fix_hint = (
             f"Fix: correct {path} or delete it to use the current defaults, "
-            "then run `ralph --check-config`."
+            f"then run `{started_command('--check-config')}`."
         )
     emit_config_failure_warning(
         path,

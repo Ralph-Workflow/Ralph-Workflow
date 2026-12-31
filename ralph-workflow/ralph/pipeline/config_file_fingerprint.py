@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import re
 from pathlib import Path
 from typing import NamedTuple
 
@@ -32,19 +31,6 @@ def get_config_file_fingerprint(path: Path | str) -> ConfigFileFingerprint:
     )
 
 
-def extract_config_path_from_reason(reason: str | None) -> Path | None:
-    if not reason:
-        return None
-    match = re.search(r"fix\s+(.*?)\s+then\s+run\s+ralph\s+--check-config", reason)
-    if match is not None:
-        raw_target: object = match.group(1)
-        if isinstance(raw_target, str):
-            extracted = raw_target.strip()
-            if extracted:
-                return Path(extracted)
-    return None
-
-
 def should_retry_config_failure(
     path: Path | str,
     last_fingerprint: str | None,
@@ -58,7 +44,6 @@ def should_retry_config_failure(
 __all__ = [
     "ConfigFileFingerprint",
     "compute_config_file_fingerprint",
-    "extract_config_path_from_reason",
     "get_config_file_fingerprint",
     "should_retry_config_failure",
 ]

@@ -11,8 +11,8 @@ from ralph.agents.availability import HasListAgents, check_agent_availability
 from ralph.display.context import DisplayContext
 from ralph.onboarding import (
     ERROR_REPORTING_DISCLOSURE,
-    GITHUB_STAR_CTA,
     getting_started_pointer_sentence,
+    github_star_cta,
     welcome_panel_next_steps,
 )
 
@@ -205,6 +205,6 @@ def emit_first_run_welcome(
     content.append(Text(ERROR_REPORTING_DISCLOSURE, style="theme.text.muted"))
 
     content.append(Text())
-    content.append(Text(GITHUB_STAR_CTA, style="theme.status.warning"))
+    content.append(Text(github_star_cta(), style="theme.status.warning"))
 
     display.emit_first_run_panel(content)

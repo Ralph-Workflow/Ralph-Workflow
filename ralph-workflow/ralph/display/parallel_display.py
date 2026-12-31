@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, TypeGuard, cast
 
 from ralph.display.fault_log import LogDisplayFaults
+from ralph.program_name import started_command
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -3684,12 +3685,12 @@ class ParallelDisplay:
                     )
                 elif entry.update_available:
                     status_text = Text(
-                        "Update available \u2014 run `ralph --init` to update",
+                        f"Update available \u2014 run `{started_command('--init')}` to update",
                         style="theme.status.warning",
                     )
                 else:
                     status_text = Text(
-                        f"{entry.status.value} \u2014 run `ralph --init` or check config",
+                        f"{entry.status.value} \u2014 run `{started_command('--init')}` or check config",
                         style="theme.status.warning",
                     )
                 table.add_row(label, "Managed", status_text)
@@ -3748,8 +3749,8 @@ class ParallelDisplay:
             self._console.print(
                 Text(
                     f"Skills auto-install reported: {joined}.\n"
-                    "Run `ralph --force-init-skills` to repair and overwrite, "
-                    "or `ralph --diagnose` for details.",
+                    f"Run `{started_command('--force-init-skills')}` to repair and overwrite, "
+                    f"or `{started_command('--diagnose')}` for details.",
                     style="theme.status.warning",
                 )
             )

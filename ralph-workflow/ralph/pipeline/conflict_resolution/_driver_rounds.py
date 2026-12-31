@@ -179,8 +179,9 @@ def _record_invoker_outcome(
             session.halt_reason = on_change or f"retry at {until}"
         case NextStrategyOutcome(strategy=strategy):
             session.halt_reason = strategy
-        case ConfigFailureOutcome(parse_error=parse_error):
+        case ConfigFailureOutcome(file=file, parse_error=parse_error):
             session.last_failure_cause = ResolutionFailureCause.CONFIG_FAILURE
+            session.config_failure_file = str(file)
             session.halt_reason = str(parse_error) if parse_error is not None else None
         case UnknownOutcome(error=error):
             session.halt_reason = str(error)

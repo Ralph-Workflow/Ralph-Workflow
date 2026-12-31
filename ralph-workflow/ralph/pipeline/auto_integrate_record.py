@@ -103,6 +103,7 @@ class IntegrationRecord(RalphBaseModel):
     reintegrate_pending: bool = False
     initiating_feature_sha: str | None = None
     last_failure_cause: ResolutionFailureCause = ResolutionFailureCause.NONE
+    config_failure_file: str | None = None
     resolution_gate_key: tuple[str | None, tuple[str, ...], str | None] | None = None
     waiting_notification_key: tuple[str | None, tuple[str, ...], str | None] | None = None
     resolution_terminal_marker: (

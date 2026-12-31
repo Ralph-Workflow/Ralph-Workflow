@@ -147,6 +147,7 @@ def test_diagnostic_path_config_failure_sets_config_failure_no_bump(
     assert updated.last_failure_cause == ResolutionFailureCause.CONFIG_FAILURE
     assert updated.merge_commit_repair_attempts == 2
     assert f"fix {bad_cfg} then run ralph --check-config" in (updated.repair_last_error or "")
+    assert updated.config_failure_file == str(bad_cfg)
 
     for msg in captured_logs:
         assert "Selected agent" not in msg
@@ -202,6 +203,7 @@ def test_diagnose_retained_integration_handles_workspace_context_error(
     assert updated.last_failure_cause == ResolutionFailureCause.CONFIG_FAILURE
     assert updated.merge_commit_repair_attempts == 1
     assert f"fix {bad_cfg} then run ralph --check-config" in (updated.repair_last_error or "")
+    assert updated.config_failure_file == str(bad_cfg)
 
 
 def test_pending_merge_repair_catches_workspace_context_error_without_bumping(
@@ -253,6 +255,7 @@ def test_pending_merge_repair_catches_workspace_context_error_without_bumping(
     assert updated.last_failure_cause == ResolutionFailureCause.CONFIG_FAILURE
     assert updated.merge_commit_repair_attempts == 3
     assert f"fix {bad_cfg} then run ralph --check-config" in (updated.repair_last_error or "")
+    assert updated.config_failure_file == str(bad_cfg)
 
     for msg in captured_logs:
         assert "Selected agent" not in msg

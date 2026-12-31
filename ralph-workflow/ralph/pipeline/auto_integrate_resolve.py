@@ -40,6 +40,7 @@ from ralph.pipeline.resolution_outcome_producer import (
     classify_resolution_failure,
     stop_resolution_outcome_from_legacy,
 )
+from ralph.program_name import check_config_hint
 
 _UNMERGED_QUERY_FAILED = "<unmerged-path-query-failed>"
 
@@ -242,7 +243,7 @@ def _handle_sealed_outcome(
         case ConfigFailureOutcome(file=file):
             return MergeResult(
                 outcome=MERGE_COMMIT_PENDING,
-                reason=f"fix {file} then run ralph --check-config",
+                reason=check_config_hint(file),
                 failure_cause=ResolutionFailureCause.CONFIG_FAILURE,
             )
         case UnknownOutcome(error=error):

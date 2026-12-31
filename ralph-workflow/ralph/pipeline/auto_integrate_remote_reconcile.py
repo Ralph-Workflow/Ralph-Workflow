@@ -46,6 +46,7 @@ from ralph.pipeline.resolution_outcome import (
     WaitingOutcome,
     assert_never,
 )
+from ralph.program_name import check_config_hint
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -218,7 +219,7 @@ def _resolve_owned_reconciliation(
             case NextStrategyOutcome(strategy=strategy):
                 detail = f"continuing with autonomous strategy: {strategy}"
             case ConfigFailureOutcome(file=file):
-                detail = f"fix {file} then run ralph --check-config"
+                detail = check_config_hint(file)
             case UnknownOutcome(error=error):
                 detail = f"unknown reconciliation outcome: {error}"
             case _ as unreachable:

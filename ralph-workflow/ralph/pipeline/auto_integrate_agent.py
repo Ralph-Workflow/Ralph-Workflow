@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from ralph._typed_attrs import read_attr
 from ralph.display.fault_log import LogDisplayFaults
+from ralph.program_name import check_config_hint, started_command
 
 __doc__ = "Endpoint-merge mode creates a merge commit while rebase uses git rebase --continue."
 
@@ -209,11 +209,12 @@ def build_agent_rebase_stop_resolver(
             return _wrap_stop_resolution_outcome(raw_obj)
         except WorkspaceContextError as exc:
             session = active_rebase_resolution_session()
-            reason_text = f"fix {exc.file} then run ralph --check-config"
+            reason_text = check_config_hint(exc.file)
             if session is not None:
                 session.charge_conflict_budget = False
                 session.terminal_reason = ResolutionTerminationReason.CONFIG_FAILURE
                 session.last_failure_cause = ResolutionFailureCause.CONFIG_FAILURE
+                session.config_failure_file = str(exc.file)
                 session.halt_reason = reason_text
             emit_config_failure_warning(
                 exc.file,
@@ -244,22 +245,27 @@ def build_agent_rebase_stop_resolver(
             )
             is_config = _is_config_exception(exc)
             cfg_path = _extract_config_path(exc)
-            target_path = cfg_path if cfg_path else str(root / ".agent" / "ralph-workflow.toml")
             if is_config:
                 failure_cause = ResolutionFailureCause.CONFIG_FAILURE
                 term_reason = ResolutionTerminationReason.CONFIG_FAILURE
-                reason_text = f"fix {target_path} then run ralph --check-config"
-                emit_config_failure_warning(
-                    target_path,
-                    kind="ralph-workflow",
-                    error_detail=describe_config_failure(exc),
-                    behaviour=(
-                        "strict configuration behaviour in effect "
-                        "(this file has no built-in default fallback)"
-                    ),
-                    fix_hint=f"To continue: {reason_text}",
-                    exc=exc,
-                )
+                if cfg_path is None:
+                    first_line = str(exc).partition("\n")[0]
+                    reason_text = (
+                        f"{first_line}; fix it, then run {started_command('--check-config')}"
+                    )
+                else:
+                    reason_text = check_config_hint(cfg_path)
+                    emit_config_failure_warning(
+                        cfg_path,
+                        kind="ralph-workflow",
+                        error_detail=describe_config_failure(exc),
+                        behaviour=(
+                            "strict configuration behaviour in effect "
+                            "(this file has no built-in default fallback)"
+                        ),
+                        fix_hint=f"To continue: {reason_text}",
+                        exc=exc,
+                    )
             else:
                 failure_cause = ResolutionFailureCause.CONTEXT_FAILURE
                 term_reason = ResolutionTerminationReason.CONTEXT_FAILURE
@@ -269,6 +275,7 @@ def build_agent_rebase_stop_resolver(
                 session.charge_conflict_budget = False
                 session.terminal_reason = term_reason
                 session.last_failure_cause = failure_cause
+                session.config_failure_file = cfg_path if is_config else None
                 session.halt_reason = reason_text
             emit_integration_warn_line(
                 display,
@@ -353,35 +360,10 @@ def _any_chain_agent_installed(policy_bundle: PolicyBundle, registry: _SupportsA
     )
 
 
-_CONFIG_PATH_PATTERN = re.compile(
-    r"""(?:['"`(\[\s]|^)([^\s'"`()\[\]:;,<>]*?(?:agents|pipeline|artifacts|mcp|portfolio|policy-portfolio|ralph-workflow[^\s'"`()\[\]:;,<>]*)\.toml)(?:['"`\)\]:;,]|\s|$)""",
-    re.IGNORECASE,
-)
-
-_FIX_PATTERN = re.compile(
-    r"""fix\s+([^\s]+)\s+then run ralph --check-config""",
-    re.IGNORECASE,
-)
-
-_COULD_NOT_READ_PATTERN = re.compile(
-    r"""Ralph could not read (.*?):""",
-    re.IGNORECASE,
-)
-
 _CONFIG_FILE_PATTERN = re.compile(
     r"""ralph-workflow(?:-[^\s'"`()\[\]:;,<>]+)?\.toml""",
     re.IGNORECASE,
 )
-
-
-def _exception_config_path(exc: BaseException) -> str | None:
-    file_val: object = read_attr(exc, "file", None)
-    if file_val is not None:
-        return str(file_val)
-    path_val: object = read_attr(exc, "path", None)
-    if path_val is not None:
-        return str(path_val)
-    return None
 
 
 def _extract_config_path(exc: BaseException) -> str | None:
@@ -401,24 +383,6 @@ def _extract_config_path(exc: BaseException) -> str | None:
             chain_val: object = getattr(e, attr, None)
             if chain_val is not None:
                 return str(chain_val)
-
-    for e in chain:
-        msg = str(e)
-        m = _FIX_PATTERN.search(msg)
-        if m is not None:
-            raw_fix: object = m.group(1)
-            if isinstance(raw_fix, str):
-                return raw_fix.strip()
-        m = _COULD_NOT_READ_PATTERN.search(msg)
-        if m is not None:
-            raw_read: object = m.group(1)
-            if isinstance(raw_read, str):
-                return raw_read.strip()
-        m = _CONFIG_PATH_PATTERN.search(msg)
-        if m is not None:
-            raw_cfg: object = m.group(1)
-            if isinstance(raw_cfg, str):
-                return raw_cfg.strip()
 
     return None
 

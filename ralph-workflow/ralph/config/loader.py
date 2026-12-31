@@ -16,6 +16,7 @@ from ralph.config._toml_fallback import (
     validate_or_default,
 )
 from ralph.config.config_error_messages import format_config_validation_error
+from ralph.program_name import started_command
 from ralph.pydantic_validation_errors import suggest_canonical_field
 
 __all__ = ["ConfigLoadError", "ConfigTomlError"]
@@ -102,7 +103,7 @@ def _format_unknown_field_message(*, full_path: str, path: Path, suggestion: str
     )
     if suggestion is not None:
         base = f"{base}; did you mean `{suggestion}`?"
-    base = f"{base}, then run `ralph --check-config`."
+    base = f"{base}, then run `{started_command('--check-config')}`."
     return base
 
 
@@ -360,7 +361,7 @@ def _warn_retired_agent_keys(config_path: Path) -> None:
     logger.warning(
         "Retired `agent_can_commit` key found in {}; it was migrated in memory only "
         "and the file on disk was not modified. "
-        "Run `ralph --regenerate-config` or edit the file to remove it.",
+        f"Run `{started_command('--regenerate-config')}` or edit the file to remove it.",
         config_path,
     )
 
@@ -416,7 +417,7 @@ def _load_agents_layer(agents_path: Path, *, strict: bool) -> dict[str, object]:
             kind="agents",
             error_detail=detail,
             behaviour="using built-in default",
-            fix_hint="Fix the file, then run `ralph --check-config`.",
+            fix_hint=f"Fix the file, then run `{started_command('--check-config')}`.",
             exc=exc,
         )
         return {}

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Protocol
 from loguru import logger
 
 from ralph.git.errors import GitOperationError
+from ralph.program_name import started_command, started_program_name
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -52,7 +53,7 @@ def sync_shipped_skills(
         update_available = dependencies.skill_manager_factory().check_skills_for_updates()
     except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError) as exc:
         dependencies.emit_warning(
-            f"User-global skill update check failed (non-fatal): {exc}. Run `ralph --force-init-skills` to repair, or `ralph --diagnose` for details."
+            f"User-global skill update check failed (non-fatal): {exc}. Run `{started_command('--force-init-skills')}` to repair, or `{started_command('--diagnose')}` for details."
         )
         update_available = False
     if update_available:
@@ -168,7 +169,7 @@ def _auto_seed_project_ignores(target_root: Path, emit_warning: Callable[[str], 
         TypeError,
     ) as exc:
         emit_warning(
-            f"Project .gitignore/.git/info/exclude auto-seed failed (non-fatal): {exc}. Re-run `ralph` or check file permissions on .gitignore and .git/info/exclude."
+            f"Project .gitignore/.git/info/exclude auto-seed failed (non-fatal): {exc}. Re-run `{started_program_name()}` or check file permissions on .gitignore and .git/info/exclude."
         )
 
 
@@ -195,7 +196,7 @@ def _run_user_global_skill_migration(emit_warning: Callable[[str], None]) -> Non
         logger.debug("User-global skill migration failed (non-fatal): {}", exc)
         emit_warning(
             f"User-global skill migration failed (non-fatal): {exc}. "
-            "The run continues; re-run `ralph --force-init-skills` to repair the user-global skill tree."
+            f"The run continues; re-run `{started_command('--force-init-skills')}` to repair the user-global skill tree."
         )
         return
     for code in failures:

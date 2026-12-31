@@ -14,6 +14,7 @@ from ralph.policy.models._phase_retry_policy import PhaseRetryPolicy
 from ralph.policy.models._policy_block import PolicyBlock
 from ralph.policy.models._post_commit_route import PostCommitRoute
 from ralph.policy.models._recovery_policy import RecoveryPolicy
+from ralph.program_name import started_command
 
 
 class PipelinePolicy(_FrozenPolicyModel):
@@ -94,7 +95,7 @@ class PipelinePolicy(_FrozenPolicyModel):
                 "Move max_parallel_workers, max_work_units, require_allowed_directories, "
                 "and post_fanout_verification under [phases.<phase>.parallelization] "
                 "(typically [phases.development.parallelization]). "
-                "Run `ralph --regenerate-config` to refresh the bundled template if "
+                f"Run `{started_command('--regenerate-config')}` to refresh the bundled template if "
                 "this file came from an older bootstrap. See "
                 "docs/sphinx/advanced-pipeline-configuration.md"
                 "#parallel-execution-agent-driven."

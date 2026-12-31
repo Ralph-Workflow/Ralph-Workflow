@@ -17,6 +17,7 @@ from ralph.policy.models import (
     PolicyBlock,
 )
 from ralph.policy.validation import PolicyValidationError
+from ralph.program_name import started_command
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -75,7 +76,7 @@ def load_toml(
                 "WHY: settings in a malformed TOML file are not safe to use, "
                 "so Ralph refuses to guess what you meant.\n"
                 f"FIX: correct the TOML syntax in {path}, then re-run "
-                "`ralph --check-config`."
+                f"`{started_command('--check-config')}`."
             ),
             source=str(path.name),
         ) from exc
@@ -87,7 +88,7 @@ def load_toml(
                 "Ralph cannot trust, so the loader refuses to silently fall back.\n"
                 f"FIX: check that {path} exists, that the file is readable "
                 "(file mode and ownership), and that the directory is accessible; "
-                "then re-run `ralph --check-config`."
+                f"then re-run `{started_command('--check-config')}`."
             ),
             source=str(path.name),
         ) from exc

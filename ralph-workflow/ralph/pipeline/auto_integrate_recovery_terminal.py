@@ -11,13 +11,13 @@ from ralph.git.rebase.rebase import rebase_in_progress
 from ralph.git.subprocess_runner import run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.pipeline.terminal_state_violation_error import TerminalStateViolationError
+from ralph.program_name import started_command
 
 if TYPE_CHECKING:
     from ralph.pipeline.auto_integrate_record import IntegrationRecord
 
 __all__ = (
     "RESOLUTION_TERMINAL_MARKER_FIELD",
-    "RESUME_COMMAND",
     "ResolutionAttemptKey",
     "ResolutionTerminalMarker",
     "ResolutionTerminalMarkerValue",
@@ -26,6 +26,7 @@ __all__ = (
     "post_attempt_verify",
     "record_resolution_attempt_key",
     "resolution_terminal_marker",
+    "resume_command",
     "terminal_marker_blocks_attempt",
     "write_resolution_terminal_marker",
 )
@@ -34,7 +35,12 @@ type ResolutionAttemptKey = tuple[str | None, tuple[str, ...], str | None]
 type ResolutionTerminalMarkerValue = tuple[ResolutionAttemptKey | None, str, str]
 
 RESOLUTION_TERMINAL_MARKER_FIELD = "resolution_terminal_marker"
-RESUME_COMMAND = "ralph --resume"
+
+
+def resume_command() -> str:
+    return started_command("--resume")
+
+
 _MARKER_PARTS = 3
 
 
@@ -102,7 +108,7 @@ def write_resolution_terminal_marker(
     marker = ResolutionTerminalMarker(
         record_resolution_attempt_key(current),
         "complete_in_place",
-        RESUME_COMMAND,
+        resume_command(),
     )
     settled = current.with_resolution_terminal_marker(marker.as_record_value())
     write_record(root, settled, backend=backend)

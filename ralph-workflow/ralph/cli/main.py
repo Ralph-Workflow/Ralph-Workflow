@@ -59,6 +59,7 @@ from ralph.policy.validation import (
     validate_chain_agents_on_path,
 )
 from ralph.process._spawn_env import sanitize_process_environment
+from ralph.program_name import started_command
 from ralph.project_policy.policy_mode import PolicyMode
 from ralph.visual.judgement_tier import run_on_demand_judgement
 from ralph.workspace.scope import (
@@ -280,7 +281,7 @@ def _bootstrap_global_configs(
         display = resolve_active_display(None, display_context)
         display.emit_warning(
             f"Agents configuration is missing: {agents_result.path}. "
-            "Run `ralph --init` to create it."
+            f"Run `{started_command('--init')}` to create it."
         )
     registry = None
     if any(r.action in {"created", "regenerated"} for r in results):

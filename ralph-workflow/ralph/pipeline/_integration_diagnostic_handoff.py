@@ -4,7 +4,7 @@ import json
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 from loguru import logger
 
@@ -19,9 +19,9 @@ from ralph.pipeline._integration_diagnostic_state import (
 from ralph.pipeline._integration_ladder_evidence import _record_evidence
 from ralph.pipeline.auto_integrate_record import BUMP_DIAGNOSTIC_ATTEMPT
 from ralph.pipeline.auto_integrate_recovery_terminal import (
-    RESUME_COMMAND,
     ResolutionTerminalMarker,
     record_resolution_attempt_key,
+    resume_command,
     terminal_marker_blocks_attempt,
     write_resolution_terminal_marker,
 )
@@ -77,6 +77,7 @@ if TYPE_CHECKING:
 __all__ = [
     "COMPLETION_IN_PLACE_HANDOFF_KEY",
     "PLANNING_HANDOFF_FILENAME",
+    "WorktreeProblem",
     "budget_spent_record",
     "check_all_last_resort_conditions",
     "check_last_resort_agent_eligibility",
@@ -137,17 +138,27 @@ def observe_workspace_change(
         return False
 
 
-def check_target_worktree_context(target_root: Path) -> str | None:
+class WorktreeProblem(NamedTuple):
+    reason: str
+    file: Path | None
+
+
+def target_worktree_problem(target_root: Path) -> WorktreeProblem | None:
     from ralph.workspace.context import WorkspaceContextError, workspace_context
 
     try:
         with workspace_context(target_root):
             pass
     except WorkspaceContextError as exc:
-        return exc.fix
+        return WorktreeProblem(exc.fix, exc.file)
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
-        return f"target worktree context error: {exc}"
+        return WorktreeProblem(f"target worktree context error: {exc}", None)
     return None
+
+
+def check_target_worktree_context(target_root: Path) -> str | None:
+    problem = target_worktree_problem(target_root)
+    return problem.reason if problem is not None else None
 
 
 def next_resolver(
@@ -480,7 +491,7 @@ def escalate_record_fact_outcome(
         marker = ResolutionTerminalMarker(
             attempt_key,
             "complete_in_place",
-            RESUME_COMMAND,
+            resume_command(),
         )
         return LadderStepResult(
             CleanupLadderRung.LAST_RESORT,

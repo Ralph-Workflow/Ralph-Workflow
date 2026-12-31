@@ -38,6 +38,7 @@ from ralph.pipeline._integration_diagnostic_handoff import (
     escalate_record_fact_outcome,
     ladder_terminal_state,
     next_resolver,
+    target_worktree_problem,
 )
 from ralph.pipeline._integration_diagnostic_prepass import (
     _completion_proof_applies,
@@ -198,6 +199,11 @@ def diagnostic_needed(root: Path, record: IntegrationRecord) -> bool:
         return True
 
 
+def _config_file_of(root: Path) -> str | None:
+    problem = target_worktree_problem(root)
+    return str(problem.file) if problem is not None and problem.file is not None else None
+
+
 def _handle_diagnostic_config_failure(
     root: Path,
     record: IntegrationRecord,
@@ -213,7 +219,12 @@ def _handle_diagnostic_config_failure(
     target = current.with_transition(
         BUMP_DIAGNOSTIC_ATTEMPT,
         repair_last_error=reason_text,
-    ).model_copy(update={"last_failure_cause": ResolutionFailureCause.CONFIG_FAILURE})
+    ).model_copy(
+        update={
+            "last_failure_cause": ResolutionFailureCause.CONFIG_FAILURE,
+            "config_failure_file": str(exc.file),
+        }
+    )
     write_record(root, target)
 
 
@@ -847,7 +858,12 @@ def handoff_integration_diagnostic(
         target_record = record.with_transition(
             BUMP_DIAGNOSTIC_ATTEMPT,
             repair_last_error=agent,
-        ).model_copy(update={"last_failure_cause": ResolutionFailureCause.CONFIG_FAILURE})
+        ).model_copy(
+            update={
+                "last_failure_cause": ResolutionFailureCause.CONFIG_FAILURE,
+                "config_failure_file": _config_file_of(inspection_root),
+            }
+        )
         write_record(root, target_record, backend=backend)
         return False
     prompt = root / ".agent" / "tmp" / "integration_diagnostic_prompt.md"

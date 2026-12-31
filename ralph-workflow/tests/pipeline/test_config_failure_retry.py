@@ -7,11 +7,18 @@ import pytest
 from ralph.pipeline.config_file_fingerprint import (
     ConfigFileFingerprint,
     compute_config_file_fingerprint,
-    extract_config_path_from_reason,
     get_config_file_fingerprint,
     should_retry_config_failure,
 )
 from ralph.pipeline.config_file_fingerprint_watcher import ConfigFileFingerprintWatcher
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_extract_config_path_from_reason": (
+        "the function that read a file path out of a sentence is gone; the record carries the "
+        "path as a field, covered in test_config_failure_contract.py and "
+        "test_config_failure_incident.py"
+    ),
+}
 
 
 def test_compute_config_file_fingerprint_existing_and_missing(tmp_path: Path) -> None:
@@ -46,16 +53,6 @@ def test_get_config_file_fingerprint_named_tuple(tmp_path: Path) -> None:
     p, h = fp_record
     assert p == target.resolve()
     assert h == fp_record.content_hash
-
-
-def test_extract_config_path_from_reason() -> None:
-    reason = "fix /path/to/.agent/ralph-workflow.toml then run ralph --check-config"
-    extracted = extract_config_path_from_reason(reason)
-    assert extracted == Path("/path/to/.agent/ralph-workflow.toml")
-
-    assert extract_config_path_from_reason(None) is None
-    assert extract_config_path_from_reason("unexpected git error") is None
-    assert extract_config_path_from_reason("") is None
 
 
 def test_should_retry_config_failure_functional_helper(tmp_path: Path) -> None:

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ralph.program_name import check_config_hint
+
 
 class WorkspaceContextError(Exception):
     __slots__ = (
@@ -13,7 +15,7 @@ class WorkspaceContextError(Exception):
     def __init__(self, file: Path, reason: str, fix: str | None = None) -> None:
         self.file = Path(file)
         self.reason = reason
-        self.fix = fix or f"fix {self.file} then run ralph --check-config"
+        self.fix = fix or check_config_hint(self.file)
         if self.fix in self.reason:
             super().__init__(self.reason)
         else:

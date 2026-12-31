@@ -302,6 +302,7 @@ def test_fingerprint_schema_immunity_and_defaulted_fields() -> None:
         "merge_commit_repair_attempts": 4,
         "repair_original_tree": "orig_tree",
         "repair_last_error": "last_err",
+        "config_failure_file": "/w/.agent/pipeline.toml",
         "diagnostic_evidence": (("unstaged_work", "clean"),),
         "diagnostic_ownership": "lease:123.0",
         "diagnostic_owner_pid": 12345,

@@ -41,6 +41,7 @@ from ralph.policy.validation._pipeline_validators import (
 )
 from ralph.policy.validation._policy_validation_error import PolicyValidationError
 from ralph.pro_support.prompt import resolve_effective_prompt_path
+from ralph.program_name import started_command
 
 _BLOCK_BASED_POLICY_FORMAT_VERSION = 2
 _UNSET_PHASE = "__unset__"
@@ -188,7 +189,7 @@ def validate_policy_completeness(
             errors.append(
                 f"phases.{phase_name}: 'role' is required. "
                 f"Set role='execution'|'analysis'|'review'|'commit'|'verification'|'terminal'. "
-                f"Run `ralph --regenerate-config` to get an updated pipeline.toml template."
+                f"Run `{started_command('--regenerate-config')}` to get an updated pipeline.toml template."
             )
             continue
 
@@ -375,7 +376,7 @@ def validate_chain_agents_on_path(
                 f"Agent chain '{chain_name}' has no CLI available on PATH ({', '.join(missing)}). "
                 f"Install: {install_hints}. WHY: Ralph cannot start this chain. FIX: install a CLI "
                 "or edit [agent_chains] in ralph-workflow.toml and [agents.<name>] in "
-                "ralph-workflow-agents.toml, then run `ralph --diagnose`."
+                f"ralph-workflow-agents.toml, then run `{started_command('--diagnose')}`."
             )
         if missing and warn is not None:
             warn(
@@ -443,11 +444,11 @@ def validate_required_inputs(workspace_scope: WorkspaceScope) -> None:
     if not prompt_path.stat().st_size > 0:
         raise PolicyValidationError(
             f"Required input file is empty: {prompt_path}. "
-            "Run `ralph --init` to scaffold a starter template, then edit it with your task."
+            f"Run `{started_command('--init')}` to scaffold a starter template, then edit it with your task."
         )
     content = prompt_path.read_text(encoding="utf-8")
     if STARTER_PROMPT_SENTINEL in content:
         raise PolicyValidationError(
-            f"PROMPT.md at {prompt_path} is still the `ralph --init` starter template. "
+            f"PROMPT.md at {prompt_path} is still the `{started_command('--init')}` starter template. "
             + starter_prompt_validation_hint()
         )

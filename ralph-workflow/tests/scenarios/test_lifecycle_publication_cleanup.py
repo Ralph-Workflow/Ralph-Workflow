@@ -13,7 +13,7 @@ from ralph.agents.timeout_clock import FakeClock
 from ralph.config.models import UnifiedConfig
 from ralph.pipeline import build_integration_status
 from ralph.pipeline.auto_integrate_record import read_record
-from ralph.pipeline.auto_integrate_recovery_terminal import RESUME_COMMAND
+from ralph.pipeline.auto_integrate_recovery_terminal import resume_command
 from ralph.pipeline.integration_cleanup import (
     PlanningResidue,
     RunGitCleanupPort,
@@ -31,6 +31,10 @@ pytestmark = [
 ]
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_cleanup_operator_messages_are_rendered_by_the_status_model": (
+        "the resume command is now a function, because it names the command that was started; "
+        "the message is still compared with the same text"
+    ),
     "feature_topology_template_reuse": (
         "publication cases materialize a cached feature-ahead topology via hardlink copytree"
     ),
@@ -222,12 +226,12 @@ def test_cleanup_operator_messages_are_rendered_by_the_status_model(tmp_path: Pa
             f"planning residue cleanup ({outcome.action.value}); backup ref: {outcome.backup_ref}"
         ),
         paths_with_reasons=tuple((path, "restored") for path in outcome.restored_paths),
-        command=RESUME_COMMAND,
+        command=resume_command(),
         agents_can_finish=True,
         done_count=len(outcome.restored_paths),
         remaining_count=len(outcome.remaining_paths),
         strategy=outcome.action.value,
     )
     assert messages == [expected.render_log]
-    assert RESUME_COMMAND in messages[0]
+    assert resume_command() in messages[0]
     assert "README.md" in messages[0]

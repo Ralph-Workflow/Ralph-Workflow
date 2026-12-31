@@ -146,6 +146,7 @@ class ResolutionSession:
     last_attempt_result: AttemptResult | None = None
     rounds_spent: int = 0
     last_failure_cause: ResolutionFailureCause = ResolutionFailureCause.NONE
+    config_failure_file: str | None = None
     workspace: Workspace | None = None
     workspace_probe: WorkspaceChangeProbe | None = None
     caller_provided: bool = False
@@ -180,6 +181,7 @@ def begin_resolution_stop(
     session.last_activity_at = None
     session.last_duration_seconds = None
     session.halt_reason = None
+    session.config_failure_file = None
     session.operator_action_message = None
     session.charge_conflict_budget = True
 

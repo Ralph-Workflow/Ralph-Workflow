@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from ralph.git.merge import is_ancestor
 from ralph.git.subprocess_runner import GitRunOptions, run_git
-from ralph.pipeline.auto_integrate_recovery_terminal import RESUME_COMMAND
+from ralph.pipeline.auto_integrate_recovery_terminal import resume_command
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -68,7 +68,7 @@ def landed_status(
         f"expected {'; '.join(expected)}; "
         f"proof failures: {'; '.join(failures) or 'none'}; "
         f"preserved copy: {preserved}; "
-        f"land the expected commit; resume point: {RESUME_COMMAND}"
+        f"land the expected commit; resume point: {resume_command()}"
     )
 
 

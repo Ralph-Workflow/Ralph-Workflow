@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ralph.program_name import started_command
+
 __all__ = ["ConfigLoadError"]
 
 
@@ -14,7 +16,7 @@ class ConfigLoadError(ValueError):
         super().__init__(
             f"What failed: Ralph could not read {resolved_file}: {resolved_error}.\n"
             "Why it matters: settings in a malformed file are not safe to use.\n"
-            f"Fix: correct the TOML syntax in {resolved_file}, then run `ralph --check-config`."
+            f"Fix: correct the TOML syntax in {resolved_file}, then run `{started_command('--check-config')}`."
             if parse_error is not None
             else resolved_error
         )

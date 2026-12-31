@@ -22,6 +22,7 @@ from ralph.pipeline.resolution_outcome import (
     WaitingOutcome,
 )
 from ralph.pipeline.resolution_outcome_producer import RETRY_LATER_REASON
+from ralph.program_name import check_config_hint
 
 if TYPE_CHECKING:
     from ralph.git.merge import MergeResult
@@ -138,7 +139,7 @@ def record_resolution_outcome(
             )
         case ConfigFailureOutcome(file=file):
             result = record_conflict(
-                reason=f"fix {file} then run ralph --check-config",
+                reason=check_config_hint(file),
                 target=target,
                 failure_cause=ResolutionFailureCause.CONFIG_FAILURE,
             )

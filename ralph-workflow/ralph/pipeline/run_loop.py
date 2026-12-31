@@ -128,6 +128,7 @@ from ralph.pipeline.status_bar_authority import (
     status_bar_authority,
 )
 from ralph.process.manager import get_process_manager
+from ralph.program_name import check_config_hint
 from ralph.prompts.partial_development_result import discard_partial_development_result
 from ralph.recovery.connectivity import ConnectivityEvent, ConnectivityMonitor, ConnectivityState
 from ralph.recovery.controller import RecoveryController
@@ -714,14 +715,11 @@ def _preserved_copy_clause_for_root(root: Path) -> str:
     return identity or "no preserved copy recorded"
 
 
-def _config_failure_fix_text(reason: str, root: Path | None) -> str:
-    from ralph.pipeline._config_failure_fingerprint import extract_config_path_from_reason
+def _config_failure_fix_text(root: Path | None) -> str:
     from ralph.pipeline.config_file_fingerprint_watcher import resolve_config_path_for_workspace
 
-    path = extract_config_path_from_reason(reason)
-    if path is None:
-        path = resolve_config_path_for_workspace(root if root is not None else Path.cwd())
-    return f"fix {path} then run ralph --check-config"
+    path = resolve_config_path_for_workspace(root if root is not None else Path.cwd())
+    return check_config_hint(path)
 
 
 def integration_alert_for_state(state: PipelineState, root: Path | None = None) -> str | None:
@@ -742,7 +740,7 @@ def integration_alert_for_state(state: PipelineState, root: Path | None = None) 
         return None
     reason = rebase.last_reason or "unresolved"
     if rebase.last_failure_cause == ResolutionFailureCause.CONFIG_FAILURE:
-        fix_text = reason if "fix " in reason else _config_failure_fix_text(reason, root)
+        fix_text = reason if "fix " in reason else _config_failure_fix_text(root)
         return (
             f"integration conflict ({rebase.last_failure_cause}: {fix_text}) — resolution required"
         )
@@ -2300,7 +2298,7 @@ def _paused_rebase_failure_details(
         case NextStrategyOutcome(strategy=strategy):
             return strategy, ResolutionFailureCause.UNRESOLVED_CONFLICT.value
         case ConfigFailureOutcome(file=file, parse_error=parse_error):
-            fix_prefix = f"fix {file} then run ralph --check-config"
+            fix_prefix = check_config_hint(file)
             reason = f"{fix_prefix}: {parse_error}" if parse_error else fix_prefix
             return reason, ResolutionFailureCause.CONFIG_FAILURE.value
         case UnknownOutcome(error=error):
@@ -3744,18 +3742,18 @@ def _resolver_cooldown_wait_ms(ctx: LoopContext) -> int:
 def _config_failure_watch_paths(
     ctx: LoopContext,
     watcher: ConfigFileFingerprintWatcher,
-    reason: str | None,
 ) -> tuple[Path, ...]:
-    from ralph.pipeline._config_failure_fingerprint import extract_config_path_from_reason
+    from ralph.pipeline.auto_integrate_record import read_record
     from ralph.pipeline.config_file_fingerprint_watcher import resolve_config_path_for_workspace
 
-    bad_path = extract_config_path_from_reason(reason)
-    if bad_path is not None:
-        return (bad_path,)
     candidates: list[Path] = []
     scope: object = read_attr(ctx, "workspace_scope", None)
     root: object = read_attr(scope, "root", None)
     if isinstance(root, str | Path):
+        with suppress(OSError, RuntimeError, ValueError):
+            record = read_record(Path(root))
+            if record is not None and record.config_failure_file is not None:
+                return (Path(record.config_failure_file),)
         candidates.append(resolve_config_path_for_workspace(root))
     candidates.extend(watcher.tracked_paths)
     return tuple(candidates)
@@ -3764,9 +3762,8 @@ def _config_failure_watch_paths(
 def _repaired_config_path(
     ctx: LoopContext,
     watcher: ConfigFileFingerprintWatcher,
-    reason: str | None,
 ) -> Path | None:
-    for candidate in _config_failure_watch_paths(ctx, watcher, reason):
+    for candidate in _config_failure_watch_paths(ctx, watcher):
         if watcher.should_retry(candidate):
             return candidate
     return None
@@ -3824,7 +3821,7 @@ def handle_pending_retry(
         if watcher is None:
             watcher = ConfigFileFingerprintWatcher()
             ctx.config_failure_watcher = watcher
-        repaired_path = _repaired_config_path(ctx, watcher, active_rebase.last_reason)
+        repaired_path = _repaired_config_path(ctx, watcher)
         if repaired_path is not None:
             logger.info(
                 "configuration failure self-recovery: {} repaired; retrying {}",

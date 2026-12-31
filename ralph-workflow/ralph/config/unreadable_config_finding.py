@@ -23,6 +23,7 @@ from ralph.config._toml_fallback import (
     emit_config_failure_warning,
 )
 from ralph.policy.validation._policy_validation_error import PolicyValidationError
+from ralph.program_name import check_config_hint, started_command
 from ralph.project_policy.markers import PORTFOLIO_PATH
 
 if TYPE_CHECKING:
@@ -94,10 +95,10 @@ def collect_unreadable_config_files(
                     "strict configuration behaviour in effect "
                     "(this file has no built-in default fallback)"
                 )
-                fix_hint = f"To continue: fix {path} then run ralph --check-config"
+                fix_hint = f"To continue: {check_config_hint(path)}"
             else:
                 behaviour = "using built-in default"
-                fix_hint = "Fix: run `ralph --check-config`."
+                fix_hint = f"Fix: run `{started_command('--check-config')}`."
             effective_hint = effective_fix_hint(path, warn_kind, fix_hint)
 
             warned = emit_config_failure_warning(

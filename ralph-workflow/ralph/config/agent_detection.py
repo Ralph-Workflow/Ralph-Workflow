@@ -28,6 +28,7 @@ from ralph.git.scoped_auto_commit import (
 )
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.program_name import started_command
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -154,9 +155,6 @@ def detect_installed_agents() -> list[str]:
         for support in builtin_supports()
         if shutil.which(_binary_for(support.name, support.cmd)) is not None
     ]
-
-
-_AUTOWIRE_TRIGGER = "ralph --init: autowire agent chains"
 
 
 def _agents_config_filename(name: str) -> bool:
@@ -297,7 +295,7 @@ def autowire_chains_to_detected_agent(
         write_agents_toml(
             target,
             new_text,
-            trigger=_AUTOWIRE_TRIGGER,
+            trigger=f"{started_command('--init')}: autowire agent chains",
         )
         if is_hardlink_alias:
             with suppress(OSError):
@@ -315,9 +313,6 @@ def autowire_chains_to_detected_agent(
             ),
         )
     return sorted(default_agents)
-
-
-_ENABLE_TRIGGER = "ralph --init: enable detected agents"
 
 
 def _inactive_agent_pattern(name: str) -> re.Pattern[str]:
@@ -339,13 +334,14 @@ def _configured_agent_names(text: str) -> set[str]:
 
 
 def enable_detected_agents(config_path: Path | None = None) -> list[str]:
+    trigger = f"{started_command('--init')}: enable detected agents"
     path = config_path or resolve_global_config_dir() / "ralph-workflow-agents.toml"
     try:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
         msg = (
             f"Cannot enable detected agents: {path} is not valid UTF-8. "
-            "Run `ralph --regenerate-config` to restore the bundled agents configuration."
+            f"Run `{started_command('--regenerate-config')}` to restore the bundled agents configuration."
         )
         logger.warning(msg)
         _std_logger.warning(msg)
@@ -371,7 +367,7 @@ def enable_detected_agents(config_path: Path | None = None) -> list[str]:
             )
             msg = (
                 f"Skipping conflicting agent block for {name}: {conflict} ({exc}). "
-                f"The existing configuration is kept unchanged (trigger: {_ENABLE_TRIGGER})."
+                f"The existing configuration is kept unchanged (trigger: {trigger})."
             )
             logger.warning(msg)
             _std_logger.warning(msg)
@@ -383,6 +379,6 @@ def enable_detected_agents(config_path: Path | None = None) -> list[str]:
         write_agents_toml(
             path,
             text,
-            trigger=_ENABLE_TRIGGER,
+            trigger=trigger,
         )
     return enabled

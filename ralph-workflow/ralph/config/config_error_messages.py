@@ -4,6 +4,8 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from ralph.program_name import started_command
+
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
     from pathlib import Path
@@ -39,7 +41,7 @@ def format_config_validation_error(exc: ValidationError, source_path: Path) -> s
         f"What failed: {source_path} has invalid configuration:\n"
         f"{body}\n"
         "Why it matters: Ralph cannot safely apply a configuration it cannot validate.\n"
-        f"Fix: correct the listed field(s) in {source_path}, then run `ralph --check-config`."
+        f"Fix: correct the listed field(s) in {source_path}, then run `{started_command('--check-config')}`."
     )
 
 

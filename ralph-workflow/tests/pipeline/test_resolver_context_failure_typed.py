@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from loguru import logger
+from pydantic import ValidationError
 from rich.console import Console
 
 from ralph.display.auto_integrate_message import OperationDisplayState
@@ -49,6 +50,10 @@ from ralph.workspace.context import WorkspaceContextError
 from ralph.workspace.scope import WorkspaceScope
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_integrated_transport_generic_config_failure_reaches_run_loop_alert_and_status_bar": (
+        "the file name is no longer read out of the error text; the hint now repeats that text, "
+        "which names the file, and is still compared word for word"
+    ),
     "resolver context failure tests use one per-test timeout mechanism": (
         "the module-level timeout_seconds(5) marker and the 3 s markers on the three run-loop "
         "alert tests are replaced by a single 2 s timeout_seconds marker on each of those three "
@@ -79,15 +84,24 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     ),
     "test_resolver_config_related_exception_classifies_as_config_failure": (
         "operator rule: agent availability is cooldown-only and the cooldown system is its only name; the check is unchanged and now reads the renamed cooldown vocabulary (benches_agent -> starts_cooldown, verdict_benches_agent -> verdict_starts_cooldown, false_bench_* -> false_cooldown_*, CANDIDATE_EXHAUSTED -> NO_RUNNABLE_CANDIDATE, exhaustion_reason -> halt_reason, 'spent/unavailable' -> 'on cooldown')"
+        "; "
+        "the file name is no longer read out of the error text; the hint now repeats that text, "
+        "which names the file, and is still compared word for word"
     ),
     "test_resolver_generic_context_failure_populates_all_sinks": (
         "operator rule: agent availability is cooldown-only and the cooldown system is its only name; the check is unchanged and now reads the renamed cooldown vocabulary (benches_agent -> starts_cooldown, verdict_benches_agent -> verdict_starts_cooldown, false_bench_* -> false_cooldown_*, CANDIDATE_EXHAUSTED -> NO_RUNNABLE_CANDIDATE, exhaustion_reason -> halt_reason, 'spent/unavailable' -> 'on cooldown')"
     ),
     "test_resolver_generic_optional_config_files_classify_as_config_failure": (
         "operator rule: agent availability is cooldown-only and the cooldown system is its only name; the check is unchanged and now reads the renamed cooldown vocabulary (benches_agent -> starts_cooldown, verdict_benches_agent -> verdict_starts_cooldown, false_bench_* -> false_cooldown_*, CANDIDATE_EXHAUSTED -> NO_RUNNABLE_CANDIDATE, exhaustion_reason -> halt_reason, 'spent/unavailable' -> 'on cooldown')"
+        "; "
+        "the file name is no longer read out of the error text; the hint now repeats that text, "
+        "which names the file, and is still compared word for word"
     ),
     "test_resolver_generic_pipeline_toml_config_failure_formats_remediation": (
         "operator rule: agent availability is cooldown-only and the cooldown system is its only name; the check is unchanged and now reads the renamed cooldown vocabulary (benches_agent -> starts_cooldown, verdict_benches_agent -> verdict_starts_cooldown, false_bench_* -> false_cooldown_*, CANDIDATE_EXHAUSTED -> NO_RUNNABLE_CANDIDATE, exhaustion_reason -> halt_reason, 'spent/unavailable' -> 'on cooldown')"
+        "; "
+        "the file name is no longer read out of the error text; the hint now repeats that text, "
+        "which names the file, and is still compared word for word"
     ),
     "test_resolver_workspace_path_with_project_name_retains_context_failure": (
         "operator rule: agent availability is cooldown-only and the cooldown system is its only name; the check is unchanged and now reads the renamed cooldown vocabulary (benches_agent -> starts_cooldown, verdict_benches_agent -> verdict_starts_cooldown, false_bench_* -> false_cooldown_*, CANDIDATE_EXHAUSTED -> NO_RUNNABLE_CANDIDATE, exhaustion_reason -> halt_reason, 'spent/unavailable' -> 'on cooldown')"
@@ -247,11 +261,54 @@ def test_resolver_config_related_exception_classifies_as_config_failure(
     assert isinstance(outcome, (ResolvedOutcome, RetryLaterOutcome))
     assert isinstance(outcome, RetryLaterOutcome)
     assert outcome.on_change is not None
-    assert outcome.on_change == "fix agents.toml then run ralph --check-config"
+    assert outcome.on_change == "syntax error in agents.toml; fix it, then run ralph --check-config"
     assert session.charge_conflict_budget is False
     assert session.terminal_reason == ResolutionTerminationReason.CONFIG_FAILURE
     assert session.last_failure_cause == ResolutionFailureCause.CONFIG_FAILURE
-    assert session.halt_reason == "fix agents.toml then run ralph --check-config"
+    assert (
+        session.halt_reason == "syntax error in agents.toml; fix it, then run ralph --check-config"
+    )
+
+
+def test_a_config_error_without_a_known_file_shows_only_its_first_line(tmp_path: Path) -> None:
+    session = ResolutionSession()
+    resolver = build_agent_rebase_stop_resolver(
+        policy_bundle=MagicMock(),
+        registry=MagicMock(),
+        display=MagicMock(),
+        config=MagicMock(),
+        pipeline_deps=MagicMock(),
+        workspace_scope=WorkspaceScope(root=tmp_path),
+    )
+    stop = RebaseStop(
+        sha="deadbeef",
+        subject="test rebase stop",
+        conflicted_files=("file.txt",),
+        stop_index=1,
+        stop_cap=10,
+    )
+    with pytest.raises(ValidationError) as caught:
+        IntegrationRecord.model_validate({"phase": 3})
+    lines = str(caught.value).splitlines()
+    assert len(lines) > 1
+    logged: list[str] = []
+    sink = logger.add(lambda message: logged.append(str(message)), level="WARNING")
+    try:
+        with (
+            patch(
+                "ralph.pipeline.auto_integrate_agent.workspace_context", side_effect=caught.value
+            ),
+            bind_active_rebase_resolution_session(session),
+        ):
+            outcome = resolver(tmp_path, "main", stop)
+    finally:
+        logger.remove(sink)
+
+    expected = f"{lines[0]}; fix it, then run ralph --check-config"
+    assert isinstance(outcome, RetryLaterOutcome)
+    assert outcome.on_change == expected
+    assert session.halt_reason == expected
+    assert lines[-1] in "".join(logged)
 
 
 def test_resolver_generic_pipeline_toml_config_failure_formats_remediation(
@@ -294,11 +351,16 @@ def test_resolver_generic_pipeline_toml_config_failure_formats_remediation(
     assert isinstance(outcome, (ResolvedOutcome, RetryLaterOutcome))
     assert isinstance(outcome, RetryLaterOutcome)
     assert outcome.on_change is not None
-    assert outcome.on_change == "fix pipeline.toml then run ralph --check-config"
+    assert (
+        outcome.on_change == "syntax error in pipeline.toml; fix it, then run ralph --check-config"
+    )
     assert session.charge_conflict_budget is False
     assert session.terminal_reason == ResolutionTerminationReason.CONFIG_FAILURE
     assert session.last_failure_cause == ResolutionFailureCause.CONFIG_FAILURE
-    assert session.halt_reason == "fix pipeline.toml then run ralph --check-config"
+    assert (
+        session.halt_reason
+        == "syntax error in pipeline.toml; fix it, then run ralph --check-config"
+    )
 
 
 def test_resolver_generic_optional_config_files_classify_as_config_failure(
@@ -339,7 +401,7 @@ def test_resolver_generic_optional_config_files_classify_as_config_failure(
     for cfg_name in optional_configs:
         session = ResolutionSession()
         err_msg = f"malformed configuration in {cfg_name}"
-        expected_reason = f"fix {cfg_name} then run ralph --check-config"
+        expected_reason = f"{err_msg}; fix it, then run ralph --check-config"
 
         with (
             patch(
@@ -799,7 +861,8 @@ def test_integrated_transport_generic_config_failure_reaches_run_loop_alert_and_
 
     try:
         bad_cfg = repo / ".agent" / "pipeline.toml"
-        fix_msg = f"fix {bad_cfg} then run ralph --check-config"
+        error = f"syntax error in {bad_cfg}: unexpected EOF"
+        fix_msg = f"{error}; fix it, then run ralph --check-config"
 
         resolver = build_agent_rebase_stop_resolver(
             policy_bundle=mock_ctx.policy_bundle,
@@ -813,7 +876,7 @@ def test_integrated_transport_generic_config_failure_reaches_run_loop_alert_and_
 
         with patch(
             "ralph.pipeline.auto_integrate_agent.workspace_context",
-            side_effect=RuntimeError(f"syntax error in {bad_cfg}: unexpected EOF"),
+            side_effect=RuntimeError(error),
         ):
             resolved = resolve_paused_rebase(mock_ctx, "main")
             outcome = recover_pending_merge(

@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, cast, runtime_checkable
 
+from ralph.program_name import check_config_hint
 from ralph.workspace.errors import WorkspaceContextError
 
 if TYPE_CHECKING:
@@ -111,18 +111,8 @@ def workspace_context(target_root: Path) -> Iterator[WorkspaceContext]:
         elif isinstance(exc_file, str) and exc_file and exc_file != "<unknown>":
             file_path = Path(exc_file)
         else:
-            m = re.search(r"Ralph could not read (.*?):", msg)
-            matched_path: str = ""
-            if m is not None:
-                raw_match: object = m.group(1)
-                if isinstance(raw_match, str):
-                    matched_path = raw_match.strip()
-            file_path = (
-                Path(matched_path)
-                if matched_path
-                else target_scope.root / ".agent" / "ralph-workflow.toml"
-            )
-        fix_str = f"fix {file_path} then run ralph --check-config"
+            file_path = target_scope.root / ".agent" / "ralph-workflow.toml"
+        fix_str = check_config_hint(file_path)
         emit_config_failure_warning(
             file_path,
             kind="ralph-workflow",
@@ -160,7 +150,7 @@ def workspace_context(target_root: Path) -> Iterator[WorkspaceContext]:
                 )
             except (ConfigTomlError, OSError, AttributeError, KeyError, ValueError, TypeError):
                 file_path = local_path
-        fix_str = f"fix {file_path} then run ralph --check-config"
+        fix_str = check_config_hint(file_path)
         emit_config_failure_warning(
             file_path,
             kind="ralph-workflow",

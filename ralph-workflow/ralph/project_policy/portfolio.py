@@ -7,6 +7,8 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 
+from ralph.program_name import started_command
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping
 
@@ -709,7 +711,7 @@ def load_portfolio_toml(
             kind="portfolio",
             error_detail=_format_error_detail(exc),
             behaviour="using built-in default",
-            fix_hint="Fix: run `ralph --check-config`.",
+            fix_hint=f"Fix: run `{started_command('--check-config')}`.",
             exc=exc,
         )
         return default_portfolio()
