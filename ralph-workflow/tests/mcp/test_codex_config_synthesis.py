@@ -21,6 +21,12 @@ from ralph.mcp.transport.codex import (
 _ENDPOINT = "http://127.0.0.1:9999/mcp"
 _RALPH_OWNED_KEYS = frozenset({"features", "mcp_servers", "model_instructions_file"})
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_operator_features_survive_unless_ralph_overrides_them": (
+        "Codex replaced features.multi_agent with agents.enabled, so the old key is left out"
+    ),
+}
+
 
 def _synthesize(
     tmp_path: Path,
@@ -71,6 +77,26 @@ def test_overrides_replace_colliding_feature_keys_from_the_base_config(tmp_path:
     assert features["goals"] is True, "unrelated operator features must survive"
     for key, value in _expected_features().items():
         assert features[key] is value, f"Ralph override for {key} must win"
+
+
+@pytest.mark.parametrize("name", ["multi_agent", "collab"])
+@pytest.mark.parametrize("value", ["true", "false"])
+def test_the_replaced_sub_agent_switch_stays_out_and_sub_agents_stay_on(
+    tmp_path: Path, name: str, value: str
+) -> None:
+    operator_config = (
+        f"[features]\n{name} = {value}\n\n[features.multi_agent_v2]\nenabled = false\n"
+        "\n[agents]\nenabled = false\nmax_threads = 3\n"
+    )
+
+    config_text = _synthesize(tmp_path, operator_config)
+
+    features = _features_of(config_text)
+    assert name not in features
+    assert features["multi_agent_v2"] == {"enabled": False}
+    assert _parse(config_text)["agents"] == {"enabled": True, "max_threads": 3}
+    own = tmp_path / "source-codex-home" / "config.toml"
+    assert own.read_text(encoding="utf-8") == operator_config
 
 
 def test_overrides_apply_when_the_features_header_carries_trailing_whitespace(
@@ -290,7 +316,7 @@ def test_operator_features_survive_unless_ralph_overrides_them(
     for key, value in _expected_features().items():
         assert features[key] is value
     for key, value in operator_features.items():
-        if key in _expected_features():
+        if key in _expected_features() or key == "multi_agent":
             continue
         assert features[key] == value, f"operator feature {key!r} must survive untouched"
 

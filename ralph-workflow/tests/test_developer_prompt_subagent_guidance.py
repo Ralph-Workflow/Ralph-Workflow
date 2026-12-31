@@ -49,6 +49,12 @@ _PARTIAL_SOURCE_NEGATIVES: tuple[str, ...] = (
 _PROTECTED_ROOTS = (".agent", ".git", ".worktrees")
 _OWNERSHIP_FIELDS = ("Paths:", "Directories:", "Files:")
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_native_orchestration_is_authorized_and_missing_support_is_installed": (
+        "Codex replaced features.multi_agent with agents.enabled, so the prompt names only that"
+    ),
+}
+
 
 def _render(template_name: str, tmp_path: Path) -> str:
     return " ".join(
@@ -283,8 +289,7 @@ def test_native_orchestration_is_authorized_and_missing_support_is_installed() -
     assert "examples/extensions/subagent/" in parallel
     assert "index.ts" in parallel and "agents.ts" in parallel
     for repair_anchor in (
-        "features.multi_agent",
-        "agents.enabled",
+        "enable `agents.enabled`",
         "tools.task",
         "permission.task",
         "disabledTools",

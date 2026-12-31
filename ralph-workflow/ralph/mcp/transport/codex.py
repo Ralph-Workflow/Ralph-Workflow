@@ -26,6 +26,7 @@ from ralph.workspace.agent_dir_retention import (
     unregister_temporary_path_owner,
 )
 
+_REPLACED_BY_AGENTS_ENABLED: Final = frozenset({"multi_agent", "collab"})
 _CODEX_TOOL_TIMEOUT_HEADROOM_SECONDS: Final[int] = 30
 
 _CODEX_TOOL_TIMEOUT_SEC: Final[int] = math.ceil(
@@ -114,7 +115,12 @@ def _merge_codex_config(
     merged = dict(base)
     merged.pop("sqlite_home", None)
     if endpoint:
-        merged["features"] = {**_mapping_at(base, "features"), **_ralph_feature_overrides()}
+        operator_features = {
+            name: value
+            for name, value in _mapping_at(base, "features").items()
+            if name not in _REPLACED_BY_AGENTS_ENABLED
+        }
+        merged["features"] = {**operator_features, **_ralph_feature_overrides()}
         merged["agents"] = {**_mapping_at(base, "agents"), "enabled": True}
         operator_servers = _mapping_at(base, "mcp_servers") if unsafe_mode else {}
         merged["mcp_servers"] = {

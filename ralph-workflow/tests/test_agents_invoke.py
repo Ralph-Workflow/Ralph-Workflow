@@ -89,6 +89,12 @@ from tests._support.typed_accessors import (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_codex_config_toml_applies_feature_overrides_when_mcp_wired": (
+        "Codex replaced features.multi_agent with agents.enabled, which both tests still assert"
+    ),
+    "test_codex_config_toml_preserves_existing_features_section": (
+        "Codex replaced features.multi_agent with agents.enabled, which both tests still assert"
+    ),
     "test_build_command_omits_optional_flags_when_not_configured": (
         "opencode now runs with --print-logs --log-level INFO so that Ralph can read the model requests and provider refusals opencode retries silently; the exact argv is still asserted with those flags included"
     ),
@@ -3391,7 +3397,7 @@ def test_codex_config_toml_applies_feature_overrides_when_mcp_wired(tmp_path: Pa
         section, subkey = key.split(".", 1)
         nested = must_mapping(parsed[section])
         assert nested[subkey] is (value == "true"), f"Expected {key} = {value}"
-    assert features["multi_agent"] is True, "Sub-agents must stay enabled"
+    assert "multi_agent" not in features, "Codex warns about the replaced key at every start"
     agents = must_mapping(parsed["agents"])
     assert agents["enabled"] is True, "Native agent orchestration must stay enabled"
     assert "web_search" not in parsed, "web_search must not be force-disabled"
@@ -3431,7 +3437,7 @@ def test_codex_config_toml_preserves_existing_features_section(tmp_path: Path) -
     features = must_mapping(parsed["features"])
     assert features["foo"] is True, "Existing feature should be preserved"
     assert features["shell_tool"] is True
-    assert features["multi_agent"] is True
+    assert "multi_agent" not in features
     assert must_mapping(parsed["agents"])["enabled"] is True
     assert features["undo"] is True
     assert features["apps"] is True

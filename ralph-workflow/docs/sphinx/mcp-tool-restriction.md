@@ -8,7 +8,7 @@ Ralph Workflow's MCP surface remains available for audited operations, but it is
 
 - **Claude Code** receives additive MCP and permission flags without `--tools`, so its native tool pool remains intact.
 - **OpenCode** keeps its existing native tool configuration and force-enables `task` plus its permission.
-- **Codex** explicitly enables native shell, undo, apps, `multi_agent`, and `agents.enabled`.
+- **Codex** explicitly enables native shell, undo, apps, and `agents.enabled`.
 - **Google Anti Gravity** uses the Ralph Workflow-owned MCP proxy contract and reads existing user config files for upstream discovery, but does not have a documented environment-variable home override.
 
 ### Strict Ralph Workflow Authority Mode
@@ -56,12 +56,11 @@ Login, plugins, skills and other settings are linked from the operator's Codex h
 
 ```
 features.shell_tool = true
-features.multi_agent = true
 features.undo = true
 features.apps = true
 ```
 
-`multi_agent` and `agents.enabled` are explicitly enabled so Codex keeps its native sub-agent dispatch. Native shell, undo, apps, apply-patch, and core editing primitives remain enabled.
+`agents.enabled` is set explicitly so Codex keeps its native sub-agent dispatch. Ralph Workflow leaves `features.multi_agent` and its older name `collab` out of the run-scoped config, also when the operator set them, because Codex warns about `multi_agent` at every start. The operator's own file stays as it is. Native shell, undo, apps, apply-patch, and core editing primitives remain enabled.
 
 ```
 Codex MCP tool restriction is best-effort: apply_patch and core editing primitives cannot be disabled.

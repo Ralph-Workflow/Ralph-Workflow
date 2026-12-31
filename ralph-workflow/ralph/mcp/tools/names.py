@@ -193,7 +193,6 @@ CLAUDE_NATIVE_TOOLS_TO_KEEP: tuple[str, ...] = (
 
 CODEX_NATIVE_FEATURE_OVERRIDES: tuple[tuple[str, str], ...] = (
     ("features.shell_tool", "true"),
-    ("features.multi_agent", "true"),
     ("features.undo", "true"),
     ("features.apps", "true"),
 )

@@ -60,8 +60,8 @@ def _build_codex() -> DelegationCapability:
     return DelegationCapability(
         transport=AgentTransport.CODEX,
         stance=DelegationStance.SUPPORTED,
-        mechanism=("features.multi_agent = true set explicitly via CODEX_NATIVE_FEATURE_OVERRIDES"),
-        citation="ralph-workflow/ralph/mcp/tools/names.py:213-221",
+        mechanism="agents.enabled = true written into the run-scoped config.toml",
+        citation="ralph-workflow/ralph/mcp/transport/codex.py:_merge_codex_config",
     )
 
 
