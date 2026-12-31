@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager, nullcontext
+from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,15 +15,7 @@ from ralph.display.parallel_display import resolve_active_display
 from ralph.executor.process import ProcessRunOptions, run_process
 from ralph.git._dirty_paths import list_dirty_paths
 from ralph.language_detector import get_project_stack
-from ralph.pipeline._runner_session import (
-    pop_last_captured_session_id,
-    set_last_captured_session_id,
-)
 from ralph.pipeline.agent_entry_point import AgentEntryPoint
-from ralph.pipeline.agent_retry_intent import (
-    pop_last_captured_retry_intent,
-    set_last_captured_retry_intent,
-)
 from ralph.pipeline.attempt_runner import (
     build_entry_point_recovery_controller,
     register_entry_point,
@@ -53,6 +45,7 @@ from ralph.project_policy import remediation as policy_remediation
 from ralph.project_policy import validators as policy_validators
 from ralph.project_policy.development_set_aside import warn_of_work_left_in_a_stash
 from ralph.project_policy.open_points import review_waits
+from ralph.project_policy.pipeline_capture import pipeline_capture_kept
 from ralph.project_policy.pipeline_driver import run_policy_pipeline
 from ralph.project_policy.pipeline_graph import (
     DEFAULT_ANALYSIS_CAP,
@@ -79,6 +72,7 @@ from ralph.project_policy.round_recorder import RoundRecorder
 from ralph.project_policy.status_bar import (
     push_readiness_assessment_status_bar,
     push_remediation_status_bar,
+    push_review_status_bar,
     remediation_status_bar_session,
 )
 from ralph.project_policy.verify_command import (
@@ -95,7 +89,6 @@ if TYPE_CHECKING:
     from ralph.display.context import DisplayContext
     from ralph.display.parallel_display import ParallelDisplay
     from ralph.language_detector.models import ProjectStack
-    from ralph.pipeline.agent_retry_intent import AgentRetryIntent
     from ralph.pipeline.attempt_result import AttemptResult
     from ralph.project_policy.analysis import InvokePolicyAgent
     from ralph.project_policy.finalization import PolicyCommit
@@ -353,7 +346,7 @@ def _make_production_invoke_agent(
         chain_agents = _resolve_chain_agents(load_result, phase)
 
         def attempt_once() -> bool | None:
-            with _capture_pipeline_state():
+            with pipeline_capture_kept():
                 try:
                     result = run_chain_attempt(
                         AgentEntryPoint.PROJECT_POLICY,
@@ -412,31 +405,6 @@ if AgentEntryPoint.PROJECT_POLICY not in registered_entry_points():
         AgentEntryPoint.PROJECT_POLICY,
         _run_project_policy_attempt,
     )
-
-
-def _snapshot_pipeline_capture() -> tuple[str | None, AgentRetryIntent]:
-    return (
-        pop_last_captured_session_id(),
-        pop_last_captured_retry_intent(),
-    )
-
-
-def _restore_pipeline_capture(snapshot: tuple[str | None, AgentRetryIntent]) -> None:
-    session_id, retry_intent = snapshot
-    set_last_captured_retry_intent(retry_intent)
-    set_last_captured_session_id(session_id)
-
-
-@contextmanager
-def _capture_pipeline_state() -> Iterator[None]:
-    snapshot = _snapshot_pipeline_capture()
-    try:
-        yield
-    finally:
-        try:
-            _restore_pipeline_capture(snapshot)
-        except (OSError, RuntimeError, ValueError, AttributeError) as exc:
-            logger.debug("capture-restore failed (non-fatal): {}", exc)
 
 
 def _build_workspace(
@@ -566,11 +534,8 @@ def _dispatch_preflight_result(
         display_scope,
         remediation_status_bar_session(
             active_display, workspace_scope, resumed_phase=resumed_phase
-        ),
+        ) as started_monotonic,
     ):
-        anchor_value: object = getattr(active_display, "run_started_monotonic", None)
-        run_started_monotonic = anchor_value if isinstance(anchor_value, float) else None
-
         landing = land_policy_round or agent_round_landing(
             load_result=load_result,
             display=active_display,
@@ -608,17 +573,26 @@ def _dispatch_preflight_result(
                 workspace_scope,
                 DEFAULT_MAX_REMEDIATION_ATTEMPTS,
                 attempt=attempt,
-                run_started_monotonic=run_started_monotonic,
+                run_started_monotonic=started_monotonic,
+            )
+
+        def _on_review_attempt(attempt: int) -> None:
+            push_review_status_bar(
+                active_display,
+                workspace_scope,
+                DEFAULT_ANALYSIS_CAP,
+                attempt=attempt,
+                run_started_monotonic=started_monotonic,
             )
 
         push_remediation_status_bar(
             active_display,
             workspace_scope,
             DEFAULT_MAX_REMEDIATION_ATTEMPTS,
-            run_started_monotonic=run_started_monotonic,
+            run_started_monotonic=started_monotonic,
         )
         try:
-            with _capture_pipeline_state():
+            with pipeline_capture_kept():
                 final = run_policy_pipeline(
                     workspace,
                     stack,
@@ -630,6 +604,7 @@ def _dispatch_preflight_result(
                     analysis_cap=DEFAULT_ANALYSIS_CAP,
                     emit=emit,
                     on_remediation_attempt=_on_remediation_attempt,
+                    on_review_attempt=_on_review_attempt,
                     on_remediation_round_end=_on_remediation_round_end,
                     landing_refusals=landing_refusals,
                 )

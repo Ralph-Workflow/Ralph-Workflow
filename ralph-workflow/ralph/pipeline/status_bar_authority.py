@@ -144,19 +144,14 @@ def phase_label_for(phase: str) -> str:
 @contextmanager
 def running_agent_status(phase: str | None, agent_name: str | None) -> Iterator[None]:
     authority = _ACTIVE[0]
-    base = None if authority is None else authority.phase_model
+    operation_model = None if authority is None else authority.top_operation_model()
+    base = operation_model or (None if authority is None else authority.phase_model)
     if authority is None or base is None:
         yield
         return
-    operation_model = authority.top_operation_model()
-    if agent_name is None:
-        agent_name = (operation_model or base).agent_name
-    if operation_model is not None:
-        model = dataclasses.replace(operation_model, agent_name=agent_name)
-    elif phase is not None and phase != authority.phase_name:
-        model = dataclasses.replace(base, phase_label=phase_label_for(phase), agent_name=agent_name)
-    else:
-        model = dataclasses.replace(base, agent_name=agent_name)
+    model = dataclasses.replace(base, agent_name=agent_name or base.agent_name)
+    if operation_model is None and phase is not None and phase != authority.phase_name:
+        model = dataclasses.replace(model, phase_label=phase_label_for(phase))
     with authority.operation() as handle:
         handle.is_agent = True
         handle.show(model)
@@ -171,6 +166,7 @@ def operation_status(
     if authority is None:
         yield None
         return
+    _ACTIVE[0] = authority
     with authority.operation(idle) as handle:
         yield handle
 

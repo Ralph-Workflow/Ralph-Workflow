@@ -9,7 +9,7 @@ from ralph.cli.commands import run as run_module
 from ralph.config.models import UnifiedConfig
 from ralph.display.context import make_display_context
 from ralph.pipeline.state import PipelineState
-from ralph.project_policy import cli_integration, preflight, validators
+from ralph.project_policy import cli_integration, pipeline_capture, preflight, validators
 from ralph.project_policy.policy_mode import PolicyMode
 from ralph.project_policy.remediation import RemediationInvocationError
 from ralph.workspace.memory import MemoryWorkspace
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_a_failing_capture_restore_does_not_block_the_run": (
-        "a remediation round now fails over within the round to the next available chain agent, through run_chain_attempt, which owns retry and cooldown failover for every caller, instead of spending a whole round on each unproductive attempt; failover now reaches the chain's owner cooldown, so the test injects the same FakeClock its sibling cooldown tests use instead of sleeping 60 real seconds; every assertion is unchanged"
+        "a remediation round now fails over within the round to the next available chain agent, through run_chain_attempt, which owns retry and cooldown failover for every caller, instead of spending a whole round on each unproductive attempt; failover now reaches the chain's owner cooldown, so the test injects the same FakeClock its sibling cooldown tests use instead of sleeping 60 real seconds; saving and restoring the capture now lives in ralph.project_policy.pipeline_capture, so the failing stand-in is set there; every assertion is unchanged"
     ),
     "test_an_agent_that_cannot_be_launched_still_exits_zero": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
 }
@@ -187,7 +187,7 @@ def test_a_failing_capture_restore_does_not_block_the_run(
 
     monkeypatch.setattr(cli_integration, "SystemClock", FakeClock)
     monkeypatch.setattr(
-        cli_integration,
+        pipeline_capture,
         "set_last_captured_session_id",
         raising_set_last_captured_session_id,
     )

@@ -135,6 +135,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "kill left behind (git ls-files); its only answer is rc=0 and a failure is a real error, "
         "so the pinned digest of emitted labels changes"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.policy_review": (
+        "the status bar now names the review of the policy (phase_label and outer_label), which "
+        "the label search also finds; they name no process, so only the pinned digest changes"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.last_cycle": (
         "planning now lists the commits since the last analysis; the new label's rc=128 is git's "
         "answer that the analysed commit no longer exists, so its row and the reviewed label-site "
@@ -273,7 +277,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "5a7a28e45df78454dfd0d2fb57be63ce46685e570a29b1044a15c0a4436b3ad1"
+    "72e75ab1ec12821ce0b3265c5f938824456c9c50a9099d0b366443d0e196a185"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "

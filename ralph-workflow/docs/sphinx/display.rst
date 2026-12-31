@@ -441,12 +441,15 @@ Command-path lifecycle
 ----------------------
 
 For a normal workspace run, the same active display covers policy preflight,
-any policy remediation, and the selected pipeline phase. After remediation
-cleanup, the footer immediately replaces ``Policy Remediation`` with the phase
-that resumes the run. Direct agent commit generation uses the same bounded
-lifecycle and labels its activity ``Commit Generation``. These guarantees apply
-to the real-TTY live footer; quiet mode and redirected or CI streams retain
-their existing suppressed or durable, non-repainting output behavior.
+any policy remediation, and the selected pipeline phase. During the policy
+round the footer shows ``Policy Remediation`` or ``Policy Review``, the running
+agent and the time since the policy round started, or since the run started if
+the run has already begun. The time of the policy round is not part of the run
+time. After the policy round, the footer immediately shows the phase that
+resumes the run. Direct agent commit generation uses the same bounded lifecycle
+and labels its activity ``Commit Generation``. These guarantees apply to the
+real-TTY live footer; quiet mode and redirected or CI streams retain their
+existing suppressed or durable, non-repainting output behavior.
 
 Verifying the Status Bar runtime
 --------------------------------

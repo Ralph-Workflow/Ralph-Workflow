@@ -136,6 +136,7 @@ def run_policy_pipeline(
     analysis_cap: int = DEFAULT_ANALYSIS_CAP,
     emit: EmitFn = _noop_emit,
     on_remediation_attempt: AttemptCallback = _noop_attempt_callback,
+    on_review_attempt: AttemptCallback = _noop_attempt_callback,
     on_remediation_round_end: RoundLandingCallback = _noop_attempt_callback,
     landing_refusals: Sequence[str] = (),
     only_points: bool = False,
@@ -190,6 +191,7 @@ def run_policy_pipeline(
                 phase = PHASE_REMEDIATION
                 continue
 
+            on_review_attempt(iteration + 1)
             asked = open_points.begin_review(
                 workspace, follow_up=reviewed, may_send_back=not only_points
             )

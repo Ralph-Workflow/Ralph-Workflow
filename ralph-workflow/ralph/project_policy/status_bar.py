@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import time
 from typing import TYPE_CHECKING, cast
 
 from loguru import logger
@@ -12,9 +13,10 @@ from ralph.pipeline.status_bar_authority import (
     show_operation_status,
     show_phase_status,
 )
+from ralph.project_policy.pipeline_graph import PHASE_ANALYSIS, PHASE_REMEDIATION
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from ralph.workspace.scope import WorkspaceScope
 
@@ -70,25 +72,49 @@ def push_remediation_status_bar(
     max_attempts: int,
     *,
     attempt: int = 1,
-    elapsed_seconds: float | None = None,
-    agent_name: str | None = None,
     run_started_monotonic: float | None = None,
 ) -> None:
-    try:
-        model = StatusBarModel(
+    _push_round(
+        display,
+        StatusBarModel(
             workspace_root=str(workspace_scope.root),
             phase_label="Policy Remediation",
-            phase_style=phase_style_for_phase("policy_remediation"),
+            phase_style=phase_style_for_phase(PHASE_REMEDIATION),
             outer_dev_iteration=attempt,
             outer_dev_cap=max_attempts,
             outer_label="Remediation",
-            elapsed_seconds=elapsed_seconds,
-            agent_name=agent_name,
             run_started_monotonic=run_started_monotonic,
-        )
+        ),
+    )
+
+
+def push_review_status_bar(
+    display: object,
+    workspace_scope: WorkspaceScope,
+    max_attempts: int,
+    *,
+    attempt: int = 1,
+    run_started_monotonic: float | None = None,
+) -> None:
+    _push_round(
+        display,
+        StatusBarModel(
+            workspace_root=str(workspace_scope.root),
+            phase_label="Policy Review",
+            phase_style=phase_style_for_phase(PHASE_ANALYSIS),
+            outer_dev_iteration=attempt,
+            outer_dev_cap=max_attempts,
+            outer_label="Review",
+            run_started_monotonic=run_started_monotonic,
+        ),
+    )
+
+
+def _push_round(display: object, model: StatusBarModel) -> None:
+    try:
         show_operation_status(display, model)
     except (OSError, RuntimeError, ValueError, AttributeError) as exc:
-        logger.debug("remediation status-bar push failed (non-fatal): {}", exc)
+        logger.debug("policy round status-bar push failed (non-fatal): {}", exc)
 
 
 def push_resumed_pipeline_status_bar(
@@ -116,7 +142,8 @@ def remediation_status_bar_session(
     workspace_scope: WorkspaceScope,
     *,
     resumed_phase: str | None = None,
-) -> Iterator[None]:
+    clock: Callable[[], float] = time.monotonic,
+) -> Iterator[float]:
     run_started: object | None = cast(
         "object | None", getattr(display, "run_started_monotonic", None)
     )
@@ -128,7 +155,7 @@ def remediation_status_bar_session(
     )
     try:
         with operation_status(display, idle=idle):
-            yield
+            yield run_started if isinstance(run_started, float) else clock()
     finally:
         if resumed_phase is not None:
             resumed_run_started = cast(
@@ -148,5 +175,6 @@ __all__ = [
     "NEUTRAL_PHASE_LABEL",
     "push_remediation_status_bar",
     "push_resumed_pipeline_status_bar",
+    "push_review_status_bar",
     "remediation_status_bar_session",
 ]

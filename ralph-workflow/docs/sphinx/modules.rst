@@ -5620,6 +5620,13 @@ ralph.project_policy.analysis_decision
    :members:
    :show-inheritance:
 
+ralph.project_policy.pipeline_capture
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.pipeline_capture
+   :members:
+   :show-inheritance:
+
 ralph.project_policy.pipeline_route
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
