@@ -371,6 +371,63 @@ def test_an_index_locked_by_the_agent_puts_the_tick_off(checkout: _Checkout, mom
     assert checkout.tick() == CATCHUP_FAST_FORWARDED
 
 
+def test_a_busy_index_never_counts_as_an_attempt(checkout: _Checkout) -> None:
+    name, landed = _behind(checkout, "changed")
+    checkout.write(name, landed)
+    lock = checkout.root / ".git" / "index.lock"
+    for _ in range(4):
+        checkout.when(
+            '*"ls-files -s"*', f"[ $(grep -c 'ls-files -s' {checkout.calls}) = 2 ] && touch {lock}"
+        )
+        assert "using the index" in checkout.tick()
+        lock.unlink()
+    checkout.when()
+
+    assert checkout.tick() == CATCHUP_FAST_FORWARDED
+    assert checkout.text(name) == landed
+
+
+def test_a_catchup_that_gave_up_leaves_the_index_alone(checkout: _Checkout) -> None:
+    name, landed = _behind(checkout, "changed")
+    checkout.write(name, landed)
+    checkout.when("*--ff-only*", "exit 1")
+    assert [checkout.tick().partition(":")[0] for _ in range(2)] == ["failed"] * 2
+    checkout.when()
+
+    assert checkout.tick().startswith("ladder:")
+    assert "--index-info" not in checkout.calls.read_text(encoding="utf-8")
+
+
+def test_a_lock_taken_just_before_the_index_is_set_counts_as_busy(checkout: _Checkout) -> None:
+    name, landed = _behind(checkout, "changed")
+    checkout.write(name, landed)
+    lock = checkout.root / ".git" / "index.lock"
+    checkout.when("*--index-info*", f"touch {lock}")
+
+    assert "using the index" in checkout.tick()
+
+    lock.unlink()
+    checkout.when()
+    assert checkout.tick() == CATCHUP_FAST_FORWARDED
+
+
+def test_an_index_that_cannot_be_set_names_the_reason(checkout: _Checkout) -> None:
+    name, landed = _behind(checkout, "changed")
+    checkout.write(name, landed)
+    before = checkout.entry(name)
+    checkout.when("*--index-info*", "echo 'fatal: No space left on device' >&2; exit 128")
+
+    for _ in range(4):
+        outcome = checkout.tick()
+        assert "No space left on device" in outcome
+        assert "using the index" not in outcome
+    assert checkout.entry(name) == before
+    assert checkout.text(name) == landed
+    checkout.when()
+
+    assert checkout.tick() == CATCHUP_FAST_FORWARDED
+
+
 @pytest.mark.parametrize("trusted", [True, False])
 def test_a_copy_with_another_mode_is_an_edit(checkout: _Checkout, trusted: bool) -> None:
     _behind(checkout, "changed")

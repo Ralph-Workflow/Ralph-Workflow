@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from git import Repo
 from git.exc import GitCommandError, InvalidGitRepositoryError
 
+from ralph.git.ignored_local_files import save_ignored_files
 from ralph.git.merge import UNMERGED_PATH_QUERY_FAILED, observe_unmerged_paths
 from ralph.git.rebase._process_executor import ProcessExecutor
 from ralph.git.rebase.process_result import ProcessResult
@@ -128,6 +129,12 @@ def rebase_onto(
         branch_name = _active_branch_name(repo)
     finally:
         repo.close()
+
+    unsaved = save_ignored_files(path, upstream_branch, replays_own_commits=True)
+    if unsaved:
+        return RebaseFailed(
+            RebaseErrorKind(kind=RebaseKind.ENVIRONMENT_FAILURE, metadata={"reason": unsaved})
+        )
 
     upstream_branch_name = branch_name if branch_name is not None else "HEAD"
     rebase_argv = (

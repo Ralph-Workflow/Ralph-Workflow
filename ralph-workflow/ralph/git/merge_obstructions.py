@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from ralph.git.subprocess_runner import run_git
+from ralph.git.subprocess_runner import GitRunOptions, run_git
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 def ancestry_state(repo_root: Path | str, ancestor: str, descendant: str) -> bool | None:
@@ -30,7 +34,17 @@ def _nul_fields(text: str) -> list[str]:
     return [field for field in text.split("\0") if field]
 
 
+def listed_paths(root: Path, step: str, *args: str) -> list[str]:
+    result = run_git(
+        args, cwd=root, label=f"ignored-files:{step}", options=GitRunOptions(text=False)
+    )
+    if result.returncode != 0:
+        raise RuntimeError("git did not say which ignored files the update replaces")
+    return _nul_fields(result.stdout)
+
+
 _LS_TREE_META_FIELDS = 3
+PATHS_PER_CALL = 500
 
 
 def _untracked_paths_identical_to(root: Path, target: str) -> list[str]:
@@ -40,8 +54,19 @@ def _untracked_paths_identical_to(root: Path, target: str) -> list[str]:
         label="git-untracked-obstructions",
     )
     candidates = _nul_fields(untracked.stdout) if untracked.returncode == 0 else []
-    if not candidates:
-        return []
+    return paths_identical_to(root, target, candidates)
+
+
+def paths_identical_to(root: Path, target: str, candidates: Sequence[str]) -> list[str]:
+    identical: list[str] = []
+    for start in range(0, len(candidates), PATHS_PER_CALL):
+        identical += _identical_in_one_call(
+            root, target, candidates[start : start + PATHS_PER_CALL]
+        )
+    return identical
+
+
+def _identical_in_one_call(root: Path, target: str, candidates: Sequence[str]) -> list[str]:
     tree = run_git(
         ("ls-tree", "-r", "-z", "--full-tree", target, "--", *candidates),
         cwd=root,
@@ -115,7 +140,10 @@ def merge_refusal(output: str) -> tuple[str, tuple[str, ...]] | None:
 
 
 __all__ = [
+    "PATHS_PER_CALL",
     "ancestry_state",
     "clear_untracked_merge_obstructions",
+    "listed_paths",
     "merge_refusal",
+    "paths_identical_to",
 ]

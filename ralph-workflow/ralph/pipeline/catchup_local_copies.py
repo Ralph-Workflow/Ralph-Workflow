@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 from git import GitError
@@ -11,6 +11,7 @@ from loguru import logger
 
 from ralph.checked_accessors import as_mapping, as_str_list, loads_json
 from ralph.git._held_back_state import worktree_git_dir
+from ralph.git.ignored_local_files import save_ignored_files
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 __all__ = [
+    "INDEX_IN_USE",
     "LocalCopies",
     "count_changed_files",
     "find_local_copies",
@@ -28,7 +30,10 @@ __all__ = [
     "stage_matched_copies",
 ]
 
+INDEX_IN_USE: Final = "another git command is using it"
+
 _JOURNAL: Final = "ralph-catchup-index.json"
+_LOCK: Final = "index.lock"
 _ABSENT: Final = ""
 _OTHER: Final = "other"
 _LINK_MODE: Final = "120000"
@@ -53,6 +58,7 @@ class LocalCopies:
     edited: tuple[str, ...] = ()
     staged: Mapping[str, str] | None = None
     incoming: Mapping[str, str] | None = None
+    unsaved: str = ""
 
 
 def _answer(
@@ -195,6 +201,13 @@ def _edited_paths(root: Path, incoming: Mapping[str, str]) -> tuple[str, ...] | 
 
 
 def find_local_copies(root: Path, current_sha: str, target_sha: str) -> LocalCopies | None:
+    copies = _matched_copies(root, current_sha, target_sha)
+    if copies is None or copies.edited:
+        return copies
+    return replace(copies, unsaved=save_ignored_files(root, target_sha))
+
+
+def _matched_copies(root: Path, current_sha: str, target_sha: str) -> LocalCopies | None:
     changes = _incoming_changes(root, current_sha, target_sha)
     edits = _local_edits(root)
     if changes is None or edits is None:
@@ -220,14 +233,26 @@ def find_local_copies(root: Path, current_sha: str, target_sha: str) -> LocalCop
     return None if edited is None else LocalCopies(edited, staged, incoming)
 
 
-def _write_index(root: Path, changes: Mapping[str, tuple[str, str]]) -> bool:
+def _write_index(root: Path, changes: Mapping[str, tuple[str, str]]) -> str:
     lines = [
         f"{new or '0 ' + '0' * len(old.partition(' ')[2])}\t{path}\0"
         for path, (old, new) in changes.items()
     ]
-    return (
-        _answer(root, ("update-index", "-z", "--index-info"), "set-index", given=lines) is not None
-    )
+    options = GitRunOptions(text=False, input_data="".join(lines).encode())
+    try:
+        result = run_git(
+            ("update-index", "-z", "--index-info"),
+            cwd=root,
+            label="catchup-set-index",
+            options=options,
+        )
+    except _FAILURES as exc:
+        return f"{type(exc).__name__}: {exc}"
+    if result.returncode == 0:
+        return ""
+    said = " ".join(result.stderr.split())
+    taken = _LOCK in said and "File exists" in said
+    return INDEX_IN_USE if taken else said or f"git update-index ended with {result.returncode}"
 
 
 def _journal_of(root: Path) -> Path | None:
@@ -244,25 +269,24 @@ def _read_journal(journal: Path) -> dict[str, tuple[str, str]]:
     return changes
 
 
-def stage_matched_copies(root: Path, copies: LocalCopies) -> bool:
+def stage_matched_copies(root: Path, copies: LocalCopies) -> str:
     if copies.staged is None or copies.incoming is None:
-        return True
+        return ""
     changes = {
         path: (before, copies.incoming[path])
         for path, before in copies.staged.items()
         if before != copies.incoming[path]
     }
     if not changes:
-        return True
+        return ""
     journal = _journal_of(root)
     index = _index_entries(root)
-    if (
-        journal is None
-        or index is None
-        or any(index.get(path, _ABSENT) != before for path, (before, _) in changes.items())
-        or DEFAULT_FILE_BACKEND.exists(journal.with_name("index.lock"))
-    ):
-        return False
+    if journal is None or index is None:
+        return "git did not say what is staged"
+    if any(
+        index.get(path, _ABSENT) != before for path, (before, _) in changes.items()
+    ) or DEFAULT_FILE_BACKEND.exists(journal.with_name(_LOCK)):
+        return INDEX_IN_USE
     try:
         atomic_write_text_if_changed(
             DEFAULT_FILE_BACKEND,
@@ -271,8 +295,7 @@ def stage_matched_copies(root: Path, copies: LocalCopies) -> bool:
             tmp_path=journal.with_suffix(".tmp"),
         )
     except OSError as exc:
-        logger.warning("auto_integrate catch-up: cannot write {}: {}", journal, exc)
-        return False
+        return f"cannot write {journal}: {exc}"
     return _write_index(root, changes)
 
 
@@ -297,7 +320,7 @@ def settle_matched_copies(root: Path) -> bool:
             for path, (before, taken) in changes.items()
             if path in staged and index.get(path, _ABSENT) == taken
         }
-        if returned and not _write_index(root, returned):
+        if returned and _write_index(root, returned):
             return False
     try:
         DEFAULT_FILE_BACKEND.unlink(journal, missing_ok=True)

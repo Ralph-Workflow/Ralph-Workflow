@@ -110,6 +110,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "per-file probes and checkouts are replaced by a fixed number of listings and one index "
         "update under catchup-{step}, so the retired labels leave the reviewed inventory"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.ignored_files_are_saved": (
+        "before an update, Ralph asks git under ignored-files:{step} which ignored local files it "
+        "would replace, so the label-site digest is refreshed; any non-zero exit there means that "
+        "git gave no answer, and the update waits; catchup-set-index now also reports why it failed"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.interrupted_resolution": (
         "user requirement: an interrupted rebase or merge resolution whose finished edits "
         "are unstaged must go back to the resolver instead of being set aside; the new "
@@ -287,7 +292,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "5a6ba55b023729849f8583f8a3ee583c8646e763eee0be52c76f0ca46d9f06f6"
+    "1400151ec3ee851491bdc367e39ad6891772ee62596d76c2ff1163e092fdab44"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "
@@ -305,6 +310,8 @@ _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "of a Cursor login token; rc=44 is the keychain's answer that no such item exists), "
     "integration-preservation:list-content (ls-files of the "
     "tracked and unignored paths a preservation bundle archives; a failure is a real error), "
+    "ignored-files:{step} (rev-parse, diff-index, log and ls-files; every non-zero exit means that git gave no answer, "
+    "so the update waits), "
     "catchup-{step} (diff-tree, diff, ls-files, hash-object, config --default and update-index "
     "while deciding whether uncommitted copies already match the incoming versions; a failure of "
     "any of them means git gave no answer, so the catch-up is put off), "

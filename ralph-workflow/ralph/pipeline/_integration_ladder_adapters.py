@@ -301,8 +301,11 @@ class _ProductionGitPlumbing:
         return removed
 
     def reset_hard(self, root: Path, revision: str) -> bool:
+        from ralph.git.ignored_local_files import save_ignored_files
         from ralph.git.subprocess_runner import run_git
 
+        if save_ignored_files(root, revision):
+            return False
         result = run_git(
             (*_HOOKS_DISABLED, "reset", "--hard", revision),
             cwd=root,

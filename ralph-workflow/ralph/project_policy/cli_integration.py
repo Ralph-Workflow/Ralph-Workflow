@@ -14,6 +14,7 @@ from ralph.cli.commands._load_result import LoadResult
 from ralph.display.parallel_display import resolve_active_display
 from ralph.executor.process import ProcessRunOptions, run_process
 from ralph.git._dirty_paths import list_dirty_paths
+from ralph.git.ignored_local_files import name_saved_files
 from ralph.language_detector import get_project_stack
 from ralph.pipeline.agent_entry_point import AgentEntryPoint
 from ralph.pipeline.attempt_runner import (
@@ -706,6 +707,7 @@ IntegrationRecovery = Callable[["WorkspaceScope", "UnifiedConfig"], object]
 
 def _default_integration_recovery(scope: WorkspaceScope, config: UnifiedConfig) -> object:
     warn_of_work_left_in_a_stash(Path(scope.root))
+    name_saved_files(Path(scope.root))
     release_superseded_record(Path(scope.root))
     return run_auto_integrate_recovery_preamble(scope, config)
 

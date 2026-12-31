@@ -2215,6 +2215,13 @@ ralph.git.worktree_snapshot
    :members:
    :show-inheritance:
 
+ralph.git.ignored_local_files
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.ignored_local_files
+   :members:
+   :show-inheritance:
+
 ralph.git.write_leftovers
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 

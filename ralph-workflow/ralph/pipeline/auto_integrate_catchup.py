@@ -19,6 +19,7 @@ from ralph.git.git_command_queue import (
     try_acquire_lease,
 )
 from ralph.git.git_run_result import GitOutcomeKind
+from ralph.git.ignored_local_files import LocalFileNotSavedError
 from ralph.git.lock_recovery import (
     LockHolderCheck,
     check_lock_holder,
@@ -59,13 +60,14 @@ from ralph.pipeline.auto_integrate_sync import (
     refresh_target_from_remote,
 )
 from ralph.pipeline.catchup_local_copies import (
+    INDEX_IN_USE,
     count_changed_files,
     find_local_copies,
     settle_matched_copies,
     stage_matched_copies,
 )
 from ralph.pipeline.integration_actions import default_clock
-from ralph.pipeline.integration_attempt_ledger import AttemptLedger
+from ralph.pipeline.integration_attempt_ledger import AttemptLedger, AttemptLedgerState
 from ralph.pipeline.integration_observation import InProgressKind, read_in_progress_kind
 from ralph.pipeline.integration_owner import RecordFactOutcome
 from ralph.pipeline.integration_preservation_bundle import prune_expired_preservation_bundles
@@ -111,9 +113,13 @@ CATCHUP_DEFERRED_LOCAL_EDITS = (
 CATCHUP_GIT_UNANSWERED = (
     "failed: git did not say which files have local edits; no file was touched, retrying next tick"
 )
+CATCHUP_IGNORED_FILE_WAITS = (
+    "deferred: an ignored local file could not be saved; retrying next tick"
+)
 CATCHUP_INDEX_BUSY = (
     "deferred: another git command is using the index of this checkout; retrying next tick"
 )
+CATCHUP_INDEX_NOT_SET = "deferred: the index of this checkout could not be set; retrying next tick"
 CATCHUP_DEFERRED_GIT_OPERATION = (
     "deferred: a git operation in this checkout belongs to the run, not to catch-up"
 )
@@ -142,6 +148,7 @@ _CATCHUP_SETTLED_OUTCOMES = (
     CATCHUP_REFUSED_AGENT_ACTIVE,
     CATCHUP_DEFERRED_LOCAL_EDITS,
     CATCHUP_DEFERRED_AGENT_PHASE,
+    CATCHUP_IGNORED_FILE_WAITS,
 )
 
 DEFAULT_CATCHUP_STALL_WINDOW_SECONDS: float = 300.0
@@ -492,6 +499,13 @@ def _ledger_failure_outcome(
     return count, f"{CATCHUP_LEDGER_UNAVAILABLE}; attempts={count}; {observation}"
 
 
+def _escalation(state: AttemptLedgerState, signature: str, observation: str) -> str:
+    prior_count = state.repeat_counts.get((signature, _CATCHUP_LEDGER_ACTION), 0)
+    if quarantine_reason("mutation", signature, same_state_attempts=prior_count) is None:
+        return ""
+    return f"{CATCHUP_LADDER_ESCALATED}; rung={state.rung.value}; {observation}"
+
+
 def _charge_attempt(
     root: Path,
     ledger: AttemptLedger | None,
@@ -505,12 +519,9 @@ def _charge_attempt(
     try:
         effective_ledger = ledger if ledger is not None else _repository_ledger(root)
         state = effective_ledger.read()
-        prior_count = state.repeat_counts.get((signature, _CATCHUP_LEDGER_ACTION), 0)
-        if quarantine_reason("mutation", signature, same_state_attempts=prior_count) is not None:
-            return (
-                prior_count,
-                f"{CATCHUP_LADDER_ESCALATED}; rung={state.rung.value}; {observation}",
-            )
+        escalated = _escalation(state, signature, observation)
+        if escalated:
+            return state.repeat_counts.get((signature, _CATCHUP_LEDGER_ACTION), 0), escalated
         charged = effective_ledger.charge(
             signature,
             _CATCHUP_LEDGER_ACTION,
@@ -825,13 +836,41 @@ def _fast_forward_if_strictly_behind(
         )
         if copies is None:
             return refusal
+        return _advance_checkout(
+            root,
+            observation,
+            copies,
+            ledger=ledger,
+            ledger_failure_budget=ledger_failure_budget,
+            clock=effective_clock,
+            jitter=jitter,
+        )
+
+
+def _advance_checkout(
+    root: Path,
+    observation: _CatchupObservation,
+    copies: LocalCopies,
+    *,
+    ledger: AttemptLedger | None,
+    ledger_failure_budget: CatchupLedgerFailureBudget | None,
+    clock: Clock,
+    jitter: Callable[[], float] | None,
+) -> str:
+    escalated = _known_escalation(root, ledger, observation)
+    if escalated:
+        return escalated
+    try:
+        refusal = _index_refusal(stage_matched_copies(root, copies))
+        if refusal:
+            return refusal
         attempt_count, charge_reason = _charge_attempt(
             root,
             ledger,
             observation.signature,
             observation.summary,
             failure_budget=ledger_failure_budget,
-            clock=effective_clock,
+            clock=clock,
             jitter=jitter,
         )
         if charge_reason:
@@ -841,9 +880,11 @@ def _fast_forward_if_strictly_behind(
             observation,
             copies,
             attempt_count=attempt_count,
-            clock=effective_clock,
+            clock=clock,
             jitter=jitter,
         )
+    finally:
+        settle_matched_copies(root)
 
 
 def _checkout_is_busy(root: Path) -> bool:
@@ -874,6 +915,8 @@ def _copies_or_refusal(
     if copies is None:
         return None, CATCHUP_GIT_UNANSWERED
     if not copies.edited:
+        if copies.unsaved:
+            return None, CATCHUP_IGNORED_FILE_WAITS
         return copies, ""
     logger.debug(
         "auto_integrate catch-up tick deferred: {} ({}); {}",
@@ -894,13 +937,20 @@ def settle_interrupted_catchup(root: Path) -> None:
             )
 
 
-def _merge_beside_copies(root: Path, copies: LocalCopies, target_sha: str) -> bool | None:
+def _known_escalation(
+    root: Path, ledger: AttemptLedger | None, observation: _CatchupObservation
+) -> str:
     try:
-        if not stage_matched_copies(root, copies):
-            return None
-        return fast_forward_via_worktree(root, target_sha)
-    finally:
-        settle_matched_copies(root)
+        state = (ledger if ledger is not None else _repository_ledger(root)).read()
+    except (OSError, RuntimeError, ValueError, KeyError):
+        return ""
+    return _escalation(state, observation.signature, observation.summary)
+
+
+def _index_refusal(reason: str) -> str:
+    if reason in {"", INDEX_IN_USE}:
+        return CATCHUP_INDEX_BUSY if reason else ""
+    return f"{CATCHUP_INDEX_NOT_SET}: {reason}"
 
 
 def _execute_fast_forward(
@@ -913,7 +963,9 @@ def _execute_fast_forward(
     jitter: Callable[[], float] | None,
 ) -> str:
     try:
-        merged = _merge_beside_copies(root, copies, observation.target_sha)
+        merged = fast_forward_via_worktree(root, observation.target_sha)
+    except LocalFileNotSavedError:
+        return CATCHUP_IGNORED_FILE_WAITS
     except (
         subprocess.SubprocessError,
         GitError,
@@ -926,8 +978,6 @@ def _execute_fast_forward(
         if kind != GitOutcomeKind.FAILED:
             _backoff_after_failure(clock, attempt_count, jitter=jitter)
         return _failure_reason(kind, observation.summary)
-    if merged is None:
-        return CATCHUP_INDEX_BUSY
     kind = _classify_fast_forward_result(merged)
     if kind == GitOutcomeKind.SUCCEEDED and copies.incoming:
         logger.info(
@@ -1287,7 +1337,9 @@ __all__ = [
     "CATCHUP_FAST_FORWARDED",
     "CATCHUP_GIT_UNANSWERED",
     "CATCHUP_HEAD_UNREADABLE",
+    "CATCHUP_IGNORED_FILE_WAITS",
     "CATCHUP_INDEX_BUSY",
+    "CATCHUP_INDEX_NOT_SET",
     "CATCHUP_KILLED",
     "CATCHUP_LADDER_ESCALATED",
     "CATCHUP_LEASE_UNKNOWN",

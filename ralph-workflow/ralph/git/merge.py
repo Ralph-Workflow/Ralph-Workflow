@@ -15,6 +15,7 @@ from ralph.git.conflict_stage_entries import (
 )
 from ralph.git.errors import GitOperationError
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
+from ralph.git.ignored_local_files import LocalFileNotSavedError, save_ignored_files
 from ralph.git.merge_obstructions import clear_untracked_merge_obstructions, merge_refusal
 from ralph.git.operations import _read_ref_from_disk, _resolve_gitdir_paths
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
@@ -265,6 +266,13 @@ def merge_target_into_current(
     repo_root: Path | str, target: str, *, keep_conflicts: bool = False
 ) -> MergeResult:
     repo_root_path = Path(repo_root)
+    unsaved = save_ignored_files(repo_root_path, target)
+    if unsaved:
+        return MergeResult(
+            outcome="conflict",
+            reason=unsaved,
+            failure_cause=ResolutionFailureCause.CONTEXT_FAILURE,
+        )
     clear_untracked_merge_obstructions(repo_root_path, target)
     result = run_git(
         (*COMMIT_PIN_CONFIG_ARGS, "merge", "--no-edit", "--", target),
@@ -516,6 +524,9 @@ def abort_merge(repo_root: Path | str) -> bool:
 
 
 def reset_keep(repo_root: Path | str, sha: str) -> None:
+    unsaved = save_ignored_files(Path(repo_root), sha)
+    if unsaved:
+        raise GitOperationError("reset_keep", unsaved)
     result = run_git(("reset", "--keep", sha), cwd=Path(repo_root), label="git-reset-keep")
     if result.returncode != 0:
         raise GitOperationError("reset_keep", (result.stderr or result.stdout).strip())
@@ -523,6 +534,9 @@ def reset_keep(repo_root: Path | str, sha: str) -> None:
 
 def fast_forward_via_worktree(worktree_root: Path | str, feature_sha: str) -> bool:
     worktree_root_path = Path(worktree_root)
+    unsaved = save_ignored_files(worktree_root_path, feature_sha)
+    if unsaved:
+        raise LocalFileNotSavedError(unsaved)
     result = run_git(
         (*COMMIT_PIN_CONFIG_ARGS, "merge", "--ff-only", feature_sha),
         cwd=worktree_root_path,

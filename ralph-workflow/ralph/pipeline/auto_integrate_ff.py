@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from loguru import logger
 
+from ralph.git.ignored_local_files import LocalFileNotSavedError
 from ralph.git.merge import (
     WORKTREE_FOUND,
     WORKTREE_QUERY_FAILED,
@@ -31,8 +32,13 @@ _TARGET_CHECKED_OUT_REFUSED = (
     "target is checked out in a sibling worktree that refused merge --ff-only; "
     "shared ref left untouched, next clean seam will retry"
 )
+_IGNORED_FILE_NOT_SAVED = (
+    "an ignored local file in the target's checkout could not be saved before the update; "
+    "the next seam will retry"
+)
 _RETRYABLE_REASONS = frozenset(
     {
+        _IGNORED_FILE_NOT_SAVED,
         _TARGET_NOT_ANCESTOR,
         _TARGET_CAS_MISMATCH,
         _TARGET_QUERY_FAILED,
@@ -127,14 +133,17 @@ def fast_forward_target(
         )
         return fast_forward_failure(_TARGET_WORKTREE_QUERY_FAILED)
     if verdict == WORKTREE_FOUND and wt is not None:
-        return _fast_forward_via_target_worktree(
-            repo_root,
-            wt,
-            target,
-            feature_sha,
-            reclaim_target_worktree=reclaim_target_worktree,
-            on_reclaimed=on_reclaimed,
-        )
+        try:
+            return _fast_forward_via_target_worktree(
+                repo_root,
+                wt,
+                target,
+                feature_sha,
+                reclaim_target_worktree=reclaim_target_worktree,
+                on_reclaimed=on_reclaimed,
+            )
+        except LocalFileNotSavedError:
+            return fast_forward_failure(_IGNORED_FILE_NOT_SAVED)
     return _fast_forward_via_cas(repo_root, target, feature_sha)
 
 
