@@ -312,7 +312,7 @@ def render_completion_summary(
         f"continuations={snapshot.total_continuations} "
         f"fallbacks={snapshot.total_fallbacks} "
         f"retries={snapshot.total_retries} "
-        f"pushes={snapshot.push_count}"
+        f"pushes={snapshot.push_count} (since the run began)"
     )
 
     activity_parts: list[str] = []

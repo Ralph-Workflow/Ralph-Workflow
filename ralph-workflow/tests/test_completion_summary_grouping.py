@@ -239,6 +239,7 @@ def test_group_contains_metrics_section() -> None:
     out = _render_group(_make_snapshot())
     assert "Metrics" in out
     assert "agent_calls=4" in out
+    assert "(since the run began)" in out
 
 
 def test_group_contains_decisions_section() -> None:

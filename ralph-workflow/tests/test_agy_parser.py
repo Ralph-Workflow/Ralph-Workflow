@@ -794,6 +794,23 @@ def test_an_answer_without_an_end_is_shown_before_the_step_after_it() -> None:
     ]
 
 
+@pytest.mark.parametrize("state", ["ACTIVE", "DONE"])
+def test_text_and_error_in_the_same_step_are_both_shown(state: str) -> None:
+    update = {
+        "step_index": 38,
+        "state": state,
+        "step_type": "agent_response",
+        "text_delta": "I will wait.",
+        "error": "model overloaded",
+    }
+    line = json.dumps({"event": "step_update", "step_update": update})
+
+    assert [(shown.type, shown.content) for shown in AgyParser().parse(iter([line]))] == [
+        ("text", "I will wait."),
+        ("error", "model overloaded"),
+    ]
+
+
 def test_an_answer_that_ends_with_an_error_shows_the_text_before_it_and_the_error() -> None:
     failed = {
         "step_index": 38,

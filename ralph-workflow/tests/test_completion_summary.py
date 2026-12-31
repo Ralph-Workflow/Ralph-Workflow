@@ -141,6 +141,7 @@ def test_render_completion_summary_regression_preserves_raw_overflow_destination
 def test_render_metrics_line_included() -> None:
     text = _render_plain(_make_snapshot())
     assert "agent_calls=7" in text
+    assert "(since the run began)" in text
     assert "pushes=2" in text
 
 

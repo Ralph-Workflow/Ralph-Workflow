@@ -338,8 +338,11 @@ class AgyParser(NdjsonParserBase):
         text_delta = step.get("text_delta")
         if isinstance(text_delta, str) and text_delta:
             yield from self._accumulate_text_delta(text_delta, step, raw)
-            if step.get("state") == "DONE":
+            error = self._answer_error(step)
+            if step.get("state") == "DONE" or error is not None:
                 yield from self._flush_text()
+            if error is not None:
+                yield AgentOutputLine(type="error", content=error, raw=raw, metadata=dict(step))
             return
         tool_updates = _tool_updates(step)
         if tool_updates:
