@@ -116,6 +116,8 @@ def test_terminate_by_pid_leaves_no_unreaped_zombie_records() -> None:
     waitpid_calls: list[tuple[int, int]] = []
 
     def _fake_waitpid(wait_pid: int, options: int) -> tuple[int, int]:
+        if wait_pid != pid and real_waitpid is not None:
+            return real_waitpid(wait_pid, options)
         waitpid_calls.append((wait_pid, options))
         psutil_mod.reap_zombie(psutil_proc)
         if real_waitpid is not None:

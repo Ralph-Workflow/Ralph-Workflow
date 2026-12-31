@@ -1196,6 +1196,8 @@ def test_reconcile_zombie_async_record_runs_async_reap_helper() -> None:
     real_waitpid = getattr(os, "waitpid", None)
 
     def _fake_waitpid(wait_pid: int, options: int) -> tuple[int, int]:
+        if wait_pid != handle_proc.pid and real_waitpid is not None:
+            return real_waitpid(wait_pid, options)
         waitpid_calls.append((wait_pid, options))
         if real_waitpid is not None:
             try:
