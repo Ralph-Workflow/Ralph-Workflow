@@ -32,6 +32,8 @@ Reference: https://docs.anthropic.com/en/docs/claude-code/cli-reference
 
 OpenCode reads configuration from a JSON object passed via the `OPENCODE_CONFIG_CONTENT` environment variable. Ralph Workflow preserves the existing native tool map rather than writing `false` overrides.
 
+Ralph Workflow also sets `OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX=48000` for the OpenCode processes it starts, so that long answers are not cut off at OpenCode's default of 32,000 output tokens. A model with a smaller limit keeps its own. To use another value, set the variable yourself before you start Ralph Workflow.
+
 The orchestration keep-list stays enabled and is auto-allowed in the generated `permission` section so it cannot wedge a headless run on an approval prompt (`OPENCODE_NATIVE_TOOLS_TO_KEEP` in `ralph/mcp/tools/names.py`):
 
 ```

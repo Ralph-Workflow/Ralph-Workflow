@@ -10,12 +10,19 @@ from ralph.agents.invoke._errors import UnsupportedMcpTransportError
 from ralph.agents.invoke._runtime_resolvers import RUNTIME_RESOLVERS
 from ralph.config.enums import AgentTransport
 from ralph.config.models import AgentConfig
+from ralph.timeout_defaults import (
+    IDLE_TIMEOUT_SECONDS,
+    MAX_WAITING_ON_CHILD_NO_PROGRESS_SECONDS,
+    OPENCODE_OUTPUT_TOKEN_CAP,
+)
 
 if TYPE_CHECKING:
     from ralph.agents.invoke._runtime_resolvers import ResolvedInvocationRuntime
 
 
 _ENDPOINT = "http://127.0.0.1:9/mcp"
+_OUTPUT_CAP_ENV = "OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX"
+_SLOWEST_SECONDS_PER_OUTPUT_TOKEN = 549 / 32_000
 
 
 def _no_tool_discovery(endpoint: str) -> list[str]:
@@ -300,3 +307,43 @@ class TestRuntimeResolverEndpointDelivery:
             "after the S-2 fix; the multimodal smoke for OPENCODE will "
             "re-fail with the S-1 evidence 'endpoint never reached the agent'"
         )
+
+
+def _output_cap(
+    transport: AgentTransport, root: Path, *, extra: dict[str, str], inherited: dict[str, str]
+) -> str | None:
+    runtime = RUNTIME_RESOLVERS[transport]().resolve(
+        config=_make_config(transport),
+        extra_env={"RALPH_MCP_ENDPOINT": _ENDPOINT, **extra},
+        workspace_path=root,
+        base_env=inherited,
+    )
+    return (runtime.agent_env or {}).get(_OUTPUT_CAP_ENV)
+
+
+def test_opencode_gets_a_higher_output_cap_than_its_own(tmp_path: Path) -> None:
+    cap = _output_cap(AgentTransport.OPENCODE, tmp_path, extra={}, inherited={})
+
+    assert cap == str(OPENCODE_OUTPUT_TOKEN_CAP)
+    assert OPENCODE_OUTPUT_TOKEN_CAP > 32_000
+
+
+def test_an_output_cap_set_by_the_user_is_left_alone(tmp_path: Path) -> None:
+    chosen = {_OUTPUT_CAP_ENV: "20000"}
+
+    inherited = _output_cap(AgentTransport.OPENCODE, tmp_path, extra={}, inherited=chosen)
+    configured = _output_cap(AgentTransport.OPENCODE, tmp_path, extra=chosen, inherited={})
+
+    assert inherited is None
+    assert configured == "20000"
+
+
+def test_other_clients_get_no_opencode_output_cap(tmp_path: Path) -> None:
+    assert _output_cap(AgentTransport.NANOCODER, tmp_path, extra={}, inherited={}) is None
+
+
+def test_the_longest_subagent_answer_ends_before_its_waiting_lead_is_stopped() -> None:
+    assert MAX_WAITING_ON_CHILD_NO_PROGRESS_SECONDS is not None
+    silence_limit = IDLE_TIMEOUT_SECONDS + MAX_WAITING_ON_CHILD_NO_PROGRESS_SECONDS
+
+    assert silence_limit > OPENCODE_OUTPUT_TOKEN_CAP * _SLOWEST_SECONDS_PER_OUTPUT_TOKEN

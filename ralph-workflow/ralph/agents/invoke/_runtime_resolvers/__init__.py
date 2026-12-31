@@ -49,6 +49,7 @@ from ralph.mcp.transport.common import merge_existing_upstreams
 from ralph.mcp.transport.cursor import _mirror_cursor_home
 from ralph.mcp.transport.pi import PI_MCP_EXTENSION_ENV, write_pi_mcp_extension
 from ralph.mcp.transport.private_config_root import prepare_private_config_root
+from ralph.timeout_defaults import OPENCODE_OUTPUT_TOKEN_CAP
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -57,6 +58,7 @@ if TYPE_CHECKING:
     from ralph.mcp.upstream.config import UpstreamMcpServer
 
 
+_OPENCODE_OUTPUT_CAP_ENV = "OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX"
 _RUST_TOOLCHAIN_HOME_DIRECTORIES = (("RUSTUP_HOME", ".rustup"), ("CARGO_HOME", ".cargo"))
 
 
@@ -367,6 +369,8 @@ class OpencodeRuntimeResolver:
             workspace_path=workspace_path,
         )
         runtime_env["OPENCODE_CONFIG_CONTENT"] = provider_config
+        if _OPENCODE_OUTPUT_CAP_ENV not in runtime_env and _OPENCODE_OUTPUT_CAP_ENV not in _env:
+            runtime_env[_OPENCODE_OUTPUT_CAP_ENV] = str(OPENCODE_OUTPUT_TOKEN_CAP)
 
         _apply_upstream_env(upstreams, workspace_path, runtime_env, server_env)
 
