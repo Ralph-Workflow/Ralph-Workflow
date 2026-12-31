@@ -5,12 +5,12 @@ import hashlib
 import hmac
 import json
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from ralph.mcp.artifacts.canonical_submit import promote_fallback_artifact
-from ralph.mcp.artifacts.completion_receipts import artifact_receipt_present
+from ralph.mcp.artifacts.completion_receipts import artifact_receipt_present, refused_declaration_id
 from ralph.mcp.artifacts.md_draft_io import unsubmitted_draft_divergence
 from ralph.mcp.artifacts.state_db import CLEARED_SENTINEL_HMAC, MISSING, RunStateDB
 from ralph.pipeline.plumbing.smoke_evidence import (
@@ -25,6 +25,7 @@ from ralph.pipeline.plumbing.smoke_evidence import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from ralph.agents.invoke._agent_run_ctx import _EvalCompletionFn
     from ralph.mcp.tools.artifact import ArtifactHandlerDeps
     from ralph.phases.required_artifacts import RequiredArtifact
 
@@ -333,6 +334,45 @@ def evaluate_completion(
         artifact_required=ra.artifact_required,
         unsubmitted_draft_present=divergence is not None,
     )
+
+
+def counting_refused_declaration(evaluate: _EvalCompletionFn) -> _EvalCompletionFn:
+    def evaluate_after_exit(
+        workspace: Path,
+        raw_output: list[str] | None = None,
+        *,
+        required_artifact: RequiredArtifact | None = None,
+        run_id: str | None = None,
+        sentinel_secret: str | None = None,
+        receipt_secret: str | None = None,
+    ) -> CompletionSignals:
+        signals = evaluate(
+            workspace,
+            raw_output,
+            required_artifact=required_artifact,
+            run_id=run_id,
+            sentinel_secret=sentinel_secret,
+            receipt_secret=receipt_secret,
+        )
+        if (
+            run_id is None
+            or signals.completion_sentinel_evidence.holds
+            or not _check_completion_sentinel(
+                workspace, refused_declaration_id(run_id), sentinel_secret=sentinel_secret
+            )
+        ):
+            return signals
+        declared = grade_completion_sentinel_evidence(
+            workspace, run_id, present=True, host_synthesized=False, secret=sentinel_secret
+        )
+        return replace(
+            signals,
+            explicit_complete=True,
+            completion_sentinel_present=declared,
+            completion_sentinel_evidence=declared,
+        )
+
+    return evaluate_after_exit
 
 
 def graded_completion_signals(signals: CompletionSignals) -> dict[str, Evidence]:

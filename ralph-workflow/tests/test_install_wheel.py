@@ -42,6 +42,13 @@ _PLAIN_RALPH_BOOTSTRAP_SCRIPT = (
 )
 
 
+_CALLER_PLUGIN_SCRIPT = (
+    "import json\nfrom ralph.mcp.transport.opencode import build_opencode_provider_config\n"
+    """text, _ = build_opencode_provider_config('{"plugin": ["own"]}', "http://127.0.0.1:9/mcp")\n"""
+    'print(json.loads(text)["plugin"][-1])\n'
+)
+
+
 def _run_subprocess(
     command: Sequence[str], *, cwd: Path, env: Mapping[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
@@ -163,3 +170,19 @@ def test_installed_wheel_migrates_legacy_global_config_before_plain_ralph(
     )
     migrated = config_path.read_text(encoding="utf-8")
     assert 'planning_analysis = "developer"' in migrated
+
+
+@pytest.mark.subprocess_e2e
+@pytest.mark.timeout_seconds(30)
+def test_installed_wheel_gives_opencode_a_caller_plugin_that_exists(
+    tmp_path: Path, installed_wheel_python: Path
+) -> None:
+    environment = {**os.environ, "XDG_CONFIG_HOME": str(tmp_path), "HOME": str(tmp_path)}
+    configured = _run_subprocess(
+        (str(installed_wheel_python), "-c", _CALLER_PLUGIN_SCRIPT), cwd=tmp_path, env=environment
+    )
+
+    assert configured.returncode == 0, configured.stderr
+    plugin = Path(configured.stdout.strip().removeprefix("file://"))
+    assert plugin.is_relative_to(installed_wheel_python.parents[1] / "site-packages")
+    assert plugin.is_file()

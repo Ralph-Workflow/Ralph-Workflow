@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -103,6 +103,13 @@ DISCARD_MD_DRAFT_TOOL = RalphToolName.DISCARD_MD_DRAFT
 FINALIZE_MD_ARTIFACT_TOOL = RalphToolName.FINALIZE_MD_ARTIFACT
 REPORT_PROGRESS_TOOL = RalphToolName.REPORT_PROGRESS
 DECLARE_COMPLETE_TOOL = RalphToolName.DECLARE_COMPLETE
+CALLER_MARK: Final = "ralph_caller"
+PHASE_ENDING_TOOLS: Final[tuple[str, ...]] = (
+    str(SUBMIT_MD_ARTIFACT_TOOL),
+    str(FINALIZE_MD_ARTIFACT_TOOL),
+    str(DISCARD_MD_DRAFT_TOOL),
+    str(DECLARE_COMPLETE_TOOL),
+)
 COORDINATE_TOOL = RalphToolName.COORDINATE
 READ_ENV_TOOL = RalphToolName.READ_ENV
 WEB_SEARCH_TOOL = RalphToolName.WEB_SEARCH

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ralph.agents._agy_upstream_diagnostic import agy_fresh_cli_log_tail
 from ralph.agents.answer_cut_off import last_answer_cut_off
-from ralph.agents.completion_signals import evaluate_completion
+from ralph.agents.completion_signals import counting_refused_declaration, evaluate_completion
 from ralph.agents.execution_state import AgentExecutionState
 from ralph.agents.invoke._agy_incomplete_exit_error import raise_missing_completion_evidence
 from ralph.agents.invoke._completion_evidence import (
@@ -97,6 +98,13 @@ def check_process_result(
     supervisor = AttemptSupervisor.for_recorder(
         termination_recorder, handle, process_teardown=process_teardown
     )
+    if check_options is not None and check_options._sentinel_check_fn is None:
+        check_options = replace(
+            check_options,
+            evaluate_completion_fn=counting_refused_declaration(
+                check_options.evaluate_completion_fn or evaluate_completion
+            ),
+        )
     try:
         _check_process_result(
             handle,

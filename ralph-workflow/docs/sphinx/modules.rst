@@ -3563,6 +3563,13 @@ ralph.mcp.server.start_stage_files
    :members:
    :show-inheritance:
 
+ralph.mcp.server.call_origin
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.server.call_origin
+   :members:
+   :show-inheritance:
+
 ralph.mcp.server.exec_sse_streaming
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

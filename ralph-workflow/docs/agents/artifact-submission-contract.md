@@ -208,9 +208,24 @@ completion gate does. The session goes on. After three refused declarations the
 next one gets a reply that is no error. It repeats the next step and tells an agent that cannot
 do it to end its turn, so repeated invalid files cannot keep a session busy
 forever; the attempt then fails for the missing receipt. The same limit holds
-for declarations refused because of a rejected submission. The sentinel is
-written at the first declaration, so a fallback file can be promoted as soon as
-it is valid: write it in one step, or under another name and then rename it.
+for declarations refused because of a rejected submission.
+
+Only an accepted declaration writes the sentinel, so a refused one never stops
+an agent that is still working, whatever it submits or writes afterwards. A
+refused declaration, including the reply after three refusals, leaves a separate
+note under ``refused_declaration_id(run_id)``. Only the checks after the agent's
+process has ended read it (``counting_refused_declaration``): an agent that was
+refused, then delivered a valid artifact or fallback file and ended without
+declaring again, has completed. A fallback file can be promoted as soon as it is
+valid: write it in one step, or under another name and then rename it.
+
+Only the main agent can end a phase. A subagent's submission, finalization,
+draft removal or ``declare_complete`` is refused, stores nothing and leaves no
+note. OpenCode names the caller through Ralph Workflow's plugin, which is added
+once OpenCode's own packages are installed, or if the user has configured
+plugins. A call whose caller is unknown is accepted, and the server log says so
+once.
+
 Parallel workers, conflict resolution and sessions outside a pipeline phase are
 not told about a required artifact, so this check does not apply to them.
 
@@ -228,7 +243,8 @@ that the verdict does not name.
 For a required-artifact phase, terminal completion is the conjunction of:
 
 - a valid run-scoped receipt for the required artifact, and
-- a valid run-scoped sentinel written by ``declare_complete``.
+- a valid run-scoped sentinel written by an accepted ``declare_complete``, or,
+  after the agent's process has ended, the note of a refused one.
 
 A receipt alone says only “artifact persisted”; a sentinel alone says only
 “agent declared completion”. Optional-artifact and artifact-free phases relax
@@ -285,9 +301,10 @@ as an MCP submission:
   receipt exists, it attempts markdown fallback promotion and reports
   submission only when that canonical promotion succeeds.
 - A valid required-artifact fallback therefore produces the missing receipt
-  and joins the already-durable completion sentinel. An invalid fallback
-  produces no receipt, so its sentinel alone cannot terminate the phase and
-  the session remains retryable instead of hanging.
+  and joins the completion sentinel, or, once the agent's process has ended, the
+  note of its refused declaration. An invalid fallback produces no receipt, so a
+  declaration alone cannot terminate the phase and the session remains retryable
+  instead of hanging.
 
 The MCP tools, staged-draft finalization, and markdown fallback promotion all
 converge on ``submit_artifact_canonical``.

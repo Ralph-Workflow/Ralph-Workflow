@@ -38,6 +38,7 @@ from ralph.mcp.server._session_wrapup import (
     session_warning_scope,
 )
 from ralph.mcp.server._wire_ledger import WireLedgerIOError, append_wire_record
+from ralph.mcp.server.call_origin import CallOrigin
 from ralph.mcp.tools._exec_resource_uri import parse_exec_uri
 from ralph.mcp.tools._exec_stringified_argv import LIST_ARGUMENTS_ACCEPTED_AS_TEXT
 from ralph.mcp.tools.bridge import ToolBridgeError
@@ -202,6 +203,7 @@ class McpServer:
         self._metrics = metrics
         self._mcp_activity_sink = mcp_activity_sink
         self._activity_relay_error: str | None = None
+        self._call_origin = CallOrigin()
 
     def reset_session_budget(self) -> None:
         return None
@@ -621,6 +623,23 @@ class McpServer:
         return None
 
     def _handle_tools_call(
+        self, request: JsonRpcRequest, state: ServerState
+    ) -> tuple[JsonRpcResponse, ServerState]:
+        params = request.params or {}
+        name, arguments = params.get("name"), params.get("arguments")
+        if isinstance(name, str) and isinstance(arguments, dict):
+            refusal = self._call_origin.refusal(
+                self._resolve_alias_to_canonical(name) or name, arguments, params.get("_meta")
+            )
+            if refusal is not None:
+                payload = self._build_tools_call_payload(refusal.to_dict())
+                return (
+                    JsonRpcResponse(jsonrpc="2.0", result=payload, msg_id=request.msg_id),
+                    ServerState.RUNNING,
+                )
+        return self._run_tools_call(request, state)
+
+    def _run_tools_call(
         self, request: JsonRpcRequest, state: ServerState
     ) -> tuple[JsonRpcResponse, ServerState]:
         params = request.params or {}

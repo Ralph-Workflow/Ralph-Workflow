@@ -137,7 +137,7 @@ from ralph.checked_accessors import as_object_dict
 from ralph.config._agent_overrides import agent_environment_value, opencode_binary_override
 from ralph.config.enums import AgentTransport
 from ralph.mcp.artifacts.canonical_submit import _clear_fallback_artifacts
-from ralph.mcp.artifacts.completion_receipts import clear_run_receipts
+from ralph.mcp.artifacts.completion_receipts import clear_refused_declaration, clear_run_receipts
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.state_db import RunStateDB
 from ralph.mcp.protocol.env import AGENT_LABEL_SCOPE_ENV, MCP_RUN_ID_ENV
@@ -549,6 +549,15 @@ def _agent_runtime_env(
     }
 
 
+def _mark_attempt_start(
+    config: AgentConfig, workspace_path: Path | None, agent_env: dict[str, str] | None
+) -> None:
+    mark_raw_transcript_attempt_start(workspace_path, config)
+    run_id = (agent_env or {}).get(str(MCP_RUN_ID_ENV))
+    if workspace_path is not None and run_id:
+        clear_refused_declaration(workspace_path, run_id)
+
+
 def invoke_agent(
     config: AgentConfig,
     prompt_file: str,
@@ -566,7 +575,7 @@ def invoke_agent(
         master_prompt_file=base_opts.master_prompt_file,
         unsafe_mode=base_opts.unsafe_mode,
     )
-    mark_raw_transcript_attempt_start(base_opts.workspace_path, config)
+    _mark_attempt_start(config, base_opts.workspace_path, runtime.agent_env)
     scratch_census = TempRootCensus.take()
     monitor: WorkspaceMonitor | None = None
     process_scope = reaped_process_scope("agent", owner_pid=os.getpid())

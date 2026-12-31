@@ -12,9 +12,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
+from loguru import logger
+
 from ralph._typed_attrs import read_attr
 from ralph.mcp.artifacts.canonical_submit import check_fallback_artifact, fallback_artifact_path
-from ralph.mcp.artifacts.completion_receipts import artifact_receipt_present
+from ralph.mcp.artifacts.completion_receipts import artifact_receipt_present, refused_declaration_id
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.mcp.artifacts.markdown import MarkdownArtifactError
@@ -207,21 +209,6 @@ def handle_declare_complete(
     summary = summary_value if isinstance(summary_value, str) else "No summary provided"
     partial_reason_value = params.get("partial_reason")
     partial_reason = partial_reason_value if isinstance(partial_reason_value, str) else None
-    broker_secret: str | None = session.broker_secret
-    sentinel_written = _write_completion_sentinel(
-        workspace, session.run_id, sentinel_hmac=broker_secret
-    )
-    if not sentinel_written:
-        error_message = (
-            "Task completion rejected: durable completion sentinel could "
-            "not be persisted (neither the RunStateDB row nor the legacy "
-            f".agent/completion_seen_<run_id>.json file was written). "
-            f"session_id={session.session_id}, run_id={session.run_id}"
-        )
-        return ToolResult(
-            content=[ToolContent.text_content(error_message)],
-            is_error=True,
-        )
     from ralph.recovery.retry_prompt import (
         VALIDATION_FAILURE_BANNER,
     )
@@ -239,6 +226,7 @@ def handle_declare_complete(
         next_step = _missing_artifact_message(session, workspace)
         return _refused_completion(
             session,
+            workspace,
             f"{VALIDATION_FAILURE_BANNER}\n"
             f"{retry_hint}\n"
             "The completion gate will re-validate the submitted artifact."
@@ -246,10 +234,25 @@ def handle_declare_complete(
         )
     missing_artifact = _missing_artifact_message(session, workspace)
     if missing_artifact is not None:
-        return _refused_completion(session, missing_artifact)
+        return _refused_completion(session, workspace, missing_artifact)
     unsubmitted_draft = _unsubmitted_draft_message(session, workspace, fallback)
     if unsubmitted_draft is not None:
-        return _refused_completion(session, unsubmitted_draft)
+        return _refused_completion(session, workspace, unsubmitted_draft)
+    broker_secret: str | None = session.broker_secret
+    sentinel_written = _write_completion_sentinel(
+        workspace, session.run_id, sentinel_hmac=broker_secret
+    )
+    if not sentinel_written:
+        error_message = (
+            "Task completion rejected: durable completion sentinel could "
+            "not be persisted (neither the RunStateDB row nor the legacy "
+            f".agent/completion_seen_<run_id>.json file was written). "
+            f"session_id={session.session_id}, run_id={session.run_id}"
+        )
+        return ToolResult(
+            content=[ToolContent.text_content(error_message)],
+            is_error=True,
+        )
     if fallback is not None:
         clear_validation_retry_hint(session, workspace, None)
     message = (
@@ -267,7 +270,17 @@ class _CountsRefusals(Protocol):
     refused_completions: int
 
 
-def _refused_completion(session: CoordinationSessionLike, reason: str) -> ToolResult:
+def _refused_completion(
+    session: CoordinationSessionLike, workspace: WorkspaceLike, reason: str
+) -> ToolResult:
+    if not _write_completion_sentinel(
+        workspace, refused_declaration_id(session.run_id), sentinel_hmac=session.broker_secret
+    ):
+        logger.warning(
+            "MCP server: could not note a refused declare_complete of run {}. If the agent ends "
+            "without declaring again, a valid result file will not complete its task",
+            session.run_id,
+        )
     if not isinstance(session, _CountsRefusals):
         return ToolResult(content=[ToolContent.text_content(reason)], is_error=True)
     if session.refused_completions < _REFUSALS_BEFORE_STOP:
@@ -306,8 +319,8 @@ def _valid_fallback(session: CoordinationSessionLike, workspace: WorkspaceLike) 
 
 
 _FOR_A_SUBAGENT: Final = (
-    "If another agent started you for a part of the work, do neither: end with your answer "
-    "to that agent."
+    "If another agent started you for a part of the work, submit nothing and do not declare "
+    "completion: end with your answer to that agent.\n"
 )
 
 
@@ -327,6 +340,7 @@ def _unsubmitted_draft_message(
     prefix = connected_client_prefix()
     shown_result = result.relative_to(root).as_posix()
     return (
+        f"{_FOR_A_SUBAGENT}"
         f"Task not complete: the draft {_with_time(draft, root)} was never submitted and differs "
         f"from the result {_with_time(result, root)}. Such a draft keeps the task open.\n"
         "Next: decide which of the two is right.\n"
@@ -337,8 +351,7 @@ def _unsubmitted_draft_message(
         f"`{DISCARD_MD_DRAFT_TOOL.with_prefix(tool_name_prefix=prefix)}` with artifact_type "
         f"'{artifact_type}'"
         + (f", or write `{shown_result}` again in one step" if fallback is not None else "")
-        + f".\nThen call `{DECLARE_COMPLETE_TOOL.with_prefix(tool_name_prefix=prefix)}` again.\n"
-        f"{_FOR_A_SUBAGENT}"
+        + f".\nThen call `{DECLARE_COMPLETE_TOOL.with_prefix(tool_name_prefix=prefix)}` again."
     )
 
 
@@ -382,6 +395,7 @@ def _missing_artifact_message(
     )
     prefix = connected_client_prefix()
     return (
+        f"{_FOR_A_SUBAGENT}"
         f"Task not complete: {state}\n"
         f"Next: call `{SUBMIT_MD_ARTIFACT_TOOL.with_prefix(tool_name_prefix=prefix)}` with "
         f"artifact_type '{artifact_type}' and the whole document, then call "
@@ -389,8 +403,7 @@ def _missing_artifact_message(
         "If that tool is not available to you or keeps failing, write the whole document in one "
         f"step to `{shown_fallback}`, because it can be accepted as soon as it is valid. If you can rename "
         f"files, write it to `{shown_fallback}.part` first and then rename it. Then call "
-        f"`{DECLARE_COMPLETE_TOOL.with_prefix(tool_name_prefix=prefix)}` again.\n"
-        f"{_FOR_A_SUBAGENT}"
+        f"`{DECLARE_COMPLETE_TOOL.with_prefix(tool_name_prefix=prefix)}` again."
     )
 
 

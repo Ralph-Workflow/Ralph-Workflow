@@ -303,7 +303,7 @@ declared `on_failure` or `on_loopback` transition instead of advancing.
 ### The `declare_complete` terminal
 
 `declare_complete` is the MCP tool the executing agent calls to declare its
-task complete. It writes a durable completion sentinel for the run and
+task complete. When accepted, it writes a durable completion sentinel for the run and
 emits a completion event to the pipeline; the completion gate re-validates
 the submitted artifact before accepting it. The run's terminal outcome —
 `complete` or `failed_terminal` — is declared in policy, and the artifacts

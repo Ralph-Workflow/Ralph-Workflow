@@ -11,7 +11,11 @@ from loguru import logger
 from ralph.agents._broker_secret import parent_broker_secret
 from ralph.agents.answer_cut_off import last_answer_cut_off
 from ralph.agents.chain import ChainManager
-from ralph.agents.completion_signals import evaluate_completion, graded_phase_verdict
+from ralph.agents.completion_signals import (
+    counting_refused_declaration,
+    evaluate_completion,
+    graded_phase_verdict,
+)
 from ralph.agents.invoke import AgentInvocationError
 from ralph.agents.invoke.raw_transcript_attempt import raw_transcript_attempt_start
 from ralph.agents.registry import AgentRegistry
@@ -395,7 +399,7 @@ def _compute_graded_phase_verdict(
     shared_capture: bool = False,
 ) -> tuple[str, Provenance, str]:
     secret = parent_broker_secret()
-    signals = evaluate_completion(
+    signals = counting_refused_declaration(evaluate_completion)(
         workspace_root,
         required_artifact=required_artifact,
         run_id=run_id,

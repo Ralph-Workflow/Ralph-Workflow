@@ -2,12 +2,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ralph.agents.completion_signals import evaluate_completion
 from ralph.mcp.tools.coordination import handle_declare_complete
 from ralph.mcp.tools.md_artifact import handle_submit_md_artifact
 from ralph.phases.required_artifacts import retry_hint_path
 from ralph.workspace.fs import FsWorkspace
 from tests._tool_artifact_2_helper_mocksession import MockSession
 from tests._tool_artifact_2_helper_mockworkspace import MockWorkspace
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_declare_complete_regression_validation_failure_surfaces_hint_and_stores_no_completion": (
+        "a refused declaration was stored like an accepted one, so an agent that then submitted "
+        "was stopped while it was still working"
+    ),
+}
 
 _INVALID_PRODUCT_SPEC = "---\ntype: product_spec\n---\n"
 _VALID_PRODUCT_SPEC = """---
@@ -39,7 +47,7 @@ def _declare_complete(session: MockSession, workspace: MockWorkspace) -> object:
     )
 
 
-def test_declare_complete_regression_validation_failure_surfaces_hint_and_persists_sentinel(
+def test_declare_complete_regression_validation_failure_surfaces_hint_and_stores_no_completion(
     tmp_path: Path,
 ) -> None:
     session = MockSession(drain="development")
@@ -61,7 +69,8 @@ def test_declare_complete_regression_validation_failure_surfaces_hint_and_persis
     assert hint in text
     assert "completion gate" in text.lower()
     assert "re-validate" in text.lower()
-    assert (tmp_path / ".agent" / "state.db").exists()
+    signals = evaluate_completion(tmp_path, run_id=session.run_id)
+    assert not signals.completion_sentinel_evidence.holds
 
 
 def test_declare_complete_regression_without_validation_hint_keeps_success_contract(

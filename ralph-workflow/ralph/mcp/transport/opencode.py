@@ -43,6 +43,8 @@ _TEST_MANAGED_CONFIG_DIR_ENV: Final = "OPENCODE_TEST_MANAGED_CONFIG_DIR"
 _PROGRAM_DATA_ENV: Final = "ProgramData"
 _GIT_MARKER: Final = ".git"
 _SNAPSHOT_KEY: Final = "snapshot"
+_PLUGIN_KEY: Final = "plugin"
+_CALLER_PLUGIN: Final = Path(__file__).with_name("opencode_caller_plugin.mjs")
 
 _GATE_REPORT_MEMO: list[tuple[str, tuple[str, ...]] | None] = [None]
 
@@ -112,6 +114,13 @@ def build_opencode_provider_config(
         **cast("dict[str, object]", existing_tools),
         **orchestration_overrides,
     }
+
+    if _plugins_load_without_a_new_wait(config_obj, workspace_path):
+        plugins: object = config_obj.get(_PLUGIN_KEY)
+        config_obj[_PLUGIN_KEY] = [
+            *(as_object_list(plugins) if isinstance(plugins, list) else list[object]()),
+            _CALLER_PLUGIN.as_uri(),
+        ]
 
     if _SNAPSHOT_KEY not in config_obj and not _user_config_sets(_SNAPSHOT_KEY, workspace_path):
         config_obj[_SNAPSHOT_KEY] = False
@@ -267,6 +276,33 @@ def _user_config_sets(key: str, workspace_path: Path | None) -> bool:
         key in _decoded_config(config_path)
         for config_path in _opencode_config_paths(workspace_path)
     )
+
+
+def _plugins_load_without_a_new_wait(
+    config: Mapping[str, object], workspace_path: Path | None
+) -> bool:
+    if config.get(_PLUGIN_KEY) or any(
+        _decoded_config(config_path).get(_PLUGIN_KEY)
+        for config_path in _opencode_config_paths(workspace_path)
+    ):
+        return True
+    active_env: Mapping[str, str] = os.environ
+    global_directory = _global_config_dir(active_env)
+    directories = _dot_opencode_directories(
+        workspace_path,
+        active_env,
+        project_config_enabled=not _is_truthy(active_env.get(_DISABLE_PROJECT_CONFIG_ENV)),
+    )
+    return _packages_are_installed(global_directory) and all(
+        _packages_are_installed(directory) for directory in directories if directory.is_dir()
+    )
+
+
+def _packages_are_installed(directory: Path) -> bool:
+    packages = directory / "node_modules"
+    return (packages / ".package-lock.json").is_file() and (
+        packages / "@opencode-ai" / "plugin"
+    ).is_dir()
 
 
 def _decoded_config(config_path: Path) -> dict[str, object]:

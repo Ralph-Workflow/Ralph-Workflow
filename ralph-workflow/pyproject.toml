@@ -108,6 +108,7 @@ packages = ["ralph"]
 force-include = { "_sitecustomize_shim.py" = "sitecustomize.py" }
 include = [
   "ralph/prompts/templates/**/*.jinja",
+  "ralph/mcp/transport/*.mjs",
   "ralph/policy/defaults/*.toml",
   "ralph/mcp/artifacts/format_docs/*.md",
   "ralph/mcp/artifacts/format_docs/examples/*.md",
@@ -123,6 +124,7 @@ include = [
   "/LICENSE",
   "/_sitecustomize_shim.py",
   "/ralph/prompts/templates/**/*.jinja",
+  "/ralph/mcp/transport/*.mjs",
   "/ralph/mcp/artifacts/format_docs/*.md",
   "/ralph/mcp/artifacts/format_docs/examples/*.md",
   "/ralph/skills/content/**/*.md",

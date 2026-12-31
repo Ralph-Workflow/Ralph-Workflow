@@ -460,6 +460,23 @@ def delete_artifact_receipt(
     backend.unlink(_receipt_path(workspace_root, run_id, artifact_type), missing_ok=True)
 
 
+def refused_declaration_id(run_id: str) -> str:
+    return f"{run_id}.refused"
+
+
+def clear_refused_declaration(workspace_root: Path, run_id: str) -> None:
+    refused = refused_declaration_id(run_id)
+    with contextlib.suppress(OSError):
+        (workspace_root / f".agent/completion_seen_{refused}.json").unlink(missing_ok=True)
+    if not (workspace_root / DB_RELPATH).exists():
+        return
+    with (
+        contextlib.suppress(OSError, RuntimeError, sqlite3.Error),
+        contextlib.closing(_open_db(workspace_root)) as db,
+    ):
+        db.delete_completion_sentinel(refused)
+
+
 def clear_run_receipts(
     workspace_root: Path,
     run_id: str,
@@ -536,6 +553,7 @@ __all__ = [
     "ArtifactSubmissionSnapshot",
     "ReceiptPersistenceError",
     "artifact_receipt_present",
+    "clear_refused_declaration",
     "clear_run_receipts",
     "commit_receipt_matches_changed_files",
     "delete_artifact_receipt",
@@ -543,5 +561,6 @@ __all__ = [
     "read_accepted_submission",
     "read_artifact_submission_snapshot",
     "read_latest_artifact_submission_snapshot",
+    "refused_declaration_id",
     "write_artifact_receipt",
 ]
