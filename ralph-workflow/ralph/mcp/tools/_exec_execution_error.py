@@ -195,7 +195,7 @@ class ExecutionError(ToolError):
             return [self._lifecycle_loss_cause(cause), self._lifecycle_loss_action(cause)]
         return [
             "The job was killed before it completed.",
-            f"{_SPLIT_ACTION}, or re-issue it so exec returns a job_id you can poll; "
+            f"{_SPLIT_ACTION}, or re-issue it so `exec` returns a job_id you can poll; "
             f"{_JOB_ACTIONS}.",
         ]
 
@@ -268,7 +268,7 @@ class ExecutionError(ToolError):
             )
         return [
             head,
-            f"{_SPLIT_ACTION}, or re-issue it so exec returns a job_id you can poll; "
+            f"{_SPLIT_ACTION}, or re-issue it so `exec` returns a job_id you can poll; "
             f"{_JOB_ACTIONS}.",
         ]
 

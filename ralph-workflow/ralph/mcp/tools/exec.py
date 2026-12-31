@@ -50,6 +50,7 @@ from ralph.mcp.tools._exec_vcs_scanner import (
     prepare_shell_text_for_policy,
     search_found_nothing,
 )
+from ralph.mcp.tools.client_tool_names import client_tool_name
 from ralph.mcp.tools.coordination import (
     CapabilityDeniedError,
     CoordinationSessionLike,
@@ -58,6 +59,7 @@ from ralph.mcp.tools.coordination import (
     ToolResult,
     require_capability,
 )
+from ralph.mcp.tools.names import EXEC_TOOL
 from ralph.pipeline.gate_slot_runner import gate_slot_command
 from ralph.pipeline.publication_gate import declared_publication_gate
 from ralph.process.manager import (
@@ -107,7 +109,9 @@ def _reject_nul_params(params: Mapping[str, object]) -> None:
         items: list[object] = list(value) if isinstance(value, list) else [value]
         for item in items:
             if isinstance(item, str) and "\x00" in item:
-                raise InvalidParamsError(f"exec rejects an embedded NUL in {name!r}: {item!r}")
+                raise InvalidParamsError(
+                    f"`{client_tool_name(EXEC_TOOL)}` rejects an embedded NUL in {name!r}: {item!r}"
+                )
 
 
 def parse_exec_params(params: Mapping[str, object]) -> ExecParams:
@@ -693,7 +697,7 @@ def handle_exec_command(
         directory.label,
         found_nothing=found_nothing,
     )
-    hints = exec_usage_hints(hint_segments)
+    hints = exec_usage_hints(hint_segments, session)
     if script_warning is not None:
         hints.insert(0, script_warning)
     if background_note is not None:

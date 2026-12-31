@@ -13,6 +13,7 @@ from ralph.display.agent_event_renderer import (
     normalize_event_from_agent_output_line,
     render_event,
 )
+from ralph.mcp.protocol.session import AgentSession
 from ralph.mcp.tools.coordination import ToolContent, ToolResult
 from ralph.mcp.tools.exec import (
     PROCESS_EXEC_BOUNDED_CAPABILITY,
@@ -31,6 +32,14 @@ from tests.mock_workspace_root import MockWorkspaceRoot
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_git_tools_are_recommended_only_for_what_they_can_do": (
+        "the advice led to calls for two commands at once, which no git tool can run; it now "
+        "needs a command that one git tool can do as a whole"
+    ),
+}
 
 
 def _result_runner(*, stdout: bytes = b"", stderr: bytes = b"", returncode: int = 0) -> ExecRunDeps:
@@ -176,9 +185,10 @@ def _run(
     code: int = 1,
     stdout: str = "",
     stderr: str = "",
+    session: AgentSession | None = None,
 ) -> tuple[bool, str]:
     result = handler(
-        MockSession({"ProcessExecBounded", "ProcessExecUnbounded"}),
+        session or MockSession({"ProcessExecBounded", "ProcessExecUnbounded"}),
         MockWorkspaceRoot(root),
         {"command": command},
         _result_runner(stdout=stdout.encode(), stderr=stderr.encode(), returncode=code),
@@ -258,7 +268,14 @@ def test_a_search_given_as_a_list_counts_as_one_command(tmp_path: Path) -> None:
         ("git diff HEAD", True),
         ("git log -3", True),
         ("git show HEAD", True),
-        ("git -C sub log && git rev-parse HEAD", True),
+        ("git -C sub log", True),
+        ("git --no-pager log --oneline -n 5 HEAD -- a.py", True),
+        ("git -C sub log && git rev-parse HEAD", False),
+        ("cd sub && date && git status --short | head", False),
+        ("git log | head -5", False),
+        ("git log --stat", False),
+        ("git show --stat HEAD", False),
+        ("git -c core.pager=cat log", False),
         ("git grep needle", False),
         ("git rev-parse HEAD", False),
         ("git ls-files", False),
@@ -271,6 +288,33 @@ def test_the_git_tools_are_recommended_only_for_what_they_can_do(
     _is_error, text = _run(handle_exec_command, tmp_path, command, code=0)
 
     assert ("git_status, git_diff" in text) is is_named
+
+
+@_HANDLERS
+def test_a_recommendation_comes_once_per_session(
+    tmp_path: Path, handler: Callable[..., ToolResult]
+) -> None:
+    def replies(session: AgentSession) -> list[str]:
+        return [
+            _run(handler, tmp_path, command, code=0, session=session)[1]
+            for command in ("git status", "git log -3", "grep a b", "grep c d")
+        ]
+
+    for session in (_session(), _session()):
+        status, log, grep, grep_again = replies(session)
+        assert "git_status, git_diff" in status
+        assert "Note:" not in log
+        assert "grep_files" in grep
+        assert "Note:" not in grep_again
+
+
+def _session() -> AgentSession:
+    return AgentSession(
+        session_id="s",
+        run_id="r",
+        drain="development",
+        capabilities={PROCESS_EXEC_BOUNDED_CAPABILITY, PROCESS_EXEC_UNBOUNDED_CAPABILITY},
+    )
 
 
 def _shown(text: str, *, is_error: bool) -> str:

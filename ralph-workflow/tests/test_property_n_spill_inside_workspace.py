@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from ralph.mcp.tools import _exec_output_spill as spill_mod
 from ralph.mcp.tools._exec_output_spill import format_or_spill
+from ralph.mcp.tools.client_tool_names import TOOL_NAME_PREFIX_ENV
 from ralph.mcp.tools.exec import ExecRunDeps, resolve_spill_dir
 
 if TYPE_CHECKING:
@@ -46,6 +47,18 @@ def test_format_or_spill_writes_under_workspace_agent_tmp(tmp_path: Path) -> Non
     assert spill_file.resolve().is_relative_to(tmp_path.resolve()), (
         f"spill file {spill_file} must be inside workspace {tmp_path}"
     )
+
+
+def test_the_note_on_saved_output_names_exec_as_the_client_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(TOOL_NAME_PREFIX_ENV, "mcp__ralph__")
+
+    result = format_or_spill(
+        "x" * (1024 * 1024 + 1), returncode=0, truncated=False, spill_dir=tmp_path
+    )
+
+    assert "read tools or `mcp__ralph__exec`" in result.content[0].text
 
 
 def test_spill_file_is_readable_by_workspace_scoped_read(tmp_path: Path) -> None:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
@@ -54,6 +55,7 @@ class McpSession(Protocol):
     tool_output_sink_entry: ToolOutputSinkEntry | None
     codex_client_version: str | None
     refused_completions: int
+    shown_hints: deque[str]
 
     @property
     def session_id(self) -> str: ...
@@ -166,6 +168,7 @@ class AgentSession:
     delegated_capability_profile: ResolvedCapabilityProfile | None = field(default=None)
     codex_client_version: str | None = field(default=None)
     refused_completions: int = 0
+    shown_hints: deque[str] = field(default_factory=lambda: deque(maxlen=8))
     broker_secret: str | None = field(default=None, repr=False)
     required_artifact_type: str | None = None
     tool_output_sink_entry: ToolOutputSinkEntry | None = field(default=None, repr=False)

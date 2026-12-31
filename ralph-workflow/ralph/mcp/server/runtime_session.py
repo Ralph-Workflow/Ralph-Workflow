@@ -5,6 +5,7 @@ import os
 import threading
 import time
 import uuid
+from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -109,6 +110,7 @@ class FileBackedSession:
         self.tool_output_sink_entry: ToolOutputSinkEntry | None = None
         self.codex_client_version: str | None = None
         self.refused_completions = 0
+        self.shown_hints: deque[str] = deque(maxlen=8)
         self.explore_index: object | None = self._lazy_build_explore_index()
         self._exec_resource_resolver: ExecResourceResolverLike | None = exec_resource_resolver
         if exec_spill_roots is not None:

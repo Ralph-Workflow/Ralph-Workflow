@@ -14,7 +14,8 @@ from ralph.mcp.server.runtime_session import FileBackedSession
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_mcp_session_protocol_has_expected_member_count": (
-        "the session gained refused_completions, which ends repeated refused declarations"
+        "the session gained refused_completions, which ends repeated refused declarations, and "
+        "shown_hints, which keeps exec from repeating its usage hints"
     ),
     "test_file_backed_session_returns_sensible_values_for_all_properties": (
         "required_artifact_type is None in a session whose phase requires no artifact"
@@ -55,8 +56,8 @@ def _all_mcp_session_members() -> list[str]:
 
 def test_mcp_session_protocol_has_expected_member_count() -> None:
     members = _all_mcp_session_members()
-    assert len(members) == 33, (
-        f"McpSession expected to declare 33 members, found {len(members)}: {members}"
+    assert len(members) == 34, (
+        f"McpSession expected to declare 34 members, found {len(members)}: {members}"
     )
 
 

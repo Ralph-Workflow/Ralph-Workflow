@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
+
+if TYPE_CHECKING:
+    from collections import deque
 
 _VCS_COMMANDS: frozenset[str] = frozenset({"git", "hg", "svn"})
 _VCS_USAGE_PATTERN = re.compile(r"\b(" + "|".join(sorted(_VCS_COMMANDS)) + r")\b", re.IGNORECASE)
@@ -74,7 +78,12 @@ _OPERATOR_TEXT = re.compile(r"[|&;<>\n]+")
 _SUBCOMMAND = re.compile(r"[^\s;|&<>()`\"']+")
 _COMMAND_END = re.compile(r"[;)`\"']")
 _SEARCH_COMMANDS: frozenset[str] = frozenset({"rg", "grep", "egrep", "fgrep"})
-_SUBCOMMANDS_WITH_A_READ_TOOL: frozenset[str] = frozenset({"status", "diff", "log", "show"})
+_OPTIONS_OF_THE_READ_TOOLS: Final[dict[str, re.Pattern[str]]] = {
+    "status": re.compile(r"-(?:s|b|sb)|--(?:short|porcelain|branch)"),
+    "diff": re.compile(r"-.*"),
+    "log": re.compile(r"-\d+|-n\d*|--max-count(?:=\d+)?|--oneline"),
+    "show": re.compile(r"(?!)"),
+}
 _NO_MATCH_EXIT_CODE = 1
 _SEARCH_FLAGS_THAT_RUN_A_PROGRAM: tuple[str, ...] = ("--pre", "--hostname-bin")
 _SEARCH_VALUE_FLAGS: frozenset[str] = frozenset(
@@ -203,7 +212,7 @@ def _scan_text_for_vcs_violation(text: str) -> str | None:
         word = match.group(0).lower()
         if word in {"hg", "svn"}:
             return (
-                f"VCS tool '{word}' is never allowed via exec. Use Ralph's "
+                f"VCS tool '{word}' is never allowed via `exec`. Use Ralph's "
                 "git_* read tools for git reads; commits go through the "
                 "pipeline's commit phase."
             )
@@ -211,7 +220,7 @@ def _scan_text_for_vcs_violation(text: str) -> str | None:
         if subcommand == "branch":
             if not _only_lists_branches(args_text):
                 return (
-                    "git branch may only list branches via exec: git branch "
+                    "git branch may only list branches via `exec`: git branch "
                     "--show-current, or git branch --list with -a, -r, -vv, "
                     "--contains <commit> or a pattern. Ralph Workflow creates, "
                     "moves and deletes branches itself."
@@ -219,7 +228,7 @@ def _scan_text_for_vcs_violation(text: str) -> str | None:
         elif subcommand in _GIT_BLOCKED_SUBCOMMANDS:
             return (
                 f"git subcommand '{subcommand}' is a high-risk version-control "
-                "operation and is not allowed via exec. Commits go through "
+                "operation and is not allowed via `exec`. Commits go through "
                 "the pipeline's commit phase."
             )
         if subcommand == "diff":
@@ -227,15 +236,16 @@ def _scan_text_for_vcs_violation(text: str) -> str | None:
             if bad_flag is not None:
                 return (
                     f"git diff with output-writing or external-helper flag "
-                    f"({bad_flag!r}) is not allowed via exec. The diff MCP "
-                    "tool enforces the same flag guard — use it instead."
+                    f"({bad_flag!r}) is not allowed via `exec`, nor in git_diff. "
+                    "Leave the flag out."
                 )
         pos = match.end()
 
 
 def check_version_control(command: str, args: list[str]) -> str | None:
     words = [_drop_harmless_redirects(arg) if len(arg.split()) > 1 else arg for arg in args]
-    return _scan_text_for_vcs_violation(" ".join([command, *words]))
+    reason = _scan_text_for_vcs_violation(" ".join([command, *words]))
+    return None if reason is None else name_tools_for_connected_client(reason)
 
 
 def _search_pattern_positions(args: list[str]) -> list[int]:
@@ -330,23 +340,41 @@ def search_found_nothing(
     return program in _SEARCH_COMMANDS or (program == "git" and _git_subcommand(args) == "grep")
 
 
-def exec_usage_hints(segments: list[tuple[str, list[str]]]) -> list[str]:
-    saw_git_read = False
-    saw_grep = False
-    for head, args in segments:
-        head_key = head.strip().lower()
-        head_base = head_key.rsplit("/", 1)[-1]
-        if head_base == "git":
-            saw_git_read = saw_git_read or _git_subcommand(args) in _SUBCOMMANDS_WITH_A_READ_TOOL
-        if head_base in {"grep", "egrep", "fgrep"}:
-            saw_grep = True
+def _a_git_tool_can_do_this(segments: list[tuple[str, list[str]]]) -> bool:
+    match segments:
+        case [(head, ["-C", _, *args] | args)] if head.strip().rsplit("/", 1)[-1] == "git":
+            pass
+        case _:
+            return False
+    if args[:1] in (["-P"], ["--no-pager"]):
+        args = args[1:]
+    if not args or args[0] not in _OPTIONS_OF_THE_READ_TOOLS:
+        return False
+    options = args[1 : args.index("--") if "--" in args else None]
+    return all(
+        _OPTIONS_OF_THE_READ_TOOLS[args[0]].fullmatch(word)
+        for word in options
+        if word.startswith("-")
+    )
+
+
+@runtime_checkable
+class RemembersHints(Protocol):
+    shown_hints: deque[str]
+
+
+def exec_usage_hints(segments: list[tuple[str, list[str]]], session: object) -> list[str]:
+    saw_grep = any(
+        head.strip().lower().rsplit("/", 1)[-1] in {"grep", "egrep", "fgrep"}
+        for head, _ in segments
+    )
     hints: list[str] = []
-    if saw_git_read:
+    if _a_git_tool_can_do_this(segments):
         hints.append(
             "Note: the dedicated MCP read tools git_status, git_diff, "
             "git_log, and git_show are preferred for repository-state "
             "reads (typed schemas, bounded output, dedicated "
-            "capabilities). Use exec only when shell-level processing "
+            "capabilities). Use `exec` only when shell-level processing "
             "is genuinely needed."
         )
     if saw_grep:
@@ -355,11 +383,15 @@ def exec_usage_hints(segments: list[tuple[str, list[str]]]) -> list[str]:
             "ripgrep, leaves out ignored files and never blocks on a named "
             "pipe — prefer it unless shell-level post-processing is required."
         )
+    if isinstance(session, RemembersHints):
+        hints = [hint for hint in hints if hint not in session.shown_hints]
+        session.shown_hints.extend(hints)
     return [name_tools_for_connected_client(hint) for hint in hints]
 
 
 __all__ = [
     "_GIT_BLOCKED_SUBCOMMANDS",
+    "RemembersHints",
     "_scan_text_for_vcs_violation",
     "check_version_control",
     "exec_usage_hints",

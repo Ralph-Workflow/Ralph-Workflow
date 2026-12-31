@@ -497,7 +497,7 @@ def git_exec_specs() -> list[ToolSpec]:
             metadata=_metadata(
                 name=EXEC_WAIT_TOOL,
                 description=(
-                    "Wait on an active exec job by job_id. When a command in exec or "
+                    "Wait on an active exec job by job_id. When a command in `exec` or "
                     "unsafe_exec exceeds the 45s soft reply budget, it detaches and returns "
                     "a job_id. Use exec_wait to poll or wait for completion up to wait_ms. "
                     "Returns intermediate output snapshot and remaining_s, the time until its limit, if "

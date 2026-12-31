@@ -5,6 +5,8 @@ import contextlib
 from typing import IO, TYPE_CHECKING, Final
 
 from ralph.mcp.tools._exec_resource_uri import MAX_READ_BYTES
+from ralph.mcp.tools.client_tool_names import client_tool_name
+from ralph.mcp.tools.names import EXEC_TOOL
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -195,7 +197,10 @@ class StreamCapture:
                 f"{size}, too long to show here, and it could not be saved to a file "
                 f"({self._write_error}). Only the start and the end below are left."
             )
-        advice = f"Read it with the read tools or exec, e.g. `tail -n 200 {self.path}`."
+        advice = (
+            f"Read it with the read tools or `{client_tool_name(EXEC_TOOL)}`, "
+            f"e.g. `tail -n 200 {self.path}`."
+        )
         if not self._closed:
             return (
                 f"{size} so far, too long to show here. The first {self._written} bytes are "

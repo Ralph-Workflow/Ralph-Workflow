@@ -574,9 +574,10 @@ configured hard stop is reached, the next attempt (including a same-phase retry)
 redirects to `development_commit_review`.
 The runtime publishes its warning and deadline as `RALPH_DEV_WARN_EPOCH` and
 `RALPH_DEV_DEADLINE_EPOCH`; these names remain distinct from cycle epochs.
-After `RALPH_DEV_WARN_EPOCH`, MCP requires a deliberate second
-`declare_complete()` call for the same session and run identity. There is no
-separate 60-minute per-invocation development timer. Unknown
+After `RALPH_DEV_WARN_EPOCH`, the agent is told with a tool result how many
+minutes remain and to submit its result before the hard stop. One
+`declare_complete()` call ends the task, before and after the warning. There is
+no separate 60-minute per-invocation development timer. Unknown
 `[development_timebox]` keys are rejected rather than ignored.
 
 #### Relationship to other limits

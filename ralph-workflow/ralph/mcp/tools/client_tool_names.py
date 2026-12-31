@@ -67,6 +67,10 @@ def connected_client_prefix(env: Mapping[str, str] = os.environ) -> str:
     return env.get(TOOL_NAME_PREFIX_ENV, "")
 
 
+def client_tool_name(tool: RalphToolName) -> str:
+    return tool.with_prefix(tool_name_prefix=connected_client_prefix())
+
+
 def name_tools_for_connected_client(text: str, env: Mapping[str, str] = os.environ) -> str:
     tool_name_prefix = connected_client_prefix(env)
     return name_tools_with_prefix(text, tool_name_prefix) if tool_name_prefix else text
@@ -92,6 +96,7 @@ def _named_schema_part(part: object) -> object:
 __all__ = [
     "TOOL_NAME_PREFIX_ENV",
     "TOOL_NAME_PREFIX_PLACEHOLDER",
+    "client_tool_name",
     "connected_client_prefix",
     "fill_tool_name_prefix",
     "name_tools_for_connected_client",

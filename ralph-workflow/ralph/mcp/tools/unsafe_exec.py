@@ -169,7 +169,7 @@ def handle_unsafe_exec(
     found_nothing = search_found_nothing(segments, output.returncode, output.stderr)
     head = result_head(command, directory.label, output.returncode, found_nothing=found_nothing)
     text = f"{head}\n\nStdout:\n{stdout}\n\nStderr:\n{stderr}"
-    hints = exec_usage_hints(segments)
+    hints = exec_usage_hints(segments, session)
     if script_warning is not None:
         hints.insert(0, script_warning)
     if background_note is not None:

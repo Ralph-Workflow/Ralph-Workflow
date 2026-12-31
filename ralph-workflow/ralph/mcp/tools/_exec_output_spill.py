@@ -10,7 +10,9 @@ from typing import IO, TYPE_CHECKING
 
 from ralph._typed_attrs import read_attr
 from ralph.mcp.tools._cache_retention import prune_cache_files
+from ralph.mcp.tools.client_tool_names import client_tool_name
 from ralph.mcp.tools.coordination import ToolContent, ToolResult
+from ralph.mcp.tools.names import EXEC_TOOL
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -85,7 +87,8 @@ def build_spill_preview(
     )
     return (
         f"{failure}{where}\n"
-        f"Read it with the read tools or exec, e.g. `sed -n '1,200p' {path}`.\n\n"
+        f"Read it with the read tools or `{client_tool_name(EXEC_TOOL)}`, "
+        f"e.g. `sed -n '1,200p' {path}`.\n\n"
         f"--- HEAD (first {PREVIEW_HEAD_CHARS} chars) ---\n{head}\n"
         f"--- TAIL (last {PREVIEW_TAIL_CHARS} chars) ---\n{tail}"
     )
