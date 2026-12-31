@@ -90,6 +90,31 @@ UNIQ_OPTIONS: Final[ReadOptions] = ReadOptions(
     "cdDiuz", "fsw", _long("count ignore-case repeated unique")
 )
 
+DATE_OPTIONS: Final[ReadOptions] = ReadOptions(
+    "uR", "dI", _long("date iso-8601 rfc-3339 rfc-email universal utc")
+)
+
+_DIFF_NAMES: Final[str] = (
+    "abbrev binary check color color-words diff-algorithm diff-filter dirstat exit-code "
+    "find-copies find-renames full-index function-context histogram ignore-all-space "
+    "ignore-blank-lines ignore-cr-at-eol ignore-space-at-eol ignore-space-change "
+    "inter-hunk-context minimal name-only name-status no-color no-ext-diff no-patch no-prefix "
+    "no-renames no-textconv numstat patch patch-with-stat patience pickaxe-all pickaxe-regex "
+    "quiet raw relative shortstat stat summary text unified word-diff word-diff-regex "
+)
+_LOG: Final[ReadOptions] = ReadOptions(
+    "abcEFgimpqRstuwWz",
+    "BCGLMnSU",
+    _long(
+        _DIFF_NAMES + "abbrev-commit after all all-match ancestry-path author before boundary "
+        "branches cc cherry cherry-mark cherry-pick committer date date-order decorate "
+        "extended-regexp first-parent fixed-strings follow format graph grep invert-grep "
+        "left-only left-right max-count merges no-decorate no-merges no-notes no-walk oneline "
+        "perl-regexp pretty regexp-ignore-case remotes reverse right-only since skip source "
+        "tags topo-order until walk-reflogs"
+    ),
+)
+
 GIT_OPTIONS: Final[dict[str, ReadOptions]] = {
     "cat-file": ReadOptions("epst"),
     "grep": ReadOptions(
@@ -102,6 +127,8 @@ GIT_OPTIONS: Final[dict[str, ReadOptions]] = {
             "only-matching or perl-regexp show-function text untracked word-regexp"
         ),
     ),
+    "diff": ReadOptions("abpRsuwWz", "BCGMSU", _long(_DIFF_NAMES + "cached merge-base staged")),
+    "log": _LOG,
     "ls-files": ReadOptions(
         "cdostuvz",
         "x",
@@ -109,6 +136,11 @@ GIT_OPTIONS: Final[dict[str, ReadOptions]] = {
             "abbrev cached deleted error-unmatch exclude exclude-standard full-name ignored "
             "others stage unmerged"
         ),
+    ),
+    "ls-tree": ReadOptions(
+        "dlrtz",
+        "",
+        _long("abbrev format full-name full-tree long name-only name-status object-only"),
     ),
     "merge-base": ReadOptions("a", "", _long("all independent is-ancestor octopus")),
     "rev-list": ReadOptions(
@@ -127,6 +159,16 @@ GIT_OPTIONS: Final[dict[str, ReadOptions]] = {
             "path-format quiet short show-prefix show-toplevel symbolic-full-name verify"
         ),
     ),
+    "show": _LOG,
+    "status": ReadOptions(
+        "bsz",
+        "u",
+        _long(
+            "ahead-behind branch column find-renames ignore-submodules ignored long "
+            "no-ahead-behind no-column no-renames porcelain renames short show-stash "
+            "untracked-files"
+        ),
+    ),
 }
 
-__all__ = ["GIT_OPTIONS", "PROGRAM_OPTIONS", "UNIQ_OPTIONS", "ReadOptions"]
+__all__ = ["DATE_OPTIONS", "GIT_OPTIONS", "PROGRAM_OPTIONS", "UNIQ_OPTIONS", "ReadOptions"]

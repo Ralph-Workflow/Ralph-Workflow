@@ -38,6 +38,16 @@ def command_label(command: Sequence[str], directory: str | None = None) -> str:
     return f"{label} (in {directory})" if directory else label
 
 
+def extra_slot_text(obstacle: str | None) -> str:
+    if obstacle is None:
+        return "The extra slot for short reads is taken as well; it is free again within seconds."
+    return (
+        f"The extra slot for short reads did not take this command: {obstacle}. It takes plain "
+        "reads joined by `|`, `&&` or `;`, for example `cd sub/folder && git status --short | "
+        "head -20`; run each file of a loop as its own command."
+    )
+
+
 def unpolled_limit_text(job: _ActiveJob) -> str:
     abandon_s = int(td.EXEC_JOB_ABANDON_S)
     stall_s = job.timeout_ms // 1000

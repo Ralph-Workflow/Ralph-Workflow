@@ -43,9 +43,9 @@ from ralph.mcp.tools._exec_job_stop import (
     stop_escaped_groups,
     was_sampled_recently,
 )
-from ralph.mcp.tools._exec_job_text import command_label, unpolled_limit_text
+from ralph.mcp.tools._exec_job_text import command_label, extra_slot_text, unpolled_limit_text
 from ralph.mcp.tools._exec_output_spill import open_output_file
-from ralph.mcp.tools._exec_quick_reads import is_quick_read
+from ralph.mcp.tools._exec_quick_reads import quick_read_obstacle, without_git_helpers
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.mcp.tools.exec_stream_capture import StreamCapture
 from ralph.process.manager import (
@@ -684,7 +684,7 @@ class ExecJobRegistry:
                 job.quick = False
         return not job.quick
 
-    def _slot_refusal_locked(self) -> str:
+    def _slot_refusal_locked(self, obstacle: str | None) -> str:
         now = self._clock()
         jobs = "\n".join(
             f"- {job.job_id} (running {max(0.0, now - job.start_time):.0f}s): "
@@ -698,10 +698,12 @@ class ExecJobRegistry:
                 "you no longer need, then retry this command. read_file, grep_files, git_show and "
                 "git_log need no job slot."
             )
+            + "\n"
+            + extra_slot_text(obstacle)
         )
 
     def _claim_slot(
-        self, create: Callable[[], _ActiveJob], slot_wait_ms: int, *, quick_read: bool
+        self, create: Callable[[], _ActiveJob], slot_wait_ms: int, *, obstacle: str | None
     ) -> _ActiveJob:
         requested_at = self._clock()
         shutdowns_before = self._shutdowns
@@ -711,14 +713,14 @@ class ExecJobRegistry:
                     raise ExecJobError("", "the exec job registry has shut down")
                 waited_s = self._clock() - requested_at
                 normal = self._has_normal_slot_locked()
-                if normal or (quick_read and self._has_quick_slot_locked()):
+                if normal or (obstacle is None and self._has_quick_slot_locked()):
                     active = create()
                     active.quick = not normal
                     active.uncharged_slot_wait_s = waited_s
                     self._running_jobs[active.job_id] = active
                     return active
                 remaining_s = slot_wait_ms / 1000.0 - waited_s
-                refusal = self._slot_refusal_locked()
+                refusal = self._slot_refusal_locked(obstacle)
             if remaining_s > 0:
                 self._slot_pause(min(remaining_s, _SLOT_POLL_S))
             elif not self._free_slot_held_by_idle_job():
@@ -777,7 +779,9 @@ class ExecJobRegistry:
             spill_dir=spill_dir if spill_dir is not None else self._spill_dir,
         )
 
-        active = self._claim_slot(create, slot_wait_ms, quick_read=is_quick_read(command))
+        active = self._claim_slot(
+            create, slot_wait_ms, obstacle=quick_read_obstacle(command, folder, root)
+        )
 
         if progress is not None:
             progress.job_id = job_id
@@ -786,7 +790,7 @@ class ExecJobRegistry:
         try:
             active.tmpdir = create_private_tmpdir()
             handle = self._pm.spawn(
-                command,
+                without_git_helpers(command) if active.quick else command,
                 SpawnOptions(
                     cwd=cwd,
                     env=exec_child_env(folder, active.tmpdir, root),
