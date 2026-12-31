@@ -219,10 +219,11 @@ class _ProductionGitPlumbing:
         return prune_verified_landed_backup_refs(root, is_landed)
 
     def write_patch(self, root: Path, paths: tuple[str, ...], dest: Path) -> bool:
+        from ralph.git._diff_options import APPLICABLE_PATCH_ARGS
         from ralph.git.subprocess_runner import run_git
 
         result = run_git(
-            ("diff", "--binary", f"--output={dest}", "HEAD", "--", *paths),
+            ("diff", *APPLICABLE_PATCH_ARGS, f"--output={dest}", "HEAD", "--", *paths),
             cwd=root,
             label="integration-ladder:write-patch",
         )

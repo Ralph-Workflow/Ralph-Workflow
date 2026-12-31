@@ -14,7 +14,11 @@ from ralph.pipeline.integration_decision import (
     NextAction,
     decide,
 )
-from ralph.pipeline.integration_ladder import run_ladder_rung
+from ralph.pipeline.integration_ladder import (
+    default_file_quarantine,
+    default_git_plumbing,
+    run_ladder_rung,
+)
 from ralph.pipeline.integration_observation import (
     HeadState,
     InProgressKind,
@@ -212,8 +216,6 @@ def test_destructive_rung_reapplies_captured_index_and_hunk_state(tmp_path: Path
 @pytest.mark.subprocess_e2e
 @pytest.mark.timeout_seconds(5)
 def test_quarantine_rung_reapplies_resolved_index_after_restore(tmp_path: Path) -> None:
-    from ralph.pipeline.integration_ladder import default_file_quarantine, default_git_plumbing
-
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
@@ -250,3 +252,40 @@ def test_quarantine_rung_reapplies_resolved_index_after_restore(tmp_path: Path) 
     assert not dirty.exists() or "quarantine" in str(
         ledger.read().ladder_evidence.get("preserved:quarantine", "")
     )
+
+
+@pytest.mark.subprocess_e2e
+@pytest.mark.timeout_seconds(5)
+@pytest.mark.parametrize("rung", [CleanupLadderRung.QUARANTINE, CleanupLadderRung.FRESH_WORKTREE])
+def test_a_rung_stops_when_the_uncommitted_changes_could_not_be_saved(
+    tmp_path: Path, rung: CleanupLadderRung
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    tracked = repo / "tracked.txt"
+    tracked.write_text("clean\n", encoding="utf-8")
+    _git(repo, "add", "tracked.txt")
+    _git(repo, "commit", "-q", "-m", "base")
+    tracked.write_text("only here\n", encoding="utf-8")
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    (state_dir / "integration-preservation").write_text("in the way\n", encoding="utf-8")
+
+    result = run_ladder_rung(
+        rung,
+        root=repo,
+        ledger=_ledger(repo),
+        git=default_git_plumbing(),
+        fs=default_file_quarantine(),
+        clock=FakeClock(),
+        state_dir=state_dir,
+        target="main",
+        branch="main",
+        paths=(),
+        observe=lambda: "unchanged",
+    )
+
+    assert result.reason == "failed:save-uncommitted-changes"
+    assert tracked.read_text(encoding="utf-8") == "only here\n"
+    assert len(_git(repo, "worktree", "list").splitlines()) == 1

@@ -80,6 +80,14 @@ _NEW_ANSWER_LABELS = (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_every_emitted_label_has_an_exit_code_decision.saved_changes": (
+        "reclaiming a target worktree keeps a copy of its index instead of two patches and the "
+        "preservation bundle no longer applies its diff to the index alone, which drops five "
+        "labels; integration-preservation:list-work-diff, changed-lines and is-in-place prove that "
+        "a saved diff holds every change and that every change is back, and "
+        "integration-preservation:top-folder names the folder in which a diff is applied, so the "
+        "table and the pinned digest of emitted labels change"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.verify_command_module": (
         "publication-gate-syntax is emitted from project_policy/verify_command.py instead of "
         "pipeline/publication_gate.py, because policy readiness now uses the same check; no "
@@ -294,7 +302,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "7ba248c2e4a82fd5eb2d1fbdc27d923b9b7ddd4e5fc83028e6e9290a9737157e"
+    "0ca103d4e59f95b6865cd5f9cd23a50aa9f6a4c3f8545a9b134685dff24ddd90"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds git-conflict-project-files (ls-files when a conflict begins; a "
@@ -315,6 +323,14 @@ _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "of a Cursor login token; rc=44 is the keychain's answer that no such item exists), "
     "integration-preservation:list-content (ls-files of the "
     "tracked and unignored paths a preservation bundle archives; a failure is a real error), "
+    "integration-preservation:changed-lines and integration-preservation:list-work-diff (diff "
+    "--numstat and apply --numstat, whose answers must agree before anything is reset; a failure "
+    "of either is a real error), integration-preservation:is-in-place (apply --check --reverse; "
+    "rc=1 is git's answer that a change is not in the files), "
+    "integration-preservation:reapply-work-diff (apply; rc=1 is git's answer that the diff does not "
+    "fit as a whole, as when some files are already back), "
+    "integration-preservation:top-folder (rev-parse --show-toplevel; rc=128 is git's answer that "
+    "there is no repository), "
     "ignored-files:{step} (rev-parse, diff-index, log and ls-files; every non-zero exit means that git gave no answer, "
     "so the update waits), "
     "catchup-{step} (diff-tree, diff, ls-files, hash-object, config --default and update-index "

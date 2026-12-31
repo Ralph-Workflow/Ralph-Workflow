@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import importlib
 import os
+import shlex
 import subprocess
 from pathlib import Path
 
 import pytest
+from loguru import logger
 
 from ralph.config.models import UnifiedConfig
 from ralph.git.merge import branch_sha
@@ -268,6 +270,79 @@ def test_reclaim_regression_discard_failure_restores_owner_state(
     assert _run(tmp_git_repo, "diff", "--cached", "--binary").stdout == before_cached
     assert tracked.read_text(encoding="utf-8") == "staged plus unstaged\n"
     assert untracked.read_text(encoding="utf-8") == "untracked\n"
+
+
+def test_reclaim_restores_a_deletion_and_names_the_snapshot_when_it_cannot(
+    tmp_git_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    main = _base_branch(tmp_git_repo)
+    _commit(tmp_git_repo, "removed.txt", "base\n", "seed removed file")
+    _commit(tmp_git_repo, "tracked.txt", "base\n", "seed tracked file")
+    (tmp_git_repo / "removed.txt").unlink()
+    (tmp_git_repo / "tracked.txt").write_text("unstaged\n", encoding="utf-8")
+    before_status = _run(tmp_git_repo, "status", "--porcelain=v1", "-z").stdout
+    reclaim_module = importlib.import_module("ralph.pipeline._auto_integrate_reclaim")
+    original_run_git = reclaim_module.run_git
+    failing = {"auto-integrate:reclaim-clean"}
+
+    def fail(args: tuple[str, ...], **kwargs: object) -> object:
+        if kwargs.get("label") in failing:
+            return subprocess.CompletedProcess(args, 1, "", "injected failure")
+        return original_run_git(args, **kwargs)
+
+    monkeypatch.setattr(reclaim_module, "run_git", fail)
+
+    assert reclaim_module.reclaim_dirty_target_worktree(tmp_git_repo, main) is None
+    assert _run(tmp_git_repo, "status", "--porcelain=v1", "-z").stdout == before_status
+
+    failing.add("auto-integrate:reclaim-restore-tree")
+    shown: list[str] = []
+    sink = logger.add(lambda message: shown.append(str(message)), level="ERROR")
+    try:
+        assert reclaim_module.reclaim_dirty_target_worktree(tmp_git_repo, main) is None
+    finally:
+        logger.remove(sink)
+    (message,) = [line for line in shown if "Recover with: " in line]
+    command = shlex.split(message.partition("Recover with: ")[2])
+    assert command[0] == "git"
+    assert _run(tmp_git_repo, *command[1:]).returncode == 0
+    assert _run(tmp_git_repo, "status", "--porcelain=v1", "-z").stdout == before_status
+
+
+def test_a_target_worktree_with_an_unfinished_stash_pop_is_reclaimed(
+    tmp_git_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    main = _base_branch(tmp_git_repo)
+    _commit(tmp_git_repo, "tracked.txt", "base\n", "seed tracked file")
+    (tmp_git_repo / "tracked.txt").write_text("stashed\n", encoding="utf-8")
+    _run(tmp_git_repo, "stash")
+    _commit(tmp_git_repo, "tracked.txt", "committed\n", "change tracked file")
+    subprocess.run(["git", "stash", "pop"], cwd=tmp_git_repo, check=False, capture_output=True)
+    before_index = _run(tmp_git_repo, "ls-files", "--stage").stdout
+    before_text = (tmp_git_repo / "tracked.txt").read_text(encoding="utf-8")
+    assert "stashed" in before_text
+    assert _run(tmp_git_repo, "status", "--porcelain").stdout == "UU tracked.txt\n"
+    reclaim_module = importlib.import_module("ralph.pipeline._auto_integrate_reclaim")
+    original_run_git = reclaim_module.run_git
+
+    def clean_fails(args: tuple[str, ...], **kwargs: object) -> object:
+        if kwargs.get("label") == "auto-integrate:reclaim-clean":
+            return subprocess.CompletedProcess(args, 1, "", "injected failure")
+        return original_run_git(args, **kwargs)
+
+    with monkeypatch.context() as failing:
+        failing.setattr(reclaim_module, "run_git", clean_fails)
+        assert reclaim_module.reclaim_dirty_target_worktree(tmp_git_repo, main) is None
+    assert _run(tmp_git_repo, "ls-files", "--stage").stdout == before_index
+    assert (tmp_git_repo / "tracked.txt").read_text(encoding="utf-8") == before_text
+
+    reclaimed = reclaim_module.reclaim_dirty_target_worktree(tmp_git_repo, main)
+
+    assert reclaimed is not None
+    assert _run(tmp_git_repo, "status", "--porcelain").stdout == ""
+    assert _run(tmp_git_repo, "show", f"{reclaimed.snapshot_ref}:tracked.txt").stdout == before_text
 
 
 def test_dirty_checked_out_target_qualifies_its_backup_ref_with_owning_worktree(

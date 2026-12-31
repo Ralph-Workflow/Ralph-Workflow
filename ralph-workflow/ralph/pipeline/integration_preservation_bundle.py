@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+import re
+import shlex
 import shutil
 import tarfile
 import time
@@ -10,7 +12,10 @@ from typing import Final
 
 from loguru import logger
 
+from ralph.git._diff_options import APPLICABLE_PATCH_ARGS, APPLY_PATCH_ARGS, EVERY_CHANGE_ARGS
+from ralph.git._own_repository import folder_with_git, not_the_own_repository
 from ralph.git.subprocess_runner import run_git
+from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 
 __all__ = [
     "PRESERVATION_BUNDLE_RETENTION_SECONDS",
@@ -22,6 +27,15 @@ __all__ = [
 ]
 
 PRESERVATION_BUNDLE_RETENTION_SECONDS: Final[float] = 24 * 60 * 60
+_SHOWN_FILES: Final = 10
+_NO_SUCH_REVISION: Final = 1
+_NOT_COUNTED: Final = "-"
+_WILDCARD: Final = re.compile(r"[*?\[\\]")
+_AS_IT_IS: Final = r"\\\g<0>"
+
+
+class _NoAnswerError(Exception):
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,24 +51,32 @@ class IntegrationPreservationBundle:
     intent_record: str
 
 
-def _lines(root: Path, args: tuple[str, ...], label: str) -> tuple[str, ...]:
+def _answer(root: Path, args: tuple[str, ...], label: str) -> str:
     result = run_git(args, cwd=root, label=label)
     if result.returncode != 0:
-        return ()
-    return tuple(line for line in result.stdout.splitlines() if line)
+        raise _NoAnswerError(f"git {args[0]}: {result.stderr.strip() or 'no reason given'}")
+    return result.stdout
+
+
+def _index_of(root: Path, label: str) -> Path:
+    args = ("rev-parse", "--path-format=absolute", "--git-path", "index")
+    return Path(_answer(root, args, label).removesuffix("\n"))
+
+
+def _resolutions_of(root: Path, label: str) -> Path:
+    git_dir = _answer(root, ("rev-parse", "--absolute-git-dir"), label)
+    return Path(git_dir.removesuffix("\n")) / "rr-cache"
 
 
 def _worktree_content(root: Path) -> tuple[str, ...]:
-    listed = run_git(
+    listed = _answer(
+        root,
         ("ls-files", "-z", "--cached", "--others", "--exclude-standard"),
-        cwd=root,
         label="integration-preservation:list-content",
     )
-    if listed.returncode != 0:
-        return ()
     names: list[str] = []
     seen: set[str] = set()
-    for name in str(listed.stdout).split("\0"):
+    for name in listed.split("\0"):
         if not name or name in seen or name in {".git", ".agent"}:
             continue
         if name.startswith((".git/", ".agent/")):
@@ -94,6 +116,123 @@ def prune_expired_preservation_bundles(
     return tuple(removed)
 
 
+def _has_no_repository(root: Path) -> bool:
+    if folder_with_git(root) is None:
+        return True
+    return not DEFAULT_FILE_BACKEND.exists(root / ".git") and _belongs_to_another_repository(root)
+
+
+def _belongs_to_another_repository(root: Path) -> bool:
+    unusable = (
+        DEFAULT_FILE_BACKEND.exists(root / ".git") and folder_with_git(root) != root.resolve()
+    )
+    try:
+        return unusable or bool(not_the_own_repository(root))
+    except OSError as exc:
+        logger.warning("Nobody can tell which repository {} belongs to: {}", root, exc)
+        return True
+
+
+def _back_up_tips(root: Path, token: str) -> tuple[str, ...]:
+    tips: dict[str, str] = {}
+    listed = _answer(
+        root,
+        ("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/"),
+        label="integration-preservation:list-tips",
+    )
+    for row in listed.splitlines():
+        ref, _, sha = row.partition(" ")
+        tips[ref.removeprefix("refs/heads/").replace("/", "-")] = sha
+    for name in ("HEAD", "ORIG_HEAD", "REBASE_HEAD", "MERGE_HEAD"):
+        args = ("rev-parse", "--verify", "--quiet", name)
+        tip = run_git(args, cwd=root, label="integration-preservation:read-operation-tip")
+        if tip.returncode not in {0, _NO_SUCH_REVISION}:
+            raise _NoAnswerError(f"git rev-parse {name}: {tip.stderr.strip()}")
+        if tip.returncode == 0:
+            tips[name.lower()] = tip.stdout.strip()
+    backups = {f"refs/ralph-preserved/{token}/tips/{name}": sha for name, sha in tips.items()}
+    for backup, sha in backups.items():
+        _answer(root, ("update-ref", backup, sha), label="integration-preservation:backup-tip")
+    return tuple(backups)
+
+
+def _changed_lines(numstat: str) -> dict[str, tuple[int, int] | None]:
+    changed: dict[str, tuple[int, int] | None] = {}
+    for row in numstat.split("\0"):
+        if row:
+            added, removed, name = row.split("\t", 2)
+            before = changed.get(name, (0, 0))
+            if before is None or added == _NOT_COUNTED:
+                changed[name] = None
+            else:
+                changed[name] = (before[0] + int(added), before[1] + int(removed))
+    return changed
+
+
+def _holds_all(saved: dict[str, tuple[int, int] | None], now: str) -> bool:
+    expected = _changed_lines(now)
+    return saved.keys() == expected.keys() and all(
+        None in {lines, expected[name]} or lines == expected[name] for name, lines in saved.items()
+    )
+
+
+def _only(option: str, name: str) -> str:
+    return f"--{option}={_WILDCARD.sub(_AS_IT_IS, name)}"
+
+
+def _is_in_place(top: Path, diff_path: Path, *only: str) -> bool:
+    return (
+        run_git(
+            ("apply", "--check", "--reverse", *only, *APPLY_PATCH_ARGS, str(diff_path.resolve())),
+            cwd=top,
+            label="integration-preservation:is-in-place",
+        ).returncode
+        == 0
+    )
+
+
+def _save_work_diff(root: Path, diff_path: Path) -> None:
+    top = _top_folder(root)
+    if top is None:
+        raise _NoAnswerError("git did not say to which repository the folder belongs")
+    _answer(
+        root,
+        ("diff", *APPLICABLE_PATCH_ARGS, f"--output={diff_path.resolve()}", "HEAD"),
+        label="integration-preservation:work-diff",
+    )
+    now = _answer(
+        root,
+        ("diff", *EVERY_CHANGE_ARGS, "--no-renames", "--numstat", "-z", "HEAD"),
+        label="integration-preservation:changed-lines",
+    )
+    saved = _saved_lines(top, diff_path)
+    if not _holds_all(saved, now) or (saved and not _is_in_place(top, diff_path)):
+        raise _NoAnswerError(f"{diff_path} does not hold all of them")
+
+
+def _saved_lines(top: Path, diff_path: Path) -> dict[str, tuple[int, int] | None]:
+    if DEFAULT_FILE_BACKEND.read_bytes(diff_path) == b"":
+        return {}
+    args = ("apply", "--numstat", "-z", *APPLY_PATCH_ARGS, str(diff_path.resolve()))
+    return _changed_lines(_answer(top, args, label="integration-preservation:list-work-diff"))
+
+
+def _carryable_commits(root: Path, target: str) -> tuple[tuple[str, ...], str, tuple[str, ...]]:
+    added = f"{target}..HEAD"
+    try:
+        commits = _answer(
+            root,
+            ("rev-list", "--reverse", added),
+            label="integration-preservation:carryable-commits",
+        ).split()
+        intent = _answer(
+            root, ("log", "--format=%H%n%B%n---", added), label="integration-preservation:intent"
+        )
+    except _NoAnswerError as exc:
+        return (), "", (f"commit range could not be read ({exc})",)
+    return tuple(commits), intent, ()
+
+
 def preserve_integration_state(
     root: Path,
     *,
@@ -104,103 +243,48 @@ def preserve_integration_state(
     token_source = f"{root.resolve()}:{time.time_ns()}".encode()
     token = hashlib.sha256(token_source).hexdigest()[:16]
     bundle_dir = state_dir / "integration-preservation" / token
+    archive_path = bundle_dir / "worktree.tar"
+    diff_path = bundle_dir / "work.diff"
+    names: tuple[str, ...] = ()
+    backup_refs: tuple[str, ...] = ()
+    commits: tuple[str, ...] = ()
+    intent = ""
+    carry_failures: tuple[str, ...] = ()
+    copied_index: str | None = None
+    resolution_copy: str | None = None
     try:
         bundle_dir.mkdir(parents=True, exist_ok=False)
-        tips = _lines(
-            root,
-            ("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/"),
-            "integration-preservation:list-tips",
-        )
-        backup_refs: list[str] = []
-        for row in tips:
-            ref, separator, sha = row.partition(" ")
-            if not separator or not sha:
-                continue
-            name = ref.removeprefix("refs/heads/").replace("/", "-")
-            backup = f"refs/ralph-preserved/{token}/tips/{name}"
-            created = run_git(
-                ("update-ref", backup, sha),
-                cwd=root,
-                label="integration-preservation:backup-tip",
+        if _has_no_repository(root):
+            logger.warning(
+                "integration preservation: {} has no .git, so nobody can tell whether it holds "
+                "uncommitted changes; none are saved",
+                root,
             )
-            if created.returncode == 0:
-                backup_refs.append(backup)
-        for name in ("HEAD", "ORIG_HEAD", "REBASE_HEAD", "MERGE_HEAD"):
-            tip = run_git(
-                ("rev-parse", "--verify", name),
-                cwd=root,
-                label="integration-preservation:read-operation-tip",
-            )
-            sha = tip.stdout.strip()
-            if tip.returncode != 0 or not sha:
-                continue
-            backup = f"refs/ralph-preserved/{token}/tips/{name.lower()}"
-            created = run_git(
-                ("update-ref", backup, sha),
-                cwd=root,
-                label="integration-preservation:backup-operation-tip",
-            )
-            if created.returncode == 0 and backup not in backup_refs:
-                backup_refs.append(backup)
-
-        archive_path = bundle_dir / "worktree.tar"
+            diff_path.write_text("", encoding="utf-8")
+        else:
+            backup_refs = _back_up_tips(root, token)
+            names = _worktree_content(root)
+            index_source = _index_of(root, label="integration-preservation:index-path")
+            if index_source.is_file():
+                copied_index = str(shutil.copy2(index_source, bundle_dir / "index"))
+            _save_work_diff(root, diff_path)
+            rr_cache = _resolutions_of(root, label="integration-preservation:git-dir")
+            if rr_cache.is_dir():
+                resolution_copy = str(
+                    shutil.copytree(rr_cache, bundle_dir / "recorded-resolutions")
+                )
+            commits, intent, carry_failures = _carryable_commits(root, target)
         with tarfile.open(archive_path, "w") as archive:
-            for relative in _worktree_content(root):
+            for relative in names:
                 path = root / relative
                 if path.is_file() or path.is_symlink():
                     archive.add(path, arcname=relative, recursive=False)
-
-        index_path = bundle_dir / "index"
-        index_source = _lines(
-            root,
-            ("rev-parse", "--path-format=absolute", "--git-path", "index"),
-            "integration-preservation:index-path",
-        )
-        copied_index: str | None = None
-        if index_source and Path(index_source[0]).is_file():
-            shutil.copy2(index_source[0], index_path)
-            copied_index = str(index_path)
-
-        diff_path = bundle_dir / "work.diff"
-        diff = run_git(
-            ("diff", "--binary", "HEAD"),
-            cwd=root,
-            label="integration-preservation:work-diff",
-        )
-        diff_path.write_text(diff.stdout, encoding="utf-8")
-
-        git_dir_rows = _lines(
-            root,
-            ("rev-parse", "--absolute-git-dir"),
-            "integration-preservation:git-dir",
-        )
-        resolution_copy: str | None = None
-        if git_dir_rows:
-            rr_cache = Path(git_dir_rows[0]) / "rr-cache"
-            if rr_cache.is_dir():
-                resolution_dir = bundle_dir / "recorded-resolutions"
-                shutil.copytree(rr_cache, resolution_dir)
-                resolution_copy = str(resolution_dir)
-
-        commits = _lines(
-            root,
-            ("rev-list", "--reverse", f"{target}..HEAD"),
-            "integration-preservation:carryable-commits",
-        )
         intent_path = bundle_dir / "intent.txt"
-        intent = run_git(
-            ("log", "--format=%H%n%B%n---", f"{target}..HEAD"),
-            cwd=root,
-            label="integration-preservation:intent",
-        )
-        intent_path.write_text(intent.stdout, encoding="utf-8")
-        carry_failures = tuple(
-            ("commit range could not be read",) if not commits and intent.returncode != 0 else ()
-        )
+        intent_path.write_text(intent, encoding="utf-8")
         manifest_path = bundle_dir / "manifest.json"
         bundle = IntegrationPreservationBundle(
             manifest_path=str(manifest_path),
-            backup_refs=tuple(backup_refs),
+            backup_refs=backup_refs,
             worktree_archive=str(archive_path),
             index_copy=copied_index,
             work_diff=str(diff_path),
@@ -226,7 +310,13 @@ def preserve_integration_state(
             encoding="utf-8",
         )
         return bundle
-    except OSError:
+    except (OSError, tarfile.TarError, _NoAnswerError) as exc:
+        logger.error(
+            "integration preservation: the uncommitted changes of {} could not be saved ({}), so "
+            "nothing is reset",
+            root,
+            exc,
+        )
         return None
 
 
@@ -254,57 +344,122 @@ def carry_preserved_commits(
     return tuple(carried), tuple(failures)
 
 
+def _top_folder(root: Path) -> Path | None:
+    top = run_git(
+        ("rev-parse", "--show-toplevel"), cwd=root, label="integration-preservation:top-folder"
+    )
+    if top.returncode != 0 or _belongs_to_another_repository(root):
+        return None
+    return Path(top.stdout.removesuffix("\n"))
+
+
+def _archived_names(bundle: IntegrationPreservationBundle) -> frozenset[str]:
+    try:
+        with tarfile.open(name=bundle.worktree_archive, mode="r") as archive:
+            return frozenset(archive.getnames())
+    except (OSError, tarfile.TarError):
+        return frozenset()
+
+
+def _where_the_changes_are(
+    root: Path, top: Path | None, bundle: IntegrationPreservationBundle
+) -> str:
+    command = shlex.join(("git", "apply", *APPLY_PATCH_ARGS, bundle.work_diff))
+    one_file = shlex.join(("tar", "-xf", bundle.worktree_archive, "-C", str(root)))
+    return (
+        f"The changes are in {bundle.work_diff}; to put them back, run in "
+        f"{top or 'the top folder of the repository'}: {command}. If they do not fit, {one_file} "
+        f"<file> overwrites one file with its complete copy. {_which_files(root, top, bundle)} "
+        f"Both are kept for {int(PRESERVATION_BUNDLE_RETENTION_SECONDS // 3600)} hours"
+    )
+
+
+def _which_files(root: Path, top: Path | None, bundle: IntegrationPreservationBundle) -> str:
+    if top is None:
+        return "Which files they concern is not known."
+    try:
+        changed = _saved_lines(top, Path(bundle.work_diff))
+    except (OSError, _NoAnswerError) as exc:
+        return f"Which files they concern could not be listed ({exc})."
+    here = root.resolve().relative_to(top.resolve()).as_posix()
+    archived = {name if here == "." else f"{here}/{name}": name for name in _archived_names(bundle)}
+    complete = [archived[name] for name in changed if name in archived]
+    without = [name for name in changed if name not in archived]
+    return (
+        f"Complete copies in {bundle.worktree_archive} ({len(complete)}): "
+        f"{', '.join(complete[:_SHOWN_FILES]) or 'none'}. Not in it, for example because they were "
+        f"deleted ({len(without)}): {', '.join(without[:_SHOWN_FILES]) or 'none'}."
+    )
+
+
+def _put_back(top: Path | None, diff_path: Path) -> bool:
+    if top is None:
+        raise _NoAnswerError("git did not say to which repository the folder belongs")
+    args = ("apply", *APPLY_PATCH_ARGS, str(diff_path.resolve()))
+    if run_git(args, cwd=top, label="integration-preservation:reapply-work-diff").returncode != 0:
+        there = [
+            _only("exclude", name)
+            for name in _saved_lines(top, diff_path)
+            if _is_in_place(top, diff_path, _only("include", name))
+        ]
+        _answer(
+            top, (*args[:1], *there, *args[1:]), label="integration-preservation:reapply-work-diff"
+        )
+    return _is_in_place(top, diff_path)
+
+
+def _reapply_work_diff(root: Path, bundle: IntegrationPreservationBundle) -> bool:
+    diff_path = Path(bundle.work_diff)
+    if DEFAULT_FILE_BACKEND.exists(diff_path) and DEFAULT_FILE_BACKEND.read_bytes(diff_path) == b"":
+        return True
+    top = _top_folder(root)
+    try:
+        if _put_back(top, diff_path):
+            return True
+        reason = "it is not certain that all of them are back"
+    except (OSError, _NoAnswerError) as exc:
+        reason = str(exc)
+    logger.error(
+        "integration preservation: uncommitted changes are missing from {}, or nobody can confirm "
+        "that they are back ({}). {}",
+        root,
+        reason,
+        _where_the_changes_are(root, top, bundle),
+    )
+    return False
+
+
 def reapply_preserved_progress(
     root: Path,
     bundle: IntegrationPreservationBundle,
 ) -> bool:
-    restored_any = False
     if bundle.index_copy is not None:
-        index_source = Path(bundle.index_copy)
-        if index_source.is_file():
-            index_rows = _lines(
+        try:
+            shutil.copy2(
+                bundle.index_copy,
+                _index_of(root, label="integration-preservation:reapply-index-path"),
+            )
+        except (OSError, _NoAnswerError) as exc:
+            logger.error(
+                "integration preservation: what was staged in {} could not be put back ({}). It is "
+                "saved in {}",
                 root,
-                ("rev-parse", "--path-format=absolute", "--git-path", "index"),
-                "integration-preservation:reapply-index-path",
+                exc,
+                bundle.index_copy,
             )
-            if index_rows:
-                try:
-                    shutil.copy2(index_source, Path(index_rows[0]))
-                    restored_any = True
-                except OSError:
-                    return False
-    diff_path = Path(bundle.work_diff)
-    if diff_path.is_file() and diff_path.stat().st_size > 0:
-        applied = run_git(
-            ("apply", "--binary", "--whitespace=nowarn", str(diff_path)),
-            cwd=root,
-            label="integration-preservation:reapply-work-diff",
-        )
-        if applied.returncode == 0:
-            restored_any = True
-        else:
-            cached = run_git(
-                ("apply", "--cached", "--binary", "--whitespace=nowarn", str(diff_path)),
-                cwd=root,
-                label="integration-preservation:reapply-work-diff-cached",
-            )
-            if cached.returncode == 0:
-                restored_any = True
+    changes_back = _reapply_work_diff(root, bundle)
     if bundle.resolution_copy is not None:
-        resolution_source = Path(bundle.resolution_copy)
-        if resolution_source.is_dir():
-            git_dir_rows = _lines(
+        try:
+            destination = _resolutions_of(root, label="integration-preservation:reapply-git-dir")
+            if destination.exists():
+                shutil.rmtree(destination)
+            shutil.copytree(bundle.resolution_copy, destination)
+        except (OSError, _NoAnswerError) as exc:
+            logger.error(
+                "integration preservation: the recorded conflict resolutions could not be put back "
+                "in {} ({}). They are saved in {}",
                 root,
-                ("rev-parse", "--absolute-git-dir"),
-                "integration-preservation:reapply-git-dir",
+                exc,
+                bundle.resolution_copy,
             )
-            if git_dir_rows:
-                destination = Path(git_dir_rows[0]) / "rr-cache"
-                try:
-                    if destination.exists():
-                        shutil.rmtree(destination)
-                    shutil.copytree(resolution_source, destination)
-                    restored_any = True
-                except OSError:
-                    return False
-    return restored_any
+    return changes_back

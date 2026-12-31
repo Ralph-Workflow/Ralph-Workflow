@@ -714,6 +714,42 @@ def test_last_resort_use_writes_one_durable_defect_record_per_use(tmp_path: Path
     assert len(_defect_entries(state_dir)) == 2
 
 
+def test_uncommitted_changes_that_were_not_put_back_are_named_in_the_handoff(
+    tmp_path: Path,
+) -> None:
+    root, state_dir, ledger, _ = _last_resort_repo(tmp_path)
+    (root / "work.txt").write_text("another version\n", encoding="utf-8")
+    run_git(["add", "work.txt"], cwd=root, label="test-add")
+    tree = run_git(["write-tree"], cwd=root, label="test-tree").stdout.strip()
+    tip = run_git(
+        ["commit-tree", tree, "-p", "HEAD", "-m", "another"], cwd=root, label="test-commit"
+    ).stdout.strip()
+    (root / "work.txt").write_text("work in progress\n", encoding="utf-8")
+    clock = ScenarioClock(5000.0)
+
+    step = last_resort_recovery(
+        root,
+        git=default_git_plumbing(),
+        fs=default_file_quarantine(),
+        ledger=ledger,
+        state_dir=state_dir,
+        clock=clock,
+        feature_tip=tip,
+        target="main",
+        branch="main",
+        decided_signature=_SIG,
+        fresh_signature=_SIG,
+        epoch_now=clock.epoch,
+    )
+
+    assert step.outcome == "succeeded"
+    evidence = ledger.read().ladder_evidence
+    saved = Path(evidence["not-put-back:uncommitted-changes"])
+    assert "+work in progress" in saved.read_text(encoding="utf-8")
+    handoff = json.loads(Path(evidence["preserved:planning-handoff"]).read_text(encoding="utf-8"))
+    assert handoff["not_carried"] == [f"uncommitted changes, saved in {saved}"]
+
+
 def test_operator_configured_last_resort_wait_reaches_the_ladder_rung(tmp_path: Path) -> None:
     root, state_dir, ledger, _initial_sha = _last_resort_repo(tmp_path)
     clock = ScenarioClock(5000.0)

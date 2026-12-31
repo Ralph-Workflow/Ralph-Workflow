@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING
 
 from git.exc import GitError
 from loguru import logger
 
+from ralph.git._held_back_state import worktree_git_dir
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
 from ralph.git.merge import (
     WORKTREE_FOUND,
@@ -18,6 +18,8 @@ from ralph.git.merge import (
 from ralph.git.operations import find_main_worktree_root
 from ralph.git.rebase.rebase import rebase_in_progress
 from ralph.git.subprocess_runner import run_git
+from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
+from ralph.mcp.artifacts.idempotent_write import atomic_write_bytes_if_changed
 
 _RECLAIM_REF_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
 _RECLAIM_REF_MAX_COUNT = 20
@@ -41,10 +43,15 @@ class ReclaimResult:
 
 
 @dataclass(frozen=True)
+class _SavedIndex:
+    path: Path
+    content: bytes
+
+
+@dataclass(frozen=True)
 class _Snapshot:
     ref: str
-    staged_patch: str
-    unstaged_patch: str
+    index: _SavedIndex
 
 
 def reclaim_dirty_target_worktree(worktree: Path, target: str) -> ReclaimResult | None:
@@ -78,24 +85,15 @@ def reclaim_dirty_target_worktree(worktree: Path, target: str) -> ReclaimResult 
 
 
 def _create_snapshot(worktree: Path, target: str) -> _Snapshot | None:
-    staged = run_git(
-        ("diff", "--cached", "--binary", "--full-index"),
-        cwd=worktree,
-        label="auto-integrate:reclaim-save-index",
-    )
-    unstaged = run_git(
-        ("diff", "--binary", "--full-index"),
-        cwd=worktree,
-        label="auto-integrate:reclaim-save-worktree",
-    )
-    if staged.returncode != 0 or unstaged.returncode != 0:
+    index = _save_index(worktree)
+    if index is None:
         return None
     if run_git(("add", "-A"), cwd=worktree, label="auto-integrate:reclaim-stage").returncode != 0:
-        _restore_index(worktree, staged.stdout)
+        _restore_index(worktree, index)
         return None
     tree = run_git(("write-tree",), cwd=worktree, label="auto-integrate:reclaim-write-tree")
     if tree.returncode != 0 or not (tree_sha := tree.stdout.strip()):
-        _restore_index(worktree, staged.stdout)
+        _restore_index(worktree, index)
         return None
     commit = run_git(
         (
@@ -111,7 +109,7 @@ def _create_snapshot(worktree: Path, target: str) -> _Snapshot | None:
         label="auto-integrate:reclaim-commit",
     )
     if commit.returncode != 0 or not (snapshot_sha := commit.stdout.strip()):
-        _restore_index(worktree, staged.stdout)
+        _restore_index(worktree, index)
         return None
     snapshot_ref = (
         f"refs/ralph-reclaim/{target}/"
@@ -121,10 +119,10 @@ def _create_snapshot(worktree: Path, target: str) -> _Snapshot | None:
         ("update-ref", snapshot_ref, snapshot_sha), cwd=worktree, label="auto-integrate:reclaim-ref"
     )
     if result.returncode != 0:
-        _restore_index(worktree, staged.stdout)
+        _restore_index(worktree, index)
         return None
     _prune_reclaim_refs(worktree, target, snapshot_ref)
-    return _Snapshot(snapshot_ref, staged.stdout, unstaged.stdout)
+    return _Snapshot(snapshot_ref, index)
 
 
 def _prune_reclaim_refs(worktree: Path, target: str, snapshot_ref: str) -> None:
@@ -185,47 +183,57 @@ def _reclaim_ref_timestamp(ref: tuple[str, int]) -> int:
 
 
 def _restore_discarded_state(worktree: Path, snapshot: _Snapshot) -> None:
+    source = f"--source={snapshot.ref}"
     restored = run_git(
-        ("checkout", snapshot.ref, "--", "."),
+        ("restore", source, "--worktree", "."),
         cwd=worktree,
         label="auto-integrate:reclaim-restore-tree",
     )
     if restored.returncode != 0:
-        logger.warning("auto_integrate: could not restore target worktree after failed discard")
-        return
-    _restore_index(worktree, snapshot.staged_patch)
-    _apply_patch(worktree, snapshot.unstaged_patch, cached=False)
-
-
-def _restore_index(worktree: Path, staged_patch: str) -> None:
-    if (
-        run_git(
-            ("read-tree", "HEAD"), cwd=worktree, label="auto-integrate:reclaim-restore-index"
-        ).returncode
-        != 0
-    ):
-        return
-    if not staged_patch:
-        return
-    _apply_patch(worktree, staged_patch, cached=True)
-
-
-def _apply_patch(worktree: Path, patch_text: str, *, cached: bool) -> None:
-    if not patch_text:
-        return
-    with NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".patch") as patch:
-        patch.write(patch_text)
-        patch.flush()
-        args = (
-            ("apply", "--cached", "--binary", patch.name)
-            if cached
-            else (
-                "apply",
-                "--binary",
-                patch.name,
-            )
+        logger.error(
+            "auto_integrate: uncommitted changes of {} may be missing from it, because putting "
+            "them back failed ({}). All of them are saved in {}. Recover with: git -C {} restore "
+            "{} --worktree .",
+            worktree,
+            restored.stderr.strip(),
+            snapshot.ref,
+            worktree,
+            source,
         )
-        run_git(args, cwd=worktree, label="auto-integrate:reclaim-restore-staged")
+    _restore_index(worktree, snapshot.index)
+
+
+def _save_index(worktree: Path) -> _SavedIndex | None:
+    git_dir = worktree_git_dir(worktree)
+    if git_dir is None:
+        return None
+    path = git_dir / "index"
+    try:
+        return _SavedIndex(path, DEFAULT_FILE_BACKEND.read_bytes(path))
+    except OSError as exc:
+        logger.warning(
+            "auto_integrate: {} is not cleaned up, because its index could not be saved ({})",
+            worktree,
+            exc,
+        )
+        return None
+
+
+def _restore_index(worktree: Path, index: _SavedIndex) -> None:
+    try:
+        atomic_write_bytes_if_changed(
+            DEFAULT_FILE_BACKEND,
+            index.path,
+            index.content,
+            tmp_path=index.path.with_name("index.ralph-restore"),
+        )
+    except OSError as exc:
+        logger.error(
+            "auto_integrate: could not restore what was staged in {} ({}). The files themselves "
+            "are not affected",
+            worktree,
+            exc,
+        )
 
 
 def _discard_dirty_state(worktree: Path) -> bool:

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Final
 from loguru import logger
 
 from ralph.config.general_config import LAST_RESORT_WAIT_SECONDS
+from ralph.git._own_repository import folder_with_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed, write_text_if_changed
 from ralph.pipeline._auto_integrate_config import configured_last_resort_wait_seconds
@@ -424,6 +425,15 @@ def preserve_via_temp_index(
     return LadderStepResult(rung, "failed", value, evidence={key: value})
 
 
+def _put_changes_back(
+    root: Path, bundle: IntegrationPreservationBundle, ledger: AttemptLedger
+) -> bool:
+    if reapply_preserved_progress(root, bundle):
+        return True
+    _record_evidence(ledger, "not-put-back:uncommitted-changes", bundle.work_diff)
+    return False
+
+
 def quarantine_and_restore(
     root: Path,
     *,
@@ -453,11 +463,18 @@ def quarantine_and_restore(
                 evidence={key: value},
             )
         quarantined.append(dest)
+    in_a_repository = folder_with_git(root) is not None
     progress = (
         preserve_integration_state(root, state_dir=state_dir, target="HEAD")
-        if (Path(root) / ".git").exists()
+        if in_a_repository
         else None
     )
+    if progress is None and in_a_repository:
+        value = "failed:save-uncommitted-changes"
+        _record_evidence(ledger, key, value)
+        return LadderStepResult(
+            rung, "failed", value, quarantined_paths=tuple(quarantined), evidence={key: value}
+        )
     if not git.restore_tree_to_head(root):
         value = "failed:restore-tree-to-head"
         _record_evidence(ledger, key, value)
@@ -465,7 +482,7 @@ def quarantine_and_restore(
             rung, "failed", value, quarantined_paths=tuple(quarantined), evidence={key: value}
         )
     if progress is not None:
-        reapply_preserved_progress(root, progress)
+        _put_changes_back(root, progress, ledger)
         _record_evidence(ledger, "preserved:bundle", progress.manifest_path)
     value = f"succeeded:quarantined={len(quarantined)}-paths"
     _record_evidence(ledger, key, value)
@@ -509,12 +526,17 @@ def rebuild_in_fresh_worktree(
         return LadderStepResult(rung, "failed", value, evidence={key: value})
     digest = hashlib.sha256(f"{root}-{clock.now():.0f}".encode()).hexdigest()
     fresh_path = state_dir.parent / f"fresh-worktree-{digest[:8]}"
+    in_a_repository = folder_with_git(root) is not None
     progress = (
         preserve_integration_state(root, state_dir=state_dir, target=target)
-        if (Path(root) / ".git").exists()
+        if in_a_repository
         else None
     )
     steps: tuple[tuple[str, Callable[[], bool]], ...] = (
+        (
+            "save-uncommitted-changes",
+            lambda: progress is not None or not in_a_repository,
+        ),
         ("create-worktree", lambda: git.create_worktree(root, fresh_path, target)),
         (
             "apply-preserved",
@@ -532,7 +554,7 @@ def rebuild_in_fresh_worktree(
         _record_evidence(ledger, key, value)
         return LadderStepResult(rung, "failed", value, evidence={key: value})
     if progress is not None:
-        reapply_preserved_progress(fresh_path, progress)
+        _put_changes_back(fresh_path, progress, ledger)
         _record_evidence(ledger, "preserved:bundle", progress.manifest_path)
     land = git.land_in_worktree(root, fresh_path, target, expected_sha=expected)
     if land == "target-moved":
@@ -1044,7 +1066,8 @@ def last_resort_recovery(
         )
         return LadderStepResult(rung, "failed", value, evidence=preconditions)
     carried, carry_failures = carry_preserved_commits(root, preservation)
-    reapply_preserved_progress(root, preservation)
+    if not _put_changes_back(root, preservation, ledger):
+        carry_failures += (f"uncommitted changes, saved in {preservation.work_diff}",)
     carry_record = {
         "bundle": preservation.manifest_path,
         "carried": carried,
