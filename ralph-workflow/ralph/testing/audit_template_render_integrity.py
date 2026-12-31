@@ -116,6 +116,11 @@ _BRANCH_VALUES: dict[str, tuple[str, ...]] = {
     "starter_requirements_block": (
         '- `verification-policy.md`, "Gate leaves nothing running": "no process survives"',
     ),
+    "follow_up_review": ("true",),
+    "review_may_send_back": ("true",),
+    "open_points_block": ("- [OP-1] (sent back) Criterion: `make lint` rejects a bypass.",),
+    "round_commits_block": ("- `0123456789abcdef`",),
+    "round_uncommitted_block": ("- `tools/audit.sh`",),
     "landing_refusals_block": ("- tools/audit.sh: contains a value shaped like a token",),
     "auto_merged_block": ("- `crates/audio/src/lib.rs`",),
     "versions_unknown": ("true",),

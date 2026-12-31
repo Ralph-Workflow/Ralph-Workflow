@@ -4,10 +4,19 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Final
 
 from ralph.phases.required_artifacts import clear_validation_retry_hint
-from ralph.project_policy import analysis, evidence, markers, remediation, validators
+from ralph.project_policy import (
+    analysis,
+    evidence,
+    markers,
+    open_points,
+    remediation,
+    validators,
+)
 from ralph.project_policy._readiness_assessment import ReadinessAssessment
+from ralph.project_policy._review_scope import ReviewScope
 from ralph.project_policy._wiring import wiring_problem, wiring_report
 from ralph.project_policy.models import PolicyFinding, ReadinessResult, ReadinessStatus
+from ralph.project_policy.open_points import count_text as _points
 from ralph.project_policy.pipeline_graph import (
     DEFAULT_ANALYSIS_CAP,
     PHASE_ANALYSIS,
@@ -56,11 +65,65 @@ def _not_ready(
 
 
 AttemptCallback = Callable[[int], None]
+ReviewableTree = Callable[[], str]
 RoundLandingCallback = Callable[[int], Sequence[str] | None]
 
 
 def _noop_attempt_callback(attempt: int) -> None:
     pass
+
+
+def _unknown_tree() -> str:
+    return ""
+
+
+def _review(
+    workspace: Workspace,
+    stack: ProjectStack,
+    asked: open_points.OpenPoints,
+    *,
+    tree: str,
+    invoke_agent: InvokePolicyAgent,
+    emit: EmitFn,
+    assessment: ReadinessAssessment,
+    landing_refusals: Sequence[str],
+    may_send_back: bool,
+) -> AnalysisDecision:
+    decision = analysis.run_analysis_phase(
+        workspace,
+        stack,
+        invoke_agent=invoke_agent,
+        emit=emit,
+        assessment=assessment,
+        landing_refusals=landing_refusals,
+        review=ReviewScope(asked, may_send_back=may_send_back),
+    )
+    if decision.artifact_missing:
+        return decision
+    submitted, decision = decision, open_points.within_scope(decision, asked)
+    if submitted.is_completed() and not decision.is_completed():
+        emit(
+            "project-policy-readiness: 'completed' is no approval while an earlier point is not "
+            f"'caught'; treated as '{decision.status}'"
+        )
+    left = open_points.record_review(
+        workspace, decision, tree=tree, decision_text=analysis.decision_text(workspace)
+    ).points
+    if left:
+        emit(f"project-policy-readiness: the review leaves {_points(len(left))}")
+    return open_points.with_points_sent_back(decision, asked)
+
+
+def _opening_phase(
+    workspace: Workspace, entry_phase: str, tree: str, emit: EmitFn, *, only_points: bool
+) -> str:
+    if not only_points:
+        open_points.begin_rounds(workspace)
+        return entry_phase
+    if not tree or open_points.load(workspace).reviewed_tree != tree:
+        return PHASE_ANALYSIS
+    emit("project-policy-readiness: nothing changed since the last review of the open points")
+    return TERMINAL_DONE
 
 
 def run_policy_pipeline(
@@ -75,12 +138,16 @@ def run_policy_pipeline(
     on_remediation_attempt: AttemptCallback = _noop_attempt_callback,
     on_remediation_round_end: RoundLandingCallback = _noop_attempt_callback,
     landing_refusals: Sequence[str] = (),
+    only_points: bool = False,
+    reviewable_tree: ReviewableTree = _unknown_tree,
 ) -> ReadinessResult:
-    phase = entry_phase
+    phase = _opening_phase(workspace, entry_phase, reviewable_tree(), emit, only_points=only_points)
+    reviewed = only_points
     iteration = 0
     current = list(findings)
     feedback: AnalysisDecision | None = None
     blessed = False
+    finished = only_points
     stalled_attempts = 0
     missing_artifacts = 0
     refusals = tuple(landing_refusals)
@@ -123,16 +190,19 @@ def run_policy_pipeline(
                 phase = PHASE_REMEDIATION
                 continue
 
-            current_assessment = _assess(
-                workspace, stack, current, _collect_command_outcomes(workspace)
+            asked = open_points.begin_review(
+                workspace, follow_up=reviewed, may_send_back=not only_points
             )
-            decision = analysis.run_analysis_phase(
+            decision = _review(
                 workspace,
                 stack,
+                asked,
+                tree=reviewable_tree(),
                 invoke_agent=invoke_agent,
                 emit=emit,
-                assessment=current_assessment,
+                assessment=_assess(workspace, stack, current, _collect_command_outcomes(workspace)),
                 landing_refusals=refusals,
+                may_send_back=not only_points,
             )
             if decision.artifact_missing:
                 missing_artifacts += 1
@@ -151,17 +221,21 @@ def run_policy_pipeline(
                     else TERMINAL_DONE
                 )
                 continue
+            reviewed = True
+            if only_points:
+                open_points.begin_rounds(workspace)
             route = resolve_decision(decision.status)
-            if route.reset_loop and refusals:
-                iteration += 1
-                phase = PHASE_REMEDIATION
+            if only_points or route.target == TERMINAL_DONE:
+                if refusals:
+                    iteration += 1
+                    phase = PHASE_REMEDIATION
+                    continue
+                blessed = route.reset_loop
+                finished = True
+                phase = TERMINAL_DONE
                 continue
-            if route.reset_loop:
-                iteration = 0
-                blessed = True
-            else:
-                feedback = decision
-                iteration += 1
+            feedback = decision
+            iteration += 1
             phase = route.target
     except remediation.RemediationInvocationError as exc:
         emit(
@@ -179,6 +253,7 @@ def run_policy_pipeline(
         stack,
         current,
         blessed=blessed,
+        finished=finished and not refusals,
         emit=emit,
         stalled_attempts=stalled_attempts,
         landing_refusals=refusals,
@@ -280,6 +355,7 @@ def _finish(
     current: list[PolicyFinding],
     *,
     blessed: bool,
+    finished: bool,
     emit: EmitFn,
     stalled_attempts: int,
     landing_refusals: Sequence[str],
@@ -294,10 +370,24 @@ def _finish(
     unconfirmed = wiring_report(workspace, command_outcomes)
     if unconfirmed:
         emit(unconfirmed)
+    points = len(open_points.load(workspace).points)
+    if finished and not blessed:
+        return ReadinessResult(
+            status=ReadinessStatus.OPEN_POINTS,
+            findings=current,
+            command_outcomes=command_outcomes,
+            assessment=ReadinessAssessment(structure_complete=not any(f.blocking for f in current)),
+            open_points=points,
+            report_lines=[
+                f"project-policy-readiness: finished with {_points(points)}, not approved"
+                + ("; planning is told about them" if points else "")
+            ],
+        )
     if not blessed:
         emit(
             "project-policy-readiness: could not reach a ready policy; "
             "continuing to the development run anyway"
+            + (f"; planning gets {_points(points)} from the review" if points else "")
         )
         return _not_ready(
             current,

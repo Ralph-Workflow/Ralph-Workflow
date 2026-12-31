@@ -8,6 +8,7 @@ class ReadinessStatus(StrEnum):
     SKIPPED = "skipped"
     REMEDIATION_REQUIRED = "remediation-required"
     BLOCKED = "blocked"
+    OPEN_POINTS = "open-points"
 
 
 __all__ = ["ReadinessStatus"]

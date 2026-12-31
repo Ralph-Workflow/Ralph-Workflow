@@ -31,7 +31,12 @@ Nothing from it landed: the policy corpus and the guard rails it names stay unco
 ## Prior analysis feedback
 
 Summary: {{ analysis_feedback_summary }}
-Resolve this feedback with repository evidence:
+Resolve this feedback with repository evidence. Each seed is one example of a broken rule. Repair the rule, not the example:
+- Prefer the project's own proven tool for that rule to a text search of your own.
+- Prove it with the given seed and one usual variant that you choose yourself.
+- Keep a clean case from the project's real files and show that it still passes. Never remove such a case or swap it for an invented one, and never reject what the project needs.
+- A guard rail that does not finish within its own time limit proves nothing: make it finish, or report it as open.
+
 {{ analysis_feedback_block }}
 {% if analysis_feedback_status == 'failed' %}
 FAILURE RESOLUTION MANDATE: Inspect the cited failure, determine whether and how it can be resolved, and perform the resolution when actionable. Never skip it or treat the `failed` decision label as a pipeline failure.

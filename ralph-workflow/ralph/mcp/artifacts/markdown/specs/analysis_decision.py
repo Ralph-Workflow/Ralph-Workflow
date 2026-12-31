@@ -11,6 +11,7 @@ from ralph.mcp.artifacts.typed_artifacts import normalize_analysis_decision_cont
 
 if TYPE_CHECKING:
     from ralph.mcp.artifacts.markdown._document import ParsedDocument
+    from ralph.mcp.artifacts.markdown._parsed_item import ParsedItem
 
 _ANALYSIS_TYPES = (
     "planning_analysis_decision",
@@ -20,6 +21,12 @@ _ANALYSIS_TYPES = (
 )
 _VERIFICATION_TYPES = frozenset(_ANALYSIS_TYPES) - {"review_analysis_decision"}
 _STATUSES = ("completed", "request_changes", "failed")
+_POLICY_REVIEW = "policy_remediation_analysis_decision"
+_POLICY_STATUSES = (*_STATUSES, "open_points")
+_POINT_ID_PATTERN = re.compile(r"OP-[1-9][0-9]*")
+_POINT_PATTERN = re.compile(
+    r"State:\s*(caught|open)\.?\s+Evidence:\s*(\S.*)", re.IGNORECASE | re.DOTALL
+)
 _FINDING_TARGET_PATTERN = re.compile(r"(?:Step:\s*)?\[(S-[1-9][0-9]*)\]|Plan-level:", re.IGNORECASE)
 _STEP_REFERENCE_PATTERN = re.compile(r"Step:\s*\[(S-[1-9][0-9]*)\]")
 _REQUIRED_VERDICT_FIELDS = (
@@ -85,6 +92,49 @@ def _item_texts(document: ParsedDocument, section_name: str) -> list[str]:
     return [item.text for item in section.items]
 
 
+def _earlier_items(document: ParsedDocument) -> tuple[ParsedItem, ...]:
+    section = document.section("Earlier Points")
+    if section is None or document.frontmatter["type"] != _POLICY_REVIEW:
+        return ()
+    return section.items
+
+
+def _judged_point(item: ParsedItem) -> dict[str, str]:
+    match = _POINT_PATTERN.fullmatch(item.text)
+    state, evidence = ("open", item.text) if match is None else match.groups()
+    return {
+        "id": item.identifier,
+        "state": str(state).casefold(),
+        "evidence": str(evidence).strip(),
+    }
+
+
+def _has_open_earlier_point(document: ParsedDocument) -> bool:
+    return any(_judged_point(item)["state"] == "open" for item in _earlier_items(document))
+
+
+def _validate_earlier_points(document: ParsedDocument) -> list[Diagnostic]:
+    found = [
+        (
+            item.line,
+            "write an earlier point as '- [OP-3] State: caught. Evidence: <seed and both exit "
+            "codes>', or 'State: open' unless its seed is caught",
+        )
+        for item in _earlier_items(document)
+        if _POINT_ID_PATTERN.fullmatch(item.identifier) is None
+        or _POINT_PATTERN.fullmatch(item.text) is None
+    ]
+    if document.frontmatter["status"] == "completed" and _has_open_earlier_point(document):
+        found.append(
+            (
+                1,
+                "status 'completed' needs every earlier point to be 'caught'; use 'open_points', "
+                "or 'request_changes' for a point that was sent back",
+            )
+        )
+    return [Diagnostic(line, "Earlier Points", "ANALYSIS022", text) for line, text in found]
+
+
 def _finding_target(text: str) -> str | None:
     if "Plan-level:" in text:
         return "plan-level"
@@ -113,7 +163,16 @@ def _to_content(document: ParsedDocument) -> dict[str, object]:
             if target is not None:
                 finding_targets.setdefault(item.identifier, target)
     summary_items = _item_texts(document, "Summary")
+    points = (
+        {
+            "open_points": _item_texts(document, "Open Points"),
+            "earlier_points": [_judged_point(item) for item in _earlier_items(document)],
+        }
+        if document.frontmatter["type"] == _POLICY_REVIEW
+        else {}
+    )
     return {
+        **points,
         "status": document.frontmatter["status"],
         "summary": summary_items[0] if summary_items else "",
         "what_came_up_short": [item.text for item in shortfall_items],
@@ -173,6 +232,13 @@ def _validate_verification_verdicts(document: ParsedDocument) -> list[Diagnostic
     verdict_items = () if verdict_section is None else verdict_section.items
     diagnostics: list[Diagnostic] = []
     if not verdict_items:
+        if (
+            status in {"request_changes", "open_points"}
+            and _has_open_earlier_point(document)
+            and not _item_texts(document, "What Came Up Short")
+            and not _item_texts(document, "Open Points")
+        ):
+            return diagnostics
         diagnostics.append(
             _validation_diagnostic(
                 1 if verdict_section is None else verdict_section.line,
@@ -303,7 +369,83 @@ def _validate_verification_verdicts(document: ParsedDocument) -> list[Diagnostic
     return diagnostics
 
 
+def _validate_open_points(document: ParsedDocument) -> list[Diagnostic]:
+    section = document.section("Open Points")
+    items = () if section is None else section.items
+    line = 1 if section is None else section.line
+    status = document.frontmatter["status"]
+    found: list[tuple[int, str, str]] = []
+    if status == "open_points" and not items and not _has_open_earlier_point(document):
+        found.append((line, "ANALYSIS022", "status 'open_points' requires a non-empty Open Points"))
+    if status == "completed" and section is not None:
+        found.append(
+            (
+                line,
+                "ANALYSIS002",
+                "status 'completed' is an approval and must omit Open Points; use 'open_points'",
+            )
+        )
+    verdict_section = document.section("Criterion Verdicts")
+    verdicts = {
+        item.identifier: _extract_verdict(item.text)
+        for item in (() if verdict_section is None else verdict_section.items)
+    }
+    short_section = document.section("What Came Up Short")
+    if status == "open_points" and short_section is not None:
+        found.append(
+            (
+                short_section.line,
+                "ANALYSIS002",
+                "status 'open_points' sends nothing back and must omit What Came Up Short; what "
+                "must be repaired now needs 'request_changes'",
+            )
+        )
+    short = {item.identifier for item in (() if short_section is None else short_section.items)}
+    for item in items:
+        if not _finding_fields_complete(item.text):
+            found.append(
+                (
+                    item.line,
+                    "ANALYSIS005",
+                    "an open point needs Criterion:, Expected observation:, Verdict:, Evidence: "
+                    "with its seed, and Location:",
+                )
+            )
+        elif verdicts.get(item.identifier) != "not met" or _extract_verdict(item.text) != "not met":
+            found.append(
+                (
+                    item.line,
+                    "ANALYSIS014",
+                    "each Open Points item must mirror a 'not met' criterion verdict by its ID",
+                )
+            )
+        if item.identifier in short:
+            found.append(
+                (
+                    item.line,
+                    "ANALYSIS014",
+                    "an item is either sent back in What Came Up Short or an open point, not both",
+                )
+            )
+    return [Diagnostic(at, "Open Points", rule, message) for at, rule, message in found]
+
+
 def _validate_decision_contract(document: ParsedDocument) -> list[Diagnostic]:
+    diagnostics = _validate_findings(document)
+    if document.frontmatter["type"] == _POLICY_REVIEW:
+        diagnostics.extend(_validate_open_points(document))
+        diagnostics.extend(_validate_earlier_points(document))
+    return diagnostics
+
+
+def _open_point_ids(document: ParsedDocument) -> frozenset[str]:
+    section = document.section("Open Points")
+    if section is None or document.frontmatter["type"] != _POLICY_REVIEW:
+        return frozenset()
+    return frozenset(item.identifier for item in section.items)
+
+
+def _validate_findings(document: ParsedDocument) -> list[Diagnostic]:
     artifact_type = document.frontmatter["type"]
     status = document.frontmatter["status"]
     if artifact_type == "development_analysis_decision":
@@ -345,7 +487,7 @@ def _validate_decision_contract(document: ParsedDocument) -> list[Diagnostic]:
             )
         return diagnostics
 
-    if status not in {"request_changes", "failed"}:
+    if status not in {"request_changes", "failed", "open_points"}:
         return diagnostics
     what_items = () if what_section is None else what_section.items
     diagnostics.extend(
@@ -358,6 +500,8 @@ def _validate_decision_contract(document: ParsedDocument) -> list[Diagnostic]:
             )
         ]
         if not what_items
+        and status != "open_points"
+        and not (status == "request_changes" and _has_open_earlier_point(document))
         else []
     )
     if artifact_type in _VERIFICATION_TYPES:
@@ -406,6 +550,7 @@ def _validate_decision_contract(document: ParsedDocument) -> list[Diagnostic]:
         verdict_section = document.section("Criterion Verdicts")
         if verdict_section is not None:
             verdict_items = verdict_section.items
+            open_ids = _open_point_ids(document)
             verdict_by_id = {item.identifier: item.text for item in verdict_items}
             shortfall_by_id = {item.identifier: item.text for item in what_items}
             diagnostics.extend(
@@ -419,6 +564,7 @@ def _validate_decision_contract(document: ParsedDocument) -> list[Diagnostic]:
                 if "verdict: not met" in item.text.casefold()
                 and all(field in item.text for field in _REQUIRED_VERDICT_FIELDS)
                 and item.identifier not in shortfall_by_id
+                and item.identifier not in open_ids
             )
             diagnostics.extend(
                 _validation_diagnostic(
@@ -478,12 +624,22 @@ def _spec(artifact_type: str) -> MdArtifactSpec:
         required_frontmatter=frozenset({"type", "status"}),
         closed_frontmatter={
             "type": FrontmatterVocabulary((artifact_type,), "ANALYSIS001"),
-            "status": FrontmatterVocabulary(_STATUSES),
+            "status": FrontmatterVocabulary(
+                _POLICY_STATUSES if artifact_type == _POLICY_REVIEW else _STATUSES
+            ),
         },
         sections={
             "Summary": SectionRule(require_items=True, max_items=1, allow_body=True),
             "What Came Up Short": SectionRule(required=False, allow_body=True),
             "Criterion Verdicts": SectionRule(required=False, allow_body=True),
+            **(
+                {
+                    "Earlier Points": SectionRule(required=False, require_items=True),
+                    "Open Points": SectionRule(required=False, allow_body=True),
+                }
+                if artifact_type == _POLICY_REVIEW
+                else {}
+            ),
             "How To Fix": SectionRule(required=False, allow_body=True),
         },
         to_content=_to_content,

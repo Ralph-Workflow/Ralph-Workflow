@@ -1,7 +1,7 @@
 ---
 name: submit-policy-remediation-analysis-decision-artifact
 description: Use when reporting whether every declared policy fact, command, marker, and script holds up as a markdown artifact, or when a policy_remediation_analysis_decision was rejected for a missing criterion verdict or an unmatched shortfall
-version: 2.2.0
+version: 2.3.0
 ---
 
 # submit-policy-remediation-analysis-decision-artifact
@@ -16,15 +16,24 @@ works, and which facts or markers the repository contradicts.
 ## Document Shape
 
 Frontmatter: `type: policy_remediation_analysis_decision` and a closed
-`status` of `completed`, `request_changes`, or `failed`.
+`status` of `completed`, `request_changes`, `failed`, or, only in a follow-up
+review, `open_points`.
 
 - `## Summary` — required; exactly one item.
-- `## Criterion Verdicts` — required and non-empty for every decision. Each
+- `## Earlier Points` — one item for each earlier point the prompt lists, under
+  its own ID: `- [OP-3] State: caught. Evidence: <seed and both exit codes>`.
+  Use `State: open` unless the seed is caught. Only this field closes a point;
+  do not repeat it as a `PR-###` item.
+- `## Criterion Verdicts` — required and non-empty, except when only earlier
+  points that are still open are reported. Each
   item has a unique `PR-###` ID plus `Criterion:`, `Expected observation:`,
   `Verdict:`, a non-empty `Evidence:`, and a non-empty `Location:`.
-- `## What Came Up Short` — required and non-empty for `request_changes` and
-  `failed`; it mirrors the attributable non-met verdicts under the same ID
+- `## What Came Up Short` — required and non-empty for `failed`, and for
+  `request_changes` unless an earlier point is still open; it mirrors the attributable non-met verdicts under the same ID
   and is omitted for `completed`.
+- `## Open Points` — only in a follow-up review: the `not met` verdicts that
+  do not send the work back, under the same IDs. Required for `open_points`
+  unless an earlier point is still open, omitted for `completed`.
 - `## How To Fix` — not permitted.
 
 ### Deterministic Enforcement

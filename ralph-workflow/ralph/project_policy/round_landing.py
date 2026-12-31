@@ -18,8 +18,10 @@ from ralph.pipeline.auto_integrate_agent import (
     build_agent_rebase_stop_resolver,
 )
 from ralph.pipeline.conflict_resolution.pipeline_entrypoints import run_conflict_resolution_pipeline
+from ralph.pipeline.publication_gate import commit_tree
 from ralph.pipeline.rebase_state import RebaseState
 from ralph.project_policy.finalization import commit_policy_changes
+from ralph.project_policy.publication import AGENT_STATE_PREFIX
 
 if TYPE_CHECKING:
     from ralph.cli.commands._load_result import _LoadResult
@@ -35,6 +37,16 @@ if TYPE_CHECKING:
 PolicyRoundLanding = Callable[
     ["WorkspaceScope", "UnifiedConfig", frozenset[str] | None], Sequence[str] | None
 ]
+
+
+def committed_tree(root: Path) -> str:
+    if any(not path.startswith(AGENT_STATE_PREFIX) for path in list_dirty_paths(root)):
+        return ""
+    try:
+        return commit_tree(root, "HEAD")
+    except (OSError, RuntimeError, ValueError) as exc:
+        logger.debug("the tree of the policy review could not be read: {}", exc)
+        return ""
 
 
 def round_landing(

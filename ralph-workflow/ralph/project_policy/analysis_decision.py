@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from ralph.project_policy.pipeline_graph import DECISION_COMPLETED
+
+if TYPE_CHECKING:
+    from ralph.project_policy._judged_point import JudgedPoint
 
 _FINDING: Final[re.Pattern[str]] = re.compile(
     r"Criterion:\s*(.*?)\.?\s*"
@@ -34,6 +37,9 @@ class AnalysisDecision:
     summary: str = ""
     what_came_up_short: list[str] = field(default_factory=list[str])
     how_to_fix: list[str] = field(default_factory=list[str])
+    criterion_verdicts: list[str] = field(default_factory=list[str])
+    open_points: list[str] = field(default_factory=list[str])
+    earlier_points: tuple[JudgedPoint, ...] = ()
     artifact_missing: bool = False
 
     def is_completed(self) -> bool:

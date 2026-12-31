@@ -149,7 +149,10 @@ def defer_verify_command_repair(
         f"project check did not run: {blocking[0].missing_evidence}. The run resumes in "
         f"{state.phase}, so the repair waits for the next planning phase or fresh start."
     )
-    return replace(result, status=ReadinessStatus.READY)
+    return replace(
+        result,
+        status=ReadinessStatus.OPEN_POINTS if result.open_points else ReadinessStatus.READY,
+    )
 
 
 def readiness_line(result: ReadinessResult) -> str:

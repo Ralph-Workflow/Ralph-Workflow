@@ -15,12 +15,14 @@ from ralph.phases.artifacts import (
     unwrap_phase_artifact_content,
 )
 from ralph.phases.required_artifacts import retry_hint_path
-from ralph.project_policy import evidence, markers
+from ralph.project_policy import _remediation_writes as remediation_writes
+from ralph.project_policy import evidence, markers, open_points
 from ralph.project_policy._assessment import (
     extract_evidence_section,
     parse_execution_evidence,
 )
 from ralph.project_policy._assessment_error import EvidenceParseError
+from ralph.project_policy._judged_point import judged_points
 from ralph.project_policy.analysis_decision import AnalysisDecision
 from ralph.project_policy.pipeline_graph import (
     DECISION_FAILED,
@@ -38,6 +40,7 @@ if TYPE_CHECKING:
     from ralph.language_detector.models import ProjectStack
     from ralph.project_policy._command_outcome import CommandOutcome
     from ralph.project_policy._readiness_assessment import ReadinessAssessment
+    from ralph.project_policy._review_scope import ReviewScope
     from ralph.workspace.protocol import Workspace
 
 PROMPT_TEMPLATE_NAME: str = "policy_remediation_analysis.jinja"
@@ -76,6 +79,7 @@ def _render_prompt(
     assessment: ReadinessAssessment | None = None,
     landing_refusals: Sequence[str] = (),
     policy_content_hash: str = "unknown",
+    review: ReviewScope | None = None,
 ) -> str:
     if assessment is not None:
         sc = "true" if assessment.structure_complete else "false"
@@ -88,6 +92,7 @@ def _render_prompt(
         "readiness_implementation_verified": iv,
         "readiness_outcome_evidence_reviewed": oer,
         "landing_refusals_block": "\n".join(f"- {reason}" for reason in landing_refusals),
+        **_scope_variables(workspace, review),
         "canonical_dir": markers.CANONICAL_DIR,
         "portfolio_path": markers.PORTFOLIO_PATH,
         "gate_script_policy_path": f"{markers.CANONICAL_DIR}gate-script-policy.md",
@@ -110,6 +115,21 @@ def _render_prompt(
     partials = load_partial_templates((packaged_template_root(),))
     template = (packaged_template_root() / PROMPT_TEMPLATE_NAME).read_text(encoding="utf-8")
     return render_template(template, variables, partials)
+
+
+def _scope_variables(workspace: Workspace, review: ReviewScope | None) -> dict[str, str]:
+    if review is None:
+        return {}
+    asked = review.asked
+    uncommitted = sorted(remediation_writes.recorded_paths(workspace))
+    return {
+        "follow_up_review": "true" if asked.follow_up else "",
+        "review_may_send_back": "true" if review.may_send_back else "",
+        "open_points_block": "\n".join(open_points.review_lines(asked)),
+        "round_start_commit": f"{asked.commits[0]}^" if asked.commits else "",
+        "round_commits_block": "\n".join(f"- `{sha}`" for sha in asked.commits),
+        "round_uncommitted_block": "\n".join(f"- `{path}`" for path in uncommitted),
+    }
 
 
 def _read_retry_hint(workspace: Workspace, phase: str) -> str:
@@ -167,7 +187,26 @@ def read_analysis_decision(workspace: Workspace) -> AnalysisDecision:
         summary=str(content.get("summary", "")).strip(),
         what_came_up_short=_string_list(content.get("what_came_up_short")),
         how_to_fix=_string_list(content.get("how_to_fix")),
+        criterion_verdicts=_string_list(content.get("criterion_verdicts")),
+        open_points=_string_list(content.get("open_points")),
+        earlier_points=judged_points(content.get("earlier_points")),
     )
+
+
+def decision_text(workspace: Workspace) -> str:
+    if not workspace.exists(ANALYSIS_ARTIFACT_REL_PATH):
+        return ""
+    return workspace.read(ANALYSIS_ARTIFACT_REL_PATH)
+
+
+def keep_unrecorded_points(workspace: Workspace) -> None:
+    text = decision_text(workspace)
+    if not text or open_points.already_recorded(workspace, text):
+        return
+    decision = read_analysis_decision(workspace)
+    if decision.artifact_missing or decision.is_completed():
+        return
+    open_points.record_review(workspace, decision, tree="", decision_text=text)
 
 
 def _analysis_vocabulary() -> frozenset[str]:
@@ -182,6 +221,7 @@ def run_analysis_phase(
     emit: EmitFn = _noop_emit,
     assessment: ReadinessAssessment | None = None,
     landing_refusals: Sequence[str] = (),
+    review: ReviewScope | None = None,
 ) -> AnalysisDecision:
     clear_stale_decision(workspace)
     prompt_path = _write_prompt(
@@ -191,6 +231,7 @@ def run_analysis_phase(
             assessment=assessment,
             landing_refusals=landing_refusals,
             policy_content_hash=evidence.evidence_signature(workspace, stack),
+            review=review,
         ),
     )
 
@@ -228,6 +269,8 @@ __all__ = [
     "AnalysisDecision",
     "InvokePolicyAgent",
     "clear_stale_decision",
+    "decision_text",
+    "keep_unrecorded_points",
     "read_analysis_decision",
     "read_execution_outcomes",
     "run_analysis_phase",

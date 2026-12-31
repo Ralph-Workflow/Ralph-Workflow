@@ -45,13 +45,25 @@ status: request_changes
 ## Sections
 
 - `## Summary` is required and has exactly one item.
-- `## Criterion Verdicts` is required and non-empty for every verdict. Each
+- `## Criterion Verdicts` is required and non-empty, except when a follow-up
+  review reports nothing but earlier points that are still open. Each
   item has a unique `PR-###` ID and `Criterion:`, `Expected observation:`,
   `Verdict:`, non-empty `Evidence:`, and non-empty `Location:` fields. Every
-  non-met verdict has a same-ID mirror in `## What Came Up Short`.
-- `## What Came Up Short` is required and non-empty for `request_changes` and
-  `failed`; it mirrors attributable localized non-met criterion verdicts and is
+  non-met verdict has a same-ID mirror in `## What Came Up Short` or, in a
+  follow-up review, in `## Open Points`.
+- `## Earlier Points` is required when the prompt lists earlier points, with
+  exactly one item for each, under its own ID:
+  `- [OP-3] State: caught. Evidence: <the seed and both exit codes>`. `State:` is
+  `caught` only when the guard rail now fails on the seed and passes without it,
+  and otherwise `open`. Only this field closes a point. Do not repeat the point
+  as a `PR-###` item.
+- `## What Came Up Short` is required and non-empty for `failed`, and for
+  `request_changes` unless an earlier point is still `open`; it mirrors attributable localized non-met criterion verdicts and is
   omitted for `completed`.
+- `## Open Points` is only for a follow-up review, which says so in its prompt.
+  It holds the `not met` verdicts that do not send the work back, each with the
+  same ID and fields as its verdict and the seed first in `Evidence:`. An item is
+  either here or in `## What Came Up Short`, never in both.
 - `## How To Fix` is not permitted. A working gate that exposes a product
   failure is attribution, not a policy shortfall.
 - `## Execution evidence` holds one `RALPH-EVIDENCE:` line per declared
@@ -63,7 +75,9 @@ status: request_changes
   `product_violation` to a proven guard rail that fails on existing product
   code, or `missing_dependency` to a command the environment cannot run.
 
-`status` is `completed`, `request_changes`, or `failed`. `met` means no
+`status` is `completed`, `request_changes`, `failed`, or, in a follow-up review,
+`open_points`: nothing is sent back, but points remain, so it is no approval.
+`met` means no
 counterexample was found. A guard rail or command that is `not evaluable`
 requires `failed` rather than completion. A fact gets a verdict only when it is
 vague or contradicted (`not met`). Name the key of a fact you can neither confirm

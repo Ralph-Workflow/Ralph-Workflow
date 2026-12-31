@@ -14,7 +14,7 @@ from ralph.policy.models import (
     PipelinePolicy,
     PolicyBundle,
 )
-from ralph.project_policy import markers, starters
+from ralph.project_policy import markers, open_points, starters
 from ralph.project_policy.models import PolicyFinding, ReadinessResult, ReadinessStatus
 
 if TYPE_CHECKING:
@@ -134,6 +134,14 @@ def remediation_required_result() -> ReadinessResult:
             )
         ],
     )
+
+
+def recorded_points_caught(workspace: Workspace) -> str:
+    items = "\n".join(
+        f"- [{point.identifier}] State: caught. Evidence: the seed exits 1, without it 0"
+        for point in open_points.load(workspace).points
+    )
+    return f"\n## Earlier Points\n\n{items}\n" if items else ""
 
 
 def seed_complete_corpus(workspace: Workspace, *, portfolio: str | None = None) -> None:

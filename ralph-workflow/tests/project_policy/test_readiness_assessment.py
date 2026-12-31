@@ -24,13 +24,13 @@ from ralph.project_policy.models import (
     parse_execution_evidence as models_parse_execution_evidence,
 )
 from ralph.workspace.memory import MemoryWorkspace
-from tests.project_policy.policy_corpus import seed_complete_corpus, stack
+from tests.project_policy.policy_corpus import recorded_points_caught, seed_complete_corpus, stack
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_pipeline_ready_carries_assessment_through_to_result": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
     "test_pipeline_wrong_hash_ledger_keeps_implementation_verified_false": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
     "test_pipeline_ready_with_no_ledger_keeps_implementation_verified_false": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
-    "test_pipeline_blocked_with_ledger_reports_structure_incomplete": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
+    "test_pipeline_blocked_with_ledger_reports_structure_incomplete": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged; a completed decision now closes an earlier point only by its state field, as the submission check requires; the simulated reviewer writes that item for each point recorded at that moment, and every assertion is unchanged",
     "test_pipeline_handles_malformed_ledger_without_crashing": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
     "test_pipeline_with_failing_ledger_keeps_implementation_verified_false": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
 }
@@ -316,6 +316,8 @@ def _write_decision_with_ledger(
             for i, item in enumerate(shortcomings, start=1)
         )
         extra_sections = f"\n## What Came Up Short\n\n{short_items}\n"
+    if status == "completed":
+        extra_sections += recorded_points_caught(ws)
     ws.write(
         analysis.ANALYSIS_ARTIFACT_REL_PATH,
         (

@@ -51,6 +51,7 @@ from ralph.project_policy import markers as policy_markers
 from ralph.project_policy import models as policy_models
 from ralph.project_policy import remediation as policy_remediation
 from ralph.project_policy import validators as policy_validators
+from ralph.project_policy.open_points import review_waits
 from ralph.project_policy.pipeline_driver import run_policy_pipeline
 from ralph.project_policy.pipeline_graph import (
     DEFAULT_ANALYSIS_CAP,
@@ -67,6 +68,7 @@ from ralph.project_policy.round_landing import (
     PolicyRoundLanding,
     ReadinessLanding,
     agent_round_landing,
+    committed_tree,
 )
 from ralph.project_policy.round_landing import (
     land_readiness_commits as default_land_readiness_commits,
@@ -517,16 +519,19 @@ def _dispatch_preflight_result(
     land_policy_round: PolicyRoundLanding | None,
     landing_refusals: Sequence[str] = (),
 ) -> int:
+    only_points = result.has_open_points() and not mode.is_explicit()
+    waits = only_points and review_waits(workspace, load_result.initial_state, emit)
     chain_agents = _resolve_chain_agents(load_result, PHASE_REMEDIATION)
-    if not chain_agents and invoke_remediation_agent_factory is None:
-        logger.warning(
-            "policy_remediation chain has no usable configured agent; "
-            "skipping policy and continuing the run."
-        )
-        emit(
-            "project-policy-readiness: the policy_remediation chain has no "
-            "configured agent; continuing without a ready policy."
-        )
+    if waits or (not chain_agents and invoke_remediation_agent_factory is None):
+        if not waits:
+            logger.warning(
+                "policy_remediation chain has no usable configured agent; "
+                "skipping policy and continuing the run."
+            )
+            emit(
+                "project-policy-readiness: the policy_remediation chain has no "
+                "configured agent; continuing without a ready policy."
+            )
         if not landing_refusals:
             _publish_policy_work(
                 commit_policy_updates,
@@ -618,6 +623,8 @@ def _dispatch_preflight_result(
                     result.findings,
                     invoke_agent=invoke_agent,
                     entry_phase=mode.entry_phase(),
+                    only_points=only_points,
+                    reviewable_tree=lambda: committed_tree(Path(workspace_scope.root)),
                     analysis_cap=DEFAULT_ANALYSIS_CAP,
                     emit=emit,
                     on_remediation_attempt=_on_remediation_attempt,

@@ -729,15 +729,22 @@ def _current_context_diagnostics(
 def _policy_approval_diagnostics(
     workspace: WorkspaceLike, content: dict[str, object]
 ) -> list[Diagnostic]:
+    from ralph.project_policy._judged_point import judged_points
     from ralph.project_policy.guard_coverage import guards_without_verdict
+    from ralph.project_policy.open_points import scope_refusals
 
-    verdicts = content.get("criterion_verdicts")
-    if content.get("status") != "completed" or not isinstance(verdicts, list):
+    raw_verdicts = content.get("criterion_verdicts")
+    if not isinstance(raw_verdicts, list):
         return []
-    missing = guards_without_verdict(
-        FsWorkspace(_workspace_root(workspace)),
-        [str(verdict) for verdict in cast("list[object]", verdicts)],
-    )
+    verdicts = [str(verdict) for verdict in cast("list[object]", raw_verdicts)]
+    policy = FsWorkspace(_workspace_root(workspace))
+    judged = judged_points(content.get("earlier_points"))
+    refused = scope_refusals(policy, str(content.get("status")), judged)
+    if refused:
+        return [Diagnostic(1, "Earlier Points", "ANALYSIS022", text) for text in refused]
+    if content.get("status") != "completed":
+        return []
+    missing = guards_without_verdict(policy, verdicts)
     if not missing:
         return []
     commands = "\n".join(f"- `{command}`" for command in missing)

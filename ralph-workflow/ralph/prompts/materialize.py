@@ -55,6 +55,7 @@ from ralph.project_policy._volatile_evidence import (
     refreshed_measurement_lines,
     volatile_citations_in_added_lines,
 )
+from ralph.project_policy.open_points import plan_review_notice, planning_notice
 from ralph.prompts._commit_diff import _UNTRACKED_HEADER, _is_inside_git_repo
 from ralph.prompts._missing_plan_handoff_error import MissingPlanHandoffError
 from ralph.prompts._prompt_phase_context import PromptPhaseContext
@@ -595,7 +596,11 @@ def _render_planning_prompt(
         template_name=template_name,
     )
     return _append_retry_footer(
-        _append_notice(rendered, red_gate_planning_notice(workspace_root)), last_retry_error
+        _append_notice(
+            _append_notice(rendered, red_gate_planning_notice(workspace_root)),
+            planning_notice(workspace),
+        ),
+        last_retry_error,
     )
 
 
@@ -830,6 +835,7 @@ def _render_template_based_prompt(
         rendered = _append_notice(rendered, design_review_analysis_notice(workspace_root))
     if template_name.endswith("planning_analysis.jinja"):
         rendered = _append_notice(rendered, notice_given_to_planner(workspace_root))
+        rendered = _append_notice(rendered, plan_review_notice(workspace))
     return _append_retry_footer(rendered, last_retry_error)
 
 

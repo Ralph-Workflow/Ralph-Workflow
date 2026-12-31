@@ -18,10 +18,12 @@ from ralph.project_policy import (
     cache,
     evidence,
     markers,
+    open_points,
     starters,
     validators,
 )
 from ralph.project_policy._auto_commit import commit_policy_writes
+from ralph.project_policy.analysis import keep_unrecorded_points
 from ralph.project_policy.models import PolicyFinding, ReadinessResult, ReadinessStatus
 from ralph.project_policy.verify_command import check_workspace_verify_command
 
@@ -50,7 +52,9 @@ def run_policy_readiness_preflight(
             report_lines=["project explicitly opted out"],
         )
 
-    if cache.read_cached_ready(workspace, stack):
+    keep_unrecorded_points(workspace)
+    points = len(open_points.load(workspace).points)
+    if not points and cache.read_cached_ready(workspace, stack):
         cached_assessment, cached_outcomes = cache.read_cached_assessment(workspace, stack)
         unrunnable = check_workspace_verify_command(workspace)
         if unrunnable:
@@ -78,6 +82,17 @@ def run_policy_readiness_preflight(
     migrated_sources = _collect_migrated_sources(workspace, findings)
 
     blocking = [f for f in findings if f.blocking]
+    if not blocking and points:
+        return ReadinessResult(
+            status=ReadinessStatus.OPEN_POINTS,
+            findings=findings,
+            changed_files=changed_files,
+            migrated_sources=migrated_sources,
+            open_points=points,
+            report_lines=[
+                f"project-policy-readiness: not approved, {open_points.count_text(points)}"
+            ],
+        )
     if not blocking:
         return ReadinessResult(
             status=ReadinessStatus.READY,
@@ -96,6 +111,7 @@ def run_policy_readiness_preflight(
         findings=findings,
         changed_files=changed_files,
         migrated_sources=migrated_sources,
+        open_points=points,
         report_lines=_render_findings_report(findings),
     )
 

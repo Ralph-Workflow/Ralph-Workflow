@@ -23,6 +23,7 @@ DECISION_COMPLETED: Final[str] = "completed"
 
 DECISION_REQUEST_CHANGES: Final[str] = "request_changes"
 DECISION_FAILED: Final[str] = "failed"
+DECISION_OPEN_POINTS: Final[str] = "open_points"
 
 _POLICY_PIPELINE: Final[dict[str, PolicyPhaseDef]] = {
     PHASE_REMEDIATION: PolicyPhaseDef(
@@ -37,6 +38,7 @@ _POLICY_PIPELINE: Final[dict[str, PolicyPhaseDef]] = {
             DECISION_COMPLETED: PolicyRoute(target=TERMINAL_DONE, reset_loop=True),
             DECISION_REQUEST_CHANGES: PolicyRoute(target=PHASE_REMEDIATION),
             DECISION_FAILED: PolicyRoute(target=PHASE_REMEDIATION),
+            DECISION_OPEN_POINTS: PolicyRoute(target=TERMINAL_DONE),
         },
     ),
 }
@@ -60,6 +62,7 @@ def analysis_budget_spent(iteration: int, cap: int) -> bool:
 __all__ = [
     "DECISION_COMPLETED",
     "DECISION_FAILED",
+    "DECISION_OPEN_POINTS",
     "DECISION_REQUEST_CHANGES",
     "DEFAULT_ANALYSIS_CAP",
     "DEFAULT_MAX_REMEDIATION_ATTEMPTS",

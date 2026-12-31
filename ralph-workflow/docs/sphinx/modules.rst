@@ -1837,6 +1837,13 @@ ralph.pipeline.publication_gate
    :members:
    :show-inheritance:
 
+ralph.project_policy.open_points
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.open_points
+   :members:
+   :show-inheritance:
+
 ralph.project_policy.verify_command
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -10,11 +10,15 @@ from ralph.project_policy.pipeline_graph import (
     PHASE_REMEDIATION,
 )
 from ralph.workspace.memory import MemoryWorkspace
-from tests.project_policy.policy_corpus import seed_complete_corpus, stack
+from tests.project_policy.policy_corpus import recorded_points_caught, seed_complete_corpus, stack
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_a_launch_crash_in_the_analysis_phase_does_not_escape_the_driver": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
-    "test_request_changes_loops_back_and_carries_feedback_forward": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
+    "test_request_changes_loops_back_and_carries_feedback_forward": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged; a completed decision now closes an earlier point only by its state field, as the submission check requires; the simulated reviewer writes that item for each point recorded at that moment, and every assertion is unchanged",
+    "test_noncompleted_analysis_routes_to_remediation": "a completed decision now closes an earlier point only by its state field, as the submission check requires; the simulated reviewer writes that item for each point recorded at that moment, and every assertion is unchanged",
+    "test_run_agents_entry_routes_into_remediation_when_the_audit_fails": "a completed decision now closes an earlier point only by its state field, as the submission check requires; the simulated reviewer writes that item for each point recorded at that moment, and every assertion is unchanged",
+    "test_on_remediation_attempt_callback_receives_live_attempt_numbers": "a completed decision now closes an earlier point only by its state field, as the submission check requires; the simulated reviewer writes that item for each point recorded at that moment, and every assertion is unchanged",
+    "test_every_remediation_round_is_landed_when_it_ends": "a completed decision now closes an earlier point only by its state field, as the submission check requires; the simulated reviewer writes that item for each point recorded at that moment, and every assertion is unchanged",
 }
 
 
@@ -48,6 +52,8 @@ def _submit_decision(
             for index, item in enumerate(shortcomings, start=1)
         )
         extra_sections = f"\n## What Came Up Short\n\n{short_items}\n"
+    if status == "completed":
+        extra_sections += recorded_points_caught(workspace)
     workspace.write(
         analysis.ANALYSIS_ARTIFACT_REL_PATH,
         (

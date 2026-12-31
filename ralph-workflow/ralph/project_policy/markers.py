@@ -290,6 +290,7 @@ CACHE_REL_PATH: Final[str] = ".agent/tmp/policy_readiness_cache.json"
 CAPTURE_FAILURE_REL_PATH: Final[str] = ".agent/visual_capture_failure.json"
 SCHEMA_CHOICE_REL_PATH: Final[str] = ".agent/policy_schema_choice.json"
 POLICY_REMEDIATION_WRITES_REL_PATH: Final[str] = ".agent/policy_remediation_writes.json"
+POLICY_OPEN_POINTS_REL_PATH: Final[str] = ".agent/policy_open_points.json"
 
 ID_CORE_MISSING: Final[str] = "RWP-CORE"
 ID_CMD_UNUSABLE: Final[str] = "RWP-CMD"
@@ -611,6 +612,7 @@ __all__ = [
     "PLACEHOLDER_TOKENS",
     "POLICY_CONTRACT_VERSION",
     "POLICY_ID_PREFIX",
+    "POLICY_OPEN_POINTS_REL_PATH",
     "POLICY_REMEDIATION_WRITES_REL_PATH",
     "POLICY_SCHEMA_MARKER",
     "PORTFOLIO_PATH",

@@ -19,6 +19,8 @@ from ralph.project_policy.markers import (
     COMMAND_MARKER,
     FACT_MARKER,
 )
+from ralph.project_policy.open_points import record_round_commit
+from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -190,7 +192,7 @@ def publish_policy_work(
     refusals = [*_guard_downgrades(root, changed), *_secrets(root, changed)]
     if refusals:
         return tuple(refusals)
-    policy_auto_commit.commit_policy_updates(
+    sha = policy_auto_commit.commit_policy_updates(
         root,
         create_commit,
         pre_run_dirty=list_dirty_paths(root).difference(changed),
@@ -200,6 +202,8 @@ def publish_policy_work(
             if not path.startswith(CANONICAL_DIR) and path not in {AGENTS_MD, CLAUDE_MD}
         ),
     )
+    if sha is not None:
+        record_round_commit(FsWorkspace(root), sha)
     return ()
 
 

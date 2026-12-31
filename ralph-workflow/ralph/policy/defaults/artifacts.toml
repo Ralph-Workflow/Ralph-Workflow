@@ -59,6 +59,7 @@ decision_vocabulary = [
     "completed",
     "request_changes",
     "failed",
+    "open_points",
 ]
 prompt_template = "policy_remediation_analysis.jinja"
 markdown_summary_path = ".agent/POLICY_REMEDIATION_ANALYSIS_DECISION.md"
