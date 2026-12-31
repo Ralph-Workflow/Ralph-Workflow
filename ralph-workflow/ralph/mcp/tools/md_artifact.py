@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -166,7 +167,14 @@ def handle_edit_md_artifact(
     require_capability(session, ARTIFACT_SUBMIT_CAPABILITY, "Markdown draft editing")
     artifact_type = _artifact_type_param(params)
     _require_artifact_write_capability(session, artifact_type)
-    edits = parse_text_edits(params)
+    edits = [
+        replace(
+            edit,
+            old_text=_with_unix_line_ends(edit.old_text),
+            new_text=_with_unix_line_ends(edit.new_text),
+        )
+        for edit in parse_text_edits(params)
+    ]
     expected_hash = optional_text_param(params, "expected_content_hash")
     backend = (deps or DEFAULT_ARTIFACT_HANDLER_DEPS).backend
     artifact_dir = _resolve_artifact_dir(session, workspace)
@@ -447,7 +455,11 @@ def _params(params: dict[str, object]) -> tuple[str, str]:
     content = params.get("content")
     if not isinstance(content, str):
         raise InvalidParamsError("Missing 'content' markdown parameter")
-    return artifact_type, content
+    return artifact_type, _with_unix_line_ends(content)
+
+
+def _with_unix_line_ends(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _artifact_type_param(params: dict[str, object]) -> str:
