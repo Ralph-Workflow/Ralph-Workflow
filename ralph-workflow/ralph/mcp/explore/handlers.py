@@ -31,6 +31,7 @@ from ralph.mcp.explore.store import (
     ExploreStore,
     row_str,
 )
+from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.mcp.tools.coordination import (
     InvalidParamsError,
     ToolContent,
@@ -162,7 +163,7 @@ def _index_unavailable_result(alternative: str) -> ToolResult:
     payload = {
         "status": "index_unavailable",
         "reason": "The search index cannot be opened in this session.",
-        "next": alternative,
+        "next": name_tools_for_connected_client(alternative),
     }
     return ToolResult(
         content=[ToolContent.text_content(json.dumps(payload))],

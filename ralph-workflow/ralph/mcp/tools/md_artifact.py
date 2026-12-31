@@ -292,8 +292,10 @@ def handle_stage_md_artifact(
         and is_md_draft_seeded(artifact_dir, artifact_type, backend=backend)
     ):
         raise InvalidParamsError(
-            "draft was restored from the last submitted artifact; use mode='replace_all' "
-            f"for a new document or `{EDIT_MD_ARTIFACT_TOOL}` to repair it in place"
+            name_tools_for_connected_client(
+                "draft was restored from the last submitted artifact; use mode='replace_all' "
+                f"for a new document or `{EDIT_MD_ARTIFACT_TOOL}` to repair it in place"
+            )
         )
     if existing is None or not existing:
         draft = content
@@ -518,7 +520,7 @@ def _write_draft(
 
 
 def _with_hint(payload: dict[str, object]) -> dict[str, object]:
-    payload["repair_hint"] = REPAIR_HINT
+    payload["repair_hint"] = name_tools_for_connected_client(REPAIR_HINT)
     return payload
 
 

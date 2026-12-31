@@ -11,7 +11,12 @@ from ralph._typed_attrs import read_attr
 from ralph.mcp.explore.index_guard import index_is_built, request_index_build
 from ralph.mcp.explore.structure import detect_language
 from ralph.mcp.tools._git_execution_error import ExecutionError
+from ralph.mcp.tools.client_tool_names import (
+    connected_client_prefix,
+    name_tools_for_connected_client,
+)
 from ralph.mcp.tools.git_read import run_git_command_lenient
+from ralph.mcp.tools.names import GREP_FILES_TOOL
 from ralph.mcp.tools.workspace._changed_paths import ChangedPaths
 from ralph.mcp.tools.workspace._content_query import ContentQuery
 from ralph.mcp.tools.workspace._content_search import find_rg, search_content
@@ -50,7 +55,8 @@ def definition_search(symbol: str) -> str:
     name = re.escape(_last_name(symbol))
     arguments: dict[str, str] = {"pattern": rf"\b({_DEFINITION_WORDS})\s+{name}\b"}
     call = json.dumps(arguments)
-    return f"To find the definition, call grep_files with {call}."
+    grep_files = GREP_FILES_TOOL.with_prefix(tool_name_prefix=connected_client_prefix())
+    return f"To find the definition, call {grep_files} with {call}."
 
 
 def missing_symbol_advice(store: ExploreStoreLike, symbol: str) -> tuple[str, str]:
@@ -229,4 +235,6 @@ def symbols_note(
         if index_is_built(store)
         else "The index is being built, so symbols are not known yet."
     )
-    return f"null means not known, not zero. {reason} Use read_file or grep_files for those files."
+    return name_tools_for_connected_client(
+        f"null means not known, not zero. {reason} Use read_file or grep_files for those files."
+    )

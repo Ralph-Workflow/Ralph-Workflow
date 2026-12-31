@@ -15,6 +15,7 @@ from ralph.mcp.explore.index_guard import index_is_built, report_index_error
 from ralph.mcp.explore.store import ExploreStore
 from ralph.mcp.tools._flag_param import flag_param
 from ralph.mcp.tools._text_param import optional_text_param
+from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.mcp.tools.coordination import (
     CoordinationSessionLike,
     InvalidParamsError,
@@ -311,7 +312,7 @@ def handle_edit_file(
                     "status": "ambiguous_target",
                     "reason": "target_unresolved" if index_is_built(store) else INDEX_NOT_BUILT,
                     "target": target_param,
-                    "advice": (
+                    "advice": name_tools_for_connected_client(
                         "Call edit_file again without target and match_strategy; the edits then "
                         "apply to path."
                     ),

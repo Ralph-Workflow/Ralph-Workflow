@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import replace
 from pathlib import Path
@@ -17,7 +18,9 @@ from ralph.mcp.tools.bridge._tool_bridge_error import ToolBridgeError
 from ralph.mcp.tools.bridge._tool_dispatch_error import ToolDispatchError
 from ralph.mcp.tools.bridge._tool_registration_error import ToolRegistrationError
 from ralph.mcp.tools.capability_denied_error import CapabilityDeniedError
+from ralph.mcp.tools.client_tool_names import connected_client_prefix
 from ralph.mcp.tools.invalid_params_error import InvalidParamsError
+from ralph.mcp.tools.names import RalphToolName
 from ralph.mcp.tools.tool_content import ToolContent
 from ralph.mcp.tools.tool_error import ToolError
 from ralph.mcp.tools.tool_result import ToolResult
@@ -41,6 +44,8 @@ _INDEX_READING_CAPABILITIES: Final[frozenset[str]] = frozenset(
 )
 
 _INVENTED_PREFIXES: tuple[str, ...] = ("ralph_mcp__", "mcp__ralph__", "ralph__", "ralph_", "ralph.")
+
+_NAME_EVERY_CLIENT_KEEPS: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9_]+")
 
 _RETIRED_JSON_TOOL_REPLACEMENTS: dict[str, str] = {
     "ralph_submit_artifact": "ralph_submit_md_artifact",
@@ -80,6 +85,12 @@ def _retired_replacement(name: str) -> str | None:
         if replacement is not None:
             return replacement
     return None
+
+
+def _name_shown_by_client(name: str) -> str | None:
+    prefix = connected_client_prefix()
+    kept_by_client = bool(prefix) and _NAME_EVERY_CLIENT_KEEPS.fullmatch(name) is not None
+    return f"{prefix}{name}" if name in RalphToolName or kept_by_client else None
 
 
 class ToolBridge:
@@ -124,11 +135,16 @@ class ToolBridge:
         if replacement is not None:
             return (
                 f"{base}: it was removed in the markdown artifact migration. "
-                f"Call '{replacement}' instead."
+                f"Call '{connected_client_prefix()}{replacement}' instead."
             )
         suggestion = self._suggest_registered_name(name)
-        hint = f" Did you mean '{suggestion}'?" if suggestion else ""
-        available = ", ".join(sorted(self._tools)) or "(none)"
+        suggested = _name_shown_by_client(suggestion) if suggestion else None
+        hint = f" Did you mean '{suggested}'?" if suggested else ""
+        shown = [_name_shown_by_client(tool) for tool in sorted(self._tools)]
+        listed = [tool for tool in shown if tool is not None]
+        if len(listed) < len(shown):
+            listed.append(f"and {len(shown) - len(listed)} more under the name in your tool list")
+        available = ", ".join(listed) or "(none)"
         return f"{base}.{hint} Do not retry the same name. Available tools: {available}"
 
     def _suggest_registered_name(self, name: str) -> str | None:

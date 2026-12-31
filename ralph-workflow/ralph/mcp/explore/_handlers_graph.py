@@ -19,6 +19,7 @@ from ralph.mcp.explore.handlers import (
     _strict_int_param,
 )
 from ralph.mcp.explore.index_guard import index_is_built, request_index_build
+from ralph.mcp.tools.client_tool_names import connected_client_prefix
 from ralph.mcp.tools.coordination import (
     CoordinationSessionLike,
     InvalidParamsError,
@@ -26,6 +27,7 @@ from ralph.mcp.tools.coordination import (
     ToolResult,
     require_capability,
 )
+from ralph.mcp.tools.names import GREP_FILES_TOOL
 from ralph.mcp.tools.workspace._utils import (
     WORKSPACE_READ_CAPABILITY,
     _tool_json,
@@ -92,10 +94,11 @@ def _found_links(result: graph_module.GraphResult) -> bool:
 
 
 def _graph_advice(store: ExploreStore, target: str) -> str:
+    grep_files = GREP_FILES_TOOL.with_prefix(tool_name_prefix=connected_client_prefix())
     fallback = (
-        "Use grep_files to find definitions and callers"
+        f"Use {grep_files} to find definitions and callers"
         if not target
-        else f"Use grep_files with the pattern {json.dumps(target)} to find it"
+        else f"Use {grep_files} with the pattern {json.dumps(target)} to find it"
     )
     if index_is_built(store):
         return (

@@ -421,7 +421,7 @@ class McpServer:
                 {
                     "uriTemplate": "ralph://media/{artifact_id}",
                     "name": "Ralph media artifact",
-                    "description": (
+                    "description": name_tools_for_connected_client(
                         "Binary media artifact stored by read_media. "
                         "Retrieve via resources/read with the full URI."
                     ),

@@ -4,7 +4,11 @@ import re
 from typing import TypeGuard
 from urllib.parse import urlsplit
 
-from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
+from ralph.mcp.tools.client_tool_names import (
+    connected_client_prefix,
+    name_tools_for_connected_client,
+)
+from ralph.mcp.tools.names import READ_MEDIA_TOOL
 
 RESOURCE_LINK_TYPE = "resource_link"
 
@@ -64,9 +68,10 @@ def unknown_handle_advice(handle: str) -> str:
 
 def gone_file_message(uri: str, source_path: str) -> str:
     location = f"path={source_path!r}" if source_path else "path set to the file's own path"
+    read_media = READ_MEDIA_TOOL.with_prefix(tool_name_prefix=connected_client_prefix())
     return (
         f"The file behind {uri} is gone: neither Ralph's stored copy nor the original can be read. "
-        f"Call read_media with {location}; if that file is missing, recreate it first. "
+        f"Call {read_media} with {location}; if that file is missing, recreate it first. "
         "Do not repeat this call with the same handle."
     )
 
