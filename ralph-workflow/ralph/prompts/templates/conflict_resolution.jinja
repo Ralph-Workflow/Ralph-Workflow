@@ -101,7 +101,17 @@ These earlier strategies did not resolve this conflict. Use their outcomes to av
 2. Resolve every conflict-marker region thoughtfully. {% if replaying_commit_sha %}Preserve the replayed commit's intent on top of `{{ target }}` without anticipating later commits.{% elif work_put_back|default('') %}Preserve this run's uncommitted work together with what is committed now.{% else %}Preserve the intent of both merge heads.{% endif %}
 3. Remove every `<<<<<<<`, `=======` and `>>>>>>>` marker line, so each file is
    left as valid, self-consistent content.
-4. A listed file with NO conflict markers still conflicts -- git just could not
+{% if deletions_file|default('') %}   Delete a file that both sides still have only if everything in it is no
+   longer needed or lives on elsewhere; that one side made it smaller is no
+   reason. Ralph Workflow accepts it only when you add an entry to the
+   `deletions` list in `{{ deletions_file }}` and leave its `stop` value as it
+   is:
+   `{"path": "old.py", "version_2_is_now_in": ["new.py"], "version_3_is_now_in": [], "reason": "why nothing is lost"}`
+   Name the files that hold the content of version `:2:` and `:3:` now. They must
+   have been there before you started; a new file does not count, and edits to
+   files that are not listed above are undone. An empty list means that nothing
+   of that version was kept.
+{% endif %}4. A listed file with NO conflict markers still conflicts -- git just could not
    write the two sides into it. It may be binary, a file on one side and a
    directory on the other, a file one side edited and the other deleted, or a
    path configured so git merges it whole. Open it and work out which case it

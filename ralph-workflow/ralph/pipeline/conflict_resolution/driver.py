@@ -10,6 +10,7 @@ from loguru import logger
 
 from ralph._typed_attrs import read_attr
 from ralph.agents.clock import Clock as AgentClock
+from ralph.git.git_call_policy import GIT_CALL_FAILURES
 from ralph.git.merge import (
     conflict_stage_entries,
     paths_with_conflict_markers,
@@ -18,6 +19,7 @@ from ralph.git.merge import (
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
 from ralph.pipeline._integration_status import IntegrationStatus, build_integration_status
 from ralph.pipeline._retained_resolution_scope import retained_merge_paths
+from ralph.pipeline.accepted_conflict_deletions import remember_accepted_deletions
 from ralph.pipeline.attempt_result import AttemptResult
 from ralph.pipeline.conflict_resolution._driver_events import (
     announce_declared_decisions as _announce_declared_decisions,
@@ -39,6 +41,9 @@ from ralph.pipeline.conflict_resolution._resolution_termination_reason import (
 from ralph.pipeline.conflict_resolution.chain_candidates import (
     session_ledger,
 )
+from ralph.pipeline.conflict_resolution.conflict_versions import version_names
+from ralph.pipeline.conflict_resolution.declared_deletions import open_declaration
+from ralph.pipeline.conflict_resolution.deletion_entry import MAIN_SIDES
 from ralph.pipeline.conflict_resolution.git_worktree_observer import GitWorktreeConflictObserver
 from ralph.pipeline.conflict_resolution.graph import (
     PHASE_RESOLUTION,
@@ -240,6 +245,7 @@ if TYPE_CHECKING:
     from ralph.config.models import UnifiedConfig
     from ralph.display.context import DisplayContext
     from ralph.display.parallel_display import ParallelDisplay
+    from ralph.pipeline.conflict_resolution.declared_deletions import DeclaredDeletions
     from ralph.pipeline.conflict_resolution.rebase_loop import RebaseStop
     from ralph.pipeline.conflict_resolution.worktree_observer import WorktreeConflictObserver
     from ralph.pipeline.factory import PipelineDeps
@@ -896,6 +902,7 @@ def _run_rounds(
     substantive_at_entry = frozenset(
         path for path in present_at_entry if not active_observer.is_effectively_empty(root / path)
     )
+    declared = open_declaration(root, conflicted, decided_by_presence=decision_paths)
     resolved = _execute_round_loop(
         root,
         target,
@@ -914,8 +921,10 @@ def _run_rounds(
         policy_bundle,
         active_observer,
         materialize_prompt,
+        declared,
     )
     if resolved:
+        _report_accepted_deletions(declared, display, target, rebasing=stop is not None)
         return True
     unresolved = session.unresolved_paths
     session.halt_reason = _resolution_halt_reason(session, unresolved)
@@ -924,6 +933,27 @@ def _run_rounds(
         "abandoning conflict resolution; " + session.halt_reason,
     )
     return False
+
+
+def _report_accepted_deletions(
+    declared: DeclaredDeletions | None,
+    display: ParallelDisplay | None,
+    target: str,
+    *,
+    rebasing: bool,
+) -> None:
+    if declared is None:
+        return
+    accepted, _refused = declared.judge(tuple(declared.blobs))
+    if not accepted:
+        return
+    try:
+        names = version_names(declared.root, target, rebasing=rebasing)
+    except GIT_CALL_FAILURES as exc:
+        logger.warning("The two sides of the conflict could not be named: {}", exc)
+        names = {side: f"version {side}" for side in MAIN_SIDES}
+    for line in remember_accepted_deletions(declared, accepted, names):
+        emit_conflict_phase_line(display, line)
 
 
 def _handle_repaired_or_fast_forward(
@@ -1004,6 +1034,7 @@ def _execute_round_loop(
     policy_bundle: PolicyBundle,
     observer: WorktreeConflictObserver,
     prompt_materializer: PromptMaterializer,
+    declared: DeclaredDeletions | None,
 ) -> bool:
     prompt_path: Path | None = None
     try:
@@ -1038,10 +1069,12 @@ def _execute_round_loop(
             _reset_round_reporting(session)
 
             def _unresolved() -> tuple[str, ...]:
+                accepted, refused = declared.judge(conflicted) if declared else ({}, {})
+                session.refused_deletions = tuple(refused.items())
                 return _paths_still_unresolved(
                     root,
                     conflicted,
-                    decision_paths,
+                    (*decision_paths, *accepted),
                     present_before=present_at_entry,
                     substantive=substantive_at_entry,
                     observer=observer,

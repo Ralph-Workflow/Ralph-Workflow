@@ -14,6 +14,7 @@ from ralph.pipeline.conflict_resolution.conflict_versions import (
     mainline_commit_lines,
     work_is_being_put_back,
 )
+from ralph.pipeline.conflict_resolution.declared_deletions import DECLARATION_PATH
 from ralph.pipeline.conflict_resolution.graph import PHASE_RESOLUTION
 from ralph.pipeline.conflict_resolution.unfinished_round import round_feedback
 from ralph.prompts.debug_dump import prompt_dump_path
@@ -101,6 +102,7 @@ def render_conflict_prompt(
     stop_index: int | None = None,
     stop_cap: int | None = None,
     strategy_history: Sequence[str] = (),
+    refused_deletions: Sequence[tuple[str, str]] = (),
     backend: FileBackend = DEFAULT_FILE_BACKEND,
 ) -> Path | None:
     listed = [path for path in conflicted_paths if path.strip()] if root.is_dir() else []
@@ -117,9 +119,10 @@ def render_conflict_prompt(
         "versions_unknown": "" if versions.complete else "true",
         "mainline_commits_block": "\n".join(f"- {line}" for line in mainline),
         "auto_merged_block": "\n".join(f"- `{path}`" for path in auto_merged_paths if path.strip()),
+        "deletions_file": DECLARATION_PATH if (root / DECLARATION_PATH).is_file() else "",
         "round_index": str(round_index),
         "round_cap": str(round_cap),
-        "feedback_block": round_feedback(root, surviving_marker_paths),
+        "feedback_block": round_feedback(root, surviving_marker_paths, dict(refused_deletions)),
         "replaying_commit_sha": replaying_commit_sha or "",
         "replaying_commit_subject": replaying_commit_subject or "",
         "stop_index": str(stop_index) if stop_index is not None else "",

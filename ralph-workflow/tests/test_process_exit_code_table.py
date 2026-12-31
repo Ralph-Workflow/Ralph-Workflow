@@ -273,6 +273,8 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "the scan only records run_git calls, and a module whose source does not contain run_git cannot hold one, so skipping it before ast.parse yields the same answer-code table while cutting about 3 s of collection"
     ),
     "test_every_emitted_label_has_an_exit_code_decision": (
+        "the reviewed inventory gains the three labels for a conflict file that a resolver "
+        "deleted; before that, "
         "the reviewed inventory gains recovery:feature-tip-exists, a cat-file -e probe whose "
         "rc=1 means the recorded feature tip is absent and is therefore an expected answer; "
         "prior notes still cover the integration-preservation reapply labels and the retired "
@@ -292,10 +294,13 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "1400151ec3ee851491bdc367e39ad6891772ee62596d76c2ff1163e092fdab44"
+    "7ba248c2e4a82fd5eb2d1fbdc27d923b9b7ddd4e5fc83028e6e9290a9737157e"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
-    "The reviewed inventory drops the two report labels of the explore index profiler, which "
+    "The reviewed inventory adds git-conflict-project-files (ls-files when a conflict begins; a "
+    "failure is a real error) and git-deleted-conflict-version (cat-file of a side whose file a "
+    "resolver deleted; rc=128 is git's answer that it has no such version, which the notice "
+    "names). It drops the two report labels of the explore index profiler, which "
     "never named a process, and adds git-hides-new-files (config --default normal --get of status.showUntrackedFiles; "
     "git answers a missing setting with the default and rc=0, so the rc=1 row only follows the rule for every config --get), rg-mcp-search (ripgrep for grep_files; rc=1 is the answer that nothing matches and rc=2 that it rejects the pattern or cannot read a file, which the result names), "
     "python-mcp-search (the search worker used without ripgrep; a failure is a real error), "

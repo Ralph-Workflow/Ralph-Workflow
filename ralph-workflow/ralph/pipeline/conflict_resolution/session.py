@@ -145,6 +145,7 @@ class ResolutionSession:
     last_attempt_outcome: ConflictAttemptOutcome | None = None
     last_attempt_result: AttemptResult | None = None
     rounds_spent: int = 0
+    refused_deletions: tuple[tuple[str, str], ...] = ()
     last_failure_cause: ResolutionFailureCause = ResolutionFailureCause.NONE
     config_failure_file: str | None = None
     workspace: Workspace | None = None

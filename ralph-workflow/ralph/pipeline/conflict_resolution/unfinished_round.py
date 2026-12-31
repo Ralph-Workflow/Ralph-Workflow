@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Final
 from ralph.git.merge import conflict_stage_entries, paths_with_conflict_markers
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
 _DELETED: Final[str] = "was deleted, but both sides still have a version of it"
@@ -24,6 +24,12 @@ _ONE_SIDE: Final[str] = (
     "empty. Delete them or keep the changed content; Ralph Workflow does not accept an empty file:"
 )
 _SIDES: Final[tuple[int, int]] = (2, 3)
+_CONFIRM: Final[str] = (
+    "These files were deleted in an earlier round, and Ralph Workflow did not accept that yet. "
+    'If the deletion is right, declare it as described under "How to resolve". Otherwise '
+    "restore the merged file from the versions named with it, and keep what each side "
+    "changed. Do not write new content only so that the file exists:"
+)
 _INSTRUCTIONS: Final[dict[str, str]] = {
     _DELETED: f"These files were deleted in an earlier round. {_RESTORE}:",
     _EMPTIED: f"These files are empty after an earlier round. {_RESTORE}:",
@@ -61,17 +67,24 @@ def _reason(target: Path, *, marked: bool) -> str:
     return _UNMERGED
 
 
-def round_feedback(root: Path, unresolved: Sequence[str]) -> str:
+def round_feedback(
+    root: Path, unresolved: Sequence[str], refused_deletions: Mapping[str, str]
+) -> str:
     reasons = unresolved_reasons(root, [path for path in unresolved if path.strip()])
     if not reasons:
         return ""
+    instructions = {**_INSTRUCTIONS, _DELETED: _CONFIRM} if refused_deletions else _INSTRUCTIONS
     stages = conflict_stage_entries(root, [*reasons])
     versions = {path: [side for side in _SIDES if side in stages.get(path, {})] for path in reasons}
     listed: dict[str, list[str]] = {}
     for path, reason in reasons.items():
         one_side = reason == _EMPTIED and len(versions[path]) == 1
-        instruction = _ONE_SIDE if one_side else _INSTRUCTIONS[reason]
-        listed.setdefault(instruction, []).append(_entry(path, reason, versions[path]))
+        instruction = _ONE_SIDE if one_side else instructions[reason]
+        refused = refused_deletions.get(path, "")
+        entry = _entry(path, reason, versions[path]) + (
+            f" (not accepted: {refused})" if refused else ""
+        )
+        listed.setdefault(instruction, []).append(entry)
     groups = "\n\n".join(
         f"{instruction}\n\n" + "\n".join(entries) for instruction, entries in listed.items()
     )
@@ -82,7 +95,7 @@ def _entry(path: str, reason: str, versions: Sequence[int]) -> str:
     if reason not in (_DELETED, _EMPTIED):
         return f"- `{path}`"
     if not versions:
-        return f"- `{path}`: git no longer keeps its versions apart; read both sides from history"
+        return f"- `{path}`: git named no separate versions of it; read both sides from history"
     return f"- `{path}`: " + ", ".join(f"`:{side}:{path}`" for side in versions)
 
 

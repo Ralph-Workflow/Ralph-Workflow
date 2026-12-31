@@ -16,6 +16,13 @@ development phase writes files and only commits at the commit seam, so
 treating any dirty worktree as unresolved integration would block every
 run.
 
+ralph.pipeline.accepted_conflict_deletions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.accepted_conflict_deletions
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.capture_progress
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -1501,6 +1508,20 @@ ralph.pipeline.conflict_resolution.rebase_loop
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.pipeline.conflict_resolution.rebase_loop
+   :members:
+   :show-inheritance:
+
+ralph.pipeline.conflict_resolution.declared_deletions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.conflict_resolution.declared_deletions
+   :members:
+   :show-inheritance:
+
+ralph.pipeline.conflict_resolution.deletion_entry
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.conflict_resolution.deletion_entry
    :members:
    :show-inheritance:
 

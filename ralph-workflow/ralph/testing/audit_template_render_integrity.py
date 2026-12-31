@@ -123,6 +123,7 @@ _BRANCH_VALUES: dict[str, tuple[str, ...]] = {
     "auto_merged_block": ("- `crates/audio/src/lib.rs`",),
     "versions_unknown": ("true",),
     "work_put_back": ("true",),
+    "deletions_file": (".agent/tmp/conflict_deletions.json",),
     "mainline_commits_block": ("- `0123abc` `fix(audio): keep the mix in range`",),
     "analysis_feedback_status": ("failed",),
     "replaying_commit_sha": ("0123456789abcdef",),

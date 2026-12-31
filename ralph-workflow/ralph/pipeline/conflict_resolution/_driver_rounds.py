@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import subprocess
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from git.exc import GitError
 from loguru import logger
@@ -65,6 +65,13 @@ __all__ = [
     "_run_one_round",
     "paths_still_unresolved",
 ]
+
+_EMPTY_BLOBS: Final[frozenset[str]] = frozenset(
+    {
+        "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+        "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -149,12 +156,21 @@ def _paths_still_unresolved(
 
     marked = list(observer.paths_with_conflict_markers(root, conflicted))
     decisions = set(decision_paths)
+    kept_empty = {
+        path
+        for path, stages in entries.items()
+        if len(sides := [blob for side, (_mode, blob) in stages.items() if side != 1]) == 1
+        and sides[0] in _EMPTY_BLOBS
+    }
     stageable = [
         path
         for path in conflicted
         if path not in marked
         and (
-            (observer.path_exists(root / path) and not observer.is_effectively_empty(root / path))
+            (
+                observer.path_exists(root / path)
+                and (path in kept_empty or not observer.is_effectively_empty(root / path))
+            )
             or (path in decisions and not observer.path_exists(root / path))
         )
     ]

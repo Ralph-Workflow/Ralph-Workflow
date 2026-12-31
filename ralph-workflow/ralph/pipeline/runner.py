@@ -87,6 +87,7 @@ from ralph.pipeline._runner_state_helpers import (
     reset_phase_chain_for_recovery as _reset_phase_chain_for_recovery,
 )
 from ralph.pipeline._terminal_authority import is_terminal_success_eligible
+from ralph.pipeline.accepted_conflict_deletions import forget_analyzed_deletions
 from ralph.pipeline.activity_stream import (
     MAX_METADATA_SUMMARY_LENGTH,
     MAX_TEXT_LENGTH,
@@ -1349,6 +1350,7 @@ def _with_comparison_finished(
     if analysis_accepted_the_work(policy.phases.get(before.phase), event):
         forget_resolved_work(root)
         forget_put_back_facts(root)
+        forget_analyzed_deletions(root)
     return after
 
 

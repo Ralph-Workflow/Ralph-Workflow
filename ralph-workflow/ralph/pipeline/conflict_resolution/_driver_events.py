@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING, assert_never
 
 from ralph._typed_attrs import read_attr
@@ -168,13 +169,17 @@ def _measured(session: ResolutionSession) -> tuple[str, ...]:
 
 def _round_not_accepted(session: ResolutionSession, round_: UnfinishedRound) -> str:
     reasons = unresolved_reasons(round_.root, session.unresolved_paths)
+    refused = dict(session.refused_deletions)
     done, remaining = _progress_counts(session)
     took = session.last_duration_seconds
     parts = [
         f"{ResolutionTerminationReason.RESOLUTION_INCOMPLETE.value}: "
         f"round {round_.index} of {round_.cap} not accepted"
         + (f" after {took:.0f} s" if took is not None else ""),
-        *(f"{path} {reason}" for path, reason in reasons.items()),
+        *(
+            f"{path} {reason}" + (f" and {refused[path]}" if path in refused else "")
+            for path, reason in reasons.items()
+        ),
     ]
     if done is not None and remaining is not None:
         parts.append(f"{done} of {done + remaining} files resolved")
@@ -293,22 +298,8 @@ def render_round_prompt(
     cap = stop.stop_cap if stop is not None else None
     surviving = () if round_index == 1 else session.unresolved_paths
     auto_merged = stop.auto_merged_files if stop is not None else ()
-    if strategy_history:
-        return render_fn(
-            root=root,
-            target=target,
-            conflicted_paths=conflicted,
-            auto_merged_paths=auto_merged,
-            round_index=round_index,
-            round_cap=round_cap,
-            surviving_marker_paths=surviving,
-            replaying_commit_sha=sha,
-            replaying_commit_subject=subj,
-            stop_index=idx,
-            stop_cap=cap,
-            strategy_history=strategy_history,
-        )
-    return render_fn(
+    render = partial(
+        render_fn,
         root=root,
         target=target,
         conflicted_paths=conflicted,
@@ -321,6 +312,11 @@ def render_round_prompt(
         stop_index=idx,
         stop_cap=cap,
     )
+    if strategy_history:
+        render = partial(render, strategy_history=strategy_history)
+    if surviving and session.refused_deletions:
+        render = partial(render, refused_deletions=session.refused_deletions)
+    return render()
 
 
 __all__ = [

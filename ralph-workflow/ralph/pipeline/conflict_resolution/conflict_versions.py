@@ -17,7 +17,13 @@ if TYPE_CHECKING:
 
     from ralph.git.git_run_result import GitRunResult
 
-__all__ = ["VersionCalls", "file_version_calls", "mainline_commit_lines", "work_is_being_put_back"]
+__all__ = [
+    "VersionCalls",
+    "file_version_calls",
+    "mainline_commit_lines",
+    "version_names",
+    "work_is_being_put_back",
+]
 
 _GITLINK_MODE: Final = "160000"
 _MAX_COMMITS: Final = 20
@@ -79,7 +85,7 @@ def _put_back_or_applied(root: Path) -> str:
     return "the change being applied to it"
 
 
-def _version_names(root: Path, target: str, *, rebasing: bool) -> dict[int, str]:
+def version_names(root: Path, target: str, *, rebasing: bool) -> dict[int, str]:
     if rebasing:
         return {
             1: "common base, the file before the replayed commit",
@@ -127,7 +133,7 @@ def file_version_calls(
         }
         blobs = {blob for stages in files.values() for blob in stages.values()}
         text = _text_blobs(root, sorted(blobs))
-        names = _version_names(root, target, rebasing=rebasing)
+        names = version_names(root, target, rebasing=rebasing)
     except _GIT_FAILURES:
         return VersionCalls({}, complete=False)
     calls = {
