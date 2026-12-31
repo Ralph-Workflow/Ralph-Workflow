@@ -5,6 +5,7 @@ import re
 import shutil
 import struct
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
@@ -15,7 +16,8 @@ from ralph.cli.commands.run import invalidate_pipeline_state_if_prompt_changed
 from ralph.config.enums import Verbosity
 from ralph.config.models import UnifiedConfig
 from ralph.display.context import make_display_context
-from ralph.mcp.tools.workspace import handle_read_media
+from ralph.executor.process import ProcessResult, ProcessRunOptions
+from ralph.mcp.tools.workspace import handle_media_capture, handle_read_media
 from ralph.phases.phase_timing_record import PhaseTimingRecord
 from ralph.pipeline import checkpoint, runner
 from ralph.pipeline.effects import CommitEffect, InvokeAgentEffect
@@ -40,7 +42,7 @@ from tests._pipeline_deps_factory import make_test_pipeline_deps
 from tests.mock_session_with_manifest import MockSessionWithManifest
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     from ralph.policy.models import PolicyBundle
 
@@ -55,6 +57,8 @@ _FACTS = (
     "RALPH-FACT: themes: light\n"
     "RALPH-FACT: states: default, empty, loading, error, overflow\n"
 )
+_CAPTURES = 'echo x >> taken\ncat page.png > "$RALPH_CAPTURE_OUTPUT"\n'
+_CANNOT_CAPTURE = "echo no display >&2\nexit 3\n"
 _URI = re.compile(r"ralph://media/[0-9a-f-]+")
 
 
@@ -62,14 +66,43 @@ _URI = re.compile(r"ralph://media/[0-9a-f-]+")
 def workspace(tmp_path: Path) -> FsWorkspace:
     workspace = FsWorkspace(tmp_path)
     workspace.write(DESIGN_SYSTEM_POLICY_RELPATH, _FACTS + "RALPH-FACT: design_target: /shop\n")
-    workspace.write("capture.sh", 'echo x >> taken\ncat page.png > "$RALPH_CAPTURE_OUTPUT"\n')
+    workspace.write("capture.sh", _CAPTURES)
     (tmp_path / "page.png").write_bytes(_PNG + b"old look")
     workspace.write(".agent/PLAN.md", "Restyle the shop")
     return workspace
 
 
+def _capture_without_a_process(
+    command: str, args: Sequence[str] = (), *, options: ProcessRunOptions | None = None
+) -> ProcessResult:
+    assert options is not None and options.cwd is not None and options.env is not None
+    root = Path(options.cwd)
+    script = (root / "capture.sh").read_text()
+    if (command, args[0]) != ("sh", "capture.sh") or script not in (_CAPTURES, _CANNOT_CAPTURE):
+        pytest.fail(f"no stand-in for {command} {args}: {script}")
+    if script == _CANNOT_CAPTURE:
+        return ProcessResult((command, *args), 3, "", "no display\n")
+    with (root / "taken").open("a") as taken:
+        taken.write("x\n")
+    shutil.copyfile(root / "page.png", root / options.env["RALPH_CAPTURE_OUTPUT"])
+    return ProcessResult((command, *args), 0, "", "")
+
+
 @pytest.fixture
-def develop(workspace: FsWorkspace, monkeypatch: pytest.MonkeyPatch) -> Callable[..., str]:
+def develop(
+    develop_with_real_captures: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> Callable[..., str]:
+    monkeypatch.setattr(
+        "ralph.mcp.tools.workspace._media_capture.handle_media_capture",
+        partial(handle_media_capture, executor=_capture_without_a_process),
+    )
+    return develop_with_real_captures
+
+
+@pytest.fixture
+def develop_with_real_captures(
+    workspace: FsWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> Callable[..., str]:
     monkeypatch.setenv("RALPH_BROKER_SECRET", "secret")
     seen: list[str] = []
     looks = iter(range(100))
@@ -110,12 +143,12 @@ def _copy(workspace: FsWorkspace, uri: str) -> Path:
 
 
 def test_the_developer_gets_the_before_pictures_of_the_declared_page(
-    workspace: FsWorkspace, develop: Callable[..., str]
+    workspace: FsWorkspace, develop_with_real_captures: Callable[..., str]
 ) -> None:
     head = "0123456789abcdef" * 2 + "01234567"
     workspace.write(".git/HEAD", f"{head}\n")
 
-    prompt = develop()
+    prompt = develop_with_real_captures()
 
     handles = _URI.findall(prompt)
     assert prompt.startswith("Do the work.")
@@ -184,7 +217,7 @@ def test_a_capture_that_failed_before_development_is_not_made_up_for_later(
     workspace: FsWorkspace, develop: Callable[..., str]
 ) -> None:
     working = workspace.read("capture.sh")
-    workspace.write("capture.sh", "echo no display >&2\nexit 3\n")
+    workspace.write("capture.sh", _CANNOT_CAPTURE)
     _assert_no_before(workspace, develop(), "before the first development run")
     workspace.write("capture.sh", working)
 
@@ -254,7 +287,7 @@ def test_a_resume_after_a_stop_in_the_first_development_run_captures_nothing(
 
     working = workspace.read("capture.sh")
     if not captured:
-        workspace.write("capture.sh", "exit 3\n")
+        workspace.write("capture.sh", _CANNOT_CAPTURE)
     with monkeypatch.context() as patch:
         patch.setattr(runner, "execute_effect_with_optional_display", stopped)
         with pytest.raises(KeyboardInterrupt):
@@ -318,11 +351,11 @@ def test_development_in_parallel_work_units_counts_as_started(
 
 
 def test_without_before_pictures_the_agent_reviews_the_current_ones_and_is_not_blocked(
-    workspace: FsWorkspace, develop: Callable[..., str]
+    workspace: FsWorkspace, develop_with_real_captures: Callable[..., str]
 ) -> None:
-    workspace.write("capture.sh", "exit 3\n")
+    workspace.write("capture.sh", _CANNOT_CAPTURE)
 
-    prompt = develop()
+    prompt = develop_with_real_captures()
 
     assert _URI.findall(prompt) == []
     assert "Ralph has no before pictures" in prompt
@@ -347,7 +380,7 @@ def test_many_later_captures_do_not_push_the_before_pictures_out(
     workspace: FsWorkspace, develop: Callable[..., str]
 ) -> None:
     from ralph.mcp.multimodal.resources import MediaManifest
-    from ralph.mcp.tools.workspace import handle_media_capture, register_media_capture_result
+    from ralph.mcp.tools.workspace import register_media_capture_result
     from ralph.visual.capture_request import CaptureRequest
     from ralph.visual.policy_facts import parse_policy_facts
 
@@ -368,6 +401,7 @@ def test_many_later_captures_do_not_push_the_before_pictures_out(
         ),
         design_capture_command="sh capture.sh",
         secret="secret",
+        executor=_capture_without_a_process,
     )
     register_media_capture_result(MediaManifest(), workspace=workspace, result=result)
 
