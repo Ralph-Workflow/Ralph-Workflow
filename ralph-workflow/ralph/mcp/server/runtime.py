@@ -574,8 +574,7 @@ def run_standalone_server(
         )
         _stage("ready_to_serve")
 
-    install_shutdown_signal_handlers()
-    with shutdown_hooks_on_exit():
+    with _stop_signals_end_the_server():
         if stop_event is not None:
             server.run(
                 transport=DEFAULT_TRANSPORT,
@@ -667,7 +666,8 @@ def _run_owner_loss_hooks(timeout_s: float = EXEC_OWNER_LOSS_HOOK_BUDGET_S) -> N
 
 def install_shutdown_signal_handlers(
     *, stack_dump_delay_s: float = SHUTDOWN_STACK_DUMP_DELAY_S
-) -> None:
+) -> Callable[[], None]:
+    earlier: dict[signal.Signals, Callable[[int, FrameType | None], object] | int] = {}
 
     def _leave_the_main_thread(signum: int, frame: object) -> None:
         for later in _STOP_SIGNALS:
@@ -679,7 +679,27 @@ def install_shutdown_signal_handlers(
     for signum in _STOP_SIGNALS:
         with contextlib.suppress(ValueError, OSError):
             if signal.getsignal(signum) is not signal.SIG_IGN:
-                signal.signal(signum, _leave_the_main_thread)
+                previous = signal.signal(signum, _leave_the_main_thread)
+                if previous is not None:
+                    earlier[signum] = previous
+
+    def _put_the_earlier_handlers_back() -> None:
+        for signum, previous in earlier.items():
+            with contextlib.suppress(ValueError, OSError):
+                if signal.getsignal(signum) is _leave_the_main_thread:
+                    signal.signal(signum, previous)
+
+    return _put_the_earlier_handlers_back
+
+
+@contextlib.contextmanager
+def _stop_signals_end_the_server() -> Iterator[None]:
+    put_the_earlier_handlers_back = install_shutdown_signal_handlers()
+    try:
+        with shutdown_hooks_on_exit():
+            yield
+    finally:
+        put_the_earlier_handlers_back()
 
 
 def _finish_at_exit() -> None:
@@ -722,8 +742,7 @@ def exit_when_owner_exits(
 
 def main(argv: Sequence[str] | None = None) -> None:
     sanitize_process_environment()
-    install_shutdown_signal_handlers()
-    with shutdown_hooks_on_exit():
+    with _stop_signals_end_the_server():
         exit_when_owner_exits(os.environ)
         args = parse_args(argv)
         run_standalone_server(

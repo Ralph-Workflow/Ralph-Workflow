@@ -2,11 +2,17 @@ from __future__ import annotations
 
 import ctypes
 import os
+import signal
 import sys
+from typing import TYPE_CHECKING
 
 import pytest
 
+from ralph.cli import main as cli_main
 from tests._ralph_state_leak_guard import no_ralph_state_left_behind
+
+if TYPE_CHECKING:
+    from types import FrameType
 
 _NAME = "RALPH_LEAK_GUARD_PROBE"
 
@@ -58,6 +64,37 @@ def test_a_test_that_makes_the_process_unreadable_is_reported_and_undone() -> No
         libc.prctl(4, 0, 0, 0, 0)
 
     assert libc.prctl(3, 0, 0, 0, 0) == 1
+
+
+def _another_handler(_signum: int, _frame: FrameType | None) -> None: ...
+
+
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGINT", "SIGHUP", "SIGQUIT"])
+def test_a_signal_handler_that_stays_is_named_and_put_back(name: str) -> None:
+    signum = signal.Signals[name]
+    before = signal.getsignal(signum)
+
+    with (
+        pytest.raises(pytest.fail.Exception, match=rf"{name} handler \(.*_another_handler\)"),
+        no_ralph_state_left_behind(),
+    ):
+        signal.signal(signum, _another_handler)
+
+    assert signal.getsignal(signum) == before
+
+
+def test_the_terminal_handler_of_the_command_line_is_put_back_without_a_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = signal.getsignal(signal.SIGTERM)
+    monkeypatch.setattr(cli_main, "install_sanitizing_excepthook", lambda **_kwargs: None)
+    cli_main.reset_cli_restore_state()
+
+    with no_ralph_state_left_behind():
+        cli_main.ensure_cli_terminal_restore(register_fn=lambda _hook: None)
+        assert signal.getsignal(signal.SIGTERM) != before
+
+    assert signal.getsignal(signal.SIGTERM) == before
 
 
 def test_a_variable_that_is_put_back_is_no_leak() -> None:

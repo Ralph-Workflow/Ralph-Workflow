@@ -188,8 +188,11 @@ class _FakeShardProcess:
         on_communicate: Callable[[], None] | None = None,
         terminate_raises: BaseException | None = None,
         report: str = f"{SHARD_REPORT_FINISHED}\n",
+        report_once_stopped: str | None = None,
     ) -> None:
         self.report = report
+        self.report_path: Path | None = None
+        self._report_once_stopped = report_once_stopped
         self._returncodes = list(returncodes)
         self._last_returncode: int | None = None
         self._stdout = stdout
@@ -231,6 +234,8 @@ class _FakeShardProcess:
             raise self._terminate_raises
         self.terminated = True
         self._last_returncode = -15
+        if self.report_path is not None and self._report_once_stopped is not None:
+            self.report_path.write_text(self._report_once_stopped, encoding="utf-8")
 
     def cleanup_orphans(self) -> None:
         self.orphans_cleaned = True
@@ -292,6 +297,7 @@ class _StubSpawner:
         if SHARD_REPORT_OPTION in command and isinstance(process, _FakeShardProcess):
             report_path = Path(command[command.index(SHARD_REPORT_OPTION) + 1])
             report_path.write_text(process.report, encoding="utf-8")
+            process.report_path = report_path
         return process
 
 

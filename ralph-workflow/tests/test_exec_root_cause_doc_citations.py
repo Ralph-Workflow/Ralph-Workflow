@@ -134,8 +134,8 @@ REPAIRED_CITATIONS: tuple[tuple[str, int, str], ...] = (
         63,
         "process.wait(timeout=SHUTDOWN_REAP_WAIT_S)",
     ),
-    ("ralph/mcp/server/runtime.py", 709, "exit_process(0)"),
-    ("ralph/mcp/server/runtime.py", 727, "exit_when_owner_exits(os.environ)"),
+    ("ralph/mcp/server/runtime.py", 729, "exit_process(0)"),
+    ("ralph/mcp/server/runtime.py", 746, "exit_when_owner_exits(os.environ)"),
 )
 
 

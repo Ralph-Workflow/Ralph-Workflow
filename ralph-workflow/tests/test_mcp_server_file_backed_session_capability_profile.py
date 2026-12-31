@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import contextlib
 import json
+import signal
 from pathlib import Path
 
 import pytest
@@ -252,6 +254,39 @@ def test_direct_standalone_server_protects_secret_before_session_read(
     server_runtime.run_standalone_server(tmp_path)
 
     assert calls[:3] == ["protect", "session", "erase"]
+
+
+@pytest.mark.parametrize("stopped_by_a_signal", [False, True])
+def test_a_server_in_this_process_puts_the_earlier_stop_handlers_back_unless_it_was_stopped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stopped_by_a_signal: bool
+) -> None:
+    stop_signals = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+    earlier = {signum: signal.getsignal(signum) for signum in stop_signals}
+    monkeypatch.delenv("RALPH_MCP_INHERITED_FD", raising=False)
+    monkeypatch.setattr(server_runtime, "protect_broker_secret", lambda: None)
+    monkeypatch.setattr(server_runtime, "sanitize_process_environment", lambda: None)
+    monkeypatch.setattr(server_runtime, "erase_broker_secret_environment", lambda: None)
+    monkeypatch.setattr(server_runtime.faulthandler, "dump_traceback_later", lambda *_a, **_k: None)
+
+    class _Server:
+        def run(self, **_kwargs: object) -> None:
+            assert all(signal.getsignal(signum) != earlier[signum] for signum in stop_signals)
+            if stopped_by_a_signal:
+                signal.raise_signal(signal.SIGTERM)
+
+    monkeypatch.setattr(
+        server_runtime, "build_standalone_http_server", lambda *_args, **_kwargs: _Server()
+    )
+    ends_with = pytest.raises(SystemExit) if stopped_by_a_signal else contextlib.nullcontext()
+    try:
+        with ends_with:
+            server_runtime.main(["--workspace", str(tmp_path)])
+        now = {signum: signal.getsignal(signum) for signum in stop_signals}
+    finally:
+        for signum, handler in earlier.items():
+            signal.signal(signum, handler)
+
+    assert (now == earlier) is not stopped_by_a_signal
 
 
 def test_session_from_env_accepts_injected_id_factories() -> None:

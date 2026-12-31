@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import contextlib
 import dataclasses
 import multiprocessing
 import os
@@ -1388,6 +1389,7 @@ class _LaneResults:
     returncodes: dict[int, int] = dataclasses.field(default_factory=dict)
     stopped: dict[int, str] = dataclasses.field(default_factory=dict)
     stop_reasons: list[str] = dataclasses.field(default_factory=list)
+    reports_before_the_stop: dict[int, tuple[str, ...]] = dataclasses.field(default_factory=dict)
 
     def add_shards(self, shards: Sequence[Sequence[str]], basetemp_root: Path) -> int:
         first_index = len(self.shards)
@@ -1409,13 +1411,17 @@ class _LaneResults:
         for index in range(first_index, len(self.shards)):
             if index not in self.returncodes:
                 self.stopped[index] = reason
+                with contextlib.suppress(OSError, UnicodeDecodeError):
+                    self.reports_before_the_stop[index] = _read_shard_report(self.shards[index][1])
 
     def print_summary(self) -> int:
         failures: list[str] = []
         without_result: list[str] = []
         failed_shards = 0
         for index, (files, report_path) in enumerate(self.shards):
-            lines = _read_shard_report(report_path)
+            lines = self.reports_before_the_stop.get(index)
+            if lines is None:
+                lines = _read_shard_report(report_path)
             failed_tests = [line for line in lines if line != SHARD_REPORT_FINISHED]
             failures.extend(f"failed in shard {index}: {test}" for test in failed_tests)
             returncode = self.returncodes.get(index)

@@ -76,6 +76,42 @@ def test_shards_stopped_by_the_time_limit_are_named_as_shards_without_a_result(
     assert f"failed in shard 1: {_FAILED_ALPHA}" in summary
 
 
+def test_a_test_that_fails_because_its_shard_is_stopped_is_not_listed_as_failed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stopped = _FakeShardProcess(
+        [None],
+        report=f"{_FAILED_ALPHA}\n",
+        report_once_stopped=f"{_FAILED_ALPHA}\n{_FAILED_EXCLUSIVE}\n",
+    )
+
+    assert _run(tmp_path, _FakeShardProcess([0]), stopped) != 0
+
+    summary = capsys.readouterr().err
+    assert "no result from shard 1: the suite time limit was reached" in summary
+    assert f"failed in shard 1: {_FAILED_ALPHA}" in summary
+    assert _FAILED_EXCLUSIVE not in summary
+
+
+def test_a_report_that_cannot_be_read_does_not_keep_a_shard_running(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    endless = _FakeShardProcess([None], report_once_stopped=f"{_FAILED_ALPHA}\n")
+    still_running = endless.poll
+
+    def poll_with_half_a_character_in_the_report() -> int | None:
+        if endless.report_path is not None and not endless.terminated:
+            endless.report_path.write_bytes(b"\xc3")
+        return still_running()
+
+    monkeypatch.setattr(endless, "poll", poll_with_half_a_character_in_the_report)
+
+    assert _run(tmp_path, _FakeShardProcess([0]), endless) != 0
+
+    assert endless.terminated
+    assert f"failed in shard 1: {_FAILED_ALPHA}" in capsys.readouterr().err
+
+
 def test_a_shard_that_exits_with_zero_before_pytest_finished_is_not_a_pass(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

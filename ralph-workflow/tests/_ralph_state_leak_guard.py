@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import signal
 import sys
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
@@ -12,11 +13,16 @@ from ralph.agents.invoke import broker_secret_scope, parent_broker_secret
 from ralph.mcp.server import process_protection
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence
+    from types import FrameType
+
+    _Handler = Callable[[int, FrameType | None], object] | int | None
 
 _PREFIX = "RALPH_"
 _PR_GET_DUMPABLE = 3
 _PR_SET_DUMPABLE = 4
+_STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGQUIT)
+_HARMLESS_HANDLER = "ralph.cli.main.ensure_cli_terminal_restore."
 
 
 def _held_broker_secret() -> str | None:
@@ -31,6 +37,19 @@ def _process_is_unreadable() -> bool:
     return sys.platform == "linux" and ctypes.CDLL(None).prctl(_PR_GET_DUMPABLE, 0, 0, 0, 0) == 0
 
 
+def _put_back_signal_handlers(before: Sequence[_Handler]) -> list[str]:
+    left: list[str] = []
+    for signum, earlier in zip(_STOP_SIGNALS, before, strict=True):
+        now = signal.getsignal(signum)
+        if now == earlier or earlier is None:
+            continue
+        signal.signal(signum, earlier)
+        name = f"{getattr(now, '__module__', '')}.{getattr(now, '__qualname__', now)}"
+        if not name.startswith(_HARMLESS_HANDLER):
+            left.append(f"the {signum.name} handler ({name})")
+    return left
+
+
 @contextmanager
 def no_ralph_state_left_behind(
     held_secret: Callable[[], str | None] = _held_broker_secret,
@@ -39,6 +58,7 @@ def no_ralph_state_left_behind(
     environment_before = _ralph_environment()
     secret_before = held_secret()
     unreadable_before = is_unreadable()
+    handlers_before = [signal.getsignal(signum) for signum in _STOP_SIGNALS]
     yield
     environment_after = _ralph_environment()
     left = sorted(
@@ -55,10 +75,12 @@ def no_ralph_state_left_behind(
     if is_unreadable() and not unreadable_before:
         ctypes.CDLL(None).prctl(_PR_SET_DUMPABLE, 1, 0, 0, 0)
         left.append("the real protection that makes this process unreadable (prctl)")
+    left.extend(_put_back_signal_handlers(handlers_before))
     if left:
         pytest.fail(
             f"this test left changed Ralph Workflow state behind: {', '.join(left)}. "
-            "Undo it in the test, for example with monkeypatch.setenv or broker_secret_scope. "
+            "Undo it in the test, for example with monkeypatch.setenv, broker_secret_scope or "
+            "signal.signal. "
             "If a module fixture was first loaded during this test, look there too.",
             pytrace=False,
         )
