@@ -17,6 +17,7 @@ from ralph.agents.invoke import (
 from ralph.agents.timeout_clock import FakeClock
 from ralph.config.enums import AgentTransport
 from ralph.config.models import AgentConfig
+from ralph.mcp.artifacts.completion_receipts import clear_refused_declaration
 from ralph.mcp.protocol.env import MCP_RUN_ID_ENV
 from ralph.mcp.protocol.session import AgentSession
 from ralph.mcp.tools.coordination import handle_declare_complete
@@ -56,13 +57,14 @@ type: product_spec
 """
 
 
-def _session() -> AgentSession:
+def _session(broker_secret: str | None = None) -> AgentSession:
     return AgentSession(
         session_id="planning-1",
         run_id=_RUN_ID,
         drain="planning",
         capabilities={"artifact.submit", "artifact.plan_read", "artifact.plan_write"},
         required_artifact_type="product_spec",
+        broker_secret=broker_secret,
     )
 
 
@@ -91,7 +93,9 @@ def _stops_a_live_agent(root: Path) -> bool:
     )
 
 
-def _end_the_process(root: Path, strategy: BaseExecutionStrategy) -> None:
+def _end_the_process(
+    root: Path, strategy: BaseExecutionStrategy, secret: str | None = None
+) -> None:
     check_process_result(
         _FakeHandle(returncode=0),
         "opencode",
@@ -101,6 +105,8 @@ def _end_the_process(root: Path, strategy: BaseExecutionStrategy) -> None:
             workspace_path=root,
             required_artifact=_ARTIFACT,
             completion_run_id=_RUN_ID,
+            sentinel_secret=secret,
+            receipt_secret=secret,
             policy=TimeoutPolicy(idle_timeout_seconds=None),
         ),
         _clock=FakeClock(),
@@ -122,6 +128,23 @@ def test_an_agent_that_delivers_after_a_refusal_and_ends_has_completed(
     deliver(session, tmp_path)
 
     _end_the_process(tmp_path, strategy())
+
+
+def test_a_refused_declaration_counts_only_with_the_signature_of_this_run(tmp_path: Path) -> None:
+    signed, forged = tmp_path / "signed", tmp_path / "forged"
+    for root, secret in ((signed, "secret"), (forged, "another")):
+        _is_refused(_session(secret), root)
+        _submit(_session("secret"), root)
+
+    _end_the_process(signed, OpenCodeExecutionStrategy(), "secret")
+    with pytest.raises(AgentInvocationError):
+        _end_the_process(forged, OpenCodeExecutionStrategy(), "secret")
+
+
+def test_a_first_attempt_has_no_note_to_clear_and_creates_nothing(tmp_path: Path) -> None:
+    clear_refused_declaration(tmp_path, _RUN_ID)
+
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_the_verdict_after_the_process_ended_is_that_of_an_accepted_declaration(

@@ -24,7 +24,7 @@ from ralph.mcp.server.runtime import (
     ServerState,
     build_ralph_tool_registry,
 )
-from ralph.mcp.tools.names import CALLER_MARK, PHASE_ENDING_TOOLS
+from ralph.mcp.tools.names import CALLER_MARK, PHASE_ENDING_TOOLS, claude_tool_name
 from ralph.mcp.transport.opencode import build_opencode_provider_config
 from ralph.phases.required_artifacts import RequiredArtifact
 from ralph.workspace.fs import FsWorkspace
@@ -71,7 +71,12 @@ class _Phase:
             session_id="planning-1",
             run_id=_RUN_ID,
             drain="planning",
-            capabilities={"artifact.submit", "artifact.plan_read", "artifact.plan_write"},
+            capabilities={
+                "artifact.submit",
+                "artifact.plan_read",
+                "artifact.plan_write",
+                "workspace.read",
+            },
             required_artifact_type="product_spec",
         )
         workspace = FsWorkspace(root)
@@ -171,6 +176,28 @@ def test_every_call_that_can_end_a_phase_is_refused_for_a_subagent(
 
     assert refused
     assert "Only the main agent submits" in text
+
+
+def test_the_full_name_of_a_tool_is_no_way_round_the_refusal(tmp_path: Path) -> None:
+    phase = _Phase(tmp_path)
+
+    refused, text = phase.call(claude_tool_name(_DECLARE), {"summary": "done"}, "subagent")
+
+    assert refused
+    assert "Only the main agent submits" in text
+    assert not phase.is_over()
+
+
+def test_a_call_that_cannot_end_the_phase_says_nothing_about_its_caller(
+    tmp_path: Path, warnings: list[str]
+) -> None:
+    (tmp_path / "notes.txt").write_text("found", encoding="utf-8")
+
+    refused, text = _Phase(tmp_path).call("read_file", {"path": "notes.txt"}, None)
+
+    assert not refused
+    assert "found" in text
+    assert _about_the_caller(warnings) == []
 
 
 @pytest.mark.parametrize("caller", [None, "unknown"])
@@ -338,7 +365,7 @@ def test_opencode_waits_anyway_when_the_user_configured_a_plugin(
 _HARNESS = """
 import { RalphCaller } from __PLUGIN__;
 
-const sessions = { parent: { id: "parent" }, child: { id: "child", parentID: "parent" } };
+const sessions = { parent: { id: "parent" }, child: { id: "child", parentID: "parent" }, swapped: { id: "x" } };
 let lookups = 0;
 const client = { session: { get: async ({ path }) => {
   lookups += 1;
@@ -375,6 +402,8 @@ def test_the_plugin_marks_who_calls_a_tool_that_ends_a_phase(
         ("ralph_declare_complete", "parent"),
         ("ralph_declare_complete", "missing"),
         ("ralph_declare_complete", "broken"),
+        ("ralph_declare_complete", "broken"),
+        ("ralph_declare_complete", "swapped"),
         ("ralph_read_file", "child"),
         ("other_declare_complete", "child"),
     ]
@@ -397,6 +426,6 @@ def test_the_plugin_marks_who_calls_a_tool_that_ends_a_phase(
 
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == [
-        [*["subagent"] * 5, "main", "unknown", "unknown", None, None],
-        4,
+        [*["subagent"] * 5, "main", *["unknown"] * 4, None, None],
+        6,
     ]
