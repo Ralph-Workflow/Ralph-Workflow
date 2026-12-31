@@ -19,10 +19,7 @@ from ralph.display.parallel_display import (
 )
 from ralph.git._lock_recovery import reap_stale_locks
 from ralph.git.commit_result import CommitCreationResult, CommitCreationStatus
-from ralph.git.commit_review import (
-    add_to_git_exclude,
-    is_recognized_secret_path,
-)
+from ralph.git.commit_review import add_to_git_exclude
 from ralph.git.commit_tree_mismatch_error import CommitTreeMismatchError
 from ralph.git.git_call_policy import GIT_FAILURES
 from ralph.git.operations import (
@@ -37,6 +34,10 @@ from ralph.git.operations import (
     stage_files as _stage_files,
 )
 from ralph.git.proposal_seal import is_the_approved_change
+from ralph.git.secret_content import (
+    NEVER_COMMITTED_SECRET_NAMES,
+    is_never_committed_secret_path,
+)
 from ralph.git.subprocess_runner import run_git
 from ralph.mcp.artifacts.commit_message import (
     COMMIT_MESSAGE_ARTIFACT,
@@ -100,13 +101,6 @@ _resolve_commit_scope = _commit_scope._resolve_commit_scope
 
 _PORCELAIN_STATUS_PREFIX_LEN = 3
 _HEX_SHA_LEN = 40
-_SECRET_EXCLUDE_PATTERNS: tuple[str, ...] = (
-    ".env",
-    ".env.local",
-    ".env.*.local",
-    "secrets.yml",
-    "credentials.json",
-)
 
 type _EnvGetter = Callable[[str], str | None]
 _DEFAULT_ENV_GETTER: _EnvGetter = _env.getenv
@@ -610,14 +604,14 @@ def _stage_commit_scope(
     stage_all_fn: _StageAllFn,
 ) -> None:
     if stage_all_fn is stage_all:
-        add_to_git_exclude(repo_root, list(_SECRET_EXCLUDE_PATTERNS))
+        add_to_git_exclude(repo_root, list(NEVER_COMMITTED_SECRET_NAMES))
     include_paths = _commit_include_paths(repo_root, payload)
     if include_paths is None:
         stage_all_fn(str(repo_root))
         return
     _stage_files(
         str(repo_root),
-        [path for path in include_paths if not is_recognized_secret_path(path)],
+        [path for path in include_paths if not is_never_committed_secret_path(path)],
     )
 
 

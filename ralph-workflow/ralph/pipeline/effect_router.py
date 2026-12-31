@@ -446,9 +446,9 @@ def _has_nothing_to_commit(
     has_uncommitted_changes_fn: Callable[[Path], bool] = has_uncommitted_changes,
     has_staged_changes_fn: Callable[[Path], bool] = has_staged_changes,
 ) -> bool:
-    from ralph.git.commit_review import is_recognized_secret_path
     from ralph.git.operations import has_staged_changes as default_has_staged_changes
     from ralph.git.operations import has_uncommitted_changes as default_has_uncommitted_changes
+    from ralph.git.secret_content import is_never_committed_secret_path
     from ralph.phases._agent_internal_paths import is_agent_internal_path
 
     fast_path = has_uncommitted_changes_fn in (
@@ -471,7 +471,7 @@ def _has_nothing_to_commit(
     )
     return not any(
         path != ".agent/"
-        and not is_recognized_secret_path(path)
+        and not is_never_committed_secret_path(path)
         and not is_agent_internal_path(path)
         for path in effective_changed
     )

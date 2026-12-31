@@ -60,7 +60,12 @@ from ralph.project_policy.restored_work import (
     resolved_work_for_analysis,
     resolved_work_for_development,
 )
-from ralph.prompts._commit_diff import _UNTRACKED_HEADER, _is_inside_git_repo
+from ralph.prompts._commit_diff import (
+    _NO_DIFF_SENTINEL,
+    _UNTRACKED_HEADER,
+    _is_inside_git_repo,
+    commit_generation_diff,
+)
 from ralph.prompts._missing_plan_handoff_error import MissingPlanHandoffError
 from ralph.prompts._prompt_phase_context import PromptPhaseContext
 from ralph.prompts.commit import CommitPromptPayloadConfig, prompt_commit_message
@@ -424,7 +429,7 @@ def _render_prompt_for_phase(
                 source=options.commit_evidence_source,
             )
             if (workspace_root / ".git").exists()
-            else _pending_diff(workspace_root)
+            else commit_generation_diff(workspace_root) or _NO_DIFF_SENTINEL
         )
         optional_context_paths = _optional_commit_context_paths(
             workspace,

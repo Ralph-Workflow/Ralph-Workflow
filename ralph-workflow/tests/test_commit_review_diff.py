@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 import pytest
 from git import Repo
 
+from ralph.git.proposal_seal import seal_pending
 from ralph.policy.models import (
     ArtifactsPolicy,
     LoopCounterConfig,
@@ -29,6 +30,13 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 pytestmark = pytest.mark.timeout_seconds(5)
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_commit_review_diff_and_prompt_redact_recognized_secrets": (
+        "the reviewer has to see that a file with a secret name is in the change, or the leak "
+        "stays unnoticed; the names are now expected and the contents stay forbidden"
+    ),
+}
 
 
 def test_commit_review_diff_includes_untracked_binary(tmp_git_repo: Path) -> None:
@@ -182,13 +190,164 @@ def test_commit_review_diff_and_prompt_redact_recognized_secrets(
     for agent_input in (diff, rendered):
         assert "safe.txt" in agent_input
         assert "safe new value" in agent_input
-        assert "Recognized secret changes" in agent_input
-        assert "secret files will be removed from version control" in agent_input
-        assert "private/.env" not in agent_input
+        assert "## Files whose content is withheld" in agent_input
+        assert "Normally such a file is not committed." in agent_input
+        assert '- "private/.env" (changed)' in agent_input
+        assert '- "local/credentials.json" (new)' in agent_input
         assert "tracked-old-placeholder" not in agent_input
         assert "tracked-new-placeholder" not in agent_input
-        assert "local/credentials.json" not in agent_input
         assert "untracked-placeholder" not in agent_input
+
+
+def _commit_all(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+    with Repo(root) as repo:
+        repo.git.add("-A", "-f")
+        repo.git.commit("-q", "-m", "seed")
+
+
+@pytest.mark.timeout_seconds(10)
+def test_a_sealed_proposal_names_its_secret_files_without_their_content(
+    tmp_git_repo: Path,
+) -> None:
+    _commit_all(
+        tmp_git_repo,
+        {
+            "config/.env": "made-up-1\n",
+            "server.pem": "made-up-2\n",
+            ".env.local": "made-up-3\n" * 20,
+            "plan.txt": "made-up-4\n" * 20,
+            "app.py": "old\n",
+        },
+    )
+    (tmp_git_repo / "config" / ".env").write_text("made-up-5\n", encoding="utf-8")
+    (tmp_git_repo / "server.pem").unlink()
+    (tmp_git_repo / ".env.local").rename(tmp_git_repo / "notes.txt")
+    (tmp_git_repo / "plan.txt").rename(tmp_git_repo / "id_rsa")
+    (tmp_git_repo / "credentials.json").write_text("made-up-6\n", encoding="utf-8")
+    (tmp_git_repo / "app.py").write_text("reviewed\n", encoding="utf-8")
+
+    diff = commit_review_diff(tmp_git_repo, seal_pending(tmp_git_repo, "run", "1").ref)
+
+    for line in (
+        '- "config/.env" (changed)',
+        '- "server.pem" (deleted)',
+        '- ".env.local" (deleted)',
+        '- "notes.txt" (new, with content like ".env.local")',
+        '- "id_rsa" (new)',
+        '- "plan.txt" (deleted, with content like "id_rsa")',
+        '- "credentials.json" (new)',
+    ):
+        assert line in diff.splitlines()
+    assert "+reviewed" in diff
+    assert "made-up-" not in diff
+
+
+@pytest.mark.parametrize("sealed", [True, False])
+@pytest.mark.timeout_seconds(10)
+def test_a_secret_under_another_name_stays_hidden_whatever_git_is_set_to(
+    tmp_git_repo: Path, sealed: bool
+) -> None:
+    rows = "".join(f"made-up-{i}\n" for i in range(30))
+    moved = "".join(f"other-{i}\n" for i in range(30))
+    _commit_all(tmp_git_repo, {".env": rows, "a.txt": moved, "b.txt": moved + "end\n"})
+    with Repo(tmp_git_repo) as repo:
+        repo.git.config("diff.renameLimit", "1")
+        repo.git.config("diff.renames", "false")
+        for name in ("a.txt", "b.txt", ".env"):
+            (tmp_git_repo / name).unlink()
+        for name, text in {
+            "c.txt": moved + "c\n",
+            "d.txt": moved + "d\n",
+            "one.txt": rows + "x\n",
+            "two.txt": rows + "y\n",
+        }.items():
+            (tmp_git_repo / name).write_text(text, encoding="utf-8")
+        repo.git.add("-A")
+
+    ref = seal_pending(tmp_git_repo, "run", "1").ref if sealed else None
+    diff = commit_review_diff(tmp_git_repo, ref)
+
+    assert '- "one.txt" (new, with content like ".env")' in diff
+    assert '- "two.txt" (new, with content like ".env")' in diff
+    assert "+other-1" in diff
+    assert "made-up-" not in diff
+
+
+def test_new_files_stay_hidden_when_they_cannot_be_compared_with_a_deleted_secret(
+    tmp_git_repo: Path,
+) -> None:
+    _commit_all(tmp_git_repo, {".env": "made-up-1\n", "app.py": "old\n"})
+    with Repo(tmp_git_repo) as repo:
+        blob = str(repo.git.rev_parse("HEAD:.env"))
+        (tmp_git_repo / ".env").rename(tmp_git_repo / "notes.txt")
+        (tmp_git_repo / "app.py").write_text("written\n", encoding="utf-8")
+        with (tmp_git_repo / "notes.txt").open("a", encoding="utf-8") as notes:
+            notes.write("made-up-2\n")
+        ref = seal_pending(tmp_git_repo, "run", "1").ref
+    (tmp_git_repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+
+    diff = commit_review_diff(tmp_git_repo, ref)
+
+    assert '- "notes.txt" (new, with content like ".env")' in diff
+    assert "+written" in diff
+    assert "made-up-" not in diff
+
+
+def test_a_long_list_of_withheld_files_is_cut(tmp_git_repo: Path) -> None:
+    for i in range(102):
+        (tmp_git_repo / f"{i}.pem").write_text("made-up", encoding="utf-8")
+    lines = commit_review_diff(tmp_git_repo).splitlines()
+    assert sum(line.endswith("(new)") for line in lines) == 100
+    assert lines[-1] == "... and 2 more"
+
+
+def test_a_commit_prompt_for_a_folder_inside_the_repository_withholds_secrets(
+    tmp_git_repo: Path,
+) -> None:
+    _commit_all(tmp_git_repo, {"part/credentials.json": "made-up-1\n", "part/app.py": "old\n"})
+    folder = tmp_git_repo / "part"
+    (folder / "credentials.json").write_text("made-up-2\n", encoding="utf-8")
+    (folder / "app.py").write_text("written\n", encoding="utf-8")
+    ws = MemoryWorkspace(root=str(folder))
+    ws.write("PROMPT.md", "x")
+    ctx = PromptPhaseContext(
+        phase="commit",
+        workspace=ws,
+        pipeline_policy=PipelinePolicy(
+            phases={
+                "commit": PhaseDefinition(
+                    drain="commit",
+                    role="commit",
+                    prompt_template="commit_message.jinja",
+                    transitions=PhaseTransition(on_success="complete"),
+                ),
+                "complete": PhaseDefinition(
+                    drain="complete",
+                    role="terminal",
+                    terminal_outcome="success",
+                    transitions=PhaseTransition(on_success="complete"),
+                ),
+            },
+            entry_phase="commit",
+            terminal_phase="complete",
+        ),
+        session_caps=SessionCapabilities.defaults_for_drain(SessionDrain.DEVELOPMENT),
+        workspace_root=folder,
+    )
+    rendered = ws.read(
+        materialize_prompt_for_phase(
+            ctx,
+            PromptPhaseOptions(
+                artifacts_policy=ArtifactsPolicy(artifacts={}),
+                previous_phase=None,
+            ),
+        )
+    )
+    assert "+written" in rendered
+    assert "made-up-" not in rendered
 
 
 def test_commit_review_diff_respects_gitignore(tmp_git_repo: Path) -> None:

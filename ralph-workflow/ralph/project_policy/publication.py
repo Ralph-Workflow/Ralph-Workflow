@@ -7,9 +7,8 @@ from git import InvalidGitRepositoryError, NoSuchPathError, Repo
 
 from ralph.git._dirty_paths import list_dirty_paths
 from ralph.git.operations import create_commit
-from ralph.git.secret_content import secret_labels
+from ralph.git.secret_content import is_recognized_secret_path, secret_labels
 from ralph.git.subprocess_runner import run_git
-from ralph.phases._commit_review_tripwires import is_recognized_secret_path
 from ralph.project_policy import _auto_commit as policy_auto_commit
 from ralph.project_policy.guard_downgrades import downgraded_guards
 from ralph.project_policy.markers import (

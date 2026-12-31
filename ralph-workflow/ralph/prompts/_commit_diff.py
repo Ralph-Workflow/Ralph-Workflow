@@ -1,12 +1,17 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import json
+from typing import TYPE_CHECKING, Final
 
 from ralph.executor.process import ProcessRunOptions, run_process
-from ralph.git._diff_options import EVERY_CHANGE_PATCH_ARGS, EVERY_STATUS_ARGS
+from ralph.git._diff_options import (
+    EVERY_CHANGE_ARGS,
+    EVERY_CHANGE_PATCH_ARGS,
+    EVERY_STATUS_ARGS,
+)
 from ralph.git.agent_state import WITHOUT_AGENT_STATE
-from ralph.git.commit_review import is_recognized_secret_path
 from ralph.git.run_start_files import hidden_new_files, untracked_status_args
+from ralph.git.secret_content import RECOGNIZED_SECRET_NAMES, is_recognized_secret_path
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -34,9 +39,20 @@ _UNTRACKED_FOOTER_TEMPLATE: str = (
 )
 
 _NO_DIFF_SENTINEL: str = "(no diff available)"
-_REDACTED_SENSITIVE_CHANGES: str = (
+_WITHHELD_HEADER: Final[str] = (
+    "## Files whose content is withheld\n"
+    "Their names look like secrets, so what is in them is not shown. Do not open or quote them. "
+    "Normally such a file is not committed."
+)
+_UNNAMED_WITHHELD_FILES: Final[str] = (
     "## Recognized secret changes\n"
-    "[redacted: secret files will be removed from version control before commit]"
+    "[redacted: the content of files whose names look like secrets is not shown]"
+)
+_MAX_WITHHELD_FILES_SHOWN: Final[int] = 100
+_NAMES_PER_CALL: Final[int] = 400
+_CHANGE_KINDS: Final[dict[str, str]] = {"A": "new", "D": "deleted"}
+_WITHOUT_SECRET_NAMES: Final[tuple[str, ...]] = tuple(
+    f":(top,exclude,glob)**/{name}" for name in RECOGNIZED_SECRET_NAMES
 )
 
 
@@ -74,9 +90,9 @@ def _combine_tracked_and_untracked(tracked: str, untracked_raw: str) -> str:
     return f"{tracked}\n\n{untracked_section}"
 
 
-def _untracked_only_pending_work(
+def _untracked_paths_if_nothing_else_changed(
     workspace_root: Path, created: tuple[str, ...] | None
-) -> tuple[str, bool] | None:
+) -> list[str]:
     status = _git_output_or_empty(
         workspace_root,
         "status",
@@ -86,58 +102,134 @@ def _untracked_only_pending_work(
         *untracked_status_args(created),
         *WITHOUT_AGENT_STATE,
     )
-    if not status:
-        return None
     entries = [entry for entry in status.split("\0") if entry]
     if any(not entry.startswith("?? ") for entry in entries):
+        return []
+    return [entry[3:] for entry in entries]
+
+
+def _shown_path(path: str) -> str:
+    return json.dumps(path, ensure_ascii=False)
+
+
+def _changed_names(workspace_root: Path, *args: str) -> list[tuple[str, str, str]] | None:
+    result = run_process(
+        "git",
+        ("diff", "--name-status", "-z", *EVERY_CHANGE_ARGS, *args),
+        options=ProcessRunOptions(cwd=workspace_root),
+    )
+    if result.returncode != 0:
         return None
-    untracked_paths = [entry[3:] for entry in entries]
-    safe_untracked = [path for path in untracked_paths if not is_recognized_secret_path(path)]
-    return _format_untracked_section(safe_untracked), any(
-        is_recognized_secret_path(path) for path in untracked_paths
+    fields = iter(_sanitize_surrogates(result.stdout).split("\0"))
+    changes: list[tuple[str, str, str]] = []
+    for status in fields:
+        source = path = next(fields, "")
+        if status.startswith(("R", "C")):
+            path = next(fields, "")
+        if path:
+            changes.append((status[:1], source, path))
+    return changes
+
+
+def _files_like_a_secret(
+    workspace_root: Path, secrets: list[str], candidates: list[str], *compared: str
+) -> dict[str, str]:
+    if not secrets:
+        return {}
+    found: dict[str, str] = {}
+    for start in range(0, len(candidates), _NAMES_PER_CALL):
+        batch = candidates[start : start + _NAMES_PER_CALL]
+        changes = _changed_names(
+            workspace_root,
+            "--find-copies",
+            "-l0",
+            *compared,
+            "--",
+            *(f":(top,literal){path}" for path in [*secrets, *batch]),
+        )
+        if changes is None:
+            found.update((path, secrets[0]) for path in batch)
+            continue
+        found.update(
+            (path, source)
+            for _, source, path in changes
+            if path != source and not is_recognized_secret_path(path)
+        )
+    return found
+
+
+def _withheld_changes(workspace_root: Path, *revisions: str) -> tuple[list[str], list[str]]:
+    changes = _changed_names(workspace_root, "--no-renames", *revisions, "--") or []
+    secrets = [(status, path) for status, _, path in changes if is_recognized_secret_path(path)]
+    others = [(status, path) for status, _, path in changes if not is_recognized_secret_path(path)]
+    lines = [
+        f"- {_shown_path(path)} ({_CHANGE_KINDS.get(status, 'changed')})"
+        for status, path in secrets
+    ]
+    withheld: list[str] = []
+    for kind, compared in (("A", revisions), ("D", ("-R", *revisions))):
+        alike = _files_like_a_secret(
+            workspace_root,
+            [path for status, path in secrets if status != kind],
+            [path for status, path in others if status == kind],
+            *compared,
+        )
+        lines += [
+            f"- {_shown_path(path)} ({_CHANGE_KINDS[kind]}, with content like {_shown_path(secret)})"
+            for path, secret in alike.items()
+        ]
+        withheld += alike
+    return lines, [f":(top,exclude,literal){path}" for path in withheld]
+
+
+def _with_withheld_files(diff: str, withheld: list[str]) -> str:
+    if not withheld:
+        return diff
+    more = len(withheld) - _MAX_WITHHELD_FILES_SHOWN
+    section = "\n".join(
+        [
+            _WITHHELD_HEADER,
+            *withheld[:_MAX_WITHHELD_FILES_SHOWN],
+            *([f"... and {more} more"] if more > 0 else []),
+        ]
+    )
+    return f"{section}\n\n{diff}" if diff else section
+
+
+def _with_untracked_files(
+    tracked: str, untracked: list[str], withheld: list[str]
+) -> tuple[str, list[str]]:
+    safe = "\n".join(path for path in untracked if path and not is_recognized_secret_path(path))
+    secrets = [path for path in untracked if path and is_recognized_secret_path(path)]
+    return (
+        _combine_tracked_and_untracked(tracked, safe),
+        [*withheld, *(f"- {_shown_path(path)} (new)" for path in secrets)],
     )
 
 
-def _secret_filtered_pending_diff(workspace_root: Path) -> tuple[str, bool]:
+def _pending_diff_and_withheld_files(workspace_root: Path) -> tuple[str, list[str]]:
     if not _is_inside_git_repo(workspace_root):
-        return "", False
+        return "", []
     created = hidden_new_files(workspace_root)
-    untracked_only = _untracked_only_pending_work(workspace_root, created)
-    if untracked_only is not None:
-        return untracked_only
+    untracked_only = _untracked_paths_if_nothing_else_changed(workspace_root, created)
+    if untracked_only:
+        return _with_untracked_files("", untracked_only, [])
     head_check = run_process(
         "git",
         ("rev-parse", "--verify", "HEAD"),
         options=ProcessRunOptions(cwd=workspace_root),
     )
-    tracked_paths_raw = _git_output_or_empty(workspace_root, "ls-files", "--cached", "-z")
-    tracked_secret_paths = [
-        path for path in tracked_paths_raw.split("\0") if path and is_recognized_secret_path(path)
-    ]
-    tracked_base = (
+    compared = "HEAD" if head_check.returncode == 0 else "--cached"
+    withheld, alike = _withheld_changes(workspace_root, compared)
+    tracked = _git_output_or_empty(
+        workspace_root,
         "diff",
         *EVERY_CHANGE_PATCH_ARGS,
-        "HEAD" if head_check.returncode == 0 else "--cached",
-    )
-    tracked_args = (
-        *tracked_base,
+        compared,
         *WITHOUT_AGENT_STATE,
-        *(f":(exclude,literal){path}" for path in tracked_secret_paths),
+        *_WITHOUT_SECRET_NAMES,
+        *alike,
     )
-    tracked = _git_output_or_empty(workspace_root, *tracked_args)
-    tracked_secret_changes_present = False
-    if tracked_secret_paths:
-        secret_diff = run_process(
-            "git",
-            (
-                *tracked_base,
-                "--quiet",
-                "--",
-                *(f":(literal){path}" for path in tracked_secret_paths),
-            ),
-            options=ProcessRunOptions(cwd=workspace_root),
-        )
-        tracked_secret_changes_present = secret_diff.returncode == 1
     untracked_raw = (
         _git_output_or_empty(
             workspace_root, "ls-files", "--others", "--exclude-standard", *WITHOUT_AGENT_STATE
@@ -145,35 +237,22 @@ def _secret_filtered_pending_diff(workspace_root: Path) -> tuple[str, bool]:
         if created is None
         else _sanitize_surrogates("\n".join(created))
     )
-    safe_untracked = "\n".join(
-        path for path in untracked_raw.splitlines() if path and not is_recognized_secret_path(path)
-    )
-    combined = _combine_tracked_and_untracked(tracked, safe_untracked)
-    untracked_secret_present = any(
-        path and is_recognized_secret_path(path) for path in untracked_raw.splitlines()
-    )
-    return combined, tracked_secret_changes_present or untracked_secret_present
-
-
-def _with_secret_signal(diff: str, *, secret_work_present: bool) -> str:
-    if not secret_work_present:
-        return diff
-    if not diff:
-        return _REDACTED_SENSITIVE_CHANGES
-    return f"{diff}\n\n{_REDACTED_SENSITIVE_CHANGES}"
+    return _with_untracked_files(tracked, untracked_raw.splitlines(), withheld)
 
 
 def commit_generation_diff(workspace_root: Path) -> str:
-    diff, secret_work_present = _secret_filtered_pending_diff(workspace_root)
-    return _with_secret_signal(diff, secret_work_present=secret_work_present)
+    diff, withheld = _pending_diff_and_withheld_files(workspace_root)
+    if not withheld:
+        return diff
+    return f"{diff}\n\n{_UNNAMED_WITHHELD_FILES}" if diff else _UNNAMED_WITHHELD_FILES
 
 
 def _proposal_diff(workspace_root: Path, proposal_ref: str) -> str:
     base = f"{proposal_ref}^"
     if not _git_output_or_empty(workspace_root, "rev-parse", "--verify", "--quiet", base):
         return ""
-    tracked_paths_raw = _git_output_or_empty(workspace_root, "ls-files", "--cached", "-z")
-    return _git_output_or_empty(
+    withheld, alike = _withheld_changes(workspace_root, base, proposal_ref)
+    diff = _git_output_or_empty(
         workspace_root,
         "diff",
         *EVERY_CHANGE_PATCH_ARGS,
@@ -181,12 +260,10 @@ def _proposal_diff(workspace_root: Path, proposal_ref: str) -> str:
         proposal_ref,
         "--",
         ".",
-        *(
-            f":(exclude,literal){path}"
-            for path in tracked_paths_raw.split("\0")
-            if path and is_recognized_secret_path(path)
-        ),
+        *_WITHOUT_SECRET_NAMES,
+        *alike,
     )
+    return _with_withheld_files(diff, withheld)
 
 
 def commit_review_diff(workspace_root: Path, proposal_ref: str | None = None) -> str:
@@ -194,8 +271,8 @@ def commit_review_diff(workspace_root: Path, proposal_ref: str | None = None) ->
         proposed = _proposal_diff(workspace_root, proposal_ref)
         if proposed:
             return proposed
-    diff, secret_work_present = _secret_filtered_pending_diff(workspace_root)
-    return _with_secret_signal(diff, secret_work_present=secret_work_present) or _NO_DIFF_SENTINEL
+    pending = _with_withheld_files(*_pending_diff_and_withheld_files(workspace_root))
+    return pending or _NO_DIFF_SENTINEL
 
 
 __all__ = ["commit_generation_diff", "commit_review_diff"]

@@ -697,7 +697,7 @@ tests/test_product_criteria_idempotent.py|0,0,4
 tests/test_prompt_change_detection.py|0,1,7
 tests/test_prompt_endpoint_advertising.py|0,1,0
 tests/test_prompt_materialize_2.py|3,0,4
-tests/test_prompt_materialize_3.py|6,0,3
+tests/test_prompt_materialize_3.py|5,0,3
 tests/test_prompt_materialize_partial_development_result.py|2,1,0
 tests/test_prompt_payload_idempotent.py|0,0,3
 tests/test_prompts_cycle_deadline_publication.py|1,1,1

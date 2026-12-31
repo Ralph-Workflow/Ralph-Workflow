@@ -1,12 +1,29 @@
 from __future__ import annotations
 
 import re
+from fnmatch import fnmatchcase
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from ralph.git.private_key_text import redact_private_keys
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
+
+NEVER_COMMITTED_SECRET_NAMES: Final[tuple[str, ...]] = (
+    ".env",
+    ".env.local",
+    ".env.*.local",
+    "secrets.yml",
+    "credentials.json",
+)
+RECOGNIZED_SECRET_NAMES: Final[tuple[str, ...]] = (
+    *NEVER_COMMITTED_SECRET_NAMES,
+    "*.pem",
+    "*.key",
+    "id_rsa",
+    "id_ed25519",
+)
 
 _DOCUMENTED_EXAMPLES: Final[frozenset[str]] = frozenset(
     {
@@ -70,6 +87,19 @@ def _values(content: str) -> Iterator[tuple[str, set[str]]]:
             yield label, found - _DOCUMENTED_EXAMPLES
 
 
+def _is_named(path: str, names: tuple[str, ...]) -> bool:
+    basename = PurePosixPath(path.replace("\\", "/")).name
+    return any(fnmatchcase(basename, name) for name in names)
+
+
+def is_recognized_secret_path(path: str) -> bool:
+    return _is_named(path, RECOGNIZED_SECRET_NAMES)
+
+
+def is_never_committed_secret_path(path: str) -> bool:
+    return _is_named(path, NEVER_COMMITTED_SECRET_NAMES)
+
+
 def secret_labels(content: str) -> tuple[str, ...]:
     return tuple(label for label, values in _values(content) if values)
 
@@ -82,4 +112,11 @@ def redact_secrets(content: str) -> str:
     return redacted
 
 
-__all__ = ["redact_secrets", "secret_labels"]
+__all__ = [
+    "NEVER_COMMITTED_SECRET_NAMES",
+    "RECOGNIZED_SECRET_NAMES",
+    "is_never_committed_secret_path",
+    "is_recognized_secret_path",
+    "redact_secrets",
+    "secret_labels",
+]

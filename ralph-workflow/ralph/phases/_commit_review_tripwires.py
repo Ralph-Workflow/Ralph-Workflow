@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, Protocol, TypeGuard, runtime_checkable
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-from ralph.git.secret_content import secret_labels
+from ralph.git.secret_content import is_recognized_secret_path, secret_labels
 from ralph.phases._tripwire_finding import Finding
 from ralph.phases._tripwire_report import TripwireReport
 from ralph.phases.integrity import DEFAULT_PROMPT_PATH
@@ -177,18 +176,6 @@ TEST_DIRECTORY_NAMES: Final[frozenset[str]] = frozenset(
 
 _MIN_PATH_PARTS_IN_A_DIRECTORY: Final[int] = 2
 
-RECOGNIZED_SECRET_PATTERNS: Final[tuple[str, ...]] = (
-    ".env",
-    ".env.local",
-    ".env.*.local",
-    "secrets.yml",
-    "credentials.json",
-    "*.pem",
-    "*.key",
-    "id_rsa",
-    "id_ed25519",
-)
-
 BINARY_EXTENSIONS: Final[frozenset[str]] = frozenset(
     {
         ".png",
@@ -269,11 +256,6 @@ def _is_deleted(status: str) -> bool:
 def _is_git_path(norm: PurePosixPath) -> bool:
     parts = norm.parts
     return len(parts) > 0 and parts[0] == ".git"
-
-
-def is_recognized_secret_path(path: str) -> bool:
-    norm = PurePosixPath(path.replace("\\", "/"))
-    return any(fnmatchcase(norm.name, pat) for pat in RECOGNIZED_SECRET_PATTERNS)
 
 
 def _get_entry_attr(entry: object, attr: str, default: object = None) -> object:
@@ -782,7 +764,6 @@ __all__ = [
     "DEFAULT_MAX_DELETED_FRACTION",
     "DEFAULT_PROTECTED_DOCUMENTS",
     "DEFAULT_TOP_LEVEL_SOURCE_TEST_DIRS",
-    "RECOGNIZED_SECRET_PATTERNS",
     "SOURCE_CODE_EXTENSIONS",
     "TEST_CODE_EXTENSIONS",
     "TEST_DIRECTORY_NAMES",
@@ -792,6 +773,5 @@ __all__ = [
     "TripwireReport",
     "TripwireThresholds",
     "evaluate_tripwires",
-    "is_recognized_secret_path",
     "resolve_immutable_tracked_count",
 ]

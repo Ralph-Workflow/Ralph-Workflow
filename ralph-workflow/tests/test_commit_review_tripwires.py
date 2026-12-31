@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from ralph.git.secret_content import is_recognized_secret_path
 from ralph.phases import PhaseContext
 from ralph.phases._commit_review_tripwires import (
     DEFAULT_BINARY_SIZE_LIMIT,
@@ -15,7 +16,6 @@ from ralph.phases._commit_review_tripwires import (
     TripwireReport,
     TripwireThresholds,
     evaluate_tripwires,
-    is_recognized_secret_path,
     resolve_immutable_tracked_count,
 )
 from ralph.phases.commit_review import (

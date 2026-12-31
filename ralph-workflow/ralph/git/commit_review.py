@@ -16,19 +16,15 @@ from ralph.git.agent_state import is_in_head, names_in_head, project_tracks
 from ralph.git.exclude_file import exact_pattern, exclude_file_of
 from ralph.git.git_command_queue import route_git_method
 from ralph.git.operations import _atomic_append_text, stage_all
+from ralph.git.secret_content import (
+    NEVER_COMMITTED_SECRET_NAMES,
+    is_never_committed_secret_path,
+)
 from ralph.skills._agent_paths import _SKILL_ROOT_PREFIXES
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-
-_TRACKED_SECRET_BASENAME_PATTERNS: tuple[str, ...] = (
-    ".env",
-    ".env.local",
-    ".env.*.local",
-    "secrets.yml",
-    "credentials.json",
-)
 
 MOST_SHARED_EXCLUDES: Final[int] = 200
 _NAMES_IN_ONE_CALL: Final[int] = 500
@@ -140,9 +136,7 @@ def add_to_git_exclude(repo_root: Path | str, patterns: list[str]) -> None:
             logger.debug("Added {} patterns to .git/info/exclude", len(new_patterns))
 
         sensitive_patterns = [
-            pattern
-            for pattern in new_patterns
-            if _is_recognized_secret_name(PurePosixPath(pattern.strip().replace("\\", "/")).name)
+            pattern for pattern in new_patterns if is_never_committed_secret_path(pattern.strip())
         ]
         if sensitive_patterns:
             tracked_output = cast(
@@ -153,7 +147,7 @@ def add_to_git_exclude(repo_root: Path | str, patterns: list[str]) -> None:
             tracked_secrets: list[str] = [
                 path
                 for path in tracked
-                if _is_recognized_secret_name(PurePosixPath(path).name)
+                if is_never_committed_secret_path(path)
                 and any(
                     _sensitive_pattern_matches_path(pattern, path) for pattern in sensitive_patterns
                 )
@@ -181,7 +175,9 @@ def _new_in_index(
 
 def _hides_only_secrets(pattern: str) -> bool:
     return (
-        not pattern.startswith("!") and "\\" not in pattern and is_recognized_secret_path(pattern)
+        not pattern.startswith("!")
+        and "\\" not in pattern
+        and is_never_committed_secret_path(pattern)
     )
 
 
@@ -207,20 +203,9 @@ def patterns_safe_to_share(repo_root: Path | str, patterns: list[str]) -> list[s
         return shared
 
 
-def _is_recognized_secret_name(name: str) -> bool:
-    return any(
-        fnmatchcase(name, secret_pattern) for secret_pattern in _TRACKED_SECRET_BASENAME_PATTERNS
-    )
-
-
-def is_recognized_secret_path(path: str) -> bool:
-    return _is_recognized_secret_name(PurePosixPath(path.replace("\\", "/")).name)
-
-
 def _sensitive_pattern_matches_path(pattern: str, tracked_path: str) -> bool:
     normalized = pattern.strip().replace("\\", "/")
-    pattern_name = PurePosixPath(normalized).name
-    if not _is_recognized_secret_name(pattern_name):
+    if not is_never_committed_secret_path(normalized):
         return False
     if "/" in normalized:
         return fnmatchcase(tracked_path, normalized.lstrip("/"))
@@ -285,5 +270,5 @@ def untrack_engine_internal_files(
 
 
 def stage_commit_changes_safely(repo_root: Path | str) -> None:
-    add_to_git_exclude(repo_root, list(_TRACKED_SECRET_BASENAME_PATTERNS))
+    add_to_git_exclude(repo_root, list(NEVER_COMMITTED_SECRET_NAMES))
     stage_all(repo_root)

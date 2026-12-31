@@ -26,6 +26,13 @@ from ralph.workspace.memory import MemoryWorkspace
 
 pytestmark = pytest.mark.timeout_seconds(5)
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_materialize_commit_phase_with_oversized_surrogate_diff": (
+        "the prompt takes this diff from the function that withholds secret files, so the test "
+        "replaces that function; what it expects is unchanged"
+    ),
+}
+
 
 class _ArtifactSubmitSession:
     session_id = "test-session"
@@ -282,7 +289,7 @@ def test_materialize_commit_phase_with_oversized_surrogate_diff(
     big_surrogate = "\udca4" + ("x" * (100 * 1024 + 1))
     monkeypatch.setattr(
         materialize_module,
-        "_pending_diff",
+        "commit_generation_diff",
         lambda _workspace_root: big_surrogate,
     )
 
