@@ -179,6 +179,14 @@ The function:
    ``ReceiptPersistenceError``. A failed submission therefore leaves neither
    new canonical content nor a false receipt.
 
+The receipt carries the SHA-256 of the accepted document and the time of its
+acceptance. An agent whose result file did not change still has a result if the
+receipt was renewed since the agent was started and the file still holds that
+text. Resuming the agent in the same run is not a new start, so a result that it
+submitted before it was resumed counts. Receipts outlive an agent start, so a
+receipt alone does not show that this agent submitted something. Parallel
+workers do not use this comparison.
+
 Canonical submit never writes a completion sentinel. After a successful
 submission, the agent must call ``declare_complete``. That handler upserts
 ``RunStateDB.upsert_completion_sentinel`` and falls back durably to

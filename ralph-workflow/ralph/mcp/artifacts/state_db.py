@@ -215,6 +215,18 @@ class RunStateDB:
             return MISSING
         return _coerce_hmac(row)
 
+    def get_receipt_recorded_at(self, run_id: str, artifact_type: str) -> float | None:
+        cursor = self._conn.execute(
+            "SELECT created_at FROM receipts WHERE run_id = ? AND artifact_type = ?",
+            (run_id, artifact_type),
+        )
+        try:
+            row: object = cursor.fetchone()
+        finally:
+            cursor.close()
+        recorded_at = cast("tuple[object, ...]", row)[0] if isinstance(row, tuple) else None
+        return float(recorded_at) if isinstance(recorded_at, (int, float)) else None
+
     def get_receipt_submission_snapshot(
         self, run_id: str, artifact_type: str
     ) -> tuple[str | None, str | None, str | None] | _Missing:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from hashlib import sha256
 from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
@@ -123,6 +124,17 @@ def _restore_receipt_state(
 ) -> None:
     if not preexisting:
         delete_artifact_receipt(workspace_root, run_id, artifact_type, backend=backend)
+        return
+    if previous_receipt_snapshot is not None and (
+        read_artifact_submission_snapshot(
+            workspace_root,
+            run_id,
+            artifact_type,
+            backend=backend,
+            receipt_secret=receipt_secret,
+        )
+        == previous_receipt_snapshot
+    ):
         return
     previous_path, previous_digest = (
         previous_receipt_snapshot if previous_receipt_snapshot is not None else (None, None)
@@ -363,9 +375,10 @@ def submit_artifact_canonical(
                 submission_snapshot_path=(
                     snapshot_path.relative_to(workspace_root).as_posix()
                     if snapshot_path is not None
-                    else None
+                    else artifact_path.name
                 ),
-                submission_snapshot_digest=snapshot_digest,
+                submission_snapshot_digest=snapshot_digest
+                or sha256(markdown.encode("utf-8")).hexdigest(),
             )
     except Exception as submission_error:
         try:

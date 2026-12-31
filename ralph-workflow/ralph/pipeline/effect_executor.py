@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, NoReturn, Protocol, cast
 
 from loguru import logger
 
+from ralph.agents._broker_secret import parent_broker_secret
 from ralph.agents.host_login_guard import restore_deleted_host_logins, snapshot_host_logins
 from ralph.agents.invoke import (
     AgentInactivityTimeoutError,
@@ -59,6 +60,7 @@ from ralph.display.parallel_display import (
 from ralph.display.raw_overflow import raw_log_path_for, raw_log_unit_id_for
 from ralph.git.operations import stage_files
 from ralph.mcp.artifacts.canonical_submit import _clear_worker_artifacts, check_fallback_artifact
+from ralph.mcp.artifacts.completion_receipts import AcceptedSubmission, read_accepted_submission
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.mcp.protocol.env import AGENT_LABEL_SCOPE_ENV, MCP_ENDPOINT_ENV, MCP_RUN_ID_ENV
@@ -716,6 +718,8 @@ class _AttemptState:
     last_observation: AgentFailureEvent | None = None
     attempt_observed: bool = False
     artifact_baseline: list[int] | None = None
+    run_id: str = ""
+    submission_at_start: AcceptedSubmission | None = None
     observed_session_id: str | None = None
     bridge: RestartAwareMcpBridge | None = None
     refused_fallback_kept: bool = False
@@ -729,6 +733,37 @@ def _artifact_fingerprint(
     from ralph.phases.artifact_freshness import artifact_fingerprint
 
     return artifact_fingerprint(ctx.workspace_scope.root / artifact.artifact_path)
+
+
+def _submission(
+    ctx: _AgentInvocationCtx, run_id: str, artifact: RequiredArtifact | None
+) -> AcceptedSubmission | None:
+    if artifact is None:
+        return None
+    return read_accepted_submission(
+        ctx.workspace_scope.root,
+        run_id,
+        artifact.artifact_type,
+        receipt_secret=parent_broker_secret(),
+    )
+
+
+def _accepted_since_the_agent_started(
+    ctx: _AgentInvocationCtx, state: _AttemptState, artifact: RequiredArtifact | None
+) -> bool:
+    from ralph.phases.artifact_freshness import holds_submission, record_accepted_submission
+
+    submission = _submission(ctx, state.run_id, artifact)
+    if artifact is None or submission is None or submission == state.submission_at_start:
+        return False
+    digest, _recorded_at = submission
+    root = ctx.workspace_scope.root
+    if not holds_submission(root / artifact.artifact_path, digest):
+        return False
+    record_accepted_submission(
+        FsWorkspace(root), str(ctx.effect.phase), artifact.artifact_path, digest
+    )
+    return True
 
 
 def _observation_sink(state: _AttemptState) -> Callable[[AgentFailureEvent], None]:
@@ -1221,6 +1256,7 @@ def has_valid_terminal_artifact(
     exc: Exception,
     *,
     baseline: list[int] | None = None,
+    accepted: bool = False,
 ) -> bool:
     try:
         returncode_obj: object = object.__getattribute__(exc, "returncode")
@@ -1232,7 +1268,9 @@ def has_valid_terminal_artifact(
         or resolved_required_artifact is None
     ):
         return False
-    return _has_fresh_valid_artifact(ctx, resolved_required_artifact, baseline=baseline)
+    return _has_fresh_valid_artifact(
+        ctx, resolved_required_artifact, baseline=baseline, accepted=accepted
+    )
 
 
 def _has_fresh_valid_artifact(
@@ -1240,11 +1278,12 @@ def _has_fresh_valid_artifact(
     resolved_required_artifact: RequiredArtifact,
     *,
     baseline: list[int] | None,
+    accepted: bool,
 ) -> bool:
     if not (ctx.workspace_scope.root / resolved_required_artifact.artifact_path).exists():
         return False
     current = _artifact_fingerprint(ctx, resolved_required_artifact)
-    if current is None or current == baseline:
+    if current is None or (current == baseline and not accepted):
         return False
     try:
         from ralph.phases.artifacts import (
@@ -1274,6 +1313,17 @@ def _has_fresh_valid_artifact(
         return False
 
 
+def _left_a_valid_result(
+    ctx: _AgentInvocationCtx, state: _AttemptState, artifact: RequiredArtifact
+) -> bool:
+    return _has_fresh_valid_artifact(
+        ctx,
+        artifact,
+        baseline=state.artifact_baseline,
+        accepted=_accepted_since_the_agent_started(ctx, state, artifact),
+    )
+
+
 def _keep_refused_fallback(
     ctx: _AgentInvocationCtx, state: _AttemptState, artifact: RequiredArtifact | None
 ) -> None:
@@ -1297,16 +1347,15 @@ def _missing_required_artifact_event(
     artifact: RequiredArtifact | None,
     workspace_probe: WorkspaceChangeProbe | None,
     workspace: Workspace,
-    run_id: str,
 ) -> AgentFailureEvent | None:
     if str(ctx.effect.phase) == "commit":
         return None
     if artifact is None or not artifact.artifact_required:
         return None
-    if _has_fresh_valid_artifact(ctx, artifact, baseline=state.artifact_baseline):
+    if _left_a_valid_result(ctx, state, artifact):
         return None
-    if take_result_file(ctx.workspace_scope.root, artifact, run_id) and _has_fresh_valid_artifact(
-        ctx, artifact, baseline=state.artifact_baseline
+    if take_result_file(ctx.workspace_scope.root, artifact, state.run_id) and _left_a_valid_result(
+        ctx, state, artifact
     ):
         return None
     _keep_refused_fallback(ctx, state, artifact)
@@ -1447,6 +1496,8 @@ def _invoke_agent_with_recovery(
         last_agent_session_id=_safe_last_agent_session_id(ctx.state),
         bridge=bridge,
         resume_note=ctx.state.agent_retry_intent.resume_note if ctx.state is not None else "",
+        run_id=effective_run_id,
+        submission_at_start=_submission(ctx, effective_run_id, resolved_required_artifact),
     )
     attempt_workspace: Workspace = FsWorkspace(ctx.workspace_scope.root)
     host_logins = snapshot_host_logins()
@@ -1533,8 +1584,8 @@ def _invoke_agent_with_recovery(
                 _raise_if_transcript_ended_on_provider_failure(
                     ctx,
                     raw_output,
+                    state,
                     resolved_required_artifact,
-                    artifact_baseline=state.artifact_baseline,
                 )
                 missing_artifact = _missing_required_artifact_event(
                     ctx,
@@ -1542,7 +1593,6 @@ def _invoke_agent_with_recovery(
                     resolved_required_artifact,
                     workspace_probe,
                     attempt_workspace,
-                    effective_run_id,
                 )
                 if missing_artifact is not None:
                     _resume_session_that_ended_without_its_artifact(
@@ -1562,7 +1612,13 @@ def _invoke_agent_with_recovery(
                 return _AttemptResult(PipelineEvent.AGENT_SUCCESS, state.prompt_file, session_id)
             except ctx.deps.agent_invocation_error as exc:
                 if has_valid_terminal_artifact(
-                    ctx, resolved_required_artifact, exc, baseline=state.artifact_baseline
+                    ctx,
+                    resolved_required_artifact,
+                    exc,
+                    baseline=state.artifact_baseline,
+                    accepted=_accepted_since_the_agent_started(
+                        ctx, state, resolved_required_artifact
+                    ),
                 ):
                     _record_successful_attempt_session(ctx, tuple(raw_output), session_id)
                     terminal_facts = replace(
@@ -2194,9 +2250,8 @@ def _consume_attempt_output(
 def _raise_if_transcript_ended_on_provider_failure(
     ctx: _AgentInvocationCtx,
     raw_output: deque[str],
+    state: _AttemptState,
     required_artifact: RequiredArtifact | None,
-    *,
-    artifact_baseline: list[int] | None,
 ) -> None:
     from ralph.recovery.failure_classifier import terminal_transport_unavailability_reason
 
@@ -2206,7 +2261,7 @@ def _raise_if_transcript_ended_on_provider_failure(
     if (
         required_artifact is not None
         and required_artifact.artifact_required
-        and _has_fresh_valid_artifact(ctx, required_artifact, baseline=artifact_baseline)
+        and _left_a_valid_result(ctx, state, required_artifact)
     ):
         return
     raise AgentInvocationError(

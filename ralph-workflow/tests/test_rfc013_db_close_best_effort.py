@@ -22,6 +22,13 @@ from tests.coordination_mock_session import MockSession
 
 pytestmark = pytest.mark.timeout_seconds(5)
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_canonical_submit_survives_receipt_db_upsert_failure": (
+        "every submission now also records its checksum, so the failing stand-in for "
+        "upsert_receipt takes all its values; what the test checks is unchanged"
+    ),
+}
+
 
 def _set_age(path: Path, *, seconds: float) -> None:
     moment = time.time() - seconds
@@ -198,13 +205,8 @@ def test_canonical_submit_survives_receipt_db_upsert_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
 
-    def _raise_receipt_upsert(
-        self: RunStateDB,
-        run_id: str,
-        artifact_type: str,
-        hmac_hex: str | None,
-    ) -> None:
-        del self, run_id, artifact_type, hmac_hex
+    def _raise_receipt_upsert(self: RunStateDB, *values: str | None) -> None:
+        del self, values
         raise sqlite3.OperationalError("synthetic locked db")
 
     monkeypatch.setattr(

@@ -21,6 +21,7 @@ class ReceiptPersistenceError(RuntimeError):
 
 
 type ArtifactSubmissionSnapshot = tuple[str, str]
+type AcceptedSubmission = tuple[str, float]
 
 
 def _all_strings(values: tuple[object, ...]) -> TypeGuard[tuple[str, ...]]:
@@ -275,6 +276,28 @@ def read_artifact_submission_snapshot(
         return None
 
 
+def read_accepted_submission(
+    workspace_root: Path, run_id: str, artifact_type: str, *, receipt_secret: str | None
+) -> AcceptedSubmission | None:
+    snapshot = read_artifact_submission_snapshot(
+        workspace_root, run_id, artifact_type, receipt_secret=receipt_secret
+    )
+    if snapshot is None:
+        return None
+    try:
+        db = _open_db(workspace_root)
+    except (OSError, RuntimeError, sqlite3.Error):
+        return None
+    try:
+        recorded_at = db.get_receipt_recorded_at(run_id, artifact_type)
+    except (OSError, RuntimeError, sqlite3.Error):
+        return None
+    finally:
+        with contextlib.suppress(OSError, RuntimeError, sqlite3.Error):
+            db.close()
+    return None if recorded_at is None else (snapshot[1], recorded_at)
+
+
 def read_latest_artifact_submission_snapshot(
     workspace_root: Path,
     artifact_type: str,
@@ -509,6 +532,7 @@ def get_recorded_receipt_artifact_types(
 
 __all__ = [
     "RECEIPT_DIR_RELPATH_FMT",
+    "AcceptedSubmission",
     "ArtifactSubmissionSnapshot",
     "ReceiptPersistenceError",
     "artifact_receipt_present",
@@ -516,6 +540,7 @@ __all__ = [
     "commit_receipt_matches_changed_files",
     "delete_artifact_receipt",
     "get_recorded_receipt_artifact_types",
+    "read_accepted_submission",
     "read_artifact_submission_snapshot",
     "read_latest_artifact_submission_snapshot",
     "write_artifact_receipt",
