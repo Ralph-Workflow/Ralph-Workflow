@@ -6,10 +6,13 @@ from pathlib import Path
 
 import pytest
 
+from ralph.git.subprocess_runner import GitRunOptions, GitRunResult, run_git
 from ralph.pipeline._auto_integrate_recovery_git_state import (
     detached_branch_name,
+    detached_head_no_state,
     reattach_head_to_branch,
 )
+from ralph.pipeline.commit_executor import reattach_head_if_detached
 
 pytestmark = [
     pytest.mark.subprocess_e2e,
@@ -248,3 +251,39 @@ class TestDetachedBranchNameRealGit:
         assert (tmp_path / "work.txt").read_text() == work_before
         symbolic = _run_git(tmp_path, "symbolic-ref", "HEAD").stdout.strip()
         assert symbolic == "refs/heads/feature"
+
+
+def test_only_gits_own_answer_makes_head_detached(tmp_path: Path) -> None:
+    (tmp_path / "no-repository").mkdir()
+    (tmp_path / "repository").mkdir()
+    _init_repo(tmp_path / "repository")
+    git_dir = tmp_path / "repository" / ".git"
+    assert not detached_head_no_state(tmp_path / "repository", git_dir)
+    _detached_at(tmp_path / "repository", "HEAD")
+
+    assert detached_head_no_state(tmp_path / "repository", git_dir)
+    assert not detached_head_no_state(tmp_path / "no-repository", git_dir)
+
+
+@pytest.mark.parametrize("exit_code", [124, 128, -9])
+def test_a_failed_question_for_the_branch_moves_no_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exit_code: int
+) -> None:
+    _init_repo(tmp_path)
+    _run_git(tmp_path, "checkout", "-q", "-b", "a-branch-at-the-same-commit")
+    _run_git(tmp_path, "checkout", "-q", "-b", "the-branch-in-use")
+
+    def run_git_without_an_answer(
+        args: tuple[str, ...], *, cwd: Path, label: str, options: GitRunOptions | None = None
+    ) -> GitRunResult:
+        if label == "commit:head-symbolic-ref":
+            return GitRunResult(args=("git", *args), returncode=exit_code, stdout="", stderr="")
+        return run_git(args, cwd=cwd, label=label, options=options)
+
+    branch_module = "ralph.pipeline._commit_executor_branch"
+    monkeypatch.setattr(f"{branch_module}.rebase_bookkeeping_dir", lambda _root: None)
+    monkeypatch.setattr(f"{branch_module}.run_git", run_git_without_an_answer)
+
+    assert reattach_head_if_detached(tmp_path) is False
+    head = _run_git(tmp_path, "symbolic-ref", "HEAD").stdout.strip()
+    assert head == "refs/heads/the-branch-in-use"

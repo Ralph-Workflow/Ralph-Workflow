@@ -69,7 +69,7 @@ def _is_head_detached(repo_root: Path) -> bool:
             return True
     try:
         cmd = ("symbolic-ref", "--quiet", "HEAD")
-        return run_git(cmd, cwd=repo_root, label="commit:head-symbolic-ref").returncode != 0
+        return run_git(cmd, cwd=repo_root, label="commit:head-symbolic-ref").returncode == 1
     except (OSError, RuntimeError, ValueError, KeyError):
         return False
 

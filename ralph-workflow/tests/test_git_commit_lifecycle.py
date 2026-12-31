@@ -119,3 +119,32 @@ def test_create_commit_ignores_repository_commit_hooks_via_plumbing(
         assert not sentinel.exists()
     finally:
         repo.close()
+
+
+@pytest.mark.subprocess_e2e
+def test_a_branch_git_could_not_name_is_never_swapped_for_another(
+    tmp_git_repo: Path, monkeypatch: MonkeyPatch
+) -> None:
+    repo = Repo(tmp_git_repo)
+    try:
+        branch = repo.active_branch.name
+        repo.git.branch("a-branch-at-the-same-commit")
+        _stage_change(repo, tmp_git_repo, "work.txt", "pending work\n")
+        original_run_git = operations_module.run_git
+
+        def timed_out_run_git(
+            args: tuple[str, ...], *, cwd: Path, label: str, options: GitRunOptions | None = None
+        ) -> GitRunResult:
+            if label == "git-symbolic-ref-head":
+                return GitRunResult(args=("git", *args), returncode=124, stdout="", stderr="slow")
+            return original_run_git(args, cwd=cwd, label=label, options=options)
+
+        monkeypatch.setattr(operations_module, "run_git", timed_out_run_git)
+        with pytest.raises(GitOperationError, match=r"which branch HEAD is on.*slow"):
+            operations_module.create_commit(
+                tmp_git_repo, "candidate", expected_head=repo.head.commit.hexsha
+            )
+        assert repo.active_branch.name == branch
+        assert not repo.git.log("--all", "--format=%s", "--grep=candidate").strip()
+    finally:
+        repo.close()

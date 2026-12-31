@@ -605,6 +605,12 @@ def _reattach_or_resolve_ref_name(repo_root: Path) -> str:
     )
     if ref_result.returncode == 0 and ref_result.stdout.strip():
         return ref_result.stdout.strip()
+    if ref_result.returncode != 1:
+        raise GitOperationError(
+            "create_commit",
+            "git could not tell which branch HEAD is on (exit code "
+            f"{ref_result.returncode}): {ref_result.stderr.strip()}",
+        )
     reattached_branch = _resolve_detached_head_reattach_branch(repo_root)
     if not reattached_branch:
         raise GitOperationError(

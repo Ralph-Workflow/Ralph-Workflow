@@ -142,7 +142,7 @@ def detached_head_no_state(root: Path, git_dir: Path) -> bool:
         )
     except (OSError, RuntimeError, ValueError, KeyError):
         return False
-    return result.returncode != 0
+    return result.returncode == 1
 
 
 _HEX_SHA_LEN: Final[int] = 40
