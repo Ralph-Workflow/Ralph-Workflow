@@ -3,7 +3,13 @@ from __future__ import annotations
 from ralph.mcp.artifacts.policy_outcomes import is_policy_approved
 from ralph.mcp.tools.workspace._grep_handlers import handle_grep_files
 from ralph.mcp.tools.workspace._list_ops import list_dir_flat
-from ralph.mcp.tools.workspace._media_capture import handle_media_capture_tool
+from ralph.mcp.tools.workspace._media_capture import (
+    MediaCaptureError,
+    MediaCaptureResult,
+    handle_media_capture,
+    handle_media_capture_tool,
+    register_media_capture_result,
+)
 from ralph.mcp.tools.workspace._media_handlers import (
     handle_read_image,
     handle_read_media,
@@ -59,6 +65,8 @@ __all__ = [
     "WORKSPACE_READ_CAPABILITY",
     "WORKSPACE_WRITE_EPHEMERAL_CAPABILITY",
     "WORKSPACE_WRITE_TRACKED_CAPABILITY",
+    "MediaCaptureError",
+    "MediaCaptureResult",
     "check_edit_area_restriction",
     "handle_append_file",
     "handle_copy_file",
@@ -70,6 +78,7 @@ __all__ = [
     "handle_list_allowed_roots",
     "handle_list_directory",
     "handle_list_directory_recursive",
+    "handle_media_capture",
     "handle_media_capture_tool",
     "handle_move_file",
     "handle_read_file",
@@ -89,5 +98,6 @@ __all__ = [
     "match_glob",
     "normalize_relative_path",
     "persist_upstream_media_artifacts",
+    "register_media_capture_result",
     "required_string_param",
 ]

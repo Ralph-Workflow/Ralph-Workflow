@@ -370,3 +370,45 @@ def test_registered_active_runs_survive_parallel_sweeps(tmp_path: Path) -> None:
     finally:
         unregister_active_run(tmp_path, "run-a")
         unregister_active_run(tmp_path, "run-b")
+
+
+def test_removes_old_media_copies_that_no_registry_row_names(tmp_path: Path) -> None:
+    now = 1_000_000_000.0
+    tmp = tmp_path / ".agent" / "tmp"
+    for name in ("media/named", "media/orphan", "media/expired", ".media_registry.json.tmp.0a1b"):
+        _make_aged(tmp / name, _WEEK + 10, now)
+    _make_aged(tmp / "media" / "row-follows", 60.0, now)
+    (tmp / "media_registry.json").write_text(
+        '{"artifacts": [{"cache_path": ".agent/tmp/media/named"}], "expired": ["expired"]}',
+        encoding="utf-8",
+    )
+
+    removed = sweep_agent_dir(tmp_path, keep_run_id="current", now=lambda: now)
+
+    assert {path.name for path in (tmp / "media").iterdir()} == {"named", "row-follows"}
+    assert not (tmp / ".media_registry.json.tmp.0a1b").exists()
+    assert removed == 3
+
+
+def test_keeps_media_copies_when_the_registry_cannot_be_read(tmp_path: Path) -> None:
+    now = 1_000_000_000.0
+    tmp = tmp_path / ".agent" / "tmp"
+    _make_aged(tmp / "media" / "copy", _WEEK + 10, now)
+    (tmp / "media_registry.json").mkdir()
+
+    sweep_agent_dir(tmp_path, keep_run_id="current", now=lambda: now)
+
+    assert (tmp / "media" / "copy").exists()
+
+
+def test_the_media_sweep_does_not_follow_a_linked_folder(tmp_path: Path) -> None:
+    now = 1_000_000_000.0
+    outside = tmp_path / "outside"
+    _make_aged(outside / "holiday.png", _WEEK + 10, now)
+    tmp = tmp_path / "workspace" / ".agent" / "tmp"
+    tmp.mkdir(parents=True)
+    (tmp / "media").symlink_to(outside)
+
+    sweep_agent_dir(tmp_path / "workspace", keep_run_id="current", now=lambda: now)
+
+    assert (outside / "holiday.png").exists()

@@ -24,6 +24,7 @@ from ralph.checked_accessors import as_object_dict
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
 from ralph.mcp.artifacts.state_db import DB_RELPATH, RunStateDB
+from ralph.prompts.debug_dump import media_cache_artifact_path, media_registry_path
 
 DEFAULT_MAX_AGE_SECONDS = 7 * 24 * 3600.0
 _COALESCED_WAVE_WINDOW_SECONDS = 0.05
@@ -31,6 +32,7 @@ _COALESCED_WAVE_WINDOW_SECONDS = 0.05
 _SCRATCH_GLOBS: tuple[str, ...] = (
     "agent_retry_*.md",
     "agent_retry_context_*.md",
+    ".media_registry.json.tmp.*",
 )
 _ACTIVE_RUNS_RELPATH = ".agent/active_runs.json"
 _SUPERSEDED_EXPLORE_INDEX_RELPATHS: tuple[str, ...] = (
@@ -418,6 +420,27 @@ def _sweep_scratch_files(
     return removed
 
 
+def _sweep_unnamed_media_copies(workspace_root: Path, *, cutoff: float) -> int:
+    copies = workspace_root / media_cache_artifact_path("")
+    if copies.is_symlink():
+        return 0
+    registry = workspace_root / media_registry_path()
+    try:
+        named = registry.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        named = ""
+    except (OSError, UnicodeDecodeError):
+        return 0
+    removed = 0
+    for copy in copies.glob("*"):
+        if f'"{media_cache_artifact_path(copy.name)}"' in named or not _older_than(copy, cutoff):
+            continue
+        with contextlib.suppress(OSError):
+            copy.unlink()
+            removed += 1
+    return removed
+
+
 class _CanaryProbeSweep(Protocol):
     def __call__(self, probe_area: Path, *, cutoff: float) -> int: ...
 
@@ -519,6 +542,7 @@ def _sweep_agent_dir_body(
     removed += _sweep_codex_home_dirs(
         tmp_dir, cutoff=cutoff, owners=owners, active_run_ids=keep_run_ids
     )
+    removed += _sweep_unnamed_media_copies(workspace_root, cutoff=cutoff)
     removed += _sweep_canary_probe_scratch_workspaces(tmp_dir, cutoff=cutoff)
     _prune_missing_temporary_path_owners(workspace_root)
     removed += _sweep_session_files(agent_dir, cutoff=cutoff)

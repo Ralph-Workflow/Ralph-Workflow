@@ -12,6 +12,13 @@ from ralph.mcp.tools.names import READ_MEDIA_TOOL
 
 RESOURCE_LINK_TYPE = "resource_link"
 
+_CAPTURE_IDENTITY_PREFIX = "capture:"
+
+_NEW_CAPTURE_ADVICE = (
+    "A new media_capture shows the page as it is now, so it can replace a post-change picture, "
+    "never a pre-change one. If you cannot capture, report the picture as unavailable."
+)
+
 _MADE_FROM_A_SHA256 = re.compile(r"ralph://media/[0-9a-f]{64}")
 
 
@@ -66,7 +73,37 @@ def unknown_handle_advice(handle: str) -> str:
     )
 
 
-def gone_file_message(uri: str, source_path: str) -> str:
+def unknown_handle_message(uri: str) -> str:
+    return (
+        f"The handle '{uri}' is not available: Ralph has no record of it. Compare it character "
+        "by character with the handle in the result or document that named it. "
+        f"{unknown_handle_advice(uri)}"
+    )
+
+
+def expired_handle_message(uri: str, *, kept: int) -> str:
+    return name_tools_for_connected_client(
+        f"The handle {uri} has expired: Ralph keeps the newest {kept} captures and the newest "
+        f"{kept} other media files of a workspace, and this one was removed. Do not repeat this call with the same handle. "
+        "If it was a file in the workspace, call read_media with path set to the file's own path. "
+        f"If it was a capture: {_NEW_CAPTURE_ADVICE}"
+    )
+
+
+def capture_identity(artifact_id: str) -> str:
+    return f"{_CAPTURE_IDENTITY_PREFIX}{artifact_id}"
+
+
+def is_capture(identity_key: str) -> bool:
+    return identity_key.startswith(_CAPTURE_IDENTITY_PREFIX)
+
+
+def gone_file_message(uri: str, source_path: str, identity_key: str) -> str:
+    if is_capture(identity_key):
+        return name_tools_for_connected_client(
+            f"Ralph's copy of the capture {uri} is gone. "
+            f"Do not repeat this call with the same handle. {_NEW_CAPTURE_ADVICE}"
+        )
     location = f"path={source_path!r}" if source_path else "path set to the file's own path"
     read_media = READ_MEDIA_TOOL.with_prefix(tool_name_prefix=connected_client_prefix())
     return (

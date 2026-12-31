@@ -44,6 +44,7 @@ from ralph.mcp.tools.workspace._media_io import (
     _load_artifact_bytes,
     _load_persisted_registry_entry,
     _persist_media_session_entry,
+    missing_handle_message,
     write_durable_media_cache,
 )
 from ralph.mcp.tools.workspace._media_session import (
@@ -229,12 +230,12 @@ def _make_non_inline_workspace_block(
     return ref, DeliveryMode.RESOURCE_REFERENCE_REPLAY
 
 
-def _gone_file_result(uri: str, source_path: str) -> ToolResult:
+def gone_file_result(uri: str, source_path: str, identity_key: str) -> ToolResult:
     return ToolResult(
         content=[
             ToolContent.text_content(
                 f"{MultimodalFailureKind.MISSING_REPLAY_SOURCE}: "
-                f"{gone_file_message(uri, source_path)}"
+                f"{gone_file_message(uri, source_path, identity_key)}"
             )
         ],
         is_error=True,
@@ -250,7 +251,7 @@ def _replay_from_manifest_entry(
         return refused
     raw_bytes = entry.load_bytes()
     if raw_bytes is None:
-        return _gone_file_result(entry.uri, entry.source_path)
+        return gone_file_result(entry.uri, entry.source_path, entry.identity_key)
     profile = session_capability_profile(session)
     verdict = profile.verdict_for(entry.modality)
     advice = _opening_advice_for(entry.uri, verdict, entry.modality, entry.mime_type)
@@ -301,7 +302,7 @@ def _replay_from_persisted_entry(
 
     raw_bytes = _load_artifact_bytes(workspace, cache_path, source_path)
     if raw_bytes is None:
-        return _gone_file_result(uri, source_path)
+        return gone_file_result(uri, source_path, persisted.get("identity_key", ""))
 
     refused = _image_refusal_result(session, modality, f"Image '{title}' ({uri})")
     if refused is not None:
@@ -364,10 +365,7 @@ def _handle_replay_uri(
         content=[
             ToolContent.text_content(
                 f"{MultimodalFailureKind.MISSING_REPLAY_SOURCE}: "
-                f"Artifact '{path}' is not available in the current session manifest "
-                f"or the persisted registry. The artifact may be from an earlier session "
-                f"whose cache has been cleared, or it was never created. "
-                f"{unknown_handle_advice(path)}"
+                f"{missing_handle_message(workspace, path, artifact_id)}"
             )
         ],
         is_error=True,

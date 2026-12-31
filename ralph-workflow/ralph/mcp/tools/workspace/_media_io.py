@@ -2,14 +2,24 @@ from __future__ import annotations
 
 import contextlib
 import json
+import threading
 from collections import OrderedDict
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from ralph._typed_attrs import read_attr
+from ralph.checked_accessors import as_object_dict
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
-from ralph.mcp.artifacts.idempotent_write import write_bytes_if_changed
+from ralph.mcp.artifacts.idempotent_write import (
+    atomic_write_text_if_changed,
+    write_bytes_if_changed,
+)
+from ralph.mcp.multimodal._resource_link import (
+    expired_handle_message,
+    is_capture,
+    unknown_handle_message,
+)
 from ralph.mcp.multimodal.resources import ManifestEntry, build_media_uri
 from ralph.mcp.tools._cache_retention import prune_cache_files
 from ralph.prompts.debug_dump import (
@@ -39,6 +49,10 @@ _MEDIA_SESSION_SCHEMA_VERSION = "2"
 MEDIA_CACHE_MAX_TOTAL_BYTES = 256 * 1024 * 1024
 
 MEDIA_REGISTRY_MAX_ENTRIES = 256
+
+_EXPIRED_IDS_KEPT = 2048
+
+_REGISTRY_LOCK = threading.Lock()
 
 
 def _media_session_identity(entry: dict[str, str]) -> str:
@@ -103,55 +117,94 @@ def _drop_evicted_cache_entries(
     return [artifact for artifact in artifacts if _entry_has_available_cache(workspace, artifact)]
 
 
-def _persist_media_registry_entry(
-    workspace: Workspace,
-    entry: dict[str, str],
-) -> None:
-    path = media_registry_path()
-    artifact_id = entry["artifact_id"]
+def _registry_payload(workspace: Workspace) -> dict[str, object]:
     with contextlib.suppress(
         TypeError, OSError, RuntimeError, ValueError, KeyError, AttributeError
     ):
-        artifacts: list[dict[str, str]] = []
-        try:
-            data: dict[str, object] = json.loads(workspace.read(path))
-            raw_artifacts = data.get("artifacts", [])
-            artifacts = list(raw_artifacts) if isinstance(raw_artifacts, list) else []
-        except (
-            TypeError,
-            OSError,
-            RuntimeError,
-            ValueError,
-            KeyError,
-            AttributeError,
-            json.JSONDecodeError,
-        ):
-            artifacts = []
-        artifacts = [a for a in artifacts if a.get("artifact_id") != artifact_id]
-        artifacts.append(entry)
-        payload: dict[str, object] = {
+        payload: object = json.loads(workspace.read(media_registry_path()))
+        return as_object_dict(payload)
+    return {}
+
+
+def _registry_rows(payload: dict[str, object]) -> list[dict[str, str]]:
+    rows = payload.get("artifacts")
+    if not isinstance(rows, list):
+        return []
+    return [
+        {str(key): str(value) for key, value in row.items()}
+        for row in rows
+        if isinstance(row, dict)
+    ]
+
+
+def _expired_ids(payload: dict[str, object]) -> list[str]:
+    expired = payload.get("expired")
+    return [str(artifact_id) for artifact_id in expired] if isinstance(expired, list) else []
+
+
+def _within_limits(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    kept: list[dict[str, str]] = []
+    for captures in (False, True):
+        kind = [row for row in rows if is_capture(row.get("identity_key", "")) is captures]
+        kept += kind[-MEDIA_REGISTRY_MAX_ENTRIES:]
+    return kept
+
+
+def persist_media_registry_rows(workspace: Workspace, new_rows: list[dict[str, str]]) -> None:
+    with (
+        contextlib.suppress(TypeError, OSError, RuntimeError, ValueError, KeyError, AttributeError),
+        _REGISTRY_LOCK,
+    ):
+        payload = _registry_payload(workspace)
+        old_rows = _registry_rows(payload)
+        new_ids = {row["artifact_id"] for row in new_rows}
+        rows = [row for row in old_rows if row.get("artifact_id") not in new_ids] + new_rows
+        kept = _within_limits(rows)
+        kept_ids = {row.get("artifact_id", "") for row in kept}
+        expired = [
+            *_expired_ids(payload),
+            *(row_id for row in rows if (row_id := row.get("artifact_id", "")) not in kept_ids),
+        ][-_EXPIRED_IDS_KEPT:]
+        new_payload: dict[str, object] = {
             "schema_version": _MEDIA_SESSION_SCHEMA_VERSION,
-            "artifacts": artifacts[-MEDIA_REGISTRY_MAX_ENTRIES:],
+            "artifacts": kept,
+            "expired": expired,
         }
-        workspace.write(path, json.dumps(payload, indent=2))
+        registry = Path(workspace.absolute_path(media_registry_path()))
+        atomic_write_text_if_changed(
+            DEFAULT_FILE_BACKEND,
+            registry,
+            json.dumps(new_payload, indent=2),
+            tmp_path=registry.with_name(f".{registry.name}.tmp"),
+            prepare_write=lambda: DEFAULT_FILE_BACKEND.mkdir(
+                registry.parent, parents=True, exist_ok=True
+            ),
+        )
+        still_named = {row.get("cache_path", "") for row in kept}
+        for cache_path in {row.get("cache_path", "") for row in old_rows} - still_named:
+            _remove_copy(workspace, cache_path)
+
+
+def _remove_copy(workspace: Workspace, cache_path: str) -> None:
+    if cache_path != media_cache_artifact_path(PurePosixPath(cache_path).name):
+        return
+    with contextlib.suppress(OSError, ValueError):
+        workspace.remove(cache_path)
+
+
+def missing_handle_message(workspace: Workspace, uri: str, artifact_id: str) -> str:
+    if artifact_id in _expired_ids(_registry_payload(workspace)):
+        return expired_handle_message(uri, kept=MEDIA_REGISTRY_MAX_ENTRIES)
+    return unknown_handle_message(uri)
 
 
 def _load_persisted_registry_entry(
     workspace: Workspace,
     artifact_id: str,
 ) -> dict[str, str] | None:
-    path = media_registry_path()
-    with contextlib.suppress(
-        OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError, json.JSONDecodeError
-    ):
-        data: dict[str, object] = json.loads(workspace.read(path))
-        raw_artifacts = data.get("artifacts", [])
-        artifacts: list[dict[str, str]] = (
-            list(raw_artifacts) if isinstance(raw_artifacts, list) else []
-        )
-        for entry in artifacts:
-            if entry.get("artifact_id") == artifact_id:
-                return entry
+    for row in _registry_rows(_registry_payload(workspace)):
+        if row.get("artifact_id") == artifact_id:
+            return row
     return None
 
 
@@ -177,6 +230,7 @@ def persisted_media_entry(workspace: Workspace, artifact_id: str) -> ManifestEnt
     source_path = persisted.get("source_path", "")
     return ManifestEntry(
         artifact_id=artifact_id,
+        identity_key=persisted.get("identity_key", ""),
         uri=build_media_uri(artifact_id),
         mime_type=persisted.get("mime_type", "application/octet-stream"),
         title=persisted.get("title", ""),
@@ -245,4 +299,4 @@ def _persist_media_session_entry(
             "artifacts": list(ordered.values())[-MEDIA_REGISTRY_MAX_ENTRIES:],
         }
         workspace.write(path, json.dumps(payload, indent=2))
-    _persist_media_registry_entry(workspace, new_entry)
+    persist_media_registry_rows(workspace, [new_entry])

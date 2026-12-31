@@ -202,7 +202,7 @@ def test_handle_media_capture_registers_every_minted_handle_for_replay(tmp_path:
     )
     manifest = MediaManifest()
 
-    register_media_capture_result(manifest, workspace_root=tmp_path, result=result)
+    register_media_capture_result(manifest, workspace=FsWorkspace(tmp_path), result=result)
 
     entries = manifest.list_entries()
     assert [entry.uri for entry in entries] == [cell.uri for cell in result.cells]

@@ -17,7 +17,6 @@ class CachePruneResult:
 @dataclass(frozen=True)
 class _CacheEntry:
     path: Path
-    resolved_path: Path
     size_bytes: int
     mtime_ns: int
 
@@ -41,7 +40,7 @@ def prune_cache_files(
     for entry in sorted(entries, key=_cache_entry_sort_key):
         if total_bytes <= max_total_bytes and len(removed) >= excess_files:
             break
-        if entry.resolved_path in keep_resolved:
+        if _resolve_path(entry.path) in keep_resolved:
             continue
         if is_in_use is not None and is_in_use(entry.path):
             continue
@@ -71,7 +70,6 @@ def _read_cache_entries(files: Iterable[Path]) -> list[_CacheEntry]:
         entries.append(
             _CacheEntry(
                 path=path,
-                resolved_path=_resolve_path(path),
                 size_bytes=stat.st_size,
                 mtime_ns=stat.st_mtime_ns,
             )

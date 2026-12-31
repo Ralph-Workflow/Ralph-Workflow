@@ -51,7 +51,7 @@ from ralph.mcp.tools.coordination import (
     ToolResult,
 )
 from ralph.mcp.tools.names import RALPH_MCP_SERVER_NAME, RalphToolName, claude_tool_name
-from ralph.mcp.tools.workspace._media_io import persisted_media_entry
+from ralph.mcp.tools.workspace._media_io import missing_handle_message, persisted_media_entry
 from ralph.mcp.upstream.client import carries_upstream_media_blocks
 
 if TYPE_CHECKING:
@@ -487,7 +487,7 @@ class McpServer:
         if entry is None:
             error = {
                 "code": -32602,
-                "message": f"Resource not found: '{uri}'. {unknown_handle_advice(uri)}",
+                "message": missing_handle_message(self._workspace, uri, artifact_id),
             }
             return (
                 JsonRpcResponse(jsonrpc="2.0", error=error, msg_id=request.msg_id),
@@ -503,7 +503,7 @@ class McpServer:
         if raw_bytes is None:
             error = {
                 "code": -32602,
-                "message": refusal or gone_file_message(uri, entry.source_path),
+                "message": refusal or gone_file_message(uri, entry.source_path, entry.identity_key),
             }
             return (
                 JsonRpcResponse(jsonrpc="2.0", error=error, msg_id=request.msg_id),

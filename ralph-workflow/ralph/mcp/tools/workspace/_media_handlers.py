@@ -25,6 +25,7 @@ from ralph.mcp.tools.coordination import (
 from ralph.mcp.tools.workspace._media_blocks import (
     _handle_replay_uri,
     _handle_workspace_media,
+    gone_file_result,
     viewing_advice,
 )
 from ralph.mcp.tools.workspace._media_io import (
@@ -160,6 +161,7 @@ def _build_replay_metadata_envelope(
     from ralph.mcp.tools.workspace._media_io import (
         _load_artifact_bytes,
         _load_persisted_registry_entry,
+        missing_handle_message,
     )
 
     artifact_id = parse_media_uri(path)
@@ -177,10 +179,13 @@ def _build_replay_metadata_envelope(
     manifest = _get_media_manifest(session)
     entry = manifest.get(artifact_id) if manifest is not None else None
     if entry is not None:
+        entry_bytes = entry.load_bytes()
+        if entry_bytes is None:
+            return gone_file_result(entry.uri, entry.source_path, entry.identity_key)
         return _build_media_metadata_envelope(
             session,
             path=path,
-            raw_bytes=entry.load_bytes() or b"",
+            raw_bytes=entry_bytes,
             modality=entry.modality,
             mime_type=entry.mime_type,
             resource_handle=entry.uri,
@@ -192,14 +197,16 @@ def _build_replay_metadata_envelope(
             content=[
                 ToolContent.text_content(
                     f"{MultimodalFailureKind.MISSING_REPLAY_SOURCE}: "
-                    f"Artifact '{path}' is not available. {unknown_handle_advice(path)}"
+                    f"{missing_handle_message(workspace, path, artifact_id)}"
                 )
             ],
             is_error=True,
         )
     cache_path = persisted.get("cache_path", "")
     source_path = persisted.get("source_path", "")
-    raw_bytes = _load_artifact_bytes(workspace, cache_path, source_path) or b""
+    raw_bytes = _load_artifact_bytes(workspace, cache_path, source_path)
+    if raw_bytes is None:
+        return gone_file_result(path, source_path, persisted.get("identity_key", ""))
     modality = persisted.get("modality", "file")
     mime_type = persisted.get("mime_type", "application/octet-stream")
     title = persisted.get("title", "")

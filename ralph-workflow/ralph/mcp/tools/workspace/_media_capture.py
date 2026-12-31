@@ -12,13 +12,20 @@ from typing import TYPE_CHECKING, Protocol
 from ralph.executor._process_result import ProcessResult
 from ralph.executor._process_run_options import ProcessRunOptions
 from ralph.executor.process import run_process
+from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.multimodal._media_entry_extras import MediaEntryExtras
+from ralph.mcp.multimodal._resource_link import capture_identity
 from ralph.mcp.multimodal.resources import (
     MediaManifest,
     build_media_uri,
     new_artifact_id,
 )
 from ralph.mcp.server._wire_ledger import append_wire_record
+from ralph.mcp.tools.workspace._media_io import (
+    persist_media_registry_rows,
+    write_durable_media_cache,
+)
+from ralph.mcp.tools.workspace._media_session import _workspace_artifact_loader
 from ralph.visual.capture_request import CaptureRequest
 from ralph.visual.policy_facts import MAX_CAPTURE_COMMAND_TOKENS, parse_policy_facts
 
@@ -275,37 +282,61 @@ def handle_media_capture(
 def register_media_capture_result(
     manifest: MediaManifest,
     *,
-    workspace_root: Path,
+    workspace: Workspace,
     result: MediaCaptureResult,
 ) -> None:
-    for cell in result.cells:
-        source_path = cell.output_path
-        output_path = workspace_root / source_path
-
-        def load_capture(path: Path = output_path) -> bytes | None:
-            try:
-                return path.read_bytes()
-            except OSError:
-                return None
-
-        entry = manifest.add(
-            title=Path(source_path).name,
+    pictures = [_captured_bytes(workspace, result.target, cell) for cell in result.cells]
+    rows: list[dict[str, str]] = []
+    for cell, picture in zip(result.cells, pictures, strict=True):
+        title = Path(cell.output_path).name
+        identity_key = capture_identity(cell.artifact_id)
+        cache_path = write_durable_media_cache(workspace, cell.artifact_id, picture)
+        manifest.add(
+            title=title,
             mime_type="image/png",
             modality="image",
-            raw_bytes=b"",
+            raw_bytes=picture,
             extras=MediaEntryExtras(
                 artifact_id=cell.artifact_id,
-                identity_key=f"capture:{cell.artifact_id}",
-                source_path=source_path,
-                byte_loader=load_capture,
+                identity_key=identity_key,
+                source_path=cell.output_path,
+                cache_path=cache_path,
+                byte_loader=_workspace_artifact_loader(workspace, cache_path, "")
+                if cache_path
+                else None,
             ),
         )
-        if entry.uri != cell.uri:
-            raise MediaCaptureError(
-                target=result.target,
-                cell_id=cell.cell.cell_id,
-                reason="capture manifest registration changed the minted artifact URI",
-            )
+        rows.append(
+            {
+                "artifact_id": cell.artifact_id,
+                "uri": cell.uri,
+                "mime_type": "image/png",
+                "title": title,
+                "modality": "image",
+                "source_path": "",
+                "cache_path": cache_path,
+                "identity_key": identity_key,
+            }
+        )
+    persist_media_registry_rows(workspace, rows)
+
+
+def _captured_bytes(workspace: Workspace, target: str, cell: MediaCaptureCellResult) -> bytes:
+    try:
+        picture = DEFAULT_FILE_BACKEND.read_bytes(Path(workspace.absolute_path(cell.output_path)))
+    except OSError as exc:
+        raise MediaCaptureError(
+            target=target,
+            cell_id=cell.cell.cell_id,
+            reason=f"the captured picture {cell.output_path} cannot be read: {exc}",
+        ) from exc
+    if hashlib.sha256(picture).hexdigest() != cell.sha256:
+        raise MediaCaptureError(
+            target=target,
+            cell_id=cell.cell.cell_id,
+            reason=f"another capture replaced {cell.output_path} meanwhile; capture again",
+        )
+    return picture
 
 
 def handle_media_capture_tool(
@@ -357,7 +388,7 @@ def handle_media_capture_tool(
         raise InvalidParamsError(
             "media_capture requires an active session manifest for replayable captures"
         )
-    register_media_capture_result(manifest, workspace_root=workspace_root, result=result)
+    register_media_capture_result(manifest, workspace=workspace, result=result)
     payload = {
         "target": result.target,
         "matrix_key": result.matrix_key,
