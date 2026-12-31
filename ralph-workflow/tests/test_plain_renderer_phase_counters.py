@@ -5,6 +5,7 @@ from io import StringIO
 
 from rich.console import Console
 
+from ralph.display.activity_model import ActivityEventKind
 from ralph.display.context import make_display_context
 from ralph.display.parallel_display import ParallelDisplay
 
@@ -298,3 +299,25 @@ def test_a_call_and_its_result_count_as_one_tool_call() -> None:
 
     assert "tool_calls=2" in buf.getvalue()
     assert pd.tool_calls_count == 2
+
+
+def test_a_failed_tool_result_counts_as_an_error() -> None:
+    pd, buf = _make_display()
+    pd.begin_phase("development_analysis")
+    for command, failed in (("make check", True), ("git status", False)):
+        pd.emit_parsed_event("u", ActivityEventKind.TOOL_USE, command, {"tool": "exec"})
+        pd.emit_parsed_event(
+            "u",
+            ActivityEventKind.TOOL_RESULT,
+            f"{command} finished",
+            {"tool": "exec", "is_error": failed},
+        )
+    shown = buf.getvalue()
+    buf.truncate(0)
+    buf.seek(0)
+    pd.emit_phase_close("development_analysis", "")
+
+    assert "FAIL" in shown
+    assert "tool_calls=2" in buf.getvalue()
+    assert "errors=1" in buf.getvalue()
+    assert pd.errors_count == 1

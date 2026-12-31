@@ -890,6 +890,9 @@ class ParallelDisplay:
         if opts.condensed_ref is not None and opts.condensed_flag:
             sanitized = f"{sanitized} [see {opts.condensed_ref}]"
 
+        if kind == "tool_result" and outcome_is_failure(opts.activity_metadata or {}):
+            self._count_error()
+
         if self._route_streaming(unit_id, kind, content, base_tag, timestamp) is False:
             return
 
@@ -1091,9 +1094,12 @@ class ParallelDisplay:
             if self._phase_counters is not None:
                 self._phase_counters.count_tool_activity(is_result=is_result)
         elif kind == "error":
-            self._run_counters.errors += 1
-            if self._phase_counters is not None:
-                self._phase_counters.errors += 1
+            self._count_error()
+
+    def _count_error(self) -> None:
+        self._run_counters.errors += 1
+        if self._phase_counters is not None:
+            self._phase_counters.errors += 1
 
     def _emit_activity_supplements(
         self,
