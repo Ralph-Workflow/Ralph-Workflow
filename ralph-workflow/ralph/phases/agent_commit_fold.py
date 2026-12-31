@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from loguru import logger
@@ -24,10 +25,13 @@ _MAX_UNPUBLISHED_COMMITS: Final[int] = 50
 _MAX_SUBJECT_CHARS: Final[int] = 200
 _REFLOG_DEPTH: Final[int] = 500
 _PLAIN_COMMIT_ACTIONS: Final[str] = r"^commit\( (amend)\)\{0,1\}:"
+_PLAIN_COMMIT: Final = re.compile(r"commit(?: \(amend\))?:")
+_REBASE_START: Final = re.compile(r"[^:]*\(start\): checkout ")
 _KEPT_FOLDS: Final[int] = 20
 _SHOWN_COMMITS: Final[int] = 10
 _SHOWN_SUBJECT_CHARS: Final[int] = 60
 _FIELD: Final[str] = "\x00"
+_COMMIT_FORMAT: Final[str] = "%x00".join(("%H", "%h", "%gs", "%an <%ae>", "%cn <%ce>", "%at", "%s"))
 _FOLD_REFLOG_MESSAGE: Final[str] = "ralph: fold agent commits into the proposal"
 _NO_REFLOG_HINT: Final[str] = (
     ". Git keeps no history of HEAD in this worktree. After `git config core.logAllRefUpdates true` "
@@ -46,8 +50,17 @@ class _AgentCommits(NamedTuple):
 
 
 class _Commit(NamedTuple):
-    shown: str
-    written: tuple[str, str, str]
+    sha: str
+    short: str
+    action: str
+    author: str
+    committer: str
+    date: str
+    subject: str
+
+    @property
+    def written(self) -> tuple[str, str, str]:
+        return self.author, self.date, self.subject
 
 
 def _items(
@@ -86,6 +99,7 @@ def _plain_commit_shas(repo_root: Path) -> set[str]:
             f"--grep-reflog={_PLAIN_COMMIT_ACTIONS}",
             "--format=%H%x00%an <%ae>%x00%cn <%ce>",
             "HEAD",
+            "--",
         ),
         "commit-review:agent-commit-reflog",
         end=_FIELD,
@@ -259,16 +273,16 @@ def _announce_unfolded(repo_root: Path, base: str, target: str | None) -> None:
         left = _commits(repo_root, "HEAD", "--not", *_landed_elsewhere(repo_root, base, target))
         if not left:
             return
-        history = _commits(repo_root, "--walk-reflogs", f"--max-count={_REFLOG_DEPTH}", "HEAD")
-        known = {commit.written for commit in _commits(repo_root, base, "--not", "--remotes")}
-        known.update(_written_by_ralph(repo_root))
+        history = _reflog(repo_root)
+        known = _written_by_others(repo_root, base, history)
+        known -= _written_by_agents(repo_root, base, history)
         left = [commit for commit in left if commit.written not in known]
         if left:
             logger.warning(
                 "{} commit(s) made outside Ralph Workflow since the agents started cannot be "
                 "folded, so they land without the commit review: {}{}",
                 len(left),
-                _shown([commit.shown for commit in reversed(left)]),
+                _shown([f"{commit.short} {commit.subject}" for commit in reversed(left)]),
                 "" if history else _NO_REFLOG_HINT,
             )
     except (OSError, RuntimeError, ValueError) as exc:
@@ -288,40 +302,71 @@ def _landed_elsewhere(repo_root: Path, base: str, target: str | None) -> list[st
 
 
 def _commits(repo_root: Path, *revisions: str) -> list[_Commit]:
-    return [
-        _Commit(shown, (author, date, subject))
-        for shown, author, date, subject in _log_fields(
-            repo_root, ("%h %s", "%an <%ae>", "%at", "%s"), *revisions
-        )
-    ]
-
-
-def _written_by_ralph(repo_root: Path) -> set[tuple[str, str, str]]:
-    return {
-        (author, date, subject)
-        for action, author, date, subject in _log_fields(
-            repo_root,
-            ("%gs", "%an <%ae>", "%at", "%s"),
-            "--walk-reflogs",
-            f"--max-count={_REFLOG_DEPTH}",
-            "HEAD",
-        )
-        if not action
-    }
-
-
-def _log_fields(
-    repo_root: Path, formats: tuple[str, str, str, str], *revisions: str
-) -> list[tuple[str, str, str, str]]:
     fields = _items(
         repo_root,
-        ("log", "--no-show-signature", "-z", f"--format={'%x00'.join(formats)}", *revisions),
+        ("log", "--no-show-signature", "-z", f"--format={_COMMIT_FORMAT}", *revisions, "--"),
         "commit-review:agent-commit-left",
         end=_FIELD,
     )
     if fields is None:
         raise RuntimeError("the commits cannot be listed")
-    return list(zip(fields[::4], fields[1::4], fields[2::4], fields[3::4], strict=True))
+    width = len(_Commit._fields)
+    if len(fields) % width:
+        raise RuntimeError("the list of commits is incomplete")
+    return [_Commit(*fields[start : start + width]) for start in range(0, len(fields), width)]
+
+
+def _reflog(repo_root: Path) -> list[_Commit]:
+    return _commits(repo_root, "--walk-reflogs", f"--max-count={_REFLOG_DEPTH}", "HEAD")
+
+
+def _written_by_others(
+    repo_root: Path, base: str, history: Sequence[_Commit]
+) -> set[tuple[str, str, str]]:
+    before = _commits(repo_root, base, "--not", "HEAD")
+    by_ralph = [entry for entry in history if not entry.action]
+    return {commit.written for commit in (*before, *by_ralph)}
+
+
+def _written_by_agents(
+    repo_root: Path, base: str, history: Sequence[_Commit]
+) -> set[tuple[str, str, str]]:
+    start = next(
+        (
+            index
+            for index, entry in enumerate(history)
+            if entry.sha == base and not _REBASE_START.match(entry.action)
+        ),
+        0,
+    )
+    author = _own_identity(repo_root, "GIT_AUTHOR_IDENT")
+    committer = _own_identity(repo_root, "GIT_COMMITTER_IDENT")
+    return {
+        entry.written
+        for entry in history[:start]
+        if _PLAIN_COMMIT.match(entry.action)
+        and author in (None, entry.author)
+        and committer in (None, entry.committer)
+    }
+
+
+def _moved_agent_commits(repo_root: Path, base: str) -> set[str]:
+    history = _reflog(repo_root)
+    by_agents = _written_by_agents(repo_root, base, history)
+    by_agents -= _written_by_others(repo_root, base, history)
+    if not by_agents:
+        return set()
+    return {
+        commit.sha
+        for commit in _commits(repo_root, "HEAD", "--not", base, "--remotes")
+        if commit.written in by_agents
+    }
+
+
+def _keeps_everything_of(repo_root: Path, base: str, current: str) -> bool:
+    earlier = {commit.written for commit in _commits(repo_root, base, "--not", current)}
+    kept = {commit.written for commit in _commits(repo_root, current, "--not", base)}
+    return earlier <= kept
 
 
 def _unfinished_name(kind: InProgressKind) -> str:
@@ -368,15 +413,18 @@ def _agent_commits_at_the_tip(
     current = head
     if base is None:
         return _everything_from_the_first_plain_commit(head, parents, plain)
+    if not plain.issuperset(parents):
+        plain |= _moved_agent_commits(repo_root, base)
     while current in plain and len(parents.get(current, ())) == 1:
         shas.append(current)
         current = parents[current][0]
     if not shas:
         return None
     if not _is_ancestor(repo_root, base, current):
-        if not _is_ancestor(repo_root, current, base):
+        if _is_ancestor(repo_root, current, base):
+            current = base
+        elif not _keeps_everything_of(repo_root, base, current):
             return None
-        current = base
     return _AgentCommits(head, current, tuple(reversed(shas)))
 
 
@@ -401,7 +449,7 @@ def _unpublished_parents(
         excluded.append(f"refs/heads/{target}")
     lines = _items(
         repo_root,
-        ("rev-list", "--parents", "HEAD", "--not", *excluded),
+        ("rev-list", "--parents", "HEAD", "--not", *excluded, "--"),
         "commit-review:agent-commit-unpublished",
     )
     if lines is None:
@@ -438,7 +486,7 @@ def _is_ancestor(repo_root: Path, ancestor: str, descendant: str) -> bool:
 def _subjects(repo_root: Path, found: _AgentCommits) -> list[str]:
     lines = _items(
         repo_root,
-        ("show", "--no-patch", "--no-show-signature", "-z", "--format=%h %s", *found.shas),
+        ("show", "--no-patch", "--no-show-signature", "-z", "--format=%h %s", *found.shas, "--"),
         "commit-review:agent-commit-subjects",
         end=_FIELD,
     )

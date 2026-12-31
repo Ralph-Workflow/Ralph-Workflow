@@ -26,6 +26,14 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.timeout_seconds(20), pytest.mark.subprocess_e2e]
 
+RALPH_TEST_CHANGE_REASONS = {
+    "test_commits_that_cannot_be_folded_are_announced_once": (
+        "Plain rebases, pull --rebase and cherry-picks are now folded, as "
+        "tests/test_rebased_agent_commits_are_folded.py checks. The cases here use copies that "
+        "cannot be recognized: a new author date or a new subject."
+    ),
+}
+
 _ANNOUNCED = "without the commit review"
 
 
@@ -97,21 +105,19 @@ def _others_published(root: Path) -> str:
     return sha
 
 
-@pytest.mark.parametrize("how", ["rebase", "pull", "cherry-pick", "merge", "below-ralph"])
+@pytest.mark.parametrize("how", ["redated", "reworded", "merge", "below-ralph"])
 def test_commits_that_cannot_be_folded_are_announced_once(
     checkout: Path, warnings: list[str], how: str
 ) -> None:
     _others_published(checkout)
     mark_agent_work_started(checkout)
-    _plain_commit(checkout, "one.txt", "feat: agent step")
-    if how == "rebase":
-        _git(checkout, "rebase", "-q", "main")
-    elif how == "pull":
-        _git(checkout, "pull", "-q", "--rebase", "origin", "main")
-    elif how == "cherry-pick":
-        picked = _head(checkout)
-        _git(checkout, "reset", "-q", "--hard", "main")
-        _git(checkout, "cherry-pick", picked)
+    _staged(checkout, "one.txt")
+    _git(checkout, "commit", "-q", "--date=2020-01-01T00:00:00Z", "-m", "feat: agent step")
+    if how == "redated":
+        _git(checkout, "rebase", "-q", "--ignore-date", "main")
+    elif how == "reworded":
+        copy = _git(checkout, "commit-tree", "HEAD^{tree}", "-p", "main", "-m", "fix: agent step")
+        _git(checkout, "reset", "-q", "--hard", copy)
     elif how == "merge":
         _git(checkout, "merge", "-q", "--no-edit", "main")
     else:
