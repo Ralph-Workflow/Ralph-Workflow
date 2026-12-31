@@ -499,7 +499,7 @@ that a limit was reached and shows no other failure), the feedback names the
 limit, the time of the last pass, the CPU pressure, the slowest steps, the steps
 that reported in the last pass but not now if the step names are comparable, and
 the rounds left. When a time limit and another failure come together, it still
-names the limit, the last pass and the CPU pressure. A hung test is suggested only when Ralph's own limit stopped the gate or it ran ten times as
+names the limit, the last pass and the CPU pressure. A hung test is suggested only when Ralph Workflow's own limit stopped the gate or it ran ten times as
 long as the last pass. After the fifth round the run moves on with a
 warning, and planning is told that the gate is red or too slow. When the verify
 command changes, the count restarts and the new command counts as not passed
