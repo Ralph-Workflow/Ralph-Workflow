@@ -74,6 +74,11 @@ def validation_retry_fingerprint_file(
     return _workspace_root(workspace) / retry_fingerprint_path(drain)
 
 
+def _decides_the_completion(session: CoordinationSessionLike, artifact_type: str) -> bool:
+    required: object = read_attr(session, "required_artifact_type", None)
+    return not isinstance(required, str) or required == artifact_type
+
+
 def persist_validation_retry_hint(
     session: CoordinationSessionLike,
     workspace: WorkspaceLike,
@@ -86,8 +91,7 @@ def persist_validation_retry_hint(
         validation_retry_fingerprint,
     )
 
-    required: object = read_attr(session, "required_artifact_type", None)
-    if isinstance(required, str) and required != artifact_type:
+    if not _decides_the_completion(session, artifact_type):
         return
     backend = (deps or DEFAULT_ARTIFACT_HANDLER_DEPS).backend
     path = validation_retry_hint_file(session, workspace)
@@ -112,6 +116,17 @@ def persist_validation_retry_hint(
             fingerprint_path,
             validation_retry_fingerprint(artifact_type, diagnostics),
         )
+
+
+def clear_validation_retry_hint_of(
+    session: CoordinationSessionLike,
+    workspace: WorkspaceLike,
+    artifact_type: str,
+    deps: ArtifactHandlerDeps | None,
+) -> bool:
+    return _decides_the_completion(session, artifact_type) and clear_validation_retry_hint(
+        session, workspace, deps
+    )
 
 
 def clear_validation_retry_hint(

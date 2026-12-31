@@ -33,7 +33,7 @@ from ralph.mcp.tools._md_artifact_validation_logging import (
 )
 from ralph.mcp.tools._text_param import optional_text_param
 from ralph.mcp.tools._validation_retry_hints import (
-    clear_validation_retry_hint as _clear_validation_retry_hint,
+    clear_validation_retry_hint_of as _clear_validation_retry_hint_of,
 )
 from ralph.mcp.tools._validation_retry_hints import (
     persist_validation_retry_hint as _persist_validation_retry_hint,
@@ -146,7 +146,7 @@ def handle_submit_md_artifact(
     _submit_canonical(
         session, workspace, artifact_type, parsed_content, content, deps, normalization_audit
     )
-    recovered = _clear_validation_retry_hint(session, workspace, deps)
+    recovered = _clear_validation_retry_hint_of(session, workspace, artifact_type, deps)
     if recovered:
         logger.info(
             "VALIDATION RECOVERED artifact_type={artifact_type}", artifact_type=artifact_type
@@ -232,7 +232,9 @@ def handle_edit_md_artifact(
         _submit_canonical(
             session, workspace, artifact_type, parsed_content, content, deps, normalization_audit
         )
-        validation_recovered = _clear_validation_retry_hint(session, workspace, deps)
+        validation_recovered = _clear_validation_retry_hint_of(
+            session, workspace, artifact_type, deps
+        )
     else:
         _persist_validation_retry_hint(session, workspace, artifact_type, diagnostics, deps)
     result = _edit_result(
@@ -374,7 +376,7 @@ def handle_finalize_md_artifact(
     _submit_canonical(
         session, workspace, artifact_type, parsed_content, content, deps, normalization_audit
     )
-    recovered = _clear_validation_retry_hint(session, workspace, deps)
+    recovered = _clear_validation_retry_hint_of(session, workspace, artifact_type, deps)
     return _submitted_validation_result(
         artifact_type, content, diagnostics, validation_recovered=recovered
     )

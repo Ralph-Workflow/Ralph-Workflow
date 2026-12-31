@@ -10,7 +10,13 @@ from ralph.mcp.artifacts.markdown import MarkdownArtifactError
 from ralph.mcp.protocol.session import AgentSession
 from ralph.mcp.tools.client_tool_names import TOOL_NAME_PREFIX_ENV
 from ralph.mcp.tools.coordination import handle_declare_complete
-from ralph.mcp.tools.md_artifact import handle_submit_md_artifact, handle_verify_md_artifact
+from ralph.mcp.tools.md_artifact import (
+    handle_edit_md_artifact,
+    handle_finalize_md_artifact,
+    handle_stage_md_artifact,
+    handle_submit_md_artifact,
+    handle_verify_md_artifact,
+)
 from ralph.mcp.tools.workspace import handle_media_capture_tool, handle_read_media
 from ralph.pipeline.design_review_notice import design_review_analysis_notice
 from tests._capture_project import project_whose_capture_writes_a_folder
@@ -184,6 +190,40 @@ def test_a_refused_required_result_still_stops_the_completion(workspace: FsWorks
     assert handle_submit_md_artifact(session, workspace, broken).is_error
 
     assert "VALIDATION FAILURE" in _text(_declare(session, workspace))
+
+
+def _hand_in(
+    way: str, session: AgentSession, workspace: FsWorkspace, document: dict[str, object]
+) -> ToolResult:
+    if way == "submit":
+        return handle_submit_md_artifact(session, workspace, document)
+    kind = {"artifact_type": document["artifact_type"]}
+    handle_stage_md_artifact(session, workspace, {**document, "mode": "replace_all"})
+    if way == "finalize":
+        return handle_finalize_md_artifact(session, workspace, kind)
+    edits = [{"oldText": "A calm shop page", "newText": "A quiet shop page"}]
+    return handle_edit_md_artifact(session, workspace, {**kind, "edits": edits})
+
+
+@pytest.mark.parametrize("way", ["submit", "finalize", "edit"])
+def test_an_accepted_verdict_does_not_hide_a_refused_required_result(
+    workspace: FsWorkspace, way: str
+) -> None:
+    session = _session("development_result")
+    good = {"artifact_type": "development_result", "content": _RESULT}
+    broken = {"artifact_type": "development_result", "content": _RESULT.replace("completed", "x")}
+    assert not handle_submit_md_artifact(session, workspace, good).is_error
+    assert handle_submit_md_artifact(session, workspace, broken).is_error
+    whole = _capture(workspace, fails=False)
+    verdict = _hand_in(way, session, workspace, _verdict("pass", whole, whole))
+    assert not verdict.is_error, _text(verdict)
+    assert json.loads(_text(verdict)).get("validation_recovered") is not True
+
+    assert "VALIDATION FAILURE" in _text(_declare(session, workspace))
+
+    assert not handle_submit_md_artifact(session, workspace, good).is_error
+    declared = _declare(session, workspace)
+    assert not declared.is_error, _text(declared)
 
 
 def test_a_pipeline_that_requires_the_verdict_is_stopped_by_its_refusal(
