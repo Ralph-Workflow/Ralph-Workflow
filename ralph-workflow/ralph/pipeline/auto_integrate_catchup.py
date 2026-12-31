@@ -84,6 +84,12 @@ CATCHUP_TARGET_UNREADABLE = "target-unreadable"
 CATCHUP_HEAD_UNREADABLE = "head-unreadable"
 CATCHUP_UP_TO_DATE = "up-to-date"
 CATCHUP_DIVERGED = "diverged"
+CATCHUP_DIVERGED_NOTICE = (
+    "auto_integrate catch-up is waiting: this branch and the integration target both have new "
+    "commits, so a fast-forward is not possible. No action is needed: Ralph Workflow combines "
+    "them at the next integration, after this phase or, with uncommitted changes, after their "
+    "commit."
+)
 CATCHUP_REFUSED = "refused"
 CATCHUP_REMOTE_SKIPPED = "remote-skipped"
 CATCHUP_FAST_FORWARDED = "fast-forwarded"
@@ -1090,6 +1096,9 @@ class AutoIntegrateCatchupWorker:
         self._stall_state = _CatchupStallState(outcome, elapsed, self._stall_window)
         if previous is not None and previous.cause == outcome:
             return
+        if outcome == CATCHUP_DIVERGED:
+            logger.info(CATCHUP_DIVERGED_NOTICE)
+            return
         logger.warning(
             "auto_integrate catch-up STALLED: no progress for {:.1f}s (window {:.1f}s); cause: {}",
             elapsed,
@@ -1261,6 +1270,7 @@ __all__ = [
     "CATCHUP_DIRTY",
     "CATCHUP_DISABLED",
     "CATCHUP_DIVERGED",
+    "CATCHUP_DIVERGED_NOTICE",
     "CATCHUP_FAST_FORWARDED",
     "CATCHUP_HEAD_UNREADABLE",
     "CATCHUP_KILLED",

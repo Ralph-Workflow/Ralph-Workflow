@@ -523,6 +523,37 @@ def test_a_settled_tick_never_reports_a_stall(tmp_path: Path) -> None:
     assert worker.stall_state is None
 
 
+def test_a_diverged_branch_is_explained_once_and_not_called_a_stall(tmp_path: Path) -> None:
+    state = SimulatedGitEnvironment()
+    waits: Iterator[bool] = iter((False, False, False, True))
+    messages: list[str] = []
+
+    def _wait(_interval: float) -> bool:
+        state.clock.sleep(6.0)
+        return next(waits)
+
+    worker = catchup.AutoIntegrateCatchupWorker(
+        _config(),
+        tmp_path,
+        tick=lambda: catchup.CATCHUP_DIVERGED,
+        wait=_wait,
+        clock=state.clock,
+        stall_window_seconds=5.0,
+    )
+    sink = logger.add(messages.append, level="INFO", format="{level} {message}")
+    try:
+        worker.run()
+    finally:
+        logger.remove(sink)
+
+    notices = [message for message in messages if "catch-up" in message]
+    assert len(notices) == 1
+    assert notices[0].startswith("INFO ")
+    assert "STALLED" not in notices[0]
+    assert "No action is needed" in notices[0]
+    assert "after this phase" in notices[0]
+
+
 def _remote_config() -> UnifiedConfig:
     return UnifiedConfig.model_validate(
         {"general": {"auto_integrate_enabled": True, "auto_integrate_remote_enabled": True}}
