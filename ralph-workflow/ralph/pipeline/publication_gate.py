@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -28,23 +27,37 @@ from ralph.pipeline.gate_declaration import GateDeclaration
 from ralph.pipeline.gate_failure_lines import (
     CANCELLED_MARKER,
     TIME_BUDGET_MARKER,
-    TIME_BUDGET_MARKERS,
     digest_of_failures,
     excerpt_of_failures,
     failed_steps,
+    may_show_a_failure,
     shows_correctness_failure,
+    why_it_never_started,
 )
-from ralph.pipeline.gate_loop_phase import publication_gate_loop_phase
+from ralph.pipeline.gate_loop_phase import publication_gate_loop_phase, write_loop_feedback
 from ralph.pipeline.gate_output import keep_gate_output, readable_gate_output
 from ralph.pipeline.gate_passes import note_gate_pass, passed_on_an_ancestor
-from ralph.pipeline.gate_time_facts import hang_hint, points_to_a_hang, time_facts
+from ralph.pipeline.gate_time_facts import (
+    TOO_SLOW_TASK,
+    UNPROVEN_TASK,
+    hang_hint,
+    points_to_a_hang,
+    time_facts,
+    too_slow_notice,
+    unproven_notice,
+)
 from ralph.pipeline.gate_time_limit import (
+    comparable_steps,
     failed_on_time_only,
     limit_that_ended,
     reported_steps,
     slowest_steps,
+    steps_that_failed,
+    steps_that_passed,
+    stopped_from_outside,
+    unreported_steps,
 )
-from ralph.pipeline.gate_warnings import warn_gate_failed, warn_time_only
+from ralph.pipeline.gate_warnings import warn_gate_failed, why_only_told
 from ralph.pipeline.planner_gate_notice import remember_planner_notice
 from ralph.pipeline.publication_block import PublicationBlock
 from ralph.pipeline.publication_gate_run import PublicationGateRun
@@ -56,7 +69,6 @@ from ralph.project_policy.verify_command import (
     review_of_asked_work,
     unrunnable_command_notice,
 )
-from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.verify_budget import contended_step_timeout, host_load_share
 
 if TYPE_CHECKING:
@@ -72,12 +84,9 @@ _RECORD_PATH: Final[str] = ".agent/publication_gate.json"
 _OUTPUT_TAIL_CHARS: Final[int] = 6000
 _TIMEOUT_EXIT_CODE: Final[int] = 124
 _TREE_LOOKUP_TIMEOUT_SECONDS: Final[float] = 30.0
-_SHELL_DIAGNOSTIC = re.compile(r"^(?:/bin/)?sh: .*(?:syntax error|not found|unexpected)", re.I)
-_INVOCATION_EXIT_CODES: Final[frozenset[int]] = frozenset({2, 127})
 _NO_SLOT_EXIT_CODE: Final[int] = -1
 _INVOCATION_EXIT_CODE: Final[int] = 2
 _NOTICE_LINES: Final[int] = 3
-_MOST_STEPS_KEPT: Final[int] = 60
 _NOTICE_LINE_CHARS: Final[int] = 200
 _NO_MASS_CLEAN_UP: Final[str] = (
     "The failures may be older than this run, and other runs may see the same ones: plan no mass "
@@ -112,6 +121,10 @@ class PublicationGateResult:
     pass_steps: tuple[str, ...] = ()
     unreported_steps: tuple[str, ...] = ()
     reached_limit_seconds: float = 0.0
+    unproven: bool = False
+    steps_passed: tuple[str, ...] = ()
+    steps_cut_off: tuple[str, ...] = ()
+    told_development: bool = False
 
     @property
     def failure_evidence(self) -> str:
@@ -122,44 +135,33 @@ class PublicationGateResult:
         return self.exit_code == 0 and not self.timed_out
 
     @property
-    def _interrupted(self) -> bool:
-        return self.exit_code < 0 or CANCELLED_MARKER.search(self.failure_evidence) is not None
-
-    @property
-    def time_only(self) -> bool:
-        if (
-            self.passed
-            or self.timed_out
-            or self.invocation_error
-            or shows_correctness_failure(self.failure_evidence)
-        ):
-            return False
-        return TIME_BUDGET_MARKER.search(self.failure_evidence) is not None or (
-            self._interrupted and self.inconclusive_runs >= MAX_INCONCLUSIVE_GATE_RUNS
-        )
-
-    @property
     def inconclusive(self) -> bool:
-        if self.passed or self.timed_out or self.time_only:
-            return False
-        if shows_correctness_failure(self.failure_evidence):
-            return False
-        return self._interrupted and self.inconclusive_runs < MAX_INCONCLUSIVE_GATE_RUNS
+        return 0 < self.inconclusive_runs < MAX_INCONCLUSIVE_GATE_RUNS
 
     @property
     def block(self) -> PublicationBlock | None:
-        if self.passed or self.time_only:
+        if self.passed:
             return None
         return PublicationBlock.GATE_TIMED_OUT if self.timed_out else PublicationBlock.GATE_FAILED
 
     @property
-    def routes_back_to_development(self) -> bool:
+    def has_rounds_left(self) -> bool:
         return (
             self.block is not None
             and not self.inconclusive
             and not self.invocation_error
             and self.route_backs < self.most_rounds
         )
+
+    @property
+    def awaits_repeat(self) -> bool:
+        return self.told_development and (
+            self.only_time_failed or self.unproven or self.inconclusive
+        )
+
+    @property
+    def routes_back_to_development(self) -> bool:
+        return self.has_rounds_left and not self.awaits_repeat
 
     @property
     def passed_here(self) -> bool:
@@ -176,7 +178,7 @@ class PublicationGateResult:
         return MAX_FAILURES_SENT_BACK_WITHOUT_OWN_PASS if self.passed_on_ancestor else 0
 
     def sent_back(self) -> PublicationGateResult:
-        return replace(self, route_backs=self.route_backs + 1)
+        return replace(self, route_backs=self.route_backs + 1, told_development=True)
 
     def feedback(self) -> str:
         summary = (
@@ -188,17 +190,17 @@ class PublicationGateResult:
         excerpt = (
             f"\n\nLines around the failure:\n{self.failure_excerpt}" if self.failure_excerpt else ""
         )
-        if self.only_time_failed:
+        if self.only_time_failed or self.unproven:
             summary = f"{self._round}{time_facts(self)}\n{summary}"
         elif self.timed_out:
             summary = f"{time_facts(self).lstrip()}\n{summary}".lstrip()
         steps = failed_steps(self.failure_evidence)
         named = f" Failed steps named in the output: {', '.join(steps)}." if steps else ""
         task = (
-            "It fails on time only: Ralph found no other failure in its output. "
-            "Find out why the gate did not finish in time and make the slow steps faster; do not "
-            "raise a limit and do not drop a check."
+            TOO_SLOW_TASK
             if self.only_time_failed
+            else UNPROVEN_TASK
+            if self.unproven
             else "Fix the failures below so the gate passes."
             if not self.timed_out or shows_correctness_failure(self.failure_evidence)
             else "Find out from the output why the gate did not finish in time, and fix that."
@@ -238,32 +240,34 @@ class PublicationGateResult:
             )
         if self.only_time_failed:
             return review_of_asked_work("no unit covers making the command faster")
+        if self.unproven:
+            return review_of_asked_work("no unit covers finding out why the command did not pass")
         return review_of_asked_work("no unit covers the repair")
 
     @property
     def _planner_text(self) -> str:
         why = self._failure_lines
+        what_ran = f"`{self.command}` {self._verdict} {self._checked_tree}"
         if self._only_informs:
             verdict = (
                 f"ended without a result (exit {self.exit_code})"
-                if self.inconclusive or self.time_only
+                if self.inconclusive or (self.unproven and not self.timed_out)
                 else self._verdict
             )
             return (
                 "## THE VERIFY COMMAND HAS NOT PASSED HERE YET\n\n"
-                f"`{self.command}` {verdict} {self._checked_tree}. {self._why_only_told} "
+                f"`{self.command}` {verdict} {self._checked_tree}. {why_only_told(self)} "
                 "The commits already landed and "
                 f"nothing is blocked. {_NO_MASS_CLEAN_UP}\n{why}{self._slow_steps}"
                 f"{self._output_location}{self._failures_before}"
             )
         if self.only_time_failed:
-            return (
-                "## THE VERIFY COMMAND IS TOO SLOW\n\n"
-                f"`{self.command}` {self._verdict} {self._checked_tree}, on time "
-                "only: Ralph found no other failure in its output. The commits already landed and nothing is "
-                "blocked. Plan making it faster as an early unit unless another unit already "
-                f"covers it; do not raise a limit and do not drop a check.\n{why}"
-                f"{self._slow_steps}{self._output_location}"
+            return too_slow_notice(
+                what_ran, f"{why}{self._slow_steps}{self._output_location}{self._failures_before}"
+            )
+        if self.unproven:
+            return unproven_notice(
+                what_ran, f"{why}{self._slow_steps}{self._output_location}{self._failures_before}"
             )
         before = f"{self._failures_before}\n{_NO_MASS_CLEAN_UP}" if self._failures_before else ""
         return (
@@ -272,19 +276,6 @@ class PublicationGateResult:
             "already landed and nothing is blocked. Plan the repair as an early unit unless "
             f"another unit already covers it.\n{why}{self._output_location}"
             f"{before}"
-        )
-
-    @property
-    def _why_only_told(self) -> str:
-        if self.never_passed:
-            return (
-                "It has never passed in this checkout, so Ralph cannot tell new failures from old "
-                "ones and sends none of them back to development, new ones included."
-            )
-        return (
-            "It passed on an earlier commit in another worktree but never in this checkout. Its "
-            "failure already went back to development once; until it passes here, none is sent "
-            "back again, because this checkout itself may lack something."
         )
 
     @property
@@ -304,6 +295,7 @@ class PublicationGateResult:
             and not self.inconclusive
             and not self.invocation_error
             and not self.only_time_failed
+            and not self.unproven
         )
 
     @property
@@ -326,7 +318,7 @@ class PublicationGateResult:
         return (
             f"This is round {self.route_backs + 1} of {self.most_rounds} since the "
             f"gate last passed, whatever failed in them; {left} more can follow before the run "
-            "moves on with the gate still too slow."
+            "moves on without a passing gate."
         )
 
     @property
@@ -380,15 +372,6 @@ def resolve_publication_gate(root: Path) -> GateDeclaration | None:
 def declared_publication_gate(root: Path) -> str | None:
     declaration = resolve_publication_gate(root)
     return declaration.gate_key if declaration is not None else None
-
-
-def _invocation_error(run: PublicationGateRun) -> str:
-    if run.timed_out or run.exit_code not in _INVOCATION_EXIT_CODES:
-        return ""
-    lines = [line.strip() for line in run.output.splitlines() if line.strip()]
-    if lines and all(_SHELL_DIAGNOSTIC.search(line) for line in lines):
-        return f"the gate command never started (exit {run.exit_code}): {lines[-1]}"
-    return ""
 
 
 def _run_gate_command(command: str, cwd: Path, timeout_seconds: float) -> PublicationGateRun:
@@ -495,6 +478,10 @@ def _load_record(root: Path) -> PublicationGateResult | None:
             pass_steps=_as_names(fields.get("pass_steps")),
             unreported_steps=_as_names(fields.get("unreported_steps")),
             reached_limit_seconds=_as_seconds(fields.get("reached_limit_seconds", 0.0)),
+            unproven=fields.get("unproven") is True or fields.get("time_only") is True,
+            steps_passed=_as_names(fields.get("steps_passed")),
+            steps_cut_off=_as_names(fields.get("steps_cut_off")),
+            told_development=fields.get("told_development") is True,
         )
     except (KeyError, TypeError, ValueError):
         return None
@@ -528,7 +515,6 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "failure_digest": result.failure_digest,
         "failure_excerpt": result.failure_excerpt,
         "output_file": result.output_file,
-        "time_only": result.time_only,
         "pass_seconds": result.pass_seconds,
         "pass_command": result.pass_command,
         "passed_on_ancestor": result.passed_on_ancestor,
@@ -541,6 +527,10 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "pass_steps": list(result.pass_steps),
         "unreported_steps": list(result.unreported_steps),
         "reached_limit_seconds": result.reached_limit_seconds,
+        "unproven": result.unproven,
+        "steps_passed": list(result.steps_passed),
+        "steps_cut_off": list(result.steps_cut_off),
+        "told_development": result.told_development,
     }
 
 
@@ -633,6 +623,7 @@ def check_publication_gate(
         and previous.tree_sha == tree_sha
         and previous.command == command
         and not previous.inconclusive
+        and not previous.awaits_repeat
     ):
         return previous
     if declaration.command is None:
@@ -661,10 +652,11 @@ def check_publication_gate(
                 output_tail="no host-wide publication gate slot became free in time",
             ),
             route_backs=_route_backs_of(previous),
+            inconclusive_runs=1,
             pass_command=_pass_command_of(previous, command),
         )
     run = replace(run, output=readable_gate_output(run.output))
-    invocation_error = _invocation_error(run)
+    invocation_error = "" if run.timed_out else why_it_never_started(run.exit_code, run.output)
     if invocation_error:
         logger.error(
             "Publication gate `{}` declared at {} could not run: {}; this is a policy error, "
@@ -707,7 +699,7 @@ def check_publication_gate(
         ),
         pass_command=command if result.passed else _pass_command_of(previous, command),
         pass_steps=(
-            _comparable_steps(run.output.splitlines())
+            comparable_steps(run.output.splitlines())
             if result.passed
             else (previous.pass_steps if previous is not None else ())
         ),
@@ -723,48 +715,59 @@ def check_publication_gate(
         result = replace(
             result, passed_on_ancestor=passed_on_an_ancestor(root, feature_sha, command)
         )
+    lines = run.output.splitlines()
+    interrupted = stopped_from_outside(run.exit_code) or CANCELLED_MARKER.search(run.output)
+    if (
+        interrupted
+        and result.block is PublicationBlock.GATE_FAILED
+        and not may_show_a_failure(report)
+    ):
+        runs = previous.inconclusive_runs if previous is not None else 0
+        result = replace(result, inconclusive_runs=runs + 1)
     if result.inconclusive:
         return _record_inconclusive_run(root, result, previous)
-    cleared = result.passed or result.time_only
-    on_time = (
-        not cleared
-        and not invocation_error
-        and failed_on_time_only(run.output.splitlines(), stopped_by_limit=result.timed_out)
-    )
-    lines = run.output.splitlines()
-    if on_time or result.timed_out:
-        result = replace(result, reached_limit_seconds=limit_that_ended(lines, run.elapsed_seconds))
-    if on_time:
-        result = replace(
-            result,
-            only_time_failed=True,
-            slowest_steps=", ".join(slowest_steps(lines)),
-            unreported_steps=_unreported(result.pass_steps, reported_steps(lines)),
-        )
-    failures = 0 if cleared else (previous.consecutive_failures if previous else 0) + 1
+    if not result.passed and not invocation_error:
+        result = _with_the_time_facts(result, lines, ended_early=bool(interrupted))
+    failures = 0 if result.passed else (previous.consecutive_failures if previous else 0) + 1
     result = replace(
         result,
         consecutive_failures=failures,
         route_backs=0 if result.passed else _route_backs_of(previous),
         invocation_error=invocation_error,
     )
-    if result.time_only:
-        warn_time_only(result)
-    elif not result.passed:
+    if not result.passed:
         warn_gate_failed(result)
     _save_record(root, result)
     return result
 
 
-def _comparable_steps(lines: list[str]) -> tuple[str, ...]:
-    steps = reported_steps(lines)
-    return steps if len(steps) <= _MOST_STEPS_KEPT else ()
-
-
-def _unreported(expected: tuple[str, ...], reported: tuple[str, ...]) -> tuple[str, ...]:
-    if not set(reported) <= set(expected):
-        return ()
-    return tuple(step for step in expected if step not in reported)
+def _with_the_time_facts(
+    result: PublicationGateResult, lines: list[str], *, ended_early: bool
+) -> PublicationGateResult:
+    missing = unreported_steps(result.pass_steps, reported_steps(lines))
+    cut_off = failed_on_time_only(lines, stopped_by_limit=result.timed_out)
+    too_slow = cut_off and (result.timed_out or not missing)
+    passed, failed = steps_that_passed(lines), steps_that_failed(lines)
+    output = "\n".join(lines)
+    ended_early = ended_early or result.timed_out or TIME_BUDGET_MARKER.search(output) is not None
+    only_passed_steps = bool(passed) and not failed
+    seen = shows_correctness_failure(output) or any(
+        step not in result.command.split()[-1:] for step in failed_steps(output)
+    )
+    unproven = cut_off or (not seen and (ended_early or only_passed_steps))
+    limit = limit_that_ended(lines, result.elapsed_seconds) if cut_off or result.timed_out else 0.0
+    result = replace(result, reached_limit_seconds=limit)
+    if not too_slow and not unproven:
+        return result
+    return replace(
+        result,
+        only_time_failed=too_slow,
+        unproven=not too_slow,
+        slowest_steps=", ".join(slowest_steps(lines)),
+        unreported_steps=missing,
+        steps_passed=tuple(passed),
+        steps_cut_off=tuple(failed) if cut_off else (),
+    )
 
 
 def _without_counts(result: PublicationGateResult) -> PublicationGateResult:
@@ -789,28 +792,25 @@ def _pass_command_of(previous: PublicationGateResult | None, command: str) -> st
 def _record_inconclusive_run(
     root: Path, result: PublicationGateResult, previous: PublicationGateResult | None
 ) -> PublicationGateResult:
-    same_tree = previous is not None and previous.tree_sha == result.tree_sha
-    runs = (previous.inconclusive_runs if same_tree and previous is not None else 0) + 1
     recorded = replace(
         result,
         consecutive_failures=previous.consecutive_failures if previous is not None else 0,
         route_backs=_route_backs_of(previous),
-        inconclusive_runs=runs,
+        told_development=(
+            previous is not None and previous.awaits_repeat and previous.tree_sha == result.tree_sha
+        ),
     )
-    if recorded.time_only:
-        warn_time_only(recorded)
-    else:
-        logger.warning(
-            "Publication gate `{}` on tree {} was cancelled or stopped by a signal (exit {}), so "
-            "it has no result; the commits have already landed, nothing is sent back to "
-            "development, and the gate runs again after the next landing ({} of {} runs without "
-            "a result on this tree)",
-            result.command,
-            result.tree_sha,
-            result.exit_code,
-            runs,
-            MAX_INCONCLUSIVE_GATE_RUNS,
-        )
+    logger.warning(
+        "Publication gate `{}` on tree {} was cancelled or stopped by a signal (exit {}), so "
+        "it has no result; the commits have already landed, nothing is sent back to "
+        "development yet, and the gate runs again after the next landing ({} of {} runs in a row "
+        "without a result)",
+        result.command,
+        result.tree_sha,
+        result.exit_code,
+        result.inconclusive_runs,
+        MAX_INCONCLUSIVE_GATE_RUNS,
+    )
     _save_record(root, recorded)
     return recorded
 
@@ -874,7 +874,7 @@ def _gate_notice(root: Path, tree_of: TreeLookup | None) -> GateNotice | None:
         if unrunnable is not None:
             return unrunnable
         result = _red_record(root) or _record_with_earlier_failures(root)
-        if result is not None and result.routes_back_to_development:
+        if result is not None and result.has_rounds_left:
             result = red_publication_gate(root, tree_of=tree_of)
     except (OSError, RuntimeError, ValueError) as exc:
         logger.warning("The publication gate record could not be checked for planning: {}", exc)
@@ -925,19 +925,6 @@ def publication_gate_feedback(
     )
 
 
-def write_loop_feedback(root: Path, policy: PipelinePolicy, loop_phase: str, feedback: str) -> bool:
-    loop_target = policy.phases[loop_phase].transitions.on_loopback
-    if not loop_target:
-        return False
-    from ralph.phases.required_artifacts import retry_hint_path
-
-    hint = root / retry_hint_path(loop_target, pipeline_policy=policy)
-    hint.parent.mkdir(parents=True, exist_ok=True)
-    return atomic_write_text_if_changed(
-        DEFAULT_FILE_BACKEND, hint, sanitize_surrogates(feedback), tmp_path=hint.with_suffix(".tmp")
-    )
-
-
 def leave_publication_gate_feedback(root: Path, policy: PipelinePolicy) -> bool:
     result = _load_record(root)
     if result is None or not result.routes_back_to_development:
@@ -969,7 +956,6 @@ __all__ = [
     "MIN_PUBLICATION_GATE_TIMEOUT_SECONDS",
     "PASS_TIME_TIMEOUT_MULTIPLIER",
     "PUBLICATION_GATE_TIMEOUT_SECONDS",
-    "TIME_BUDGET_MARKERS",
     "GateDeclaration",
     "GateRunner",
     "PublicationBlock",
@@ -989,5 +975,4 @@ __all__ = [
     "red_publication_gate",
     "resolve_publication_gate",
     "run_advisory_publication_gate",
-    "write_loop_feedback",
 ]

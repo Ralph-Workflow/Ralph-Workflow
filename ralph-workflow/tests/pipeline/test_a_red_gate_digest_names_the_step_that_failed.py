@@ -4,6 +4,13 @@ from pathlib import Path
 
 from ralph.pipeline.publication_gate import PublicationGateRun, check_publication_gate
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_digest_names_the_gate_step_that_exited_nonzero": (
+        "operator decision: time_only is removed because no text clears a red run any more; the "
+        "check now asks that the result is neither called too slow nor unproven"
+    ),
+}
+
 _ERROR_HANDLING_TEST_NOISE_THEN_THE_FAILED_STEP = "\n".join(
     (
         *("Boom error: unexpected failure", "Boom error: expected") * 6,
@@ -42,4 +49,5 @@ def test_the_digest_names_the_gate_step_that_exited_nonzero(tmp_path: Path) -> N
     assert result is not None
     assert "gate bridge-tests failed with exit 1" in result.failure_digest
     assert "make: *** [verify] Error 1" in result.failure_digest
-    assert not result.time_only
+    assert not result.only_time_failed
+    assert not result.unproven

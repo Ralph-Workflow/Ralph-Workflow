@@ -3,6 +3,7 @@ from __future__ import annotations
 import heapq
 import math
 import re
+import signal
 from operator import itemgetter
 from typing import TYPE_CHECKING, Final, NamedTuple
 
@@ -13,6 +14,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
 _SHOWN_SLOW_STEPS: Final[int] = 5
+_MOST_STEPS_KEPT: Final[int] = 60
+_SIGNALS_FROM_OUTSIDE: Final[frozenset[int]] = frozenset(
+    {signal.SIGHUP, signal.SIGINT, signal.SIGKILL, signal.SIGTERM}
+)
 _STEP_NAME_CHARS: Final[int] = 80
 _SHARE_OF_THE_LIMIT: Final[float] = 0.95
 _LONGEST_SHARE_OF_THE_LIMIT: Final[float] = 1.25
@@ -86,9 +91,12 @@ def _step_result(line: str) -> _StepResult | None:
     match = _STEP_RESULT.search(line)
     if match is None:
         return None
+    failed = match.expand(r"\g<verdict>").casefold() == "failed"
+    if not failed and CORRECTNESS_FAILURE.search(line):
+        return None
     return _StepResult(
         match.expand(r"\g<name>"),
-        match.expand(r"\g<verdict>").casefold() == "failed",
+        failed,
         _seconds(match.expand(r"\3"), match.expand(r"\4")),
     )
 
@@ -172,7 +180,7 @@ def failed_on_time_only(lines: Sequence[str], *, stopped_by_limit: bool) -> bool
             doubtful = True
     if unexplained or (doubtful and not failed_on_time):
         return False
-    ends_at_a_limit = limit is not None and not _more_follows_the_last_limit(lines)
+    ends_at_a_limit = limit not in (None, math.inf) and not _more_follows_the_last_limit(lines)
     return failed_on_time or stopped_by_limit or ends_at_a_limit
 
 
@@ -212,4 +220,49 @@ def slowest_steps(lines: Sequence[str]) -> list[str]:
     return [f"{name} ({took:.0f} s)" for name, took in slowest]
 
 
-__all__ = ["failed_on_time_only", "limit_that_ended", "reported_steps", "slowest_steps"]
+def _last_results(lines: Sequence[str]) -> dict[str, _StepResult]:
+    return {
+        step.name[:_STEP_NAME_CHARS]: step
+        for step in map(_step_result, _telling_lines(lines))
+        if step is not None and step.name[0].isalpha() and not step.is_the_whole_run
+    }
+
+
+def steps_that_passed(lines: Sequence[str]) -> list[str]:
+    return [name for name, step in _last_results(lines).items() if not step.failed]
+
+
+def steps_that_failed(lines: Sequence[str]) -> list[str]:
+    return [
+        f"{name} ({step.seconds:.0f} s)"
+        for name, step in _last_results(lines).items()
+        if step.failed
+    ]
+
+
+def comparable_steps(lines: Sequence[str]) -> tuple[str, ...]:
+    steps = reported_steps(lines)
+    return steps if len(steps) <= _MOST_STEPS_KEPT else ()
+
+
+def unreported_steps(expected: Sequence[str], reported: Sequence[str]) -> tuple[str, ...]:
+    if not set(reported) <= set(expected):
+        return ()
+    return tuple(step for step in expected if step not in reported)
+
+
+def stopped_from_outside(exit_code: int) -> bool:
+    return -exit_code in _SIGNALS_FROM_OUTSIDE
+
+
+__all__ = [
+    "comparable_steps",
+    "failed_on_time_only",
+    "limit_that_ended",
+    "reported_steps",
+    "slowest_steps",
+    "steps_that_failed",
+    "steps_that_passed",
+    "stopped_from_outside",
+    "unreported_steps",
+]

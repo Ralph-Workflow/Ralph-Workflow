@@ -129,6 +129,29 @@ def shows_correctness_failure(output: str) -> bool:
     )
 
 
+def may_show_a_failure(report: list[str]) -> bool:
+    return any(
+        (_DIGEST_LINES.finds(line) or FAILURE_WORDS.finds(line))
+        and not CANCELLED_MARKER.search(line)
+        for line in report
+    )
+
+
+_SHELL_DIAGNOSTIC = re.compile(r"^(?:/bin/)?sh: .*(?:syntax error|not found|unexpected)", re.I)
+_INVOCATION_EXIT_CODES = frozenset({2, 127})
+
+
+def why_it_never_started(exit_code: int, output: str) -> str:
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    if (
+        exit_code in _INVOCATION_EXIT_CODES
+        and lines
+        and all(_SHELL_DIAGNOSTIC.search(line) for line in lines)
+    ):
+        return f"the gate command never started (exit {exit_code}): {lines[-1]}"
+    return ""
+
+
 __all__ = [
     "CANCELLED_MARKER",
     "CORRECTNESS_FAILURE",
@@ -138,5 +161,7 @@ __all__ = [
     "digest_of_failures",
     "excerpt_of_failures",
     "failed_steps",
+    "may_show_a_failure",
     "shows_correctness_failure",
+    "why_it_never_started",
 ]

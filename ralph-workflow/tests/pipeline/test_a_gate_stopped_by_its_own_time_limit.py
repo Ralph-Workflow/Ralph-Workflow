@@ -13,6 +13,13 @@ from ralph.pipeline.publication_gate import (
 )
 from ralph.project_policy import preflight
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_development_gets_the_facts_about_the_time": (
+        "operator decision: the wording states only what was seen, so development now reads "
+        "'It is too slow: no other failure was seen'; the check asks for that new text"
+    ),
+}
+
 _REAL_OUTPUT = (
     Path(__file__).resolve().parents[1]
     / "fixtures"
@@ -117,7 +124,7 @@ def test_development_gets_the_facts_about_the_time(tmp_path: Path) -> None:
 
     feedback = _check(tmp_path, _stopped(_REAL_OUTPUT), 2).feedback()
 
-    assert "It fails on time only" in feedback
+    assert "It is too slow: no other failure was seen" in feedback
     assert "Time limit reached: 120 s." in feedback
     assert "The last pass took 103 s." in feedback
     assert "CPU pressure during this run: 41%" in feedback

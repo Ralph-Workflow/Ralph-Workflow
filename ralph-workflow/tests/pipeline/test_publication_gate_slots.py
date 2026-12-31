@@ -24,6 +24,11 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.timeout_seconds(10)
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_gate_that_ran_out_of_time_lands_as_time_only": (
+        "operator decision: once the verify command has passed in a checkout, every red run goes "
+        "back to development and no text in the output clears it, so time_only is removed; "
+        "replaced by test_a_gate_that_ran_out_of_time_goes_back"
+    ),
     "test_a_gate_that_ran_out_of_time_is_inconclusive": (
         "operator directive: a gate run whose only failure markers are time or budget markers "
         "is time-only and lands with a warning instead of re-running inconclusively; renamed "
@@ -107,8 +112,9 @@ def _tree(_root: Path, _commit: str) -> str:
         "Combined test budget exhausted: wall 400s / 75s\n",
     ],
 )
-def test_a_gate_that_ran_out_of_time_lands_as_time_only(tmp_path: Path, output: str) -> None:
+def test_a_gate_that_ran_out_of_time_goes_back(tmp_path: Path, output: str) -> None:
     _declare(tmp_path)
+    gate_passed_before(tmp_path)
     policy = cached_default_policy_bundle().pipeline
     calls: list[str] = []
 
@@ -120,10 +126,8 @@ def test_a_gate_that_ran_out_of_time_lands_as_time_only(tmp_path: Path, output: 
     check_publication_gate(tmp_path, "HEAD", runner=runner, tree_of=_tree)
 
     assert first is not None
-    assert first.time_only is True
-    assert first.block is None
-    assert first.routes_back_to_development is False
-    assert publication_gate_feedback(tmp_path, policy, "development_commit") is None
+    assert first.routes_back_to_development is True
+    assert publication_gate_feedback(tmp_path, policy, "development_commit") is not None
     assert len(calls) == 1
 
 

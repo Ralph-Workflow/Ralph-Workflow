@@ -160,6 +160,7 @@ from ralph.pipeline.events import (
 )
 from ralph.pipeline.factory import DefaultPipelineFactory, PipelineDeps
 from ralph.pipeline.fan_out import execute_fan_out_sync as _fan_out_execute_fan_out_sync
+from ralph.pipeline.gate_repeat import repeat_the_gate_development_was_told_about
 from ralph.pipeline.handoffs import resolve_exhausted_analysis_bypass, resolve_phase_drain
 from ralph.pipeline.integration_dispatch_blocked_error import (
     IntegrationDispatchBlockedError,
@@ -1268,6 +1269,21 @@ def _integration_conflict_failure(state: PipelineState, outcome: RebaseState) ->
     )
 
 
+def _repeated_the_gate(
+    event: Event | CommitReviewEvent,
+    phase: str,
+    workspace_scope: WorkspaceScope,
+    policy_bundle: PolicyBundle,
+) -> bool:
+    if _role_of(policy_bundle, phase) != "commit" or event not in (
+        PipelineEvent.COMMIT_SUCCESS,
+        PipelineEvent.COMMIT_SKIPPED,
+    ):
+        return False
+    with cycle_deadline_suspended():
+        return repeat_the_gate_development_was_told_about(workspace_scope.root)
+
+
 def _event_after_integration(
     state: PipelineState,
     event: Event | CommitReviewEvent,
@@ -1279,7 +1295,10 @@ def _event_after_integration(
         return event
     if outcome.integration_unresolved and not outcome.recovery_record_retained:
         return _integration_conflict_failure(state, outcome)
-    if outcome.fast_forwarded and red_publication_gate(workspace_scope.root) is not None:
+    repeated = _repeated_the_gate(event, state.phase, workspace_scope, policy_bundle)
+    if (repeated or outcome.fast_forwarded) and red_publication_gate(
+        workspace_scope.root
+    ) is not None:
         return (
             publication_gate_feedback(workspace_scope.root, policy_bundle.pipeline, state.phase)
             or event

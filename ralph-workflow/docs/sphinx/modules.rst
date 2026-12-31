@@ -1942,6 +1942,13 @@ ralph.pipeline.gate_passes
    :members:
    :show-inheritance:
 
+ralph.pipeline.gate_repeat
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_repeat
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_time_facts
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

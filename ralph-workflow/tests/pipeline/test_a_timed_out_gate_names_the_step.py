@@ -10,6 +10,13 @@ from ralph.pipeline.publication_gate import (
     check_publication_gate,
 )
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_timeout_alone_is_still_not_a_correctness_failure": (
+        "operator decision: once the verify command has passed in a checkout, every red run goes "
+        "back to development and no text in the output clears it, so time_only is removed"
+    ),
+}
+
 _PROGRESS = "\n".join(f"  step {index} of the scenario" for index in range(40))
 
 
@@ -67,7 +74,8 @@ def test_a_timeout_alone_is_still_not_a_correctness_failure(tmp_path: Path) -> N
     result = _check(
         tmp_path, "[DEADLINE REACHED]\nTIMEOUT: command exceeded 60.0s limit", exit_code=3
     )
-    assert result.time_only is True
+    assert not result.passed
+    assert result.only_time_failed
 
 
 @pytest.mark.parametrize(

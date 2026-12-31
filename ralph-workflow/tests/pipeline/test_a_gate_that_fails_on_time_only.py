@@ -64,6 +64,10 @@ _WHOLE_RUN = (
 )
 _SLOW_RUNS = [_RUBOCOP, _RSPEC, _WHOLE_RUN]
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_development_hears_that_only_time_failed": (
+        "operator decision: the wording states only what was seen, so development now reads "
+        "'It is too slow: no other failure was seen'; the check asks for that new text"
+    ),
     "test_real_failures_in_between_do_not_prolong_the_rounds_for_time": (
         "replaced by test_time_limits_and_real_failures_share_the_rounds: time limits no "
         "longer have rounds of their own; every failure until the next pass shares five"
@@ -336,7 +340,7 @@ def test_development_hears_that_only_time_failed(tmp_path: Path) -> None:
 
     feedback = _check(tmp_path, _RUBOCOP, 2).feedback()
 
-    assert "It fails on time only" in feedback
+    assert "It is too slow: no other failure was seen" in feedback
     assert "do not raise a limit" in feedback
     assert "This is round 2 of 5" in feedback
     assert "3 more can follow" in feedback

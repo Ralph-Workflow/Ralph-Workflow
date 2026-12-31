@@ -529,22 +529,37 @@ process on the host share a limiter: a file-lock semaphore in
 `RALPH_PUBLICATION_GATE_SLOT_DIR`) with `RALPH_PUBLICATION_GATE_SLOTS` slots,
 by default one per 16 CPU cores and at least one. A gate that waits for a slot
 logs once and waits for at most 30 minutes; without a slot it is re-tried after
-the next landing and never counted as a failure. A failed
-gate run is time-only when its output shows a time or budget marker
-(`[DEADLINE REACHED]`, `deadline exceeded`, `budget exhausted`,
-`deadline exhausted`, `duration guard failed`, or `measured <n>ms at or above
-<n>ms`) and no correctness failure: no `FAILED` test or `[verify] FAILED:` step,
-no `failed while running:` line, no `<n> failed` / `<n> failures` / `<n> errors`
-/ `<n> offenses` count, and no `ERROR`, `FAIL`, `file:line: error` or
-`error TS<n>` line, where a line that also carries a time marker does not
-count. A time-only result counts as passed with one WARNING naming the time
-markers and the tree, the record carries `"time_only": true`, and the tree is
-not re-run. A gate run that is stopped by a signal or prints
-`[verify] CANCELLED` with no time marker is inconclusive: development gets no
-"fix the failures" route-back, and the gate re-runs after the next landing, at
-most three times per tree. After the third inconclusive run the tree counts as
-time-only, or, when its output shows a correctness failure, is routed back like
-a red gate.
+the next landing and never counted as a failure. Once
+the command has passed in a checkout, every red run there goes back to
+development, at most five times until the next pass. No time or budget marker in
+the output clears it. If the command has never passed in the checkout, a red run
+is only told to planning, except that one goes back once when the command passed
+on an earlier commit in another worktree. The output decides the wording alone:
+
+- **too slow**: the command hit its own time limit, or every step that failed was
+  cut off at its limit, and no other failure was seen. A step that was cut off may
+  still hold a failure.
+- **unproven**: the run ended early, or it failed although every step it reported
+  passed, and Ralph Workflow cannot tell from the output whether a check failed.
+- **red**: everything else.
+
+For the first two, development is told which steps passed, which were cut off and
+after how many seconds, how long the last pass took and how high the CPU pressure
+was, and that a repeat on a quieter machine comes before any change to the code.
+If the next commit phase then ends on the same tree without uncommitted changes
+or new files that git does not ignore,
+the gate runs once more, also when there was nothing to commit. A pass clears the
+result and resets the five rounds; another red run goes back as the next round. A
+result with a recognised failure is not repeated on an unchanged tree.
+
+A run that is stopped from outside (SIGTERM, SIGINT, SIGHUP or SIGKILL) or prints
+`[verify] CANCELLED` has no result if its output shows no sign of a failure. The
+gate then runs again after the next landing. The third such run in a row counts
+as unproven and is handled like any other red run. A command that crashes, for
+example with a segmentation fault, has failed. So has a command whose shell or
+`make` turns the signal into an exit code such as 143, 137 or 2: Ralph Workflow sees only
+the code.
+
 Interrupted
 operations retain their durable record and backup refs until recovery succeeds.
 

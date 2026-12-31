@@ -4,28 +4,8 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from ralph.pipeline.gate_failure_lines import TIME_BUDGET_MARKER
-
 if TYPE_CHECKING:
     from ralph.pipeline.publication_gate import PublicationGateResult
-
-
-def warn_time_only(result: PublicationGateResult) -> None:
-    markers = sorted(
-        {match.group(0) for match in TIME_BUDGET_MARKER.finditer(result.failure_evidence)}
-    )
-    cause = (
-        ", ".join(repr(marker) for marker in markers)
-        if markers
-        else f"{result.inconclusive_runs} inconclusive runs"
-    )
-    logger.warning(
-        "Publication gate `{}` on tree {} failed on time only ({}), with no correctness "
-        "failure; landing the commits with this time-only warning",
-        result.command,
-        result.tree_sha,
-        cause,
-    )
 
 
 def warn_gate_failed(result: PublicationGateResult) -> None:
@@ -33,7 +13,7 @@ def warn_gate_failed(result: PublicationGateResult) -> None:
         "Publication gate `{}` {} on tree {} (exit {}, {:.0f}s, timed out: {}{}); the gate is "
         "advisory, so the commits land and {}",
         result.command,
-        "failed on time only" if result.only_time_failed else "is red",
+        _how_it_ended(result),
         result.tree_sha,
         result.exit_code,
         result.elapsed_seconds,
@@ -43,6 +23,12 @@ def warn_gate_failed(result: PublicationGateResult) -> None:
         if result.invocation_error
         else _what_happens_next(result),
     )
+
+
+def _how_it_ended(result: PublicationGateResult) -> str:
+    if result.only_time_failed:
+        return "is too slow"
+    return "has no proven result" if result.unproven else "is red"
 
 
 def _what_happens_next(result: PublicationGateResult) -> str:
@@ -63,11 +49,23 @@ def _what_happens_next(result: PublicationGateResult) -> str:
             "this checkout yet, only on an earlier commit in another worktree, and one round was "
             "used; planning is told"
         )
-    told = "is too slow" if result.only_time_failed else "is red"
     return (
         f"the run moves on: all {result.most_rounds} rounds since the last pass are used up{earlier}, and "
-        f"planning is told that the gate {told}"
+        f"planning is told that the gate {_how_it_ended(result)}"
     )
 
 
-__all__ = ["warn_gate_failed", "warn_time_only"]
+def why_only_told(result: PublicationGateResult) -> str:
+    if result.never_passed:
+        return (
+            "It has never passed in this checkout, so Ralph cannot tell new failures from old "
+            "ones and sends none of them back to development, new ones included."
+        )
+    return (
+        "It passed on an earlier commit in another worktree but never in this checkout. Its "
+        "failure already went back to development once; until it passes here, none is sent "
+        "back again, because this checkout itself may lack something."
+    )
+
+
+__all__ = ["warn_gate_failed", "why_only_told"]
