@@ -264,6 +264,15 @@ def test_stage_all() -> None:
             calls.append(kwargs["A"])
             return ""
 
+        def diff(self, *args: object) -> str:
+            return ""
+
+        def rev_parse(self, *args: object) -> str:
+            return "a" * 40
+
+        def reset(self, *args: object) -> str:
+            return ""
+
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(
         "ralph.git.operations.Repo",
@@ -298,6 +307,15 @@ def test_stage_all_recovers_from_stale_index_lock(tmp_git_repo: Path) -> None:
                         "Another git process seems to be running in this repository"
                     ),
                 )
+
+        def diff(self, *args: object) -> str:
+            return ""
+
+        def rev_parse(self, *args: object) -> str:
+            return "a" * 40
+
+        def reset(self, *args: object) -> str:
+            return ""
 
     fake_repo = SimpleNamespace(git=FakeGit(), close=lambda: None)
     monkeypatch = pytest.MonkeyPatch()

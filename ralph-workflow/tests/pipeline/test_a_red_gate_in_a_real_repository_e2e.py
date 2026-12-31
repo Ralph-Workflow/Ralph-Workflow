@@ -44,6 +44,15 @@ def _check(root: Path, output: str, *, tree: str, exit_code: int = 1) -> Publica
     return result
 
 
+RALPH_TEST_CHANGE_REASONS = {
+    "test_the_kept_output_never_enters_a_commit_of_a_project_that_tracks_agent_files": (
+        "user requirement: changes under .agent/ never enter a project's commit, tracked or not; "
+        "stage_all used to stage them, so the two checks that pinned it now require that the "
+        "tracked file keeps the content of HEAD"
+    ),
+}
+
+
 def test_the_kept_output_never_enters_a_commit_of_a_project_that_tracks_agent_files(
     tmp_git_repo: Path,
 ) -> None:
@@ -63,9 +72,9 @@ def test_the_kept_output_never_enters_a_commit_of_a_project_that_tracks_agent_fi
         assert "publication_gate/" not in repo.git.ls_tree("-r", "--name-only", sealed.tree_sha)
         stage_all(tmp_git_repo)
         staged = repo.git.diff("--cached", "--name-only")
-        assert ".agent/notes.md" in staged
-        assert ".agent/publication_gate.json" in staged
+        assert ".agent" not in staged
         assert "publication_gate/" not in staged
+        assert repo.git.show("HEAD:.agent/notes.md") == "ours"
 
 
 def test_an_output_file_that_git_already_tracks_is_not_written(tmp_git_repo: Path) -> None:

@@ -5,6 +5,7 @@ import re
 import shutil
 import tempfile
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
@@ -14,6 +15,7 @@ from loguru import logger
 
 from ralph.checked_accessors import as_str
 from ralph.git._diff_options import EVERY_CHANGE_ARGS
+from ralph.git.agent_state import keep_agent_state_of_head
 from ralph.git.diff_entry import DiffEntry
 from ralph.git.git_command_queue import route_git_method
 from ralph.git.proposal_preflight_error import ProposalPreflightError
@@ -114,9 +116,7 @@ def seal_pending(repo_root: Path | str, run_id: str, iteration: int | str) -> Se
                     route_git_method(repo, "add", ("-A" if created is None else "-u",))
                     if created:
                         add_hidden_new_files(repo, created)
-                    route_git_method(
-                        repo, "rm", ("-r", "--cached", "--ignore-unmatch", "--", ".agent")
-                    )
+                    keep_agent_state_of_head(partial(route_git_method, repo))
                     drop_undeclared_gitlinks(repo, root_path)
                     tree_sha_obj = route_git_method(repo, "write_tree")
                     tree_sha = str(tree_sha_obj).strip()

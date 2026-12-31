@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
 import shutil
 
@@ -46,6 +46,7 @@ from ralph.config.unreadable_config_finding import (
     UnreadableConfigFinding,
     collect_unreadable_config_files,
 )
+from ralph.git.exclude_file import exclude_file_of
 from ralph.git.operations import _atomic_append_text, create_commit, stage_files
 from ralph.git.scoped_auto_commit import (
     ScopedCommitStatus,
@@ -219,10 +220,9 @@ def _resolve_git_exclude_path(repo_root: Path) -> Path | None:
     except (InvalidGitRepositoryError, NoSuchPathError):
         return None
     try:
-        git_dir = Path(repo.git_dir)
+        return exclude_file_of(repo)
     finally:
         repo.close()
-    return git_dir / "info" / "exclude"
 
 
 def auto_seed_default_git_exclude(repo_root: Path) -> list[str]:

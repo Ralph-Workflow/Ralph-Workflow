@@ -32,6 +32,7 @@ from ralph.display.parallel_display import (
     status_text,
 )
 from ralph.display.status_bar import StatusBarModel
+from ralph.git.agent_state import restore_untracked_agent_files
 from ralph.git.proposal_seal import baseline_is_restorable, diff_tree, seal_baseline
 from ralph.git.proposal_seal_error import ProposalSealError
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
@@ -1374,6 +1375,8 @@ def _resolve_initial_state(
     workspace_root: Path | None = None,
 ) -> PipelineState:
     if initial_state is not None:
+        if workspace_root is not None and initial_state.approved_tree_sha is None:
+            restore_untracked_agent_files(workspace_root)
         resumed = with_configured_phase_chains(
             initial_state,
             config,
@@ -1416,6 +1419,7 @@ def _resolve_initial_state(
     if workspace_root is not None:
         with suppress(OSError):
             discard_partial_development_result(FsWorkspace(workspace_root))
+        restore_untracked_agent_files(workspace_root)
         start_run_baseline(workspace_root)
     fresh_state = _create_initial_state(
         config,

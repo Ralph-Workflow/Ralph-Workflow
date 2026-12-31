@@ -9,6 +9,7 @@ from git.exc import GitError
 from loguru import logger
 
 from ralph.git import subprocess_runner
+from ralph.git.agent_state import drop_agent_state_of_neither_side
 from ralph.git.merge import (
     commit_merge_in_progress,
 )
@@ -100,6 +101,7 @@ def mark_pending_merge(root: Path, target: str, *, resolving: bool = False) -> N
 
 
 def prepare_pending_merge(root: Path, target: str) -> str | None:
+    drop_agent_state_of_neither_side(root)
     mark_pending_merge(root, target)
     snapshot = observe_operation_snapshot(root, target=target)
     head = snapshot.head_sha

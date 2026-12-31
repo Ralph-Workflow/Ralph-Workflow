@@ -2089,6 +2089,20 @@ Every blocking call in this group uses a bounded timeout via
 contract in `docs/agents/verification.md
 <https://github.com/Ralph-Workflow/Ralph-Workflow/blob/main/docs/agents/verification.md>`__.
 
+ralph.git.agent_state
+~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.agent_state
+   :members:
+   :show-inheritance:
+
+ralph.git.held_back_files
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.held_back_files
+   :members:
+   :show-inheritance:
+
 ralph.git.commit_review
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -4015,6 +4029,13 @@ ralph.git.operations
 .. automodule:: ralph.git.operations
    :members:
    :exclude-members: CommitCreationStatus
+
+ralph.git.exclude_file
+~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.exclude_file
+   :members:
+   :show-inheritance:
 
 ralph.git.errors
 ~~~~~~~~~~~~~~~~

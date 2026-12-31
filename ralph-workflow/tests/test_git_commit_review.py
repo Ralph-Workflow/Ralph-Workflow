@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import shutil
-from contextlib import suppress
 from typing import TYPE_CHECKING
 
 import pytest
@@ -11,11 +10,16 @@ from loguru import logger
 from ralph.git import commit_review as cc_module
 from ralph.git import operations as ops
 from ralph.git.commit_review import (
+    MOST_SHARED_EXCLUDES,
     add_to_git_exclude,
     delete_file_from_repo,
     ensure_git_initialized,
+    patterns_safe_to_share,
+    unstage_new_files,
     untrack_engine_internal_files,
 )
+from ralph.git.exclude_file import exact_pattern
+from ralph.git.git_command_queue import route_git_method
 from ralph.git.operations import get_head_sha
 from tests._support.typed_accessors import must_str
 
@@ -25,6 +29,24 @@ if TYPE_CHECKING:
 
 
 pytestmark = pytest.mark.subprocess_e2e
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_delete_file_from_repo_unstages_staged_file": (
+        "DECISION: a commit review never deletes a file from disk that HEAD or the index "
+        "holds, so the helper refuses it; replaced by "
+        "test_delete_file_from_repo_refuses_a_file_that_git_tracks"
+    ),
+    "test_delete_file_from_repo_propagates_index_lock_error": (
+        "DECISION: a tracked file is refused before anything is deleted, so the helper no "
+        "longer writes the index and cannot meet its lock"
+    ),
+    "test_delete_file_from_repo_handles_dot_slash_prefixed_path": (
+        "DECISION: the deleted file is untracked now, because a tracked one is refused"
+    ),
+    "test_delete_file_from_repo_accepts_str_path_argument": (
+        "DECISION: the deleted file is untracked now, because a tracked one is refused"
+    ),
+}
 
 
 def test_delete_file_from_repo_removes_untracked_file(tmp_git_repo: Path) -> None:
@@ -39,24 +61,158 @@ def test_delete_file_from_repo_removes_untracked_file(tmp_git_repo: Path) -> Non
 
 
 @pytest.mark.timeout_seconds(5)
-def test_delete_file_from_repo_unstages_staged_file(tmp_git_repo: Path) -> None:
-    binary = tmp_git_repo / "staged.bin"
-    binary.write_text("staged content")
-
+@pytest.mark.parametrize("committed", [True, False])
+@pytest.mark.parametrize("spelling", ["kept.bin", "./kept.bin"])
+def test_delete_file_from_repo_refuses_a_file_that_git_tracks(
+    tmp_git_repo: Path, spelling: str, *, committed: bool
+) -> None:
+    binary = tmp_git_repo / "kept.bin"
+    binary.write_text("content")
     repo = Repo(tmp_git_repo)
     try:
-        repo.index.add(["staged.bin"])
-        repo.index.commit("add staged file")
+        repo.index.add(["kept.bin"])
+        if committed:
+            repo.index.commit("track binary")
+            repo.git.rm("--cached", "kept.bin")
+        before = repo.git.ls_files("--stage")
 
-        binary.write_text("modified content")
+        with pytest.raises(ValueError, match="Refusing to delete"):
+            delete_file_from_repo(tmp_git_repo, spelling)
 
-        delete_file_from_repo(tmp_git_repo, "staged.bin")
-
-        assert not binary.exists()
-        ls_files = repo.git.ls_files("--stage", "staged.bin")
-        assert ls_files.strip() == ""
+        assert binary.read_text() == "content"
+        assert repo.git.ls_files("--stage") == before
     finally:
         repo.close()
+
+
+def test_only_the_named_new_file_is_unstaged(tmp_git_repo: Path) -> None:
+    odd = "odd [a] *.tmp"
+    names = [odd, "odd a x.tmp", "folder/odd [a] *.tmp"]
+    (tmp_git_repo / "folder").mkdir()
+    for name in names:
+        (tmp_git_repo / name).write_text("staged")
+    with Repo(tmp_git_repo) as repo:
+        repo.git.add("--", *(f":(literal){name}" for name in names))
+
+        unstage_new_files(tmp_git_repo, exact_pattern(odd))
+
+        assert repo.git.ls_files("--", "*.tmp").splitlines() == [names[2], names[1]]
+
+
+@pytest.mark.timeout_seconds(5)
+@pytest.mark.parametrize("pattern", ["*.json", "docs/", "*"])
+def test_a_broad_pattern_hides_no_new_file_of_another_worktree(
+    tmp_git_repo: Path, tmp_path: Path, pattern: str
+) -> None:
+    mine, other = tmp_path / "mine", tmp_path / "other"
+    assert patterns_safe_to_share(tmp_git_repo, [pattern]) == [pattern]
+    with Repo(tmp_git_repo) as repo:
+        repo.git.commit("--allow-empty", "-m", "base")
+        for tree in (mine, other):
+            repo.git.worktree("add", "--detach", str(tree))
+    for tree, name in ((mine, "junk.json"), (other, "work.json")):
+        (tree / "docs").mkdir()
+        (tree / "docs" / name).write_text("{}")
+
+    add_to_git_exclude(mine, patterns_safe_to_share(mine, [pattern]))
+
+    with Repo(mine) as here, Repo(other) as there, Repo(tmp_git_repo) as main:
+        assert here.untracked_files == []
+        assert there.untracked_files == ["docs/work.json"]
+        assert patterns_safe_to_share(tmp_git_repo, [pattern]) == []
+        assert main.untracked_files == []
+
+
+@pytest.fixture
+def linked(tmp_git_repo: Path, tmp_path: Path) -> Path:
+    tree = tmp_path / "linked"
+    with Repo(tmp_git_repo) as repo:
+        repo.git.commit("--allow-empty", "-m", "base")
+        repo.git.worktree("add", "--detach", str(tree))
+    return tree
+
+
+@pytest.mark.timeout_seconds(5)
+def test_exact_names_cover_odd_file_names_and_nothing_else(linked: Path) -> None:
+    odd = ["!a", "#b", "[c]", "*d", "e\\f", "g ", " h", "i?j", "k l", "\u00fc\u6f22.x", "\tm"]
+    for name in odd:
+        (linked / name).write_text("junk")
+    (linked / "sub").mkdir()
+
+    add_to_git_exclude(linked, patterns_safe_to_share(linked, ["*"]))
+
+    with Repo(linked) as repo:
+        assert repo.git.ls_files("--others", "--exclude-standard") == ""
+        neighbours = ["a", "b", "c", "xd", "ef", "g", "h", "ixj", "sub/!a"]
+        for name in neighbours:
+            (linked / name).write_text("work")
+        listing = repo.git.ls_files("--others", "--exclude-standard", "-z")
+        assert sorted(name for name in listing.split("\0") if name) == sorted(neighbours)
+
+
+@pytest.mark.parametrize(
+    ("pattern", "shared"),
+    [
+        (".env.local", [".env.local"]),
+        ("config/.env", ["config/.env"]),
+        ("!config/.env", []),
+        ("x\\.env", ["/x.env"]),
+    ],
+)
+def test_only_a_plain_secret_pattern_is_shared_as_it_is(
+    linked: Path, pattern: str, shared: list[str]
+) -> None:
+    (linked / "x.env").write_text("ordinary")
+
+    assert patterns_safe_to_share(linked, [pattern]) == shared
+
+
+@pytest.mark.timeout_seconds(5)
+def test_a_pattern_with_too_many_new_files_is_refused(linked: Path) -> None:
+    for number in range(MOST_SHARED_EXCLUDES + 1):
+        (linked / f"{number}.junk").touch()
+
+    with pytest.raises(ValueError, match=r"belong in \.gitignore"):
+        patterns_safe_to_share(linked, ["*.junk"])
+
+
+@pytest.mark.timeout_seconds(5)
+def test_many_staged_files_are_unstaged_with_few_git_calls(
+    tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for number in range(600):
+        (tmp_git_repo / f"{number}.junk").touch()
+    calls: list[str] = []
+
+    def counted(repo: Repo, name: str, args: tuple[str, ...]) -> object:
+        calls.append(name)
+        return route_git_method(repo, name, args)
+
+    with Repo(tmp_git_repo) as repo:
+        repo.git.commit("--allow-empty", "-m", "base")
+        repo.git.add("--all")
+        monkeypatch.setattr("ralph.git.commit_review.route_git_method", counted)
+
+        unstage_new_files(tmp_git_repo, "*.junk")
+
+        assert calls == ["ls_files", "rev_parse", "ls_tree", "rm", "rm"]
+        assert repo.git.ls_files("*.junk") == ""
+
+
+@pytest.mark.timeout_seconds(5)
+def test_unstage_new_files_propagates_index_lock_error(
+    tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_git_repo / "junk.tmp").write_text("junk")
+    with Repo(tmp_git_repo) as repo:
+        repo.git.add("-f", "junk.tmp")
+    monkeypatch.setattr("ralph.git._lock_recovery._LIVE_HOLDER_PATIENCE_S", 0.0)
+    (tmp_git_repo / ".git" / "index.lock").write_text("locked", encoding="utf-8")
+
+    with pytest.raises(GitCommandError, match=r"index\.lock|File exists"):
+        unstage_new_files(tmp_git_repo, "/junk.tmp")
+
+    assert (tmp_git_repo / "junk.tmp").read_text() == "junk"
 
 
 def test_delete_file_from_repo_ignores_nonexistent_path(tmp_git_repo: Path) -> None:
@@ -415,13 +571,6 @@ def test_delete_file_from_repo_handles_dot_slash_prefixed_path(tmp_git_repo: Pat
     binary = tmp_git_repo / "binary.exe"
     binary.write_text("binary content")
 
-    repo = Repo(tmp_git_repo)
-    try:
-        repo.index.add(["binary.exe"])
-        repo.index.commit("track binary")
-    finally:
-        repo.close()
-
     delete_file_from_repo(tmp_git_repo, "./binary.exe")
 
     assert not binary.exists(), "File MUST be removed when the path uses a ``./`` prefix"
@@ -450,45 +599,9 @@ def test_delete_file_from_repo_rejects_symlinked_parent_dir(
 
 
 @pytest.mark.timeout_seconds(5)
-def test_delete_file_from_repo_propagates_index_lock_error(
-    tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    binary = tmp_git_repo / "binary.exe"
-    binary.write_text("binary content")
-
-    repo = Repo(tmp_git_repo)
-    try:
-        repo.index.add(["binary.exe"])
-        repo.index.commit("track binary")
-    finally:
-        repo.close()
-
-    monkeypatch.setattr("ralph.git._lock_recovery._LIVE_HOLDER_PATIENCE_S", 0.0)
-    (tmp_git_repo / ".git" / "index.lock").write_text("locked", encoding="utf-8")
-    assert (tmp_git_repo / ".git" / "index.lock").exists()
-
-    try:
-        with pytest.raises(GitCommandError) as excinfo:
-            delete_file_from_repo(tmp_git_repo, "binary.exe")
-        assert "index.lock" in str(excinfo.value) or "File exists" in str(excinfo.value), (
-            f"Stderr must surface the index-lock conflict, got: {excinfo.value!s}"
-        )
-    finally:
-        with suppress(FileNotFoundError):
-            (tmp_git_repo / ".git" / "index.lock").unlink()
-
-
-@pytest.mark.timeout_seconds(5)
 def test_delete_file_from_repo_accepts_str_path_argument(tmp_git_repo: Path) -> None:
     binary = tmp_git_repo / "binary.exe"
     binary.write_text("binary content")
-
-    repo = Repo(tmp_git_repo)
-    try:
-        repo.index.add(["binary.exe"])
-        repo.index.commit("track binary")
-    finally:
-        repo.close()
 
     str_repo_root = str(tmp_git_repo)
     assert isinstance(str_repo_root, str)

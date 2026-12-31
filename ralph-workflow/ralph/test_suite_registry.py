@@ -130,4 +130,5 @@ REQUIRED_AUTO_INTEGRATE_E2E_FILES: tuple[str, ...] = (
     "tests/scenarios/test_run_soak_target_moves.py",
     "tests/scenarios/test_run_soak_resume_boundaries.py",
     "tests/scenarios/test_run_soak_resume_recovery.py",
+    "tests/scenarios/test_run_soak_tracked_agent_files.py",
 )

@@ -8,6 +8,7 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
+from ralph.git._held_back_state import tree_config_for
 from ralph.git.git_call_policy import GitCallClass, effective_terminate_grace_seconds
 from ralph.git.git_run_result import GitRunResult
 from ralph.process.manager import (
@@ -203,7 +204,7 @@ def _spawn_git(
     phase = effective_options.phase
     terminate_grace_seconds = effective_terminate_grace_seconds(effective_options.call_class)
     effective_label = f"phase:{phase}:git:{label}" if phase is not None else label
-    cmd = _validate_and_disable_git_hooks(args)
+    cmd = _validate_and_disable_git_hooks((*tree_config_for(args, cwd), *args))
     effective_timeout = (
         effective_options.timeout
         if effective_options.timeout is not None

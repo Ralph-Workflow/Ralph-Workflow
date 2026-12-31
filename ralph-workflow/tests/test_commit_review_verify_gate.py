@@ -93,9 +93,9 @@ def _resolve_tree_sha(workspace: FsWorkspace, content: dict[str, object]) -> str
         return None
     try:
         from ralph.git.commit_review import untrack_engine_internal_files
-        from ralph.phases.commit_review import is_agent_internal_path
+        from ralph.phases.commit_review import is_log_or_checkpoint_of_ralph
 
-        untrack_engine_internal_files(repo_path, is_agent_internal_path)
+        untrack_engine_internal_files(repo_path, is_log_or_checkpoint_of_ralph)
         auto_seed_default_gitignore(repo_path)
         auto_seed_default_git_exclude(repo_path)
         return seal_pending(repo_path, "run", 1).tree_sha

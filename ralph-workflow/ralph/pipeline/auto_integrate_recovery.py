@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from ralph.git.held_back_files import holding_back_agent_files
 from ralph.git.merge import MERGE_STATE_NONE, abort_merge, branch_sha, merge_state
 from ralph.git.merge_obstructions import ancestry_state
 from ralph.git.rebase.rebase import rebase_in_progress
@@ -231,6 +232,7 @@ def recover_incomplete_integration(
     )
     with (
         shared_recovery_controller(recovery_controller),
+        holding_back_agent_files(Path(workspace_scope.root)),
         integration_transaction(Path(workspace_scope.root)) as outcome,
     ):
         if not outcome.acquired:

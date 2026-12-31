@@ -13,7 +13,7 @@ from ralph.phases.commit_review import (
     CommitReviewApproved,
     CommitReviewRejected,
     handle_commit_review_phase,
-    is_agent_internal_path,
+    is_log_or_checkpoint_of_ralph,
 )
 from ralph.pipeline.effects import InvokeAgentEffect
 from ralph.workspace.fs import FsWorkspace
@@ -24,7 +24,7 @@ _ARTIFACT_PATH = ".agent/artifacts/commit_review.md"
 
 
 def _approve(repo_root: Path) -> None:
-    untrack_engine_internal_files(repo_root, is_agent_internal_path)
+    untrack_engine_internal_files(repo_root, is_log_or_checkpoint_of_ralph)
     auto_seed_default_gitignore(repo_root)
     auto_seed_default_git_exclude(repo_root)
     tree_sha = seal_pending(repo_root, "run", 1).tree_sha

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from ralph.executor.process import ProcessRunOptions, run_process
 from ralph.git._diff_options import EVERY_CHANGE_PATCH_ARGS, EVERY_STATUS_ARGS
+from ralph.git.agent_state import WITHOUT_AGENT_STATE
 from ralph.git.commit_review import is_recognized_secret_path
 from ralph.git.run_start_files import hidden_new_files, untracked_status_args
 
@@ -83,6 +84,7 @@ def _untracked_only_pending_work(
         "-z",
         *EVERY_STATUS_ARGS,
         *untracked_status_args(created),
+        *WITHOUT_AGENT_STATE,
     )
     if not status:
         return None
@@ -119,8 +121,7 @@ def _secret_filtered_pending_diff(workspace_root: Path) -> tuple[str, bool]:
     )
     tracked_args = (
         *tracked_base,
-        "--",
-        ".",
+        *WITHOUT_AGENT_STATE,
         *(f":(exclude,literal){path}" for path in tracked_secret_paths),
     )
     tracked = _git_output_or_empty(workspace_root, *tracked_args)
@@ -138,7 +139,9 @@ def _secret_filtered_pending_diff(workspace_root: Path) -> tuple[str, bool]:
         )
         tracked_secret_changes_present = secret_diff.returncode == 1
     untracked_raw = (
-        _git_output_or_empty(workspace_root, "ls-files", "--others", "--exclude-standard")
+        _git_output_or_empty(
+            workspace_root, "ls-files", "--others", "--exclude-standard", *WITHOUT_AGENT_STATE
+        )
         if created is None
         else _sanitize_surrogates("\n".join(created))
     )

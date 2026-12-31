@@ -41,6 +41,13 @@ DEFAULT_POLICY_DIR = Path(__file__).parent.parent.parent / "ralph" / "policy" / 
 
 pytestmark = [pytest.mark.timeout_seconds(15), pytest.mark.subprocess_e2e]
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_pipeline_final_cleanup_to_final_commit_end_to_end": (
+        "DECISION: a commit review never deletes a file from disk that HEAD or the index "
+        "holds, not even a log of Ralph; the review and the commit still go through"
+    ),
+}
+
 ORIGINALLY_FAILING_PATHS: tuple[str, ...] = (
     "checkpoint.json",
     ".agent/raw/opencode.log",
@@ -84,9 +91,9 @@ def _resolve_tree_sha_from_workspace(workspace: FsWorkspace) -> str | None:
             )
             from ralph.git.commit_review import untrack_engine_internal_files
             from ralph.git.proposal_seal import seal_pending
-            from ralph.phases.commit_review import is_agent_internal_path
+            from ralph.phases.commit_review import is_log_or_checkpoint_of_ralph
 
-            untrack_engine_internal_files(repo_path, is_agent_internal_path)
+            untrack_engine_internal_files(repo_path, is_log_or_checkpoint_of_ralph)
             auto_seed_default_gitignore(repo_path)
             auto_seed_default_git_exclude(repo_path)
             return seal_pending(repo_path, "run", 1).tree_sha
@@ -328,9 +335,7 @@ def test_pipeline_final_cleanup_to_final_commit_end_to_end(
     assert invoker.count_for("development_final_commit") == 0
 
     for rel_path in ORIGINALLY_FAILING_PATHS:
-        assert not (repo_root / rel_path).exists(), (
-            f"{rel_path!r} should have been deleted by the cleanup phase during the pipeline run"
-        )
+        assert (repo_root / rel_path).exists(), f"{rel_path!r} is tracked and must stay on disk"
 
     gitignore_text = (repo_root / ".gitignore").read_text()
     for fragment in EXPECTED_GITIGNORE_FRAGMENTS:

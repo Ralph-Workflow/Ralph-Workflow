@@ -3,14 +3,17 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextlib import suppress
 from fnmatch import fnmatchcase
+from functools import partial
 from pathlib import Path, PurePath, PurePosixPath
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Final, Protocol, cast
 
 from git import GitError, InvalidGitRepositoryError, NoSuchPathError, Repo
 from loguru import logger
 
 from ralph._typed_attrs import attr_or_none, is_callable_obj
 from ralph.checked_accessors import type_as_object_type
+from ralph.git.agent_state import is_in_head, names_in_head, project_tracks
+from ralph.git.exclude_file import exact_pattern, exclude_file_of
 from ralph.git.git_command_queue import route_git_method
 from ralph.git.operations import _atomic_append_text, stage_all
 from ralph.skills._agent_paths import _SKILL_ROOT_PREFIXES
@@ -26,6 +29,9 @@ _TRACKED_SECRET_BASENAME_PATTERNS: tuple[str, ...] = (
     "secrets.yml",
     "credentials.json",
 )
+
+MOST_SHARED_EXCLUDES: Final[int] = 200
+_NAMES_IN_ONE_CALL: Final[int] = 500
 
 
 class _RepoClass(Protocol):
@@ -53,6 +59,41 @@ def ensure_git_initialized(repo_root: Path | str) -> None:
             cast("Callable[[], object]", close)()
 
 
+def is_file_of_the_project(repo_root: Path, path: str) -> bool:
+    folders = list(PurePath(path).parents)[:-1]
+    return any((repo_root / folder).is_symlink() for folder in folders) or project_tracks(
+        repo_root, path
+    )
+
+
+def is_only_staged(repo_root: Path, path: str) -> bool:
+    if not (repo_root / ".git").exists():
+        return False
+    with Repo(repo_root) as repo:
+        call_git: Callable[[str, tuple[str, ...]], object] = partial(route_git_method, repo)
+        name = f":(top,literal){PurePath(path).as_posix()}"
+        return bool(call_git("ls_files", ("--cached", "-z", "--", name))) and not is_in_head(
+            call_git, path
+        )
+
+
+def unstage_new_files(repo_root: Path, pattern: str) -> None:
+    if not (repo_root / ".git").exists():
+        return
+    with Repo(repo_root) as repo:
+        call_git: Callable[[str, tuple[str, ...]], object] = partial(route_git_method, repo)
+        new = [f":(top,literal){name}" for name in sorted(_new_in_index(call_git, pattern))]
+        for start in range(0, len(new), _NAMES_IN_ONE_CALL):
+            batch = new[start : start + _NAMES_IN_ONE_CALL]
+            call_git("rm", ("--cached", "-f", "--quiet", "--", *batch))
+        if new:
+            logger.info(
+                "Left {} file(s) that match {!r} out of the commit, and kept them on disk",
+                len(new),
+                pattern,
+            )
+
+
 def delete_file_from_repo(repo_root: Path | str, relative_path: str) -> None:
     repo_root_path = Path(repo_root).resolve()
     path = PurePath(relative_path)
@@ -72,16 +113,11 @@ def delete_file_from_repo(repo_root: Path | str, relative_path: str) -> None:
         logger.debug("File {} does not exist, nothing to delete", relative_path)
         return
 
-    with suppress(InvalidGitRepositoryError):
-        repo = Repo(repo_root_path)
-        try:
-            tracked_in_index = any(
-                entry_path == relative_path for entry_path, _stage in repo.index.entries
-            )
-            if tracked_in_index:
-                route_git_method(repo, "rm", ("-f", "--cached", "--", relative_path))
-        finally:
-            repo.close()
+    if is_file_of_the_project(repo_root_path, relative_path):
+        raise ValueError(
+            f"Refusing to delete a file that the project tracks or a link leads to: "
+            f"{relative_path!r}"
+        )
 
     target.unlink(missing_ok=True)
     logger.debug("Deleted file {}", relative_path)
@@ -90,7 +126,7 @@ def delete_file_from_repo(repo_root: Path | str, relative_path: str) -> None:
 def add_to_git_exclude(repo_root: Path | str, patterns: list[str]) -> None:
     repo = Repo(repo_root, search_parent_directories=False)
     try:
-        exclude_path = Path(repo.git_dir) / "info" / "exclude"
+        exclude_path = exclude_file_of(repo)
         exclude_path.parent.mkdir(parents=True, exist_ok=True)
 
         existing: set[str] = set()
@@ -132,6 +168,45 @@ def add_to_git_exclude(repo_root: Path | str, patterns: list[str]) -> None:
         repo.close()
 
 
+def _listed(call_git: Callable[[str, tuple[str, ...]], object], *args: str) -> set[str]:
+    return {name for name in str(call_git("ls_files", ("-z", *args))).split("\0") if name}
+
+
+def _new_in_index(
+    call_git: Callable[[str, tuple[str, ...]], object], pattern: str
+) -> frozenset[str]:
+    staged = _listed(call_git, "--cached", "--ignored", f"--exclude={pattern}")
+    return frozenset(staged - names_in_head(call_git) if staged else ())
+
+
+def _hides_only_secrets(pattern: str) -> bool:
+    return (
+        not pattern.startswith("!") and "\\" not in pattern and is_recognized_secret_path(pattern)
+    )
+
+
+def patterns_safe_to_share(repo_root: Path | str, patterns: list[str]) -> list[str]:
+    with Repo(repo_root, search_parent_directories=False) as repo:
+        if not (Path(repo.common_dir) / "worktrees").exists():
+            return patterns
+        call_git: Callable[[str, tuple[str, ...]], object] = partial(route_git_method, repo)
+        new = _listed(call_git, "--others", "--exclude-standard")
+        shared: list[str] = []
+        for pattern in patterns:
+            if _hides_only_secrets(pattern):
+                shared.append(pattern)
+                continue
+            ignored = _listed(call_git, "--others", "--ignored", f"--exclude={pattern}")
+            files = new & ignored | _new_in_index(call_git, pattern)
+            if len(files) > MOST_SHARED_EXCLUDES:
+                raise ValueError(
+                    f"{pattern!r} matches {len(files)} new files, and all worktrees share the "
+                    f"exclude file; more than {MOST_SHARED_EXCLUDES} belong in .gitignore"
+                )
+            shared.extend(exact_pattern(name) for name in sorted(files) if "\n" not in name)
+        return shared
+
+
 def _is_recognized_secret_name(name: str) -> bool:
     return any(
         fnmatchcase(name, secret_pattern) for secret_pattern in _TRACKED_SECRET_BASENAME_PATTERNS
@@ -167,6 +242,7 @@ def untrack_engine_internal_files(
         return []
 
     untracked: list[str] = []
+    call_git: Callable[[str, tuple[str, ...]], object] = partial(route_git_method, repo)
     try:
         for entry_key in list(repo.index.entries.keys()):
             entry_path = entry_key[0] if isinstance(entry_key, tuple) else entry_key
@@ -181,7 +257,7 @@ def untrack_engine_internal_files(
                     entry_path_str,
                 )
                 continue
-            if not is_internal_path(entry_path_str):
+            if not is_internal_path(entry_path_str) or not is_in_head(call_git, entry_path_str):
                 continue
             if working_tree_path.is_symlink():
                 logger.info(

@@ -36,6 +36,13 @@ if TYPE_CHECKING:
 
 COMMIT_REVIEW_ARTIFACT_PATH = ".agent/artifacts/commit_review.md"
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_tracked_engine_internal_runtime_artifact_is_deleted": (
+        "DECISION: a commit review never deletes a file from disk that HEAD or the index "
+        "holds, not even a log of Ralph; now test_a_tracked_engine_log_stays_on_disk"
+    ),
+}
+
 pytestmark = [pytest.mark.timeout_seconds(5), pytest.mark.required_auto_integrate_e2e]
 
 _REPO_CACHE: dict[Path, Repo] = {}
@@ -76,9 +83,9 @@ def _resolve_tree_sha(workspace: FsWorkspace, content: dict[str, object]) -> str
             auto_seed_default_gitignore,
         )
         from ralph.git.commit_review import untrack_engine_internal_files
-        from ralph.phases.commit_review import is_agent_internal_path
+        from ralph.phases.commit_review import is_log_or_checkpoint_of_ralph
 
-        untrack_engine_internal_files(repo_path, is_agent_internal_path)
+        untrack_engine_internal_files(repo_path, is_log_or_checkpoint_of_ralph)
         auto_seed_default_gitignore(repo_path)
         auto_seed_default_git_exclude(repo_path)
         return seal_pending(repo_path, "run", 1).tree_sha
@@ -600,7 +607,7 @@ def test_recognized_secret_is_untracked_and_preserved(tmp_git_repo: Path) -> Non
     assert ".env" not in tracked
 
 
-def test_tracked_engine_internal_runtime_artifact_is_deleted(tmp_git_repo: Path) -> None:
+def test_a_tracked_engine_log_stays_on_disk(tmp_git_repo: Path) -> None:
     workspace = FsWorkspace(tmp_git_repo)
     target = tmp_git_repo / ".agent" / "raw" / "opencode.log"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -616,7 +623,7 @@ def test_tracked_engine_internal_runtime_artifact_is_deleted(tmp_git_repo: Path)
     )
     result = _run(workspace)
     assert len(result) == 1 and isinstance(result[0], CommitReviewApproved)
-    assert not target.exists()
+    assert target.read_text(encoding="utf-8") == "log\n"
 
 
 @pytest.mark.parametrize("relative", ["bin/run", "Procfile"])

@@ -14,6 +14,13 @@ from ralph.config.bootstrap import (
 
 pytestmark = pytest.mark.timeout_seconds(5)
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_auto_seed_default_git_exclude_works_in_git_worktree": (
+        "BUGFIX: git reads info/exclude from the common directory, never from the directory of "
+        "a linked worktree, so the pinned location had no effect; the test now asks git"
+    ),
+}
+
 
 def test_auto_seed_default_git_exclude_creates_exclude_when_missing(tmp_path: Path) -> None:
     repo_root = tmp_path / "fake_repo"
@@ -133,15 +140,11 @@ def test_auto_seed_default_git_exclude_works_in_git_worktree(
         f"Exclude file landed at the invalid worktree path: {invalid_path}"
     )
 
-    gitfile_content = (worktree / ".git").read_text(encoding="utf-8")
-    assert gitfile_content.startswith("gitdir:"), f"Expected a gitfile, got: {gitfile_content!r}"
-    real_gitdir = Path(gitfile_content.split(":", 1)[1].strip())
-    if not real_gitdir.is_absolute():
-        real_gitdir = (worktree / real_gitdir).resolve()
-    real_exclude = real_gitdir / "info" / "exclude"
-    assert real_exclude.exists(), (
-        f"Exclude file must be written to the real gitdir, expected: {real_exclude}"
-    )
+    with Repo(worktree) as repo:
+        read_by_git = str(repo.git.rev_parse("--git-path", "info/exclude"))
+        ignored = str(repo.git.check_ignore(".agent/PLAN.md", "checkpoint.json")).split()
+    assert ignored == [".agent/PLAN.md", "checkpoint.json"]
+    real_exclude = worktree / read_by_git
     content_lines = real_exclude.read_text(encoding="utf-8").splitlines()
     for pattern in _DEFAULT_GIT_EXCLUDE_PATTERNS:
         assert pattern in content_lines, f"Missing default pattern: {pattern!r}"

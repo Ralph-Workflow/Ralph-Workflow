@@ -7,6 +7,7 @@ from loguru import logger
 
 from ralph.git.operations import get_head_sha
 from ralph.git.rebase import RebasePreconditionError, check_rebase_preconditions
+from ralph.pipeline._dirty_landing import has_uncommitted_tracked_changes, log_rebase_wait
 from ralph.pipeline._recovery_fast_forward_landing import (
     _record_skip as _recovery_record_skip,
 )
@@ -93,6 +94,8 @@ def _handle_precondition_failure(
         target,
         exc,
     )
+    if has_uncommitted_tracked_changes(root):
+        log_rebase_wait(root, target)
     return _record_skip(reason=f"preconditions not met: {exc}", target=target)
 
 

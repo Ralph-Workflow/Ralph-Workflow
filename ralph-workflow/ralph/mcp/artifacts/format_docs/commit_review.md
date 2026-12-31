@@ -35,7 +35,10 @@ tree_sha: 0123456789abcdef0123456789abcdef01234567
   Each item is `action | value`:
   - `delete_file | <path>` — remove a file from the repo.
   - `add_to_gitignore | <pattern>` — project-wide ignore pattern.
-  - `add_to_git_exclude | <pattern>` — machine-local exclude pattern. When
+  - `add_to_git_exclude | <pattern>` — machine-local exclude pattern. If the
+    repository has linked worktrees, it covers only the new files it matches
+    now, at most 200, because all worktrees share the exclude file. A file
+    created later needs a new action. When
     the pattern selects a tracked recognized secret (`.env`, `.env.local`,
     `.env.*.local`, `secrets.yml`, or `credentials.json`), Ralph removes that
     secret from the index while retaining the working-tree file. Arbitrary

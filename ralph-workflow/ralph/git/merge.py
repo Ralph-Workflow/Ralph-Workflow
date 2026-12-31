@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from ralph.git.agent_state import drop_agent_state_of_neither_side
 from ralph.git.conflict_stage_entries import (
     ConflictStageEntries,
     conflict_stage_entries,
@@ -486,6 +487,7 @@ def commit_merge_in_progress(
     if git_dir is None or not (git_dir / "MERGE_HEAD").exists():
         return False
     try:
+        drop_agent_state_of_neither_side(repo_root_path)
         _plumbing_merge_commit(repo_root_path, git_dir)
     except GitOperationError as exc:
         return _report_merge_commit_failure(str(exc), on_failure)

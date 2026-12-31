@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ralph.git.agent_state import drop_agent_state_of_neither_side
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
 from ralph.git.merge import is_ancestor
 from ralph.git.operation_snapshot import OperationState, observe_operation_snapshot
@@ -51,6 +52,7 @@ def prepare_pending_rebase(root: Path, target: str | None = None) -> None:
             "no rebase is in progress; a rebase stopped outside the resolver is not "
             "recorded as a pending continuation"
         )
+    drop_agent_state_of_neither_side(root)
     pending = record.with_transition(
         MARK_PENDING_REBASE_CONTINUE,
         rebase_continue_pending=True,

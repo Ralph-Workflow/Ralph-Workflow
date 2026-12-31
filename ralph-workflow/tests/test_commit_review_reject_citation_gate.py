@@ -13,7 +13,7 @@ from ralph.phases.commit_review import (
     CommitReviewGateFailed,
     CommitReviewRejected,
     handle_commit_review_phase,
-    is_agent_internal_path,
+    is_log_or_checkpoint_of_ralph,
 )
 from ralph.phases.required_artifacts import retry_hint_path
 from ralph.pipeline.effects import InvokeAgentEffect
@@ -48,7 +48,7 @@ def _write_reject_artifact(
 ) -> None:
     repo_root = Path(workspace.root)
     if tree_sha is None:
-        untrack_engine_internal_files(repo_root, is_agent_internal_path)
+        untrack_engine_internal_files(repo_root, is_log_or_checkpoint_of_ralph)
         auto_seed_default_gitignore(repo_root)
         auto_seed_default_git_exclude(repo_root)
         tree_sha = seal_pending(repo_root, "run", 1).tree_sha
@@ -130,7 +130,7 @@ def test_fabricated_reject_citation_fails_the_gate_without_rolling_back(
     workspace = FsWorkspace(tmp_git_repo)
     auto_seed_default_gitignore(tmp_git_repo)
     auto_seed_default_git_exclude(tmp_git_repo)
-    untrack_engine_internal_files(tmp_git_repo, is_agent_internal_path)
+    untrack_engine_internal_files(tmp_git_repo, is_log_or_checkpoint_of_ralph)
     tree_sha = seal_pending(tmp_git_repo, "run", 1).tree_sha
     head_before = _head_sha(tmp_git_repo)
     commits_before = _commit_count(tmp_git_repo)

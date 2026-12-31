@@ -10,6 +10,7 @@ from git import GitCommandError, InvalidGitRepositoryError, Repo
 from loguru import logger
 
 from ralph._typed_attrs import read_attr
+from ralph.git.agent_state import drop_agent_state_of_neither_side
 from ralph.git.errors import GitOperationError
 from ralph.git.hardening import PINNED_CONFIG_ARGS, scrub_git_env
 from ralph.git.merge import observe_unmerged_paths
@@ -225,6 +226,7 @@ def _continue_rebase_once(repo_root: Path | str, *, skip_empty: bool = True) -> 
             raise ConflictRemainingError("Conflicts still exist in the index")
     finally:
         _close_repo(repo)
+    drop_agent_state_of_neither_side(repo_root)
 
     try:
         run_git(

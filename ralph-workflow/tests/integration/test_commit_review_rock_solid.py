@@ -18,7 +18,7 @@ from ralph.phases import PhaseContext
 from ralph.phases.commit_review import (
     CommitReviewApproved,
     handle_commit_review_phase,
-    is_agent_internal_path,
+    is_log_or_checkpoint_of_ralph,
 )
 from ralph.pipeline.effects import InvokeAgentEffect
 from ralph.workspace.fs import FsWorkspace
@@ -28,6 +28,13 @@ pytestmark = [
     pytest.mark.subprocess_e2e,
     pytest.mark.required_auto_integrate_e2e,
 ]
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_handle_commit_review_phase_rock_solid": (
+        "DECISION: a commit review never deletes a file from disk that HEAD or the index "
+        "holds, not even a log of Ralph; the review and the commit still go through"
+    ),
+}
 
 ORIGINALLY_FAILING_TRACKED_PATHS: tuple[str, ...] = (
     "checkpoint.json",
@@ -109,7 +116,7 @@ def test_handle_commit_review_phase_rock_solid(
 ) -> None:
     _pre_stage_tracked_paths(tmp_git_repo)
     _pre_stage_innocent_symlink(tmp_git_repo)
-    untrack_engine_internal_files(tmp_git_repo, is_agent_internal_path)
+    untrack_engine_internal_files(tmp_git_repo, is_log_or_checkpoint_of_ralph)
     auto_seed_default_gitignore(tmp_git_repo)
     auto_seed_default_git_exclude(tmp_git_repo)
     judged_tree_sha = seal_pending(tmp_git_repo, "run", 1).tree_sha
@@ -150,9 +157,7 @@ def test_handle_commit_review_phase_rock_solid(
     )
 
     for rel_path in ORIGINALLY_FAILING_TRACKED_PATHS:
-        assert not (tmp_git_repo / rel_path).exists(), (
-            f"{rel_path!r} should have been deleted by the cleanup phase, but it still exists"
-        )
+        assert (tmp_git_repo / rel_path).exists(), f"{rel_path!r} is tracked and must stay on disk"
 
     innocent_link = tmp_git_repo / INNOCENT_SYMLINK
     assert innocent_link.is_symlink(), (

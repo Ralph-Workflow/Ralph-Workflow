@@ -120,6 +120,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "git-hooks-path probe in git/operations.py tells a hook rejection from a git error, "
         "so the reviewed label-site digest is refreshed"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.held_back_files": (
+        "user requirement: changed agent files must not keep a run's work off the target branch; "
+        "the new git/held_back_files.py calls add reviewed labels whose failures are real errors, "
+        "so the reviewed label-site digest is refreshed"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.dirty_landing": (
         "user requirement: committed commits land while the worktree is dirty; the new "
         "pipeline/_dirty_landing.py probes reuse the reviewed git-transition-status and "
@@ -226,7 +231,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "fbcfe17313b328511f3b4cb19eddac88bd4cba3705c9599b2ca6d6b96bf00ee7"
+    "461789e783be5e89b00250a0758359721d3bee6c73f4217b607363d794043da7"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "
@@ -278,8 +283,11 @@ _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "git-rm-resolved, recovery:completed-rebase-*, pending-rebase:land-*, and "
     "integration-preservation:reapply-work-diff*. Retired probes recovery:recorded-identity-status "
     "and hardening:porcelain-z remain absent. pipeline/_dirty_landing.py reuses "
-    "git-transition-status (status of the run worktree) and git-symbolic-ref-head (rc=1 is "
-    "git's answer for a detached HEAD). Real recovery and conflict-resolution operations "
+    "git-transition-status (status of the run worktree, also to name the files an integration waits for) and git-symbolic-ref-head (rc=1 is "
+    "git's answer for a detached HEAD). held-back:{args[0]} and held-back:saved-files keep "
+    "changed agent files on disk while an integration runs (diff, config --default, hash-object, "
+    "mktree, update-ref, reset, ls-files, update-index, and ls-tree of the saved copy); a failure "
+    "of any of them is a real error. Real recovery and conflict-resolution operations "
     "whose nonzero exits are not answers keep the loud default. git-split-commit covers "
     "required Git commands during split recovery, so nonzero exits stay loud."
 )

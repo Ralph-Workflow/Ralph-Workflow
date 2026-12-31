@@ -671,9 +671,9 @@ def _write_review_artifact(
             )
             from ralph.git.commit_review import untrack_engine_internal_files
             from ralph.git.proposal_seal import seal_pending
-            from ralph.phases.commit_review import is_agent_internal_path
+            from ralph.phases.commit_review import is_log_or_checkpoint_of_ralph
 
-            untrack_engine_internal_files(repo_root, is_agent_internal_path)
+            untrack_engine_internal_files(repo_root, is_log_or_checkpoint_of_ralph)
             auto_seed_default_gitignore(repo_root)
             auto_seed_default_git_exclude(repo_root)
             resolved_tree_sha = seal_pending(repo_root, "run", 1).tree_sha

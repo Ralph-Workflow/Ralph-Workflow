@@ -25,7 +25,7 @@ from ralph.phases.commit_review import (
     CommitReviewRejected,
     _apply_commit_review_actions,
     handle_commit_review_phase,
-    is_agent_internal_path,
+    is_log_or_checkpoint_of_ralph,
 )
 from ralph.pipeline.effects import InvokeAgentEffect
 from ralph.pipeline.events import PhaseFailureEvent, PipelineEvent
@@ -40,6 +40,10 @@ COMMIT_REVIEW_ARTIFACT_PATH = ".agent/artifacts/commit_review.md"
 pytestmark = [pytest.mark.timeout_seconds(5), pytest.mark.subprocess_e2e]
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_delete_tracked_agent_internal_files_best_effort_no_phase_failure": (
+        "DECISION: a commit review never deletes a file from disk that HEAD or the index "
+        "holds, not even a log of Ralph; the phase still goes on"
+    ),
     "test_delete_source_code_extensions_rejected": (
         "MERGE: catalog frozenset equality stays; per-extension refusal moves to "
         "_apply_commit_review_actions plus decide_commit_review_outcome so the "
@@ -199,14 +203,26 @@ def _pending_tree_sha(repo_path: Path) -> str:
             shutil.copy2(index_path, temporary_index)
         with repo.git.custom_environment(GIT_INDEX_FILE=str(temporary_index)):
             repo.git.add("-A")
-            repo.git.rm("-r", "--cached", "--ignore-unmatch", "--", ".agent")
+            if not repo.head.is_valid():
+                repo.git.rm("-r", "--cached", "--ignore-unmatch", "--", ".agent")
+                return str(repo.git.write_tree()).strip()
+            removed = [
+                name
+                for name in repo.git.diff(
+                    "--cached", "--name-only", "--diff-filter=D", "HEAD", "--", ".agent"
+                ).splitlines()
+                if name in {".agent/raw/opencode.log", ".agent/tmp/mcp-server.log"}
+            ]
+            repo.git.reset("--quiet", "HEAD", "--", ".agent")
+            if removed:
+                repo.git.rm("--cached", "-f", "--quiet", "--", *removed)
             return str(repo.git.write_tree()).strip()
 
 
 def _resolve_artifact_tree_sha(repo_path: Path) -> str | None:
     if (repo_path / ".git").exists():
         try:
-            untrack_engine_internal_files(repo_path, is_agent_internal_path)
+            untrack_engine_internal_files(repo_path, is_log_or_checkpoint_of_ralph)
             return _pending_tree_sha(repo_path)
         except (OSError, ValueError, KeyError, AttributeError, RuntimeError):
             return None
@@ -915,43 +931,128 @@ def _track_and_commit(repo_root: Path, rel_path: str) -> None:
     repo.index.commit(f"track {rel_path}")
 
 
-def test_delete_tracked_agent_internal_files_succeeds(tmp_git_repo: Path) -> None:
-    tracked_artifacts = (
-        (".agent/raw/opencode.log", "log content"),
-        (".agent/tmp/mcp-server.log", "mcp log"),
-        (".agent/checkpoint.json", '{"phase": "development"}'),
-        ("checkpoint.json", '{"phase": "development"}'),
-        (".agent/completion_seen_run-abc-123.json", '{"run_id": "run-abc-123"}'),
-        (".agent/rebase_checkpoint.json", "rebase state"),
-        (".agent/rebase_checkpoint.json.bak", "rebase backup"),
-        (".agent/rebase.lock", "lock content"),
-        (".agent/start_commit", "baseline sha"),
-        (".agent/PLAN.md", "# Plan"),
-        (".agent/PLANNING_ANALYSIS_DECISION.md", "decision"),
-        (".agent/receipts/run-1/commit_review.json", '{"artifact_type": "commit_review"}'),
-        (".agent/workers/unit-a/tmp/checkpoint.json", '{"phase": "unit"}'),
+def test_a_review_deletes_no_file_that_git_tracks(tmp_git_repo: Path) -> None:
+    ralphs = (
+        ".agent/raw/opencode.log",
+        ".agent/tmp/mcp-server.log",
+        ".agent/checkpoint.json",
+        "checkpoint.json",
+        ".agent/completion_seen_run-abc-123.json",
+        ".agent/rebase_checkpoint.json",
+        ".agent/rebase_checkpoint.json.bak",
+        ".agent/rebase.lock",
+        ".agent/start_commit",
+        ".agent/receipts/run-1/commit_review.json",
+        ".agent/workers/unit-a/tmp/checkpoint.json",
     )
-    for rel_path, content in tracked_artifacts:
+    users = (
+        ".agent/PLAN.md",
+        ".agent/PLANNING_ANALYSIS_DECISION.md",
+        ".agent/mcp.toml",
+        ".agent/raw/fixture.log",
+        ".agent/tmp/notes.md",
+        ".agent/workers/guide.md",
+    )
+    for rel_path in (*ralphs, *users):
         target = tmp_git_repo / rel_path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content)
-
+        target.write_text("committed")
     repo = _repo(tmp_git_repo)
-    repo.index.add([rel_path for rel_path, _content in tracked_artifacts])
-    repo.index.commit("track canonical engine artifacts")
+    repo.index.add([*ralphs, *users])
+    repo.index.commit("track agent files")
+    for rel_path in users:
+        (tmp_git_repo / rel_path).write_text("not committed yet")
+    (tmp_git_repo / ".agent" / "tmp" / "scratch.md").write_text("untracked")
+    staged = (".agent/raw/claude.log", ".agent/DEVELOPMENT_RESULT.md")
+    for rel_path in staged:
+        (tmp_git_repo / rel_path).write_text("staged only")
+    repo.git.add("--force", "--", *staged)
 
-    cleanup = CommitReview.model_construct(
-        verdict="approve",
-        actions=[
-            CommitReviewAction.model_construct(action="delete_file", path=rel_path)
-            for rel_path, _content in tracked_artifacts
-        ],
+    result = _invoke_cleanup(
+        FsWorkspace(tmp_git_repo),
+        {
+            "actions": [
+                {"action": "delete_file", "path": path}
+                for path in (*ralphs, *users, *staged, "./.agent/PLAN.md", ".agent/tmp/scratch.md")
+            ],
+        },
     )
-    skipped, failed = _apply_commit_review_actions(tmp_git_repo, cleanup)
-    assert skipped == []
-    assert failed == []
-    for rel_path, _content in tracked_artifacts:
-        assert not (tmp_git_repo / rel_path).exists(), f"engine artifact survived: {rel_path}"
+
+    assert {(tmp_git_repo / path).read_text() for path in ralphs} == {"committed"}
+    assert {(tmp_git_repo / path).read_text() for path in staged} == {"staged only"}
+    assert not (tmp_git_repo / ".agent" / "tmp" / "scratch.md").exists()
+    assert {(tmp_git_repo / path).read_text() for path in users} == {"not committed yet"}
+    assert len(result) == 1 and isinstance(result[0], CommitReviewApproved)
+    hints = [
+        path.read_text()
+        for path in (tmp_git_repo / ".agent" / "tmp").glob("last_retry_error_*.txt")
+    ]
+    assert len(hints) == 1
+    assert all(path in hints[0] for path in (*ralphs, *users, *staged))
+    assert "the project tracks" in hints[0]
+    assert "Do not request" in hints[0]
+
+
+def test_a_review_deletes_nothing_through_a_linked_folder(tmp_git_repo: Path) -> None:
+    notes = tmp_git_repo / "notes"
+    notes.mkdir()
+    for name in ("user.md", "mcp-server.log"):
+        (notes / name).write_text("mine")
+    (tmp_git_repo / ".agent").mkdir(exist_ok=True)
+    (tmp_git_repo / ".agent" / "raw").symlink_to("../notes")
+    (tmp_git_repo / "scratch").symlink_to("notes")
+    (notes / "claude.log").write_text("mine")
+    paths = [".agent/raw/claude.log", "scratch/mcp-server.log"]
+
+    _invoke_cleanup(
+        FsWorkspace(tmp_git_repo),
+        {"actions": [{"action": "delete_file", "path": path} for path in paths]},
+    )
+
+    assert sorted(path.name for path in notes.iterdir()) == [
+        "claude.log",
+        "mcp-server.log",
+        "user.md",
+    ]
+
+
+@pytest.mark.parametrize("linked", [False, True])
+@pytest.mark.parametrize(
+    "action",
+    [
+        {"action": "delete_file", "path": "./junk-1.tmp"},
+        {"action": "add_to_git_exclude", "pattern": "*.tmp"},
+        {"action": "add_to_gitignore", "pattern": "*.tmp"},
+    ],
+)
+def test_a_staged_junk_file_leaves_the_commit_but_not_the_disk(
+    tmp_git_repo: Path, tmp_path: Path, action: dict[str, str], *, linked: bool
+) -> None:
+    root = tmp_git_repo
+    if linked:
+        root = tmp_path / "linked"
+        _repo(tmp_git_repo).git.worktree("add", "--quiet", "-b", "linked", str(root))
+    junk = root / "junk-1.tmp"
+    junk.write_text("staged only")
+    (root / "app.py").write_text("print('work')\n")
+    _repo(root).git.add("--", junk.name, "app.py")
+
+    result = _invoke_cleanup(FsWorkspace(root), {"actions": [action]})
+
+    assert len(result) == 1 and isinstance(result[0], CommitReviewApproved)
+    assert junk.read_text() == "staged only"
+    names = _repo(root).git.ls_tree("-r", "--name-only", result[0].tree_sha).splitlines()
+    assert "app.py" in names
+    assert not any("junk" in name for name in names)
+
+
+def test_staged_source_code_is_not_left_out_of_the_commit(tmp_git_repo: Path) -> None:
+    (tmp_git_repo / "app.py").write_text("print('work')\n")
+    _repo(tmp_git_repo).index.add(["app.py"])
+
+    _assert_declined_delete_batch_loops_back(tmp_git_repo, ["app.py"])
+
+    assert _repo(tmp_git_repo).git.ls_files("app.py") == "app.py"
 
 
 def test_delete_tracked_non_engine_files_rejected(tmp_git_repo: Path) -> None:
@@ -1035,7 +1136,7 @@ def test_delete_tracked_agent_internal_files_best_effort_no_phase_failure(
     )
 
     assert len(result) == 1 and isinstance(result[0], CommitReviewApproved)
-    assert not target.exists()
+    assert target.read_text() == "log content"
     gitignore = tmp_git_repo / ".gitignore"
     assert "*.scratch" in gitignore.read_text()
 
@@ -2081,3 +2182,28 @@ def test_reject_with_frontmatter_reason_without_reason_section_returns_retryable
     assert event.retry_in_session is True
     assert event.failure_category == FailureCategory.ARTIFACT_VALIDATION
     assert not isinstance(event, CommitReviewRejected)
+
+
+def test_an_exclude_pattern_of_one_run_hides_nothing_from_another(
+    tmp_git_repo: Path, tmp_path: Path
+) -> None:
+    mine, other = tmp_path / "mine", tmp_path / "other"
+    with Repo(tmp_git_repo) as repo:
+        repo.git.commit("--allow-empty", "-m", "base")
+        for tree in (mine, other):
+            repo.git.worktree("add", "--detach", str(tree))
+    (mine / "junk.json").write_text("{}")
+    (mine / "app.py").write_text("app\n")
+    (other / "work.json").write_text("{}")
+    workspace = FsWorkspace(mine)
+    _write_commit_review_artifact(
+        workspace,
+        {"verdict": "approve", "actions": [{"action": "add_to_git_exclude", "pattern": "*.json"}]},
+    )
+
+    (event,) = _run_commit_review_phase(workspace)
+
+    assert isinstance(event, CommitReviewApproved)
+    with Repo(mine) as here, Repo(other) as there:
+        assert "junk.json" not in here.untracked_files
+        assert there.untracked_files == ["work.json"]

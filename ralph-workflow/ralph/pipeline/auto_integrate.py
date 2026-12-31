@@ -10,6 +10,7 @@ from loguru import logger
 
 from ralph.git._lock_verdict_memo import lock_verdicts_of_one_tick
 from ralph.git.errors import GitOperationError
+from ralph.git.held_back_files import holding_back_agent_files
 from ralph.git.merge import branch_sha, is_ancestor
 from ralph.git.operations import get_head_sha
 from ralph.git.rebase import (
@@ -311,7 +312,10 @@ def auto_integrate_after_commit(
             recovery_controller,
             ledger=resolve_failure_ledger(ledger),
         )
-        with shared_recovery_controller(controller):
+        with (
+            shared_recovery_controller(controller),
+            holding_back_agent_files(Path(workspace_scope.root)),
+        ):
             return _auto_integrate_after_commit_entry(
                 config,
                 workspace_scope,
@@ -472,7 +476,10 @@ def auto_integrate_on_phase_transition(
         controller = entry_recovery_controller(
             Path(workspace_scope.root), config, recovery_controller
         )
-        with shared_recovery_controller(controller):
+        with (
+            shared_recovery_controller(controller),
+            holding_back_agent_files(Path(workspace_scope.root)),
+        ):
             return preserve_unresolved_resolution_state(
                 _auto_integrate_on_phase_transition_inner(
                     config,

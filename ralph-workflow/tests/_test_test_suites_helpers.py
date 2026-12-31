@@ -140,6 +140,7 @@ EXPECTED_REQUIRED_AUTO_INTEGRATE_E2E_FILES: tuple[str, ...] = (
     "tests/scenarios/test_run_soak_target_moves.py",
     "tests/scenarios/test_run_soak_resume_boundaries.py",
     "tests/scenarios/test_run_soak_resume_recovery.py",
+    "tests/scenarios/test_run_soak_tracked_agent_files.py",
 )
 
 EXPECTED_SANCTIONED_DEFAULT_LANE_REAL_GIT_FILES: tuple[str, ...] = (
@@ -155,6 +156,8 @@ EXPECTED_SANCTIONED_DEFAULT_LANE_REAL_GIT_FILES: tuple[str, ...] = (
     "tests/test_conflict_resolution_phase_parity.py",
     "tests/test_commit_executor.py",
     "tests/test_git_proposal_seal.py",
+    "tests/integration/test_a_project_that_tracks_agent_files_still_commits_e2e.py",
+    "tests/integration/test_changed_agent_files_do_not_stop_integration_e2e.py",
     "tests/integration/test_commit_leaves_hidden_files_out_e2e.py",
     "tests/integration/test_commit_review_gate_e2e.py",
     "tests/test_cycle_baseline_diff_cycle_baseline_diff.py",

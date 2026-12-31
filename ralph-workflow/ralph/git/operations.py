@@ -4,6 +4,7 @@ import hashlib
 import os
 from contextlib import suppress
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NoReturn, cast
 
@@ -44,6 +45,11 @@ from ralph.git._lock_recovery import (
 )
 from ralph.git._lock_recovery import (
     _sleep_fn as _base_sleep_fn,
+)
+from ralph.git.agent_state import (
+    WITHOUT_AGENT_STATE,
+    keep_agent_state_of_head,
+    stages_only_project_files,
 )
 from ralph.git.commit_result import CommitCreationResult, CommitCreationStatus
 from ralph.git.commit_tree_mismatch_error import CommitTreeMismatchError
@@ -261,7 +267,13 @@ def has_uncommitted_changes(repo_root: Path | str) -> bool:
     try:
         created = hidden_new_files(repo_root_path)
         result = run_git(
-            ("status", "--porcelain", *EVERY_STATUS_ARGS, *untracked_status_args(created)),
+            (
+                "status",
+                "--porcelain",
+                *EVERY_STATUS_ARGS,
+                *untracked_status_args(created),
+                *WITHOUT_AGENT_STATE,
+            ),
             cwd=repo_root_path,
             label="git-status",
         )
@@ -328,7 +340,12 @@ def list_changed_paths(repo_root: Path | str) -> list[str]:
             repo = Repo(repo_root)
             status_output = cast(
                 "str",
-                _queued_git_call(repo_root, repo, "status", ("--porcelain", *EVERY_STATUS_ARGS)),
+                _queued_git_call(
+                    repo_root,
+                    repo,
+                    "status",
+                    ("--porcelain", *EVERY_STATUS_ARGS, *WITHOUT_AGENT_STATE),
+                ),
             )
             status_lines = status_output.splitlines()
         finally:
@@ -383,7 +400,13 @@ def _line_is_staged(line: str) -> bool:
 def _git_status_porcelain_lines(repo_root: Path) -> list[str]:
     created = hidden_new_files(repo_root)
     result = run_git(
-        ("status", "--porcelain", *EVERY_STATUS_ARGS, *untracked_status_args(created)),
+        (
+            "status",
+            "--porcelain",
+            *EVERY_STATUS_ARGS,
+            *untracked_status_args(created),
+            *WITHOUT_AGENT_STATE,
+        ),
         cwd=repo_root,
         label="git-status",
     )
@@ -409,10 +432,11 @@ def stage_all(repo_root: Path | str) -> None:
             created = hidden_new_files(Path(repo_root))
             if created is None:
                 _ = _queued_git_call(repo_root, active_repo, "add", kwargs={"A": True})
-                return
-            _ = _queued_git_call(repo_root, active_repo, "add", kwargs={"u": True})
-            if created:
-                add_hidden_new_files(active_repo, created)
+            else:
+                _ = _queued_git_call(repo_root, active_repo, "add", kwargs={"u": True})
+                if created:
+                    add_hidden_new_files(active_repo, created)
+            keep_agent_state_of_head(partial(_queued_git_call, repo_root, active_repo))
 
         _run_git_operation_with_stale_lock_recovery("stage_all", _stage, repo_root)
         logger.debug("Staged all changes in {}", repo_root)
@@ -453,6 +477,8 @@ def stage_files(repo_root: Path | str, files: list[str]) -> None:
 
         def _stage() -> None:
             _ = _queued_git_call(repo_root, active_repo, "add", ("--all", "--", *files))
+            if stages_only_project_files(files):
+                keep_agent_state_of_head(partial(_queued_git_call, repo_root, active_repo))
 
         _run_git_operation_with_stale_lock_recovery("stage_files", _stage, repo_root)
         logger.debug("Staged {} selected paths in {}", len(files), repo_root)

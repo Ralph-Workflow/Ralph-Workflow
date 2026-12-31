@@ -6,14 +6,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 
-from git import GitError, InvalidGitRepositoryError, Repo
+from git import GitError, Repo
 from loguru import logger
 
 from ralph._typed_attrs import read_attr
+from ralph.git.agent_state import is_agent_state
 from ralph.git.commit_review import (
     add_to_git_exclude,
     delete_file_from_repo,
     ensure_git_initialized,
+    is_file_of_the_project,
+    is_only_staged,
+    patterns_safe_to_share,
+    unstage_new_files,
     untrack_engine_internal_files,
 )
 from ralph.git.git_call_policy import GIT_FAILURES
@@ -25,7 +30,7 @@ from ralph.mcp.artifacts.citation_verifier import (
     verify_reject_citations,
 )
 from ralph.mcp.artifacts.markdown import parse_markdown_document
-from ralph.phases._agent_internal_paths import is_agent_internal_path
+from ralph.phases._agent_internal_paths import is_agent_internal_path, is_log_or_checkpoint_of_ralph
 from ralph.phases._commit_review_actions import (
     CommitReviewApplyReport,
     _CommitReviewLike,
@@ -150,24 +155,7 @@ def _close_repo(repo: Repo | None) -> None:
         cast("Callable[[], object]", close)()
 
 
-def _path_exists_in_head(repo_root: Path, relative_path: str) -> bool:
-    repo: Repo | None = None
-    try:
-        repo = Repo(repo_root, search_parent_directories=False)
-        try:
-            repo.git.cat_file("-e", f"HEAD:{relative_path}")
-        except (GitError, OSError, RuntimeError, ValueError, KeyError):
-            return False
-        else:
-            return True
-    except InvalidGitRepositoryError:
-        return False
-    finally:
-        _close_repo(repo)
-
-
 def _is_generated_text_artifact(
-    repo_root: Path,
     path: str,
     markers: frozenset[str] = _GENERATED_TEXT_MARKERS,
 ) -> bool:
@@ -178,31 +166,38 @@ def _is_generated_text_artifact(
         if token
     }
     parent_parts = {part.lower() for part in candidate.parts[:-1]}
-    has_generated_signal = bool(name_tokens & markers) or bool(
-        parent_parts & _GENERATED_TEXT_DIRECTORIES
-    )
-    if not has_generated_signal:
-        return False
-    return not _path_exists_in_head(repo_root, path)
+    return bool(name_tokens & markers) or bool(parent_parts & _GENERATED_TEXT_DIRECTORIES)
 
 
 def _is_safe_to_delete(repo_root: Path, path: str) -> bool:
     if is_agent_internal_path(path):
-        return True
+        return not is_file_of_the_project(repo_root, path)
+    return _is_housekeeping(repo_root, path) and not is_file_of_the_project(repo_root, path)
+
+
+def _can_leave_out_of_commit(repo_root: Path, path: str) -> bool:
+    if is_agent_state(Path(path).as_posix()):
+        return False
+    is_junk = _is_housekeeping(repo_root, path) or is_log_or_checkpoint_of_ralph(path)
+    return is_junk and is_only_staged(repo_root, path)
+
+
+def _exclude_new_files(repo_root: Path, patterns: list[str]) -> None:
+    add_to_git_exclude(repo_root, patterns_safe_to_share(repo_root, patterns))
+
+
+def _is_housekeeping(repo_root: Path, path: str) -> bool:
     candidate = Path(path)
-    path_lower = path.lower()
-    suffix = candidate.suffix.lower()
-    if _is_protected_path(repo_root, candidate, path_lower):
+    if _is_protected_path(candidate, path.lower()):
         return False
     if candidate.is_absolute() or any(part == ".." for part in candidate.parts):
         return False
     if (repo_root / candidate).is_dir():
         return False
-    return _is_deletable_housekeeping(repo_root, candidate, suffix)
+    return _is_deletable_housekeeping(candidate, candidate.suffix.lower())
 
 
 def _is_protected_path(
-    repo_root: Path,
     candidate: Path,
     path_lower: str,
 ) -> bool:
@@ -210,29 +205,20 @@ def _is_protected_path(
         return True
     if candidate.name in LOCKFILE_BASENAMES:
         return True
-    if candidate.name.lower() in _PROTECTED_BASENAMES:
-        return True
-    return candidate.name in _HOUSEKEEPING_BASENAMES and _path_exists_in_head(
-        repo_root, str(candidate)
-    )
+    return candidate.name.lower() in _PROTECTED_BASENAMES
 
 
 def _is_deletable_housekeeping(
-    repo_root: Path,
     candidate: Path,
     suffix: str,
 ) -> bool:
-    if candidate.name in _HOUSEKEEPING_BASENAMES:
-        return not _path_exists_in_head(repo_root, str(candidate))
-    if suffix in TEMPORARY_SUFFIXES:
-        return not _path_exists_in_head(repo_root, str(candidate))
-    if suffix in GENERATED_TEXT_EXTENSIONS:
-        return _is_generated_text_artifact(repo_root, str(candidate))
-    if _is_generated_text_artifact(
-        repo_root, str(candidate), markers=_SOURCE_FILE_GENERATED_MARKERS
-    ):
+    if candidate.name in _HOUSEKEEPING_BASENAMES or suffix in TEMPORARY_SUFFIXES:
         return True
-    return suffix not in _UNSAFE_EXTENSIONS and not _path_exists_in_head(repo_root, str(candidate))
+    if suffix in GENERATED_TEXT_EXTENSIONS:
+        return _is_generated_text_artifact(str(candidate))
+    if _is_generated_text_artifact(str(candidate), markers=_SOURCE_FILE_GENERATED_MARKERS):
+        return True
+    return suffix not in _UNSAFE_EXTENSIONS
 
 
 def _attr_or(obj: object, name: str, default: object) -> object:
@@ -528,8 +514,10 @@ def _apply_commit_review_report(
         commit_review,
         is_safe_to_delete=_is_safe_to_delete,
         append_to_gitignore=append_to_gitignore,
-        add_to_git_exclude=add_to_git_exclude,
+        add_to_git_exclude=_exclude_new_files,
         delete_file_from_repo=delete_file_from_repo,
+        can_leave_out_of_commit=_can_leave_out_of_commit,
+        unstage_new_files=unstage_new_files,
     )
 
 
@@ -560,7 +548,7 @@ def run_commit_review_stage1_preflight(
         logger.warning("ensure_git_initialized failed: {}", exc)
 
     try:
-        untrack_engine_internal_files(repo_root, is_agent_internal_path)
+        untrack_engine_internal_files(repo_root, is_log_or_checkpoint_of_ralph)
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         logger.warning("untrack_engine_internal_files failed: {}", exc)
 
@@ -674,9 +662,9 @@ def _handle_actions_and_reseal(
     base: str,
     phase_name: str,
     ctx: PhaseContext,
-) -> tuple[Seal, list[DiffEntry]] | list[Event | CommitReviewEvent]:
+) -> tuple[Seal, list[DiffEntry], CommitReviewApplyReport] | list[Event | CommitReviewEvent]:
     if not artifact.actions:
-        return seal, diff_entries
+        return seal, diff_entries, CommitReviewApplyReport()
 
     try:
         report = _apply_commit_review_report(repo_root, artifact)
@@ -699,7 +687,7 @@ def _handle_actions_and_reseal(
             _consume_commit_review_artifact(ctx)
             return [CommitReviewGateFailed(detail=f"Failed to reseal proposal tree: {exc}")]
 
-    return seal, diff_entries
+    return seal, diff_entries, report
 
 
 def _surviving_unsafe_findings(
@@ -856,7 +844,7 @@ def _stage2_process_artifact(
     )
     if isinstance(action_res, list):
         return action_res
-    seal, diff_entries = action_res
+    seal, diff_entries, report = action_res
 
     _consume_commit_review_artifact(ctx)
     rebound = _rebind_verdict_to_sealed_tree(artifact, seal)
@@ -865,7 +853,7 @@ def _stage2_process_artifact(
     reverts = proposal_reverted_landings(
         repo_root, base, seal.tree_sha, [entry.path for entry in diff_entries]
     )
-    return _evaluate_verdict(
+    events = _evaluate_verdict(
         rebound,
         seal,
         diff_entries,
@@ -875,6 +863,9 @@ def _stage2_process_artifact(
         churn=churn,
         reverts=reverts,
     )
+    if report.kept_project_paths:
+        persist_unapplied_hint(ctx, phase_name, report)
+    return events
 
 
 def handle_commit_review_phase(
@@ -910,7 +901,7 @@ def handle_commit_review_phase(
         logger.warning("ensure_git_initialized failed: {}", exc)
 
     try:
-        untrack_engine_internal_files(repo_root, is_agent_internal_path)
+        untrack_engine_internal_files(repo_root, is_log_or_checkpoint_of_ralph)
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         logger.warning("untrack_engine_internal_files failed: {}", exc)
 

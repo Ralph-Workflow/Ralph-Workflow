@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import fnmatch
+import re
 from pathlib import Path
 
 AGENT_INTERNAL_TOP_LEVEL_BASENAMES: frozenset[str] = frozenset(
@@ -60,6 +61,19 @@ _AGENT_INTERNAL_DIR_FILE_EXTENSIONS: dict[str, frozenset[str]] = {
     "workers": frozenset({".log", ".md", ".json"}),
 }
 
+_LOG_OR_CHECKPOINT_OF_RALPH: re.Pattern[str] = re.compile(
+    r"checkpoint\.json"
+    r"|\.agent/tmp/mcp-server\.log"
+    r"|\.agent/raw/(?:agy|claude|codex|cursor|generic|kimi|nanocoder|opencode|pi)"
+    r"(?:[-_.][^/]*)?\.log"
+)
+
+_STATE_OF_RALPH: re.Pattern[str] = re.compile(
+    r"\.agent/completion_seen_[^/]*\.json"
+    r"|\.agent/receipts/.+\.json"
+    r"|\.agent/workers/.+/(?:checkpoint\.json|[^/]+\.log)"
+)
+
 _SEGMENT_COUNT_ONE: int = 1
 _SEGMENT_COUNT_TWO: int = 2
 
@@ -87,6 +101,24 @@ def is_agent_internal_path(path: str) -> bool:
         return True
 
     return _is_engine_file_in_dir(candidate, second)
+
+
+def is_log_or_checkpoint_of_ralph(path: str) -> bool:
+    return _LOG_OR_CHECKPOINT_OF_RALPH.fullmatch(path) is not None
+
+
+def is_log_or_state_of_ralph(path: str) -> bool:
+    name = Path(path).as_posix()
+    folder, _, basename = name.rpartition("/")
+    return (
+        is_log_or_checkpoint_of_ralph(name)
+        or _STATE_OF_RALPH.fullmatch(name) is not None
+        or (
+            folder == ".agent"
+            and basename in AGENT_INTERNAL_TOP_LEVEL_BASENAMES
+            and not basename.endswith((".md", ".toml"))
+        )
+    )
 
 
 def _is_engine_file_in_dir(candidate: Path, dir_segment: str) -> bool:

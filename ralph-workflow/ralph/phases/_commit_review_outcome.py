@@ -43,6 +43,15 @@ def build_unapplied_retry_hint(report: CommitReviewApplyReport) -> str:
             "Resubmit without these paths, or reclassify a machine-local path as "
             "add_to_git_exclude / a project-wide pattern as add_to_gitignore."
         )
+    if report.kept_project_paths:
+        lines.append(
+            "Kept, because the project tracks these agent files, or their folder is a link:"
+        )
+        lines.extend(f"  - {path!r}" for path in report.kept_project_paths)
+        lines.append(
+            "Local changes to them never enter a commit, so they are no reason to reject. "
+            "Do not request their deletion again."
+        )
     if report.failed_delete_paths:
         lines.append("delete_file actions that failed while applying:")
         lines.extend(f"  - {path!r}" for path in report.failed_delete_paths)
@@ -52,6 +61,9 @@ def build_unapplied_retry_hint(report: CommitReviewApplyReport) -> str:
     if report.failed_exclude_patterns:
         lines.append("add_to_git_exclude patterns that failed while applying:")
         lines.extend(f"  - {pattern!r}" for pattern in report.failed_exclude_patterns)
+        lines.append(
+            "If a pattern matches very many new files, use add_to_gitignore for it instead."
+        )
     if report.unapplied_notes:
         lines.append("Other unapplied decisions:")
         lines.extend(f"  - {note}" for note in report.unapplied_notes)

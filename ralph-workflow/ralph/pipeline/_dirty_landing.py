@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Final
 from loguru import logger
 
 from ralph.git.branch_relation import BranchRelation, branch_relation
+from ralph.git.hardening import parse_porcelain_z
 from ralph.git.rebase.rebase import RebaseNoOp
 from ralph.git.subprocess_runner import run_git
 from ralph.pipeline._auto_integrate_rebase_resolve import RebaseRunResult
@@ -29,6 +30,7 @@ DIRTY_TREE_REASON: Final[str] = (
 _FAST_FORWARDABLE: Final[frozenset[BranchRelation]] = frozenset(
     {BranchRelation.FEATURE_AHEAD, BranchRelation.SYNCED}
 )
+_NAMED_FILES: Final[int] = 5
 _LOGGED_WAITS: deque[tuple[tuple[str, str], tuple[str, str]]] = deque(maxlen=64)
 
 
@@ -81,3 +83,20 @@ def log_rebase_wait(root: Path, target: str) -> None:
     _LOGGED_WAITS.append((key, state))
     waiting = _rev(root, "rev-list", "--count", f"{target}..HEAD") or "0"
     logger.info("{} committed commits wait for a clean worktree to rebase onto {}", waiting, target)
+    changed = _changed_tracked_files(root)
+    logger.warning(
+        "Integration waits: {} has moved, and a rebase needs these changed files committed or "
+        "undone first: {}{}",
+        target,
+        ", ".join(changed[:_NAMED_FILES]),
+        f" and {len(changed) - _NAMED_FILES} more" if len(changed) > _NAMED_FILES else "",
+    )
+
+
+def _changed_tracked_files(root: Path) -> list[str]:
+    result = run_git(
+        ("status", "--porcelain", "-z", "--untracked-files=no"),
+        cwd=root,
+        label="git-transition-status",
+    )
+    return [entry.path for entry in parse_porcelain_z(result.stdout)]
