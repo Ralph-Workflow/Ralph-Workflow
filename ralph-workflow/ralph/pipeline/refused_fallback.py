@@ -5,8 +5,13 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from ralph.agents._broker_secret import parent_broker_secret
 from ralph.agents.completion_signals import worker_submission_paths
-from ralph.mcp.artifacts.canonical_submit import check_fallback_artifact, fallback_artifact_path
+from ralph.mcp.artifacts.canonical_submit import (
+    check_fallback_artifact,
+    fallback_artifact_path,
+    promote_fallback_artifact,
+)
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.mcp.artifacts.markdown import MarkdownArtifactError
@@ -23,24 +28,55 @@ if TYPE_CHECKING:
     from ralph.phases.required_artifacts import RequiredArtifact
 
 
-def keep_refused_fallback(workspace_root: Path, artifact: RequiredArtifact, hint_name: str) -> bool:
+def take_result_file(workspace_root: Path, artifact: RequiredArtifact, run_id: str) -> bool:
+    fallback, artifact_dir, handoff_dir = worker_submission_paths(
+        workspace_root, artifact.artifact_type, artifact.artifact_path
+    )
+    try:
+        taken = promote_fallback_artifact(
+            workspace_root,
+            artifact.artifact_type,
+            run_id=run_id,
+            receipt_secret=parent_broker_secret(),
+            fallback_path=fallback,
+            artifact_dir=artifact_dir,
+            handoff_dir=handoff_dir,
+        )
+    except (OSError, RuntimeError, ValueError, ExceptionGroup) as exc:
+        logger.warning("The {} left as a file was not taken: {}", artifact.artifact_type, exc)
+        return False
+    return taken is not None
+
+
+def keep_refused_fallback(
+    workspace_root: Path,
+    artifact: RequiredArtifact,
+    hint_name: str,
+    *,
+    written_directly: bool = False,
+) -> bool:
     worker_fallback, worker_dir, _ = worker_submission_paths(
         workspace_root, artifact.artifact_type, artifact.artifact_path
     )
     fallback = worker_fallback or fallback_artifact_path(workspace_root, artifact.artifact_type)
     artifact_dir = worker_dir or workspace_root / ".agent" / "artifacts"
+    refused = (
+        workspace_root / artifact.artifact_path
+        if written_directly and not fallback.is_file()
+        else fallback
+    )
     try:
         draft = md_draft_path(artifact_dir, artifact.artifact_type)
-        if not fallback.is_file() or (draft.exists() and not is_newer(fallback, draft)):
+        if not refused.is_file() or (draft.exists() and not is_newer(refused, draft)):
             return False
-        diagnostics = _why_refused(workspace_root, artifact.artifact_type, fallback, artifact_dir)
+        diagnostics = _why_refused(workspace_root, artifact.artifact_type, refused, artifact_dir)
         if not diagnostics:
             return False
-        save_md_draft(artifact_dir, artifact.artifact_type, fallback.read_text(encoding="utf-8"))
+        save_md_draft(artifact_dir, artifact.artifact_type, refused.read_text(encoding="utf-8"))
         _write_hint(fallback.with_name(hint_name), artifact.artifact_type, diagnostics)
-        fallback.unlink()
+        refused.unlink()
     except (OSError, ValueError) as exc:
-        logger.warning("The refused file {} could not be kept as a draft: {}", fallback.name, exc)
+        logger.warning("The refused file {} could not be kept as a draft: {}", refused.name, exc)
         return False
     logger.warning(
         "The {} the agent left as a file was refused: {}. It is kept as a draft, and the next "
@@ -79,4 +115,4 @@ def _write_hint(hint: Path, artifact_type: str, diagnostics: list[Diagnostic]) -
     )
 
 
-__all__ = ["keep_refused_fallback"]
+__all__ = ["keep_refused_fallback", "take_result_file"]

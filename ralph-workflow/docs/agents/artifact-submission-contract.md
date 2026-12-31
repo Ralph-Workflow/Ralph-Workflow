@@ -250,6 +250,12 @@ as an MCP submission:
   keeps a refused file as the draft, unless the draft is newer, and writes the
   retry hint, so the next attempt learns what to repair. The attempt still
   counts as one without its artifact.
+- ``take_result_file`` promotes the file at the end of an attempt whose
+  transport did not check completion itself, for example Codex after a clean
+  exit.
+- A document written straight to ``.agent/artifacts/<type>.md`` passes the same
+  ``check_submission`` before it counts. A refused one is moved to the draft,
+  with the same retry hint.
 - Successful promotion replaces an older draft and removes the temporary
   markdown file. Missing, unreadable, unknown-type, and invalid documents remain
   unsubmitted and stamp no receipt.

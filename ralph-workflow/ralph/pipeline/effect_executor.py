@@ -58,7 +58,7 @@ from ralph.display.parallel_display import (
 )
 from ralph.display.raw_overflow import raw_log_path_for, raw_log_unit_id_for
 from ralph.git.operations import stage_files
-from ralph.mcp.artifacts.canonical_submit import _clear_worker_artifacts
+from ralph.mcp.artifacts.canonical_submit import _clear_worker_artifacts, check_fallback_artifact
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.mcp.protocol.env import AGENT_LABEL_SCOPE_ENV, MCP_ENDPOINT_ENV, MCP_RUN_ID_ENV
@@ -122,7 +122,7 @@ from ralph.pipeline.previous_agents import (
     record_ended_agent,
 )
 from ralph.pipeline.rebase_state import RebaseState
-from ralph.pipeline.refused_fallback import keep_refused_fallback
+from ralph.pipeline.refused_fallback import keep_refused_fallback, take_result_file
 from ralph.pipeline.retryable_failure import retryable_agent_failure_reason
 from ralph.pipeline.session_bridge import build_session_bridge, scoped_reset_tool_registry_callback
 from ralph.pipeline.waiting_dispatch import dispatch_waiting_event
@@ -1193,6 +1193,13 @@ def _has_fresh_valid_artifact(
             art,
             expected_type=resolved_required_artifact.artifact_type,
         )
+        written = ctx.workspace_scope.root / resolved_required_artifact.artifact_path
+        check_fallback_artifact(
+            ctx.workspace_scope.root,
+            resolved_required_artifact.artifact_type,
+            fallback=written,
+            artifact_dir=written.parent,
+        )
         return True
     except (OSError, RuntimeError, ValueError, KeyError):
         return False
@@ -1208,7 +1215,10 @@ def _keep_refused_fallback(
         pipeline_policy=ctx.policy_bundle.pipeline if ctx.policy_bundle is not None else None,
     )
     state.refused_fallback_kept = keep_refused_fallback(
-        ctx.workspace_scope.root, artifact, Path(hint).name
+        ctx.workspace_scope.root,
+        artifact,
+        Path(hint).name,
+        written_directly=_artifact_fingerprint(ctx, artifact) != state.artifact_baseline,
     )
 
 
@@ -1218,12 +1228,17 @@ def _missing_required_artifact_event(
     artifact: RequiredArtifact | None,
     workspace_probe: WorkspaceChangeProbe | None,
     workspace: Workspace,
+    run_id: str,
 ) -> AgentFailureEvent | None:
     if str(ctx.effect.phase) == "commit":
         return None
     if artifact is None or not artifact.artifact_required:
         return None
     if _has_fresh_valid_artifact(ctx, artifact, baseline=state.artifact_baseline):
+        return None
+    if take_result_file(ctx.workspace_scope.root, artifact, run_id) and _has_fresh_valid_artifact(
+        ctx, artifact, baseline=state.artifact_baseline
+    ):
         return None
     _keep_refused_fallback(ctx, state, artifact)
     changed = (
@@ -1462,6 +1477,7 @@ def _invoke_agent_with_recovery(
                     resolved_required_artifact,
                     workspace_probe,
                     attempt_workspace,
+                    effective_run_id,
                 )
                 if missing_artifact is not None:
                     _resume_session_that_ended_without_its_artifact(
