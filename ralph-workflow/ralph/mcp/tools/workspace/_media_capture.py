@@ -22,6 +22,7 @@ from ralph.mcp.multimodal.resources import (
 )
 from ralph.mcp.server._wire_ledger import append_wire_record
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
+from ralph.mcp.tools.workspace._capture_output import CaptureOutputFolder
 from ralph.mcp.tools.workspace._media_io import (
     BEFORE_SET,
     persist_media_registry_rows,
@@ -175,10 +176,6 @@ def _resolve_command(*, design_capture_command: str, target: str) -> tuple[str, 
     return (tokens[0], tuple(tokens[1:]))
 
 
-def _cell_output_path(*, output_dir_abs: Path, cell_id: str) -> Path:
-    return output_dir_abs / f"{cell_id}.png"
-
-
 def _relative_posix(path: Path, *, root: Path) -> str:
     return path.relative_to(root).as_posix()
 
@@ -238,15 +235,17 @@ def handle_media_capture(
         raise ValueError("per_cell_timeout_seconds must be positive")
 
     workspace_root = workspace_root.resolve()
-    output_dir_abs = (workspace_root / output_dir_relpath).resolve()
-    if not output_dir_abs.is_relative_to(workspace_root):
-        raise ValueError(
-            f"output_dir_relpath={output_dir_relpath!r} resolves outside the workspace root"
-        )
-    output_dir_abs.mkdir(parents=True, exist_ok=True)
-
     target = capture_request.target
     matrix_key = _matrix_key_for(capture_request)
+    try:
+        outputs = CaptureOutputFolder(workspace_root, output_dir_relpath)
+    except OSError as exc:
+        raise MediaCaptureError(
+            target=target,
+            cell_id=capture_request.matrix[0].cell_id,
+            reason=f"the capture folder {output_dir_relpath} cannot be used: {exc}",
+            finished=MediaCaptureResult(target=target, matrix_key=matrix_key, cells=()),
+        ) from exc
     results: list[_MediaCaptureCellResult] = []
     pending_ledger: list[dict[str, object]] = []
 
@@ -254,7 +253,7 @@ def handle_media_capture(
         try:
             cell_result, ledger_params = _capture_one_cell(
                 workspace_root=workspace_root,
-                output_dir_abs=output_dir_abs,
+                outputs=outputs,
                 target=target,
                 cell=cell,
                 matrix_key=matrix_key,
@@ -470,7 +469,7 @@ def _matrix_key_for(capture_request: CaptureRequest) -> str:
 def _capture_one_cell(
     *,
     workspace_root: Path,
-    output_dir_abs: Path,
+    outputs: CaptureOutputFolder,
     target: str,
     cell: CaptureCell,
     matrix_key: str,
@@ -478,15 +477,14 @@ def _capture_one_cell(
     executor: _ExecutorLike,
     per_cell_timeout_seconds: float,
 ) -> tuple[_MediaCaptureCellResult, dict[str, object]]:
-    cell_output_abs = _cell_output_path(output_dir_abs=output_dir_abs, cell_id=cell.cell_id)
-    if cell_output_abs.exists() or cell_output_abs.is_symlink():
-        cell_output_abs.unlink()
-    if not cell_output_abs.is_relative_to(workspace_root):
+    try:
+        cell_output_abs = outputs.free_path(cell.cell_id)
+    except OSError as exc:
         raise MediaCaptureError(
             target=target,
             cell_id=cell.cell_id,
-            reason=(f"cell output path {cell_output_abs} escapes the workspace root"),
-        )
+            reason=f"no output path for the picture: {exc}",
+        ) from exc
 
     env = _build_cell_env(
         target=target,
@@ -587,7 +585,17 @@ def _finalize_cell(
             reason=(f"resolved cell output {real_output} is outside workspace root"),
         )
 
-    raw_bytes = real_output.read_bytes()
+    try:
+        raw_bytes = real_output.read_bytes()
+    except OSError as exc:
+        raise MediaCaptureError(
+            target=target,
+            cell_id=cell.cell_id,
+            reason=(
+                f"the output {real_output} cannot be read: {exc.strerror}. The capture command "
+                "must write one PNG file to the path in RALPH_CAPTURE_OUTPUT"
+            ),
+        ) from exc
     if not raw_bytes:
         raise MediaCaptureError(
             target=target,

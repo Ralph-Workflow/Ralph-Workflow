@@ -125,6 +125,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "the new git/held_back_files.py calls add reviewed labels whose failures are real errors, "
         "so the reviewed label-site digest is refreshed"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.capture_output_tracked": (
+        "the reviewed process-label inventory now includes the git ls-files that lists the tracked "
+        "files in a capture output folder; its only answer is rc=0 and a failure is a real error, "
+        "so the pinned digest of emitted labels changes"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.write_leftovers": (
         "the reviewed process-label inventory now includes the listing of staging files that a "
         "kill left behind (git ls-files); its only answer is rc=0 and a failure is a real error, "
@@ -254,7 +259,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "e046532fe5338ed8376ad730a0c36f97fb7fa413d31705fe7fe37fdb76249722"
+    "5130278f48fccf3344082beb359188870696ae2a57fff1bd24836fd47eb19c2a"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "
