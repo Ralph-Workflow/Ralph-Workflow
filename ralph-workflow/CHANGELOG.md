@@ -123,6 +123,7 @@ tag exists yet — a link to one would be a dead link.
 
 ### Fixed
 
+- **HOTFIX fix(display): the status bar no longer calls working subagents quiet** — the watchdog reports a wait every 30 s, and the bar counted up in between, so it showed `quiet 28 s` for subagents that had been active 2 s before. While the last report showed activity within that interval, the bar now says `WAITING: subagents, active`; it says `quiet` with the time only when a report measured a longer quiet, or when the next report is late by more than half that interval. Reports are not more frequent, and limits are unchanged. Locked by `tests/display/test_waiting_says_one_thing_and_rarely.py`.
 - **fix(test): the bridge handover test waits long enough on a busy host** — the request after the handover got ten seconds, which a host with several running simulations can use up although no request is lost. A lost request still fails the test. Locked by `tests/mcp/test_e3x_transport_gap_typed_retry.py`.
 - **fix(test): two exec liveness tests leave a starved process enough time** — with a dozen simulations on the host, a working process could look idle for the test's 1.5-second stall window. The assertions are unchanged. Locked by `tests/test_exec_smoke_subprocess_e2e.py`.
 - **fix(test): the index crash-recovery test gives the rebuild 30 seconds** — the rebuild takes one to two seconds alone but passed its 10-second limit when a dozen simulations shared the host. Locked by `tests/test_explore_crash_safety.py`.

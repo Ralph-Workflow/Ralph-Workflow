@@ -4,6 +4,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from ralph.timeout_defaults import WAITING_STATUS_INTERVAL_SECONDS
+
 if TYPE_CHECKING:
     from .waiting_status_kind import WaitingStatusKind
 
@@ -23,6 +25,7 @@ class WaitingStatusEvent:
     stall_active: bool = field(kw_only=True)
     invocation_id: int = field(default=0, kw_only=True)
     seconds_since_any_activity: float | None = field(default=None, kw_only=True)
+    report_interval_seconds: float = field(default=WAITING_STATUS_INTERVAL_SECONDS, kw_only=True)
 
 
 WaitingStatusListener = Callable[[WaitingStatusEvent], None]

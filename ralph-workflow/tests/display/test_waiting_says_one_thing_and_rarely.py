@@ -35,6 +35,10 @@ if TYPE_CHECKING:
     from ralph.display.snapshot import PipelineSnapshot
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_shown_time_counts_from_later_work_of_a_subagent": (
+        "the bar counted up from 7 s between two reports although the subagents went on working; "
+        "it now calls work within the report interval active"
+    ),
     "test_the_line_says_who_waits_how_long_and_what_is_left": (
         "both lines now also state the time since the last activity, not only since the wait began"
     ),
@@ -202,7 +206,72 @@ def test_the_shown_time_counts_from_later_work_of_a_subagent(tmp_path: Path) -> 
     started = wait.run(300)
 
     assert "last activity 7 s ago" in started[0]
-    assert "WAITING: subagents, quiet 7 s" in wait.status_bar()
+    assert "WAITING: subagents, active" in wait.status_bar()
+
+
+def _working_subagents(quiet_seconds: float) -> CorroborationSnapshot:
+    return CorroborationSnapshot(
+        alive_by=AliveBy.FRESH_PROGRESS,
+        scoped_child_active=True,
+        working_child_count=2,
+        child_quiet_seconds=quiet_seconds,
+    )
+
+
+def test_subagents_that_go_on_working_are_never_called_quiet(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, policy=_PRODUCTION)
+    wait.corroboration = _working_subagents(2.0)
+    wait.run(300)
+
+    bars = []
+    for _ in range(95):
+        wait.run(1)
+        bars.append(wait.status_bar())
+
+    assert all("WAITING: subagents, active" in bar for bar in bars)
+
+
+def test_subagents_that_fall_silent_are_called_quiet_from_the_next_reports_on(
+    tmp_path: Path,
+) -> None:
+    wait = _Wait(tmp_path, policy=_PRODUCTION)
+    wait.corroboration = _working_subagents(2.0)
+    wait.run(300)
+
+    bars = []
+    for silent_for in range(1, 181):
+        wait.corroboration = _working_subagents(float(silent_for))
+        wait.run(1)
+        bars.append(wait.status_bar())
+
+    assert "WAITING: subagents, active" in bars[10]
+    assert "WAITING: subagents, quiet 60 s" in bars[59]
+    assert "WAITING: subagents, quiet 75 s" in bars[74]
+    assert "WAITING: subagents, quiet 3 min" in bars[179]
+
+
+def test_a_report_that_comes_late_does_not_make_working_subagents_quiet(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, policy=_PRODUCTION)
+    wait.corroboration = _working_subagents(29.0)
+    wait.run(300)
+
+    wait.clock.advance(34.0)
+    just_before_the_late_report = wait.status_bar()
+    wait.corroboration = _working_subagents(2.0)
+    wait.run(1)
+
+    assert "WAITING: subagents, active" in just_before_the_late_report
+    assert "WAITING: subagents, active" in wait.status_bar()
+
+
+def test_a_missing_report_does_not_leave_the_subagents_active_for_ever(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, policy=_PRODUCTION)
+    wait.corroboration = _working_subagents(2.0)
+    wait.run(300)
+
+    wait.clock.advance(90.0)
+
+    assert "WAITING: subagents, quiet 92 s" in wait.status_bar()
 
 
 def test_the_shown_time_counts_from_a_later_tool_call(tmp_path: Path) -> None:

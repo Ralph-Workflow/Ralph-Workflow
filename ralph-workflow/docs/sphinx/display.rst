@@ -648,8 +648,8 @@ height; it remains one row on a 12-row viewport.
 The liveness cell advances from the injected monotonic clock during quiet work,
 while the watchdog remains the sole authority for the ``STALLED`` state. While
 the lead agent waits and there is evidence of work, the footer says
-``WAITING: subagents, quiet 20 s`` or ``WAITING: busy process, quiet 12 min``
-instead, which is the time since the last activity. The live footer refreshes
+``WAITING: subagents, active``, or ``WAITING: busy process, quiet 12 min`` (the
+time since the last activity) once the quiet exceeds the watchdog's report interval. The live footer refreshes
 at a bounded cadence so elapsed time can advance; unchanged direct renders remain byte-stable. ``NO_COLOR`` and
 ``RALPH_FORCE_ASCII`` preserve the same labels and hierarchy.
 

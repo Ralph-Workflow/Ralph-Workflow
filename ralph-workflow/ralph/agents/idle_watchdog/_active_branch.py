@@ -137,6 +137,7 @@ def emit(
         stall_active=self._stall_active,
         invocation_id=self._invocation_id,
         seconds_since_any_activity=_seconds_since_any_activity(self, idle_elapsed),
+        report_interval_seconds=self._config.waiting_status_interval_seconds,
     )
     if main_listener is not None:
         try:

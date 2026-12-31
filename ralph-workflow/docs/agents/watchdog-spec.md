@@ -436,7 +436,9 @@ the limit and what shows that work goes on. The time since the last activity
 counts from the latest output, tool call or recorded progress of the lead or a
 subagent (`WaitingStatusEvent.seconds_since_any_activity`), not from the start
 of the wait, which begins only after the idle timeout. The Status Bar shows the
-same time as `quiet 9 min` and lets it run on between two events. The limit is the one that ends first,
+same time as `quiet 9 min` and lets it run on between two events. While the last event
+reported activity within `waiting_status_interval_seconds`, it shows `active` instead, unless
+the next event is late by more than half that interval. The limit is the one that ends first,
 chosen by `ralph/agents/idle_watchdog/_stop_limit.py::first_waiting_limit`
 and carried in the event diagnostic as `stop_rule`, `stop_used_seconds` and
 `stop_limit_seconds`:
@@ -590,7 +592,7 @@ live watchdog event re-synchronizes the host without a display-side latch.
 A wait is the exception: while there is evidence of work (fresh child
 progress, or a busy process of the agent) the sink receives `"waiting"`, even
 after the suspicion threshold set the flag. The Status Bar then shows for
-example `WAITING: subagents, quiet 20 s` or `WAITING: busy process, quiet 12 min`.
+example `WAITING: subagents, active` or `WAITING: busy process, quiet 12 min`.
 `"stalled"` is shown only when that evidence is missing. The flag, the
 threshold and every verdict stay as they are.
 The sink call is wrapped defensively (a misbehaving host cannot break the

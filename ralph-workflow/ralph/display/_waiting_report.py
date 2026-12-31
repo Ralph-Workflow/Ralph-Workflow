@@ -18,6 +18,7 @@ _STOP_NEAR_GAP_SECONDS = 60.0
 _STOP_NEAR_SECONDS = 300.0
 _STOP_NEAR_SHARE = 0.25
 _SECONDS_ONLY_BELOW = 120.0
+_REPORT_OVERDUE_AFTER_INTERVALS = 1.5
 
 _NOTHING_SHOWS_WORK = "nothing shows that it is still working"
 _EVIDENCE: dict[object, str] = {
@@ -69,6 +70,7 @@ class WaitingReport:
         self._works = False
         self._work: str | None = None
         self._quiet_since = 0.0
+        self._active_until = 0.0
         self._stall_told = False
         self._told_at = 0.0
         self._told_evidence: str | None = None
@@ -126,13 +128,22 @@ class WaitingReport:
     def status_detail(self, now: float) -> str | None:
         if self._work is None:
             return None
+        if now < self._active_until:
+            return f"{self._work}, active"
         return f"{self._work}, quiet {_duration(now - self._quiet_since)}"
 
     def attention(self, event: WaitingStatusEvent, now: float) -> str | None:
         if event.kind in _KINDS_WITH_EVIDENCE:
             self._works = _works(event)
             self._work = _work_in_brief(event)
-            self._quiet_since = now - _quiet_seconds(event)
+            quiet = _quiet_seconds(event)
+            interval = event.report_interval_seconds
+            self._quiet_since = now - quiet
+            self._active_until = (
+                now + _REPORT_OVERDUE_AFTER_INTERVALS * interval
+                if self._works and quiet < interval
+                else 0.0
+            )
         if event.kind in {WaitingStatusKind.EXITED, WaitingStatusKind.HARD_STOP}:
             self._work = None
             return None
