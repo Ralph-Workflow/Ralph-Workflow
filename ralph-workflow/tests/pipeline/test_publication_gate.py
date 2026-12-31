@@ -4,6 +4,7 @@ import json
 from typing import TYPE_CHECKING
 
 import pytest
+from loguru import logger
 
 from ralph.phases.required_artifacts import retry_hint_path
 from ralph.pipeline.publication_gate import (
@@ -298,8 +299,17 @@ def test_a_planning_entry_refusal_leaves_the_gate_failure_for_development(
         tree_of=_trees(_TREE_A),
     )
 
-    assert leave_publication_gate_feedback(tmp_path, policy) is True
-    assert leave_publication_gate_feedback(tmp_path, policy) is False
+    warnings: list[str] = []
+    sink = logger.add(warnings.append, level="WARNING", format="{message}")
+    try:
+        assert leave_publication_gate_feedback(tmp_path, policy) is True
+        assert leave_publication_gate_feedback(tmp_path, policy) is False
+    finally:
+        logger.remove(sink)
+
+    assert len(warnings) == 1
+    assert "whose commits have already landed" in warnings[0]
+    assert "refused" not in warnings[0]
 
     hint = tmp_path / retry_hint_path("development", pipeline_policy=policy)
     assert "Open decision numbering" in hint.read_text(encoding="utf-8")

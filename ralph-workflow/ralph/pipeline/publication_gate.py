@@ -692,9 +692,10 @@ def _record_inconclusive_run(
         warn_time_only(recorded)
     else:
         logger.warning(
-            "Publication gate `{}` on tree {} was stopped by a signal (exit {}); the result is "
-            "inconclusive, so the commits stay unpublished and the gate re-runs on the next "
-            "landing ({} of {} inconclusive runs on this tree)",
+            "Publication gate `{}` on tree {} was cancelled or stopped by a signal (exit {}), so "
+            "it has no result; the commits have already landed, nothing is sent back to "
+            "development, and the gate runs again after the next landing ({} of {} runs without "
+            "a result on this tree)",
             result.command,
             result.tree_sha,
             result.exit_code,
@@ -837,8 +838,8 @@ def leave_publication_gate_feedback(root: Path, policy: PipelinePolicy) -> bool:
         return False
     _save_record(root, result.sent_back())
     logger.warning(
-        "Publication gate `{}` refused tree {} outside a commit phase; its failure is left "
-        "for the next development pass",
+        "Publication gate `{}` is red on tree {}, whose commits have already landed; its failure "
+        "is left for the next development pass",
         result.command,
         result.tree_sha,
     )

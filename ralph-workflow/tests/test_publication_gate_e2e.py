@@ -196,6 +196,40 @@ def test_a_project_without_a_declared_gate_publishes_as_before(
 
 
 @pytest.mark.timeout_seconds(60)
+def test_a_gate_stopped_by_a_signal_says_that_the_commits_landed(
+    tmp_git_repo: Path, tmp_path: Path
+) -> None:
+    runs = tmp_path / "gate-runs.log"
+    fact = f"RALPH-FACT: authoritative_verify_command: `echo run >> {runs}; kill -TERM $$`\n"
+    target, feature, bare = _feature(tmp_git_repo, tmp_path, fact=fact, remote=True)
+    assert bare is not None
+    first = _commit(feature, "one.txt", "one\n", "first run commit")
+    warnings, sink = _logs("WARNING")
+    try:
+        _integrate(feature, target)
+        landed_while_stopped = branch_sha(tmp_git_repo, target)
+        pushed_while_stopped = _run(bare, "rev-parse", target).stdout.strip()
+        _integrate(feature, target)
+        runs_after_a_restart = runs.read_text(encoding="utf-8").splitlines()
+        second = _commit(feature, "two.txt", "two\n", "second run commit")
+        _integrate(feature, target)
+    finally:
+        logger.remove(sink)
+
+    assert (landed_while_stopped, pushed_while_stopped) == (first, first)
+    assert runs_after_a_restart == ["run"]
+    assert branch_sha(tmp_git_repo, target) == second
+    assert runs.read_text(encoding="utf-8").splitlines() == ["run", "run"]
+    stopped = [line for line in warnings if "stopped by a signal" in line]
+    assert len(stopped) == 2
+    for line in stopped:
+        assert "the commits have already landed" in line
+        assert "nothing is sent back to development" in line
+        assert "runs again after the next landing" in line
+        assert "unpublished" not in line
+
+
+@pytest.mark.timeout_seconds(60)
 def test_a_red_tree_is_gated_once_and_lands_at_planning_entry(
     tmp_git_repo: Path, tmp_path: Path
 ) -> None:

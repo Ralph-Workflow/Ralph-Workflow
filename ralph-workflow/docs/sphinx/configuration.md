@@ -501,7 +501,7 @@ warning, and planning is told that the gate is red or too slow. When the verify
 command changes, the count restarts and the new command counts as not passed
 yet. A new Ralph Workflow run with the same command continues the count.
 While rounds are left, a planning prompt says in a few lines that the gate is red
-and why only if the checked-out tree is the one the gate refused.
+and why only if the checked-out tree is the one the gate found red.
 A project whose policy declares no resolved verify command publishes the same
 way, and policy readiness says once at the start of the run that there is no
 project check; a value of `none` or `RALPH-PENDING` counts as undeclared. A
