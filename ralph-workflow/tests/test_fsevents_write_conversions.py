@@ -5,13 +5,21 @@ from typing import TYPE_CHECKING
 
 from ralph.mcp.artifacts.file_backend import FileBackend
 from ralph.phases import review as review_module
-from ralph.pipeline import cycle_baseline
 from ralph.pipeline.conflict_resolution import prompt as conflict_prompt
 from ralph.pipeline.parallel import worker_runtime
 from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_cycle_baseline_regression_skips_byte_identical_rewrite": (
+        "the code under test is removed: nothing writes .agent/start_commit any more"
+    ),
+    "test_cycle_baseline_regression_writes_on_changed_content": (
+        "the code under test is removed: nothing writes .agent/start_commit any more"
+    ),
+}
 
 
 class RecordingFileBackend(FileBackend):
@@ -60,10 +68,6 @@ def _parallel_worker_prompt_writer() -> Callable[..., None]:
 
 def _persist_review_baseline() -> Callable[..., None]:
     return review_module._persist_review_baseline
-
-
-def _write_cycle_baseline() -> Callable[..., None]:
-    return cycle_baseline.write_cycle_baseline
 
 
 def _render(
@@ -141,33 +145,6 @@ def test_parallel_worker_prompt_regression_writes_on_changed_content() -> None:
 
     assert backend.write_text_calls == 2
     assert backend.files[prompt_path] == "changed prompt"
-
-
-def test_cycle_baseline_regression_skips_byte_identical_rewrite() -> None:
-    backend = RecordingFileBackend()
-    root = Path("/virtual-workspace")
-    write_baseline = _write_cycle_baseline()
-
-    write_baseline(root, "sha-x", force=True, backend=backend)
-    write_baseline(root, "sha-x", force=True, backend=backend)
-
-    expected_path = root / ".agent" / "start_commit"
-    assert backend.write_text_calls == 1
-    assert backend.mkdir_calls == 1
-    assert backend.files[expected_path] == "sha-x\n"
-
-
-def test_cycle_baseline_regression_writes_on_changed_content() -> None:
-    backend = RecordingFileBackend()
-    root = Path("/virtual-workspace")
-    write_baseline = _write_cycle_baseline()
-
-    write_baseline(root, "sha-first", force=True, backend=backend)
-    write_baseline(root, "sha-second", force=True, backend=backend)
-
-    expected_path = root / ".agent" / "start_commit"
-    assert backend.write_text_calls == 2
-    assert backend.files[expected_path] == "sha-second\n"
 
 
 def test_review_baseline_regression_skips_byte_identical_rewrite() -> None:

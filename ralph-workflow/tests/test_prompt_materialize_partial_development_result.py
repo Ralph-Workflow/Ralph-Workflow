@@ -79,7 +79,6 @@ def _patch_partial_pipeline_runtime(
         "resolve_workspace_scope",
         lambda: WorkspaceScope(workspace_root),
     )
-    monkeypatch.setattr(runner_module, "write_start_commit_if_absent", lambda _root: None)
     monkeypatch.setattr(runner_module, "validate_custom_mcp_servers", lambda _root: 0)
     monkeypatch.setattr(runner_module, "FsWorkspace", lambda *_args, **_kwargs: workspace)
     monkeypatch.setattr(prompt_prep, "FsWorkspace", lambda *_args, **_kwargs: workspace)
@@ -94,7 +93,6 @@ def _patch_partial_pipeline_runtime(
         lambda *_args, **_kwargs: ".agent/PRODUCT_CRITERIA.md",
     )
     monkeypatch.setattr(runner_module.ckpt, "save", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(runner_module, "clear_cycle_baseline", lambda _root: None)
     monkeypatch.setattr(runner_module, "repo_has_commit_work", lambda _root: True)
     monkeypatch.setattr(runner_module, "execute_effect", execute_effect)
     monkeypatch.setattr(

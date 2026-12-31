@@ -47,7 +47,6 @@ def _run_to_terminal(
         display_context=MagicMock(),
         resolve_workspace_scope_fn=lambda _root: WorkspaceScope(tmp_path),
         validate_custom_mcp_servers_fn=lambda _root: 0,
-        write_start_commit_fn=lambda _root: None,
     )
     runner_module.run(
         MagicMock(),

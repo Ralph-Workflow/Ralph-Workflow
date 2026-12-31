@@ -4532,11 +4532,6 @@ def _cleanup_pipeline(
         )
 
     _run_cleanup_step("final_summary", "emit", _emit_summary)
-    _run_cleanup_step(
-        "cycle_baseline",
-        "clear",
-        lambda: _runner_module.clear_cycle_baseline(loop_ctx.workspace_scope.root),
-    )
     teardown = loop_ctx.process_teardown
     if teardown is None:
 
@@ -4688,26 +4683,18 @@ def _execute_with_cleanup(
 def _run_startup_sequence(pipeline_deps: PipelineDeps | None) -> WorkspaceScope | None:
     if pipeline_deps is None:
         workspace_scope = _runner_module.resolve_workspace_scope()
-        _runner_module.write_start_commit_if_absent(workspace_scope.root)
         validator: Callable[[Path], int] = _runner_module.validate_custom_mcp_servers
     elif (
         pipeline_deps.resolve_workspace_scope_fn is None
-        and pipeline_deps.write_start_commit_fn is None
         and pipeline_deps.validate_custom_mcp_servers_fn is None
     ):
         workspace_scope = _runner_module.resolve_workspace_scope()
-        _runner_module.write_start_commit_if_absent(workspace_scope.root)
         validator = _runner_module.validate_custom_mcp_servers
     else:
         resolve_scope = (
             pipeline_deps.resolve_workspace_scope_fn
             if pipeline_deps.resolve_workspace_scope_fn is not None
             else _runner_module.resolve_workspace_scope
-        )
-        write_start_commit = (
-            pipeline_deps.write_start_commit_fn
-            if pipeline_deps.write_start_commit_fn is not None
-            else _runner_module.write_start_commit_if_absent
         )
         validator = (
             pipeline_deps.validate_custom_mcp_servers_fn
@@ -4718,7 +4705,6 @@ def _run_startup_sequence(pipeline_deps: PipelineDeps | None) -> WorkspaceScope 
             workspace_scope = resolve_scope(None)
         else:
             workspace_scope = _runner_module.resolve_workspace_scope()
-        write_start_commit(workspace_scope.root)
     if validator(workspace_scope.root) != 0:
         return None
     return workspace_scope

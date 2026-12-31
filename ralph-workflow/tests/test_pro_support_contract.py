@@ -482,7 +482,6 @@ def _make_pipeline_runner_with_heartbeat(
         "resolve_workspace_scope",
         lambda: MagicMock(root=tmp_path, allowed_roots=[tmp_path]),
     )
-    monkeypatch.setattr(runner_module, "write_start_commit_if_absent", lambda _root: None)
     monkeypatch.setattr(runner_module, "validate_custom_mcp_servers", lambda _root: 0)
     monkeypatch.setattr(runner_module, "load_policy_bundle_for_run", lambda *_a, **_kw: bundle)
     monkeypatch.setattr(runner_module, "register_role_handlers", lambda _pp: None)
@@ -721,7 +720,6 @@ def test_section_7_heartbeat_adopts_late_marker(
         "resolve_workspace_scope",
         lambda: MagicMock(root=tmp_path, allowed_roots=[tmp_path]),
     )
-    monkeypatch.setattr(runner_module, "write_start_commit_if_absent", lambda _root: None)
     monkeypatch.setattr(runner_module, "validate_custom_mcp_servers", lambda _root: 0)
     monkeypatch.setattr(runner_module, "load_policy_bundle_for_run", lambda *_a, **_kw: bundle)
     monkeypatch.setattr(runner_module, "register_role_handlers", lambda _pp: None)

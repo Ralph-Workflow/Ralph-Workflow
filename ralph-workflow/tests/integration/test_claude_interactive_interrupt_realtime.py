@@ -123,7 +123,6 @@ def test_live_sigint_terminates_pty_backed_interactive_claude(tmp_path: Path) ->
             )
 
         runner_module.resolve_workspace_scope = lambda: WorkspaceScope(workspace)
-        runner_module.write_start_commit_if_absent = lambda _: None
         runner_module.validate_custom_mcp_servers = lambda _: 0
         mock_bundle = MagicMock()
         mock_bundle.pipeline.terminal_phase = "complete"

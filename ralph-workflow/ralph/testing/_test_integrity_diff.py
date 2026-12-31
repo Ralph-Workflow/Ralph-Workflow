@@ -12,6 +12,26 @@ if TYPE_CHECKING:
 TEST_REASON_CONSTANT = "RALPH_TEST_CHANGE_REASONS"
 
 DELETED_TEST_MODULES: dict[str, str] = {
+    "ralph-workflow/tests/test_cycle_baseline_diff_cycle_baseline_diff.py": (
+        "no prompt used the diff since the cycle start; what the commit prompt shows is pinned by "
+        "tests/test_commit_review_diff.py"
+    ),
+    "ralph-workflow/tests/test_cycle_baseline_diff_runner_cycle_start_uses_force_true.py": (
+        ".agent/start_commit is no longer written, because its only reader, an unused check in the "
+        "development analysis prompt, is removed"
+    ),
+    "ralph-workflow/tests/test_cycle_baseline_diff_write_cycle_baseline_force_param.py": (
+        ".agent/start_commit is no longer written, because its only reader, an unused check in the "
+        "development analysis prompt, is removed"
+    ),
+    "ralph-workflow/tests/test_pipeline_runner_cycle_baseline_lifecycle.py": (
+        ".agent/start_commit is no longer written, so there is nothing left to clear"
+        " at the end of a run or after a commit"
+    ),
+    "ralph-workflow/tests/test_pipeline_runner_start_commit_capture.py": (
+        ".agent/start_commit is no longer written, because its only reader, an unused check in the "
+        "development analysis prompt, is removed"
+    ),
     "ralph-workflow/tests/test_explore_store_fts_scope.py": (
         "fts_search is removed because no tool queries it; grep_files path and glob scoping is "
         "pinned by tests/test_tool_workspace_handle_grep_files.py"

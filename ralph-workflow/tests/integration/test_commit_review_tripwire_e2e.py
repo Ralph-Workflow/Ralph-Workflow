@@ -259,7 +259,6 @@ def _build_pipeline_deps(
         recovery_controller_factory=controller_factory,
         invoke_agent=transport,
         resolve_workspace_scope_fn=lambda _root: WorkspaceScope(repo),
-        write_start_commit_fn=lambda _root: None,
         validate_custom_mcp_servers_fn=lambda _root: 0,
     )
     return dataclasses.replace(

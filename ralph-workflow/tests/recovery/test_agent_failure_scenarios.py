@@ -327,7 +327,6 @@ def test_scenario_9_restart_preserves_remaining_attempts_across_resumption(
         recovery_controller_factory=None,
         invoke_agent=fake_invoke_agent,
         resolve_workspace_scope_fn=lambda _start: WorkspaceScope(tmp_path),
-        write_start_commit_fn=lambda _root: None,
         validate_custom_mcp_servers_fn=lambda _root: 0,
         recovery_clock=resume_clock,
     )

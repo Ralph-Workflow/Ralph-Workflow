@@ -159,7 +159,6 @@ def _run(
                 "ralph.pipeline.runner.resolve_workspace_scope",
                 return_value=WorkspaceScope(tmp_path),
             ),
-            patch("ralph.pipeline.runner.write_start_commit_if_absent"),
             patch("ralph.pipeline.runner.validate_custom_mcp_servers", return_value=0),
         ):
             exit_code = run_loop.run(

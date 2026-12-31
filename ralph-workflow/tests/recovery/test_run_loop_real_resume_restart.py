@@ -101,7 +101,6 @@ def test_run_loop_real_resume_restores_ledger_without_injected_controller(
         patch(
             "ralph.pipeline.runner.resolve_workspace_scope", return_value=WorkspaceScope(tmp_path)
         ),
-        patch("ralph.pipeline.runner.write_start_commit_if_absent"),
         patch("ralph.pipeline.runner.validate_custom_mcp_servers", return_value=0),
     ):
         exit_code = run_loop.run(

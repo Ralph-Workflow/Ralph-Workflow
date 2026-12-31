@@ -187,7 +187,6 @@ def test_runner_saves_interrupted_checkpoint_on_keyboard_interrupt(
         runner_module, "load_policy_or_die", lambda _path: load_policy(defaults_dir)
     )
     monkeypatch.setattr(runner_module, "resolve_workspace_scope", lambda: WorkspaceScope(tmp_path))
-    monkeypatch.setattr(runner_module, "write_start_commit_if_absent", lambda _root: None)
     monkeypatch.setattr(runner_module, "validate_custom_mcp_servers", lambda _root: 0)
 
     state = PipelineState(phase="planning")

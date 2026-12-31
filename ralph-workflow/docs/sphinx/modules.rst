@@ -963,13 +963,6 @@ ralph.pipeline.cooldown_wait_context
    :members:
    :show-inheritance:
 
-ralph.pipeline.cycle_baseline
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. automodule:: ralph.pipeline.cycle_baseline
-   :members:
-   :show-inheritance:
-
 ralph.pipeline.cycle_timing
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

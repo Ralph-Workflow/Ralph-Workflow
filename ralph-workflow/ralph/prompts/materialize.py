@@ -8,9 +8,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from ralph.checked_accessors import optional_str
-from ralph.executor.process import ProcessRunOptions, run_process
-from ralph.git._diff_options import EVERY_CHANGE_PATCH_ARGS
-from ralph.git.run_start_files import hidden_new_files
 from ralph.mcp.artifacts.development_result import DEVELOPMENT_RESULT_ARTIFACT_TYPE
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.handoffs import handoff_path_for_artifact
@@ -37,7 +34,6 @@ from ralph.phases.required_artifacts import (
     resolve_required_artifact,
     retry_hint_path,
 )
-from ralph.pipeline.cycle_baseline import read_cycle_baseline
 from ralph.pipeline.design_review_notice import design_review_analysis_notice
 from ralph.pipeline.phase_entry_cleaner import (
     clear_phase_entry_drains as _clear_phase_entry_drains,
@@ -50,11 +46,6 @@ from ralph.pipeline.publication_gate import red_gate_planning_notice
 from ralph.policy.models import ROLE_REVIEW
 from ralph.pro_support.env import PROMPT_PATH as _PROMPT_PATH_ENV
 from ralph.pro_support.prompt import resolve_effective_prompt_path
-from ralph.project_policy._volatile_evidence import (
-    refreshed_measurement_facts,
-    refreshed_measurement_lines,
-    volatile_citations_in_added_lines,
-)
 from ralph.project_policy.open_points import plan_review_notice, planning_notice
 from ralph.project_policy.restored_work import (
     resolved_work_for_analysis,
@@ -62,8 +53,6 @@ from ralph.project_policy.restored_work import (
 )
 from ralph.prompts._commit_diff import (
     _NO_DIFF_SENTINEL,
-    _UNTRACKED_HEADER,
-    _is_inside_git_repo,
     commit_generation_diff,
 )
 from ralph.prompts._missing_plan_handoff_error import MissingPlanHandoffError
@@ -101,9 +90,6 @@ from ralph.prompts.materialize_support import (
     product_criteria_variables as _product_criteria_variables,
 )
 from ralph.prompts.partial_development_result import development_result_of_the_current_plan
-from ralph.prompts.payload_refs import (
-    sanitize_surrogates as _sanitize_surrogates,
-)
 from ralph.prompts.template_context import TemplateContext
 from ralph.prompts.template_engine import render_template
 from ralph.recovery.retry_prompt import build_validation_retry_footer
@@ -130,7 +116,7 @@ __all__ = [
 ]
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Mapping
 
     from ralph.config.enums import AgentTransport
     from ralph.phases.required_artifacts import RequiredArtifact
@@ -139,12 +125,6 @@ if TYPE_CHECKING:
     from ralph.prompts._multimodal_sidecar_entry import MultimodalSidecarEntry
     from ralph.prompts.types import SessionCapabilities
     from ralph.workspace.protocol import Workspace
-
-
-class _RepoGitProtocol(typing.Protocol):
-    def diff(self, *_args: object, **_kwargs: object) -> str: ...
-
-    def ls_files(self, *_args: object, **_kwargs: object) -> str: ...
 
 
 @typing.runtime_checkable
@@ -158,17 +138,6 @@ def _extract_agent_name(agent_val: object) -> str | None:
     if isinstance(agent_val, _NamedAgent):
         return agent_val.name
     return None
-
-
-class _RepoProtocol(typing.Protocol):
-    git: _RepoGitProtocol
-
-
-class _RepoFactoryProtocol(typing.Protocol):
-    def __call__(self, *_args: object, **_kwargs: object) -> _RepoProtocol: ...
-
-
-Repo: _RepoFactoryProtocol | None = None
 
 
 @dataclass(frozen=True)
@@ -800,20 +769,6 @@ def _render_template_based_prompt(
     }
     variables.update({k: v for k, v in path_vars.items() if v})
     variables["ANALYSIS_FEEDBACK_STATUS"] = analysis_feedback_status
-    if template_name.endswith("development_analysis.jinja"):
-        cycle_diff = _cycle_diff_u0(workspace_root)
-        variables["VOLATILE_EVIDENCE_CITATIONS"] = "; ".join(
-            volatile_citations_in_added_lines(cycle_diff)
-        )
-        variables["REFRESHED_MEASUREMENTS"] = "; ".join(
-            [
-                *refreshed_measurement_facts(cycle_diff),
-                *(
-                    f"{path}: {new[:80]}"
-                    for path, _old, new in refreshed_measurement_lines(cycle_diff)
-                ),
-            ]
-        )
     if phase_def is not None and phase_def.skip_invocation:
         variables["HIDE_ARTIFACT_SUBMISSION_GUIDANCE"] = "true"
     variables.update(_product_criteria_variables(prompt_content, str(product_criteria_path)))
@@ -1348,72 +1303,3 @@ def _find_work_artifact(
         else:
             return resolve_required_artifact(artifacts_policy, drain=pdef.drain)
     return None
-
-
-def _git_output(workspace_root: Path, *args: str) -> str:
-    result = run_process(
-        "git",
-        args,
-        options=ProcessRunOptions(cwd=workspace_root),
-    )
-    if result.returncode != 0:
-        return "(no diff available)"
-    return _sanitize_surrogates(result.stdout).strip() or "(no diff available)"
-
-
-def _git_diff(workspace_root: Path) -> str:
-    if not _is_inside_git_repo(workspace_root):
-        return "(no diff available)"
-    baseline_sha = read_cycle_baseline(workspace_root)
-    if baseline_sha:
-        return _git_output(workspace_root, "diff", baseline_sha)
-    return _git_output(workspace_root, "diff", "HEAD")
-
-
-def _cycle_diff_u0(workspace_root: Path) -> str:
-    if not _is_inside_git_repo(workspace_root):
-        return ""
-    baseline_sha = read_cycle_baseline(workspace_root)
-    if not baseline_sha:
-        return ""
-    return _git_output(workspace_root, "diff", "-U0", *EVERY_CHANGE_PATCH_ARGS, baseline_sha)
-
-
-def _pending_diff(workspace_root: Path) -> str:
-    if not _is_inside_git_repo(workspace_root):
-        return "(no diff available)"
-    return _git_output(workspace_root, "diff", "HEAD")
-
-
-def _commit_phase_diff(workspace_root: Path) -> str:
-    diff = _pending_diff(workspace_root).strip()
-    if not _is_inside_git_repo(workspace_root):
-        return diff or "(no diff available)"
-    if Repo is not None:
-        repo: _RepoProtocol | None = None
-        try:
-            repo = Repo(workspace_root)
-            created = hidden_new_files(workspace_root)
-            untracked = (
-                repo.git.ls_files("--others", "--exclude-standard").strip()
-                if created is None
-                else "\n".join(created)
-            )
-        except (OSError, RuntimeError, ValueError, AttributeError):
-            untracked = ""
-        finally:
-            close = cast("Callable[[], None] | None", getattr(repo, "close", None))
-            if close is not None:
-                close()
-    else:
-        untracked = _git_output(
-            workspace_root, "ls-files", "--others", "--exclude-standard"
-        ).strip()
-        if untracked == "(no diff available)":
-            untracked = ""
-    if not untracked:
-        return diff or "(no diff available)"
-    if diff == "(no diff available)":
-        diff = ""
-    combined = (diff + "\n\n" + _UNTRACKED_HEADER + "\n" + untracked).strip()
-    return combined or "(no diff available)"

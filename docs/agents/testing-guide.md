@@ -949,7 +949,6 @@ file; `sa` = `setattr_private`, `pi` = `private_import`, `pa` = `private_attr`.
 | `tests/test_conftest_process_manager_teardown.py` | 4 | 0 | 2 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: backlog white-box conversion unit |
 | `tests/test_cursor_concurrent_invocations.py` | 1 | 3 | 1 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: backlog white-box conversion unit |
 | `tests/test_cursor_runtime_auth_preservation.py` | 0 | 1 | 2 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: backlog white-box conversion unit |
-| `tests/test_cycle_baseline_diff_cycle_baseline_diff.py` | 0 | 0 | 2 | root | private-attribute-assert | assert the public result instead of the private attribute | follow-up: backlog white-box conversion unit |
 | `tests/test_cycle_survives_recovery_hops.py` | 0 | 2 | 4 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: backlog white-box conversion unit |
 | `tests/test_deterministic_writers_clean_tree.py` | 1 | 3 | 1 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: backlog white-box conversion unit |
 | `tests/test_developer_prompt_subagent_guidance.py` | 0 | 3 | 0 | root | private-symbol-import | publish a public accessor or promote the private symbol to a public API | follow-up: backlog white-box conversion unit |
@@ -1149,7 +1148,6 @@ file; `sa` = `setattr_private`, `pi` = `private_import`, `pa` = `private_attr`.
 | `tests/test_pipeline_factory_default.py` | 2 | 1 | 0 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: pipeline public-seam unit |
 | `tests/test_pipeline_orchestration_flow.py` | 1 | 0 | 0 | root | private-attribute-patch | expose the patched attribute as an injected dependency or public config | follow-up: pipeline public-seam unit |
 | `tests/test_pipeline_runner.py` | 26 | 0 | 0 | root | private-attribute-patch | expose the patched attribute as an injected dependency or public config | follow-up: pipeline public-seam unit |
-| `tests/test_pipeline_runner_cycle_baseline_lifecycle.py` | 1 | 0 | 5 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: pipeline public-seam unit |
 | `tests/test_pipeline_runner_determine_effect.py` | 1 | 0 | 0 | root | private-attribute-patch | expose the patched attribute as an injected dependency or public config | follow-up: pipeline public-seam unit |
 | `tests/test_pipeline_runner_empty_commit_effect_execution.py` | 1 | 0 | 0 | root | private-attribute-patch | expose the patched attribute as an injected dependency or public config | follow-up: pipeline public-seam unit |
 | `tests/test_pipeline_runner_execute_agent_effect_2_a.py` | 0 | 1 | 4 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: pipeline public-seam unit |
@@ -1191,8 +1189,7 @@ file; `sa` = `setattr_private`, `pi` = `private_import`, `pa` = `private_attr`.
 | `tests/test_product_criteria_idempotent.py` | 0 | 0 | 4 | root | private-attribute-assert | assert the public result instead of the private attribute | follow-up: backlog white-box conversion unit |
 | `tests/test_prompt_change_detection.py` | 0 | 1 | 7 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: backlog white-box conversion unit |
 | `tests/test_prompt_endpoint_advertising.py` | 0 | 1 | 0 | root | private-symbol-import | publish a public accessor or promote the private symbol to a public API | follow-up: backlog white-box conversion unit |
-| `tests/test_prompt_materialize_2.py` | 3 | 0 | 4 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: backlog white-box conversion unit |
-| `tests/test_prompt_materialize_3.py` | 6 | 0 | 3 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: backlog white-box conversion unit |
+| `tests/test_prompt_materialize_3.py` | 2 | 0 | 0 | root | private-attribute-patch | expose the patched attribute as an injected dependency or public config | follow-up: backlog white-box conversion unit |
 | `tests/test_prompt_materialize_partial_development_result.py` | 2 | 1 | 0 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: backlog white-box conversion unit |
 | `tests/test_prompt_payload_idempotent.py` | 0 | 0 | 3 | root | private-attribute-assert | assert the public result instead of the private attribute | follow-up: backlog white-box conversion unit |
 | `tests/test_prompts_cycle_deadline_publication.py` | 1 | 1 | 1 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: backlog white-box conversion unit |

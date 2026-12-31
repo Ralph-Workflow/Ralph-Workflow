@@ -4,14 +4,11 @@ import json
 from typing import TYPE_CHECKING
 
 import pytest
-from git import Repo as GitRepo
 
-import ralph.prompts.materialize as materialize_module
 from ralph.mcp.artifacts.history import (
     history_index_path,
 )
 from ralph.mcp.tools.md_artifact import handle_submit_md_artifact
-from ralph.pipeline.cycle_baseline import write_cycle_baseline
 from ralph.policy.loader import load_policy
 from ralph.policy.models import (
     ArtifactsPolicy,
@@ -211,6 +208,21 @@ PLANNING_ANALYSIS_SECTION_RESUBMIT_TEXT = (
 if TYPE_CHECKING:
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_git_diff_uses_start_commit_sha_when_present": (
+        "the code under test is removed: no prompt used this diff"
+    ),
+    "test_git_diff_falls_back_to_head_when_start_commit_absent": (
+        "the code under test is removed: no prompt used this diff"
+    ),
+    "test_git_diff_cumulative_across_multiple_mid_cycle_commits": (
+        "the code under test is removed: no prompt used this diff"
+    ),
+    "test_git_diff_zero_mid_cycle_commits_only_uncommitted": (
+        "the code under test is removed: no prompt used this diff"
+    ),
+}
+
 
 MINIMAL_PLAN_HANDOFF = (
     "# Execution Plan\n\n"
@@ -339,7 +351,6 @@ def test_materialize_planning_loopback_uses_edit_prompt_and_analysis_feedback_ha
 
 def test_materialize_review_phase_references_plan_handoff_when_plan_exists(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pipeline_policy = PipelinePolicy(
         phases={
@@ -368,11 +379,6 @@ def test_materialize_review_phase_references_plan_handoff_when_plan_exists(
 
     expected_plan_path = str(tmp_path / ".agent" / "PLAN.md")
 
-    monkeypatch.setattr(
-        materialize_module,
-        "_git_diff",
-        lambda _workspace_root: pytest.fail("review prompt must not compute a diff"),
-    )
     prompt_path = materialize_prompt_for_phase(
         PromptPhaseContext(
             phase="review",
@@ -398,12 +404,9 @@ def test_prompt_file_for_phase_uses_agent_tmp_file_name() -> None:
 
 def test_materialize_commit_phase_tolerates_empty_diff(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     policy = load_policy(tmp_path / ".agent")
     workspace = MemoryWorkspace(root=str(tmp_path))
-
-    monkeypatch.setattr(materialize_module, "_pending_diff", lambda _workspace_root: "")
 
     prompt_path = materialize_prompt_for_phase(
         PromptPhaseContext(
@@ -422,16 +425,9 @@ def test_materialize_commit_phase_tolerates_empty_diff(
 
 def test_materialize_commit_phase_uses_only_claude_visible_tool_name(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     policy = load_policy(tmp_path / ".agent")
     workspace = MemoryWorkspace(root=str(tmp_path))
-
-    monkeypatch.setattr(
-        materialize_module,
-        "_pending_diff",
-        lambda _workspace_root: "diff --git a/app.py b/app.py\n+hello",
-    )
 
     prompt_path = materialize_prompt_for_phase(
         PromptPhaseContext(
@@ -764,64 +760,3 @@ def test_materialize_planning_prompt_uses_file_reference_for_large_prompt(tmp_pa
     assert large_prompt not in rendered
     assert (tmp_path / ".agent" / "PRODUCT_CRITERIA.md").read_text(encoding="utf-8") == large_prompt
     assert not payload_path.exists()
-
-
-def test_git_diff_uses_start_commit_sha_when_present(tmp_git_repo: Path) -> None:
-    with GitRepo(tmp_git_repo) as repo:
-        baseline_sha = repo.head.commit.hexsha
-
-        new_file = tmp_git_repo / "feature.py"
-        new_file.write_text("x = 1\n")
-        repo.index.add(["feature.py"])
-        repo.index.commit("add feature")
-
-    agent_dir = tmp_git_repo / ".agent"
-    agent_dir.mkdir(parents=True, exist_ok=True)
-    (agent_dir / "start_commit").write_text(baseline_sha + "\n")
-
-    diff = materialize_module._git_diff(tmp_git_repo)
-
-    assert "feature.py" in diff
-    repo.git.clear_cache()
-
-
-def test_git_diff_falls_back_to_head_when_start_commit_absent(tmp_git_repo: Path) -> None:
-    with GitRepo(tmp_git_repo) as repo:
-        uncommitted = tmp_git_repo / "work.py"
-        uncommitted.write_text("y = 2\n")
-        repo.index.add(["work.py"])
-
-    diff = materialize_module._git_diff(tmp_git_repo)
-
-    assert "work.py" in diff
-    repo.git.clear_cache()
-
-
-def test_git_diff_cumulative_across_multiple_mid_cycle_commits(tmp_git_repo: Path) -> None:
-    with GitRepo(tmp_git_repo) as repo:
-        baseline_sha = repo.head.commit.hexsha
-        (tmp_git_repo / "file_a.py").write_text("a = 1\n")
-        repo.index.add(["file_a.py"])
-        repo.index.commit("mid-cycle commit 1")
-        (tmp_git_repo / "file_b.py").write_text("b = 2\n")
-        repo.index.add(["file_b.py"])
-        repo.index.commit("mid-cycle commit 2")
-        (tmp_git_repo / "file_c.py").write_text("c = 3\n")
-        repo.index.add(["file_c.py"])
-    write_cycle_baseline(tmp_git_repo, baseline_sha)
-    diff = materialize_module._git_diff(tmp_git_repo)
-    assert "file_a.py" in diff
-    assert "file_b.py" in diff
-    assert "file_c.py" in diff
-    repo.git.clear_cache()
-
-
-def test_git_diff_zero_mid_cycle_commits_only_uncommitted(tmp_git_repo: Path) -> None:
-    with GitRepo(tmp_git_repo) as repo:
-        baseline_sha = repo.head.commit.hexsha
-        write_cycle_baseline(tmp_git_repo, baseline_sha)
-        (tmp_git_repo / "uncommitted.py").write_text("u = 99\n")
-        repo.index.add(["uncommitted.py"])
-    diff = materialize_module._git_diff(tmp_git_repo)
-    assert "uncommitted.py" in diff
-    repo.git.clear_cache()

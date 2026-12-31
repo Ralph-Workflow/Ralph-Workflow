@@ -18,7 +18,6 @@ pytestmark = pytest.mark.timeout_seconds(15)
 
 
 def _stub_startup_subprocesses(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(runner_module, "write_start_commit_if_absent", lambda _: None)
     monkeypatch.setattr(runner_module, "validate_custom_mcp_servers", lambda _: 0)
 
 

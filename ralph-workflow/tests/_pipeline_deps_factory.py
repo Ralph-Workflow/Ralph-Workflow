@@ -222,7 +222,6 @@ def make_test_pipeline_deps(
     process_teardown: Callable[[], None] | None = None,
     invoke_agent: InvokeAgentFn | None = None,
     resolve_workspace_scope_fn: Callable[[Path | str | None], WorkspaceScope] | None = None,
-    write_start_commit_fn: Callable[[Path], None] | None = None,
     validate_custom_mcp_servers_fn: Callable[[Path], int] | None = None,
     recovery_clock: Clock | None = None,
 ) -> PipelineDeps:
@@ -263,8 +262,6 @@ def make_test_pipeline_deps(
         deps = dataclasses.replace(deps, invoke_agent=invoke_agent)
     if resolve_workspace_scope_fn is not None:
         deps = dataclasses.replace(deps, resolve_workspace_scope_fn=resolve_workspace_scope_fn)
-    if write_start_commit_fn is not None:
-        deps = dataclasses.replace(deps, write_start_commit_fn=write_start_commit_fn)
     if validate_custom_mcp_servers_fn is not None:
         deps = dataclasses.replace(
             deps, validate_custom_mcp_servers_fn=validate_custom_mcp_servers_fn

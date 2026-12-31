@@ -92,7 +92,6 @@ def test_run_completes_in_serial_mode_without_fan_out(
         "resolve_workspace_scope",
         lambda: WorkspaceScope(tmp_path),
     )
-    monkeypatch.setattr(runner_module, "write_start_commit_if_absent", lambda _path: None)
     monkeypatch.setattr(runner_module, "validate_custom_mcp_servers", lambda _path: 0)
     monkeypatch.setattr(runner_module, "load_policy_or_die", lambda _path: _policy_bundle())
     monkeypatch.setattr(
@@ -172,7 +171,6 @@ def test_serial_run_completes_when_development_phase_encounters_multimodal_tool_
         "resolve_workspace_scope",
         lambda: WorkspaceScope(tmp_path),
     )
-    monkeypatch.setattr(runner_module, "write_start_commit_if_absent", lambda _path: None)
     monkeypatch.setattr(runner_module, "validate_custom_mcp_servers", lambda _path: 0)
     monkeypatch.setattr(runner_module, "load_policy_or_die", lambda _path: _policy_bundle())
     monkeypatch.setattr(
@@ -302,7 +300,6 @@ def test_development_phase_receives_multimodal_handoff_metadata(
         "resolve_workspace_scope",
         lambda: WorkspaceScope(tmp_path),
     )
-    monkeypatch.setattr(runner_module, "write_start_commit_if_absent", lambda _path: None)
     monkeypatch.setattr(runner_module, "validate_custom_mcp_servers", lambda _path: 0)
     monkeypatch.setattr(runner_module, "load_policy_or_die", lambda _path: _policy_bundle())
     monkeypatch.setattr(
@@ -435,7 +432,6 @@ def test_unsupported_modality_surfaces_explicit_rejection_through_runner_path(
         "resolve_workspace_scope",
         lambda: WorkspaceScope(tmp_path),
     )
-    monkeypatch.setattr(runner_module, "write_start_commit_if_absent", lambda _path: None)
     monkeypatch.setattr(runner_module, "validate_custom_mcp_servers", lambda _path: 0)
     monkeypatch.setattr(runner_module, "load_policy_or_die", lambda _path: _policy_bundle())
     monkeypatch.setattr(

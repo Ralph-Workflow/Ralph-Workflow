@@ -63,7 +63,6 @@ def test_default_commit_success_calls_auto_integrate_but_skipped_does_not(
     transition = MagicMock(return_value=None)
     monkeypatch.setattr(runner_module, "auto_integrate_after_commit", integration)
     monkeypatch.setattr(runner_module, "auto_integrate_on_phase_transition", transition)
-    monkeypatch.setattr(runner_module, "clear_cycle_baseline", lambda _root: None)
     state = PipelineState(phase="development_commit")
     config = UnifiedConfig()
     scope = WorkspaceScope(Path("/workspace"))

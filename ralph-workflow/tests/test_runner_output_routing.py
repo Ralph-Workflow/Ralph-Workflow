@@ -37,10 +37,6 @@ def _load_default_policy_bundle() -> object:
     return load_policy(defaults_dir)
 
 
-def _skip_start_commit(_workspace_root: Path) -> None:
-    return None
-
-
 def _skip_mcp_validation(_workspace_root: Path) -> int:
     return 0
 
@@ -48,7 +44,6 @@ def _skip_mcp_validation(_workspace_root: Path) -> int:
 def _run_pipeline_deps(display_context: DisplayContext) -> PipelineDeps:
     return make_test_pipeline_deps(
         display_context,
-        write_start_commit_fn=_skip_start_commit,
         validate_custom_mcp_servers_fn=_skip_mcp_validation,
     )
 

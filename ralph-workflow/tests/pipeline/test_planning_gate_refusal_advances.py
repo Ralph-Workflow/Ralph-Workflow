@@ -133,7 +133,6 @@ def test_a_gate_refused_tree_lets_a_successful_planning_pass_advance(
     )
     with (
         patch("ralph.pipeline.runner.resolve_workspace_scope", return_value=WorkspaceScope(root)),
-        patch("ralph.pipeline.runner.write_start_commit_if_absent"),
         patch("ralph.pipeline.runner.validate_custom_mcp_servers", return_value=0),
     ):
         run_loop.run(config, pipeline_deps=deps, verbosity=Verbosity.QUIET)

@@ -11,7 +11,6 @@ from ralph.mcp.artifacts.history import (
     history_dir_for_artifact,
     history_index_path,
 )
-from ralph.pipeline.cycle_baseline import write_cycle_baseline
 from ralph.policy.loader import load_policy
 from ralph.prompts.debug_dump import media_session_path, multimodal_sidecar_path
 from ralph.prompts.materialize import (
@@ -27,6 +26,18 @@ from ralph.workspace.memory import MemoryWorkspace
 pytestmark = pytest.mark.timeout_seconds(5)
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_pending_diff_shows_only_uncommitted_work": (
+        "the code under test is removed: no prompt used this diff"
+    ),
+    "test_pending_diff_falls_back_when_not_a_git_repo": (
+        "the code under test is removed: no prompt used this diff"
+    ),
+    "test_git_diff_strips_lone_surrogates_from_gitpython_output": (
+        "the code under test is removed: no prompt used this diff"
+    ),
+    "test_materialize_commit_phase_handles_surrogate_diff": (
+        "the test replaced a function the prompt no longer called, so it checked nothing; it now replaces the one in use"
+    ),
     "test_materialize_commit_phase_with_oversized_surrogate_diff": (
         "the prompt takes this diff from the function that withholds secret files, so the test "
         "replaces that function; what it expects is unchanged"
@@ -81,32 +92,11 @@ def _make_sidecar_entry(
     )
 
 
-def test_pending_diff_shows_only_uncommitted_work(tmp_git_repo: Path) -> None:
-    with GitRepo(tmp_git_repo) as repo:
-        baseline_sha = repo.head.commit.hexsha
-        write_cycle_baseline(tmp_git_repo, baseline_sha)
-
-        (tmp_git_repo / "committed.py").write_text("committed = True\n")
-        repo.index.add(["committed.py"])
-        repo.index.commit("mid-cycle commit")
-
-        (tmp_git_repo / "pending.py").write_text("pending = True\n")
-        repo.index.add(["pending.py"])
-
-    diff = materialize_module._pending_diff(tmp_git_repo)
-
-    assert "pending.py" in diff
-    assert "committed.py" not in diff
-
-
 @pytest.mark.timeout_seconds(8.0)
 def test_commit_phase_prompt_excludes_mid_cycle_committed_files(
     tmp_git_repo: Path,
 ) -> None:
     with GitRepo(tmp_git_repo) as repo:
-        baseline_sha = repo.head.commit.hexsha
-        write_cycle_baseline(tmp_git_repo, baseline_sha)
-
         (tmp_git_repo / "already_committed.py").write_text("x = 1\n")
         repo.index.add(["already_committed.py"])
         repo.index.commit("earlier dev commit")
@@ -133,18 +123,11 @@ def test_commit_phase_prompt_excludes_mid_cycle_committed_files(
 
 def test_development_commit_prompt_links_optional_development_context(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     policy = load_policy(tmp_path / ".agent")
     workspace = MemoryWorkspace(root=str(tmp_path))
     for path in ("artifacts/development_result.md", "artifacts/plan.md", "PRODUCT_CRITERIA.md"):
         workspace.write(f".agent/{path}", "present")
-    monkeypatch.setattr(
-        materialize_module,
-        "_pending_diff",
-        lambda _workspace_root: "diff --git a/app.py b/app.py\n+hello",
-    )
-
     prompt_path = materialize_prompt_for_phase(
         PromptPhaseContext(
             phase="development_commit",
@@ -167,16 +150,9 @@ def test_development_commit_prompt_links_optional_development_context(
 
 def test_final_commit_prompt_omits_development_context_links(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     policy = load_policy(tmp_path / ".agent")
     workspace = MemoryWorkspace(root=str(tmp_path))
-    monkeypatch.setattr(
-        materialize_module,
-        "_pending_diff",
-        lambda _workspace_root: "diff --git a/app.py b/app.py\n+hello",
-    )
-
     prompt_path = materialize_prompt_for_phase(
         PromptPhaseContext(
             phase="development_final_commit",
@@ -195,11 +171,6 @@ def test_final_commit_prompt_omits_development_context_links(
     assert ".agent/artifacts/development_result.md" not in rendered
     assert ".agent/artifacts/plan.md" not in rendered
     assert ".agent/PRODUCT_CRITERIA.md" not in rendered
-
-
-def test_pending_diff_falls_back_when_not_a_git_repo(tmp_path: Path) -> None:
-    diff = materialize_module._pending_diff(tmp_path)
-    assert diff == "(no diff available)"
 
 
 def test_materialize_commit_phase_includes_untracked_files_for_initial_repo(
@@ -228,28 +199,6 @@ def test_materialize_commit_phase_includes_untracked_files_for_initial_repo(
         repo.close()
 
 
-def test_git_diff_strips_lone_surrogates_from_gitpython_output(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    surrogate_diff = "diff --git a/file.txt b/file.txt\n@@\n+\udca4 byte\n"
-
-    class _FakeGit:
-        def diff(self, *_args: object, **_kwargs: object) -> str:
-            return surrogate_diff
-
-    class _FakeRepo:
-        def __init__(self, *_args: object, **_kwargs: object) -> None:
-            self.git = _FakeGit()
-
-    monkeypatch.setattr(materialize_module, "Repo", _FakeRepo)
-
-    diff = materialize_module._git_diff(tmp_path)
-
-    assert "\udca4" not in diff
-    diff.encode("utf-8")
-
-
 def test_materialize_commit_phase_handles_surrogate_diff(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -260,7 +209,7 @@ def test_materialize_commit_phase_handles_surrogate_diff(
     surrogate_diff = "diff --git a/x.py b/x.py\n+\udca4\n"
     monkeypatch.setattr(
         materialize_module,
-        "_pending_diff",
+        "commit_generation_diff",
         lambda _workspace_root: surrogate_diff,
     )
 

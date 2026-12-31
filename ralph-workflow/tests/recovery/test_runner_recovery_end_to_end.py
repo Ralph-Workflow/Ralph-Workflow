@@ -132,7 +132,6 @@ def _common_monkeypatches(
     monkeypatch.setattr(
         runner_module, "resolve_workspace_scope", lambda: WorkspaceScope(workspace_root)
     )
-    monkeypatch.setattr(runner_module, "write_start_commit_if_absent", lambda _: None)
     monkeypatch.setattr(runner_module, "validate_custom_mcp_servers", lambda _: 0)
     monkeypatch.setattr(runner_module, "load_policy_or_die", lambda _: bundle)
     monkeypatch.setattr(

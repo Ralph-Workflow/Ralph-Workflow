@@ -204,12 +204,10 @@ def _assign_startup_seam_fields(
     deps: PipelineDeps,
     *,
     resolve_workspace_scope_fn: Callable[[Path | str | None], WorkspaceScope] | None,
-    write_start_commit_fn: Callable[[Path], None] | None,
     validate_custom_mcp_servers_fn: Callable[[Path], int] | None,
     recovery_clock: Clock | None,
 ) -> None:
     object.__setattr__(deps, "resolve_workspace_scope_fn", resolve_workspace_scope_fn)
-    object.__setattr__(deps, "write_start_commit_fn", write_start_commit_fn)
     object.__setattr__(deps, "validate_custom_mcp_servers_fn", validate_custom_mcp_servers_fn)
     object.__setattr__(deps, "recovery_clock", recovery_clock)
 
@@ -252,7 +250,6 @@ class PipelineDeps:
     monotonic: Callable[[], float] = time.monotonic
     wall_time: Callable[[], float] = time.time
     resolve_workspace_scope_fn: Callable[[Path | str | None], WorkspaceScope] | None = None
-    write_start_commit_fn: Callable[[Path], None] | None = None
     validate_custom_mcp_servers_fn: Callable[[Path], int] | None = None
     recovery_clock: Clock | None = None
 
@@ -300,7 +297,6 @@ class PipelineDeps:
         monotonic: Callable[[], float] = time.monotonic,
         wall_time: Callable[[], float] = time.time,
         resolve_workspace_scope_fn: Callable[[Path | str | None], WorkspaceScope] | None = None,
-        write_start_commit_fn: Callable[[Path], None] | None = None,
         validate_custom_mcp_servers_fn: Callable[[Path], int] | None = None,
         recovery_clock: Clock | None = None,
     ) -> None:
@@ -418,7 +414,6 @@ class PipelineDeps:
         _assign_startup_seam_fields(
             self,
             resolve_workspace_scope_fn=resolve_workspace_scope_fn,
-            write_start_commit_fn=write_start_commit_fn,
             validate_custom_mcp_servers_fn=validate_custom_mcp_servers_fn,
             recovery_clock=recovery_clock,
         )

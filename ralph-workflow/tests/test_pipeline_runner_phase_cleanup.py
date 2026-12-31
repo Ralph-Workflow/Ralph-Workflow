@@ -107,7 +107,6 @@ def _apply_runner_stubs(
 ) -> object:
     complete_state = PipelineState(phase="complete")
     monkeypatch.setattr(runner_module, "resolve_workspace_scope", lambda: WorkspaceScope(tmp_path))
-    monkeypatch.setattr(runner_module, "write_start_commit_if_absent", lambda _: None)
     monkeypatch.setattr(runner_module, "validate_custom_mcp_servers", lambda _: 0)
     _mock_bundle = MagicMock()
     _mock_bundle.pipeline.terminal_phase = "complete"

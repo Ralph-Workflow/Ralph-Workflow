@@ -6,9 +6,8 @@ import os
 import time
 import uuid
 from inspect import signature
-from typing import TYPE_CHECKING, Protocol, TypeGuard, cast, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, TypeGuard, cast
 
-from git import InvalidGitRepositoryError, Repo
 from loguru import logger
 
 from ralph.agents._broker_secret import parent_broker_secret
@@ -128,11 +127,6 @@ from ralph.pipeline.commit_executor import (
 )
 from ralph.pipeline.commit_executor import (
     execute_commit_effect as _ee_execute_commit_effect,
-)
-from ralph.pipeline.cycle_baseline import (
-    clear_cycle_baseline,
-    read_cycle_baseline,
-    write_cycle_baseline,
 )
 from ralph.pipeline.cycle_timing import (
     RoutingTiming,
@@ -303,7 +297,6 @@ __all__ = [
     "available_width",
     "build_session_mcp_plan",
     "check_mcp_bridge_health",
-    "clear_cycle_baseline",
     "commit_effect",
     "create_initial_state",
     "default_mcp_capabilities_for_phase",
@@ -414,11 +407,6 @@ def _is_execute_effect_result(value: object) -> TypeGuard[Event | CommitReviewEv
     if isinstance(value, Event):
         return True
     return isinstance(value, CommitReviewEvent)
-
-
-@runtime_checkable
-class _Closeable(Protocol):
-    def close(self) -> object: ...
 
 
 def _execute_commit_effect_from_deps(
@@ -1378,7 +1366,6 @@ def _maybe_auto_integrate(
             display_context=display_context,
             recovery_controller=recovery_controller,
         )
-    clear_cycle_baseline(workspace_scope.root)
     forget_agent_commit_subjects(workspace_scope.root)
     if isinstance(effect, EmptyCommitEffect):
         return _integrate_on_phase_transition(
@@ -2852,9 +2839,6 @@ def _handle_inline_effect(
             target_phase_def = pipeline_policy.phases.get(target_phase)
             if target_phase_def is not None and target_phase_def.role == "commit":
                 prepared_state = prepared_state.copy_with(commit=CommitState())
-            if target_phase_def is not None and target_phase_def.role == "execution":
-                clear_cycle_baseline(workspace_scope.root)
-                write_start_commit_if_absent(workspace_scope.root)
         requested_drain = effect.drain if target_phase == effect.phase else None
         prepare_updates: dict[str, object] = {
             "phase": target_phase,
@@ -3075,21 +3059,6 @@ def emit_phase_transition_if_changed(
         verbosity=verbosity,
         pipeline_policy=pipeline_policy,
     )
-
-
-def write_start_commit_if_absent(workspace_root: Path) -> None:
-    if read_cycle_baseline(workspace_root) is not None:
-        return
-
-    repo: Repo | None = None
-    try:
-        repo = Repo(workspace_root)
-        write_cycle_baseline(workspace_root, str(repo.head.commit.hexsha), force=True)
-    except (InvalidGitRepositoryError, OSError, ValueError):
-        return
-    finally:
-        if isinstance(repo, _Closeable):
-            repo.close()
 
 
 execute_effect = _execute_effect
