@@ -1879,6 +1879,13 @@ ralph.project_policy.resumed_development
    :members:
    :show-inheritance:
 
+ralph.project_policy.restored_work
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.restored_work
+   :members:
+   :show-inheritance:
+
 ralph.project_policy.verify_command
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

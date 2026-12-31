@@ -2104,6 +2104,10 @@ def _resolve_orphaned_unmerged_index(ctx: LoopContext, target: str) -> bool:
 def _resolve_orphaned_unmerged_index_in_place(ctx: LoopContext, target: str) -> bool:
     from ralph.git.merge import stage_paths, unmerged_paths
     from ralph.pipeline.conflict_resolution.driver import run_conflict_resolution_pipeline
+    from ralph.project_policy.development_set_aside import (
+        finish_late_restore,
+        stash_behind_conflict,
+    )
 
     root = ctx.workspace_scope.root
     try:
@@ -2123,6 +2127,7 @@ def _resolve_orphaned_unmerged_index_in_place(ctx: LoopContext, target: str) -> 
                 "cannot resolve the orphaned conflicted index"
             )
             return False
+        saved = stash_behind_conflict(root, paths)
         if not run_conflict_resolution_pipeline(
             root=root,
             target=target,
@@ -2137,7 +2142,10 @@ def _resolve_orphaned_unmerged_index_in_place(ctx: LoopContext, target: str) -> 
         if not stage_paths(root, paths):
             logger.warning("integration resolution: could not stage the resolved paths")
             return False
-        return not [path for path in unmerged_paths(root) if path != "<unmerged-path-query-failed>"]
+        left = [path for path in unmerged_paths(root) if path != "<unmerged-path-query-failed>"]
+        if not left:
+            finish_late_restore(root, saved, paths)
+        return not left
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         logger.warning("integration resolution: orphaned index resolution failed: {}", exc)
         return False

@@ -241,6 +241,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "that the work is back; only merge-check answers with rc=1 (the work conflicts with what "
         "landed), and its caller handles that, so the pinned digest of emitted labels changes"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.keep_restored": (
+        "restored_work.py keeps the commit of resolved development work under a ref; update-ref "
+        "has no harmless failure, so the pinned digest of emitted labels changes"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.lint_bypass_diff": (
         "the reviewed process-label inventory now includes commit review's lint-bypass diff, "
         "a git diff without --exit-code whose only answer is rc=0, so the pinned digest of "
@@ -269,7 +273,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "35d82c8baa38987be38982d5ecda39a099bb78ab915f6c6044d8cf7d4c5b57d7"
+    "5a7a28e45df78454dfd0d2fb57be63ce46685e570a29b1044a15c0a4436b3ad1"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "

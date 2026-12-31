@@ -4,7 +4,7 @@ import os
 import re
 import shlex
 import stat
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -12,9 +12,10 @@ from typing import TYPE_CHECKING, Final
 from loguru import logger
 
 from ralph.git._dirty_paths import list_dirty_paths
-from ralph.git.merge import stage_paths, unmerged_paths
+from ralph.git.merge import conflict_stage_entries, stage_paths, unmerged_paths
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.process.owner_stamp import own_identity
+from ralph.project_policy.restored_work import name_kept_versions, remember_resolved_work
 
 if TYPE_CHECKING:
     from ralph.git.git_run_result import GitRunResult
@@ -22,6 +23,8 @@ if TYPE_CHECKING:
 __all__ = [
     "RestoreConflictResolver",
     "development_work_set_aside",
+    "finish_late_restore",
+    "stash_behind_conflict",
     "warn_of_work_left_in_a_stash",
 ]
 
@@ -32,6 +35,7 @@ _LIST_CHANGES: Final = ("diff", "--name-only", "--no-renames", "--no-relative", 
 _PLAIN_NAME: Final = re.compile(r'[^"\r\n][^\r\n]*')
 _SHOWN_PATHS: Final = 5
 _DROP_ATTEMPTS: Final = 3
+_THEIRS: Final = 3
 _ERRORS: Final = (OSError, RuntimeError, ValueError)
 
 RestoreConflictResolver = Callable[[Path], bool]
@@ -46,6 +50,10 @@ def _output(root: Path, step: str, *args: str) -> str:
     if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout).strip()[:200])
     return result.stdout
+
+
+def _reason(result: GitRunResult) -> str:
+    return (result.stderr or result.stdout).strip()[:200]
 
 
 def _names(listing: str) -> frozenset[str]:
@@ -108,14 +116,21 @@ def _drop(root: Path, sha: str) -> None:
         )
 
 
-def _resolve_conflicted_restore(root: Path, resolver: RestoreConflictResolver | None) -> bool:
-    paths = tuple(path for path in unmerged_paths(root) if path != "<unmerged-path-query-failed>")
+def _unmerged(root: Path) -> tuple[str, ...]:
+    return tuple(path for path in unmerged_paths(root) if path != "<unmerged-path-query-failed>")
+
+
+def _resolve_conflicted_restore(
+    root: Path, sha: str, resolver: RestoreConflictResolver | None
+) -> bool:
+    paths = _unmerged(root)
     if not paths:
         return False
     if resolver is None or not resolver(root) or not stage_paths(root, paths):
         return False
     if unmerged_paths(root):
         return False
+    remember_resolved_work(root, sha, paths)
     logger.info(
         "resolved {} path(s) where the restored development work conflicted with the round",
         len(paths),
@@ -128,10 +143,12 @@ def _merged_with_landed(root: Path, sha: str) -> GitRunResult:
     return _git(root, "merge-check", *merge, f"--merge-base={sha}^1", "HEAD", sha)
 
 
-def _tracked_not_back(root: Path, sha: str) -> frozenset[str]:
+def _tracked_not_back(root: Path, sha: str, *, applied: bool) -> frozenset[str]:
     merged = _merged_with_landed(root, sha)
     if merged.returncode > 1:
-        return frozenset()
+        if applied:
+            return frozenset()
+        raise RuntimeError(f"git could not confirm that all files are back: {_reason(merged)}")
     tree, _, conflicted = merged.stdout.partition("\0")
     saved = _names(_output(root, "saved-changes", *_LIST_CHANGES, "HEAD", tree, "--"))
     differs = _names(_output(root, "compare", *_LIST_CHANGES, tree, "--"))
@@ -210,40 +227,16 @@ def _untracked_not_back(root: Path, sha: str) -> frozenset[str]:
     return frozenset(missing)
 
 
-def _not_back(root: Path, sha: str) -> list[str]:
+def _not_back(root: Path, sha: str, *, applied: bool) -> list[str]:
     return sorted(
-        _tracked_not_back(root, sha)
+        _tracked_not_back(root, sha, applied=applied)
         | _only_staged_not_back(root, sha)
         | _untracked_not_back(root, sha)
     )
 
 
-def _reason(result: GitRunResult) -> str:
-    return (result.stderr or result.stdout).strip()[:200]
-
-
-def _failure_to_apply(root: Path, sha: str, resolver: RestoreConflictResolver | None) -> str:
-    exact = _git(root, "restore", "stash", "apply", "--index", sha)
-    if exact.returncode == 0:
-        return ""
-    loose = _git(root, "restore", "stash", "apply", sha)
-    if loose.returncode == 0 or _resolve_conflicted_restore(root, resolver):
-        return ""
-    if _merged_with_landed(root, sha).returncode == 0 and not (
-        unmerged_paths(root) or _not_back(root, sha)
-    ):
-        return ""
-    first, second = _reason(exact), _reason(loose)
-    if first and second and first != second:
-        return f"{first}; then: {second}"
-    return first or second or "git gave no reason"
-
-
-def _put_back(root: Path, sha: str, resolver: RestoreConflictResolver | None) -> str:
-    failure = _failure_to_apply(root, sha, resolver)
-    if failure:
-        return failure
-    missing = _not_back(root, sha)
+def _finish(root: Path, sha: str, *, applied: bool) -> str:
+    missing = _not_back(root, sha, applied=applied)
     if missing:
         more = f" and {len(missing) - _SHOWN_PATHS} more" if len(missing) > _SHOWN_PATHS else ""
         shown = ", ".join(missing[:_SHOWN_PATHS])
@@ -252,9 +245,28 @@ def _put_back(root: Path, sha: str, resolver: RestoreConflictResolver | None) ->
     return ""
 
 
-def _restored(root: Path, sha: str, resolver: RestoreConflictResolver | None) -> bool:
+def _put_back(root: Path, sha: str, resolver: RestoreConflictResolver | None) -> str:
+    exact = _git(root, "restore", "stash", "apply", "--index", sha)
+    last = exact if exact.returncode == 0 else _git(root, "restore", "stash", "apply", sha)
+    if last.returncode == 0:
+        return _finish(root, sha, applied=True)
+    if _resolve_conflicted_restore(root, sha, resolver):
+        return _finish(root, sha, applied=False)
+    if _merged_with_landed(root, sha).returncode == 0 and not unmerged_paths(root):
+        return _finish(root, sha, applied=False) and _both_reasons(exact, last)
+    return _both_reasons(exact, last)
+
+
+def _both_reasons(exact: GitRunResult, last: GitRunResult) -> str:
+    first, second = _reason(exact), _reason(last)
+    if first and second and first != second:
+        return f"{first}; then: {second}"
+    return first or second or "git gave no reason"
+
+
+def _done(root: Path, sha: str, step: Callable[[], str]) -> bool:
     try:
-        reason = _put_back(root, sha, resolver)
+        reason = step()
     except _ERRORS as exc:
         reason = str(exc)
     if reason:
@@ -268,6 +280,54 @@ def _restored(root: Path, sha: str, resolver: RestoreConflictResolver | None) ->
             _how_to_remove_it(root, sha),
         )
     return not reason
+
+
+def _restored(root: Path, sha: str, resolver: RestoreConflictResolver | None) -> bool:
+    return _done(root, sha, lambda: _put_back(root, sha, resolver))
+
+
+def _saved_blobs(root: Path, sha: str, paths: Sequence[str]) -> dict[str, str]:
+    rows = _output(root, "saved-blobs", "ls-tree", "-r", "-z", sha, "--", *paths).split("\0")
+    entries = (row.partition("\t") for row in rows if row)
+    return {path: details.split()[2] for details, _, path in entries}
+
+
+def _conflicts_with_landed(root: Path, sha: str) -> frozenset[str]:
+    merged = _merged_with_landed(root, sha)
+    if merged.returncode != 1:
+        return frozenset()
+    return _names(merged.stdout.partition("\0")[2])
+
+
+def stash_behind_conflict(root: Path, paths: Sequence[str]) -> str:
+    try:
+        entries = conflict_stage_entries(root, paths)
+        if entries.failures:
+            return ""
+        if not paths:
+            return ""
+        theirs = {p: found[_THEIRS][1] for p, found in entries.items() if _THEIRS in found}
+        return next(
+            (
+                sha
+                for sha in _own_stashes(root)
+                if _conflicts_with_landed(root, sha) == frozenset(paths)
+                and _saved_blobs(root, sha, paths) == theirs
+            ),
+            "",
+        )
+    except _ERRORS as exc:
+        logger.warning("the stash behind the conflict could not be found: {}", exc)
+        return ""
+
+
+def finish_late_restore(root: Path, sha: str, paths: Sequence[str]) -> None:
+    def _step() -> str:
+        remember_resolved_work(root, sha, paths)
+        return _finish(root, sha, applied=False)
+
+    if sha:
+        _done(root, sha, _step)
 
 
 @contextmanager
@@ -305,6 +365,7 @@ def development_work_set_aside(
 
 
 def warn_of_work_left_in_a_stash(root: Path) -> None:
+    name_kept_versions(root)
     try:
         stashes = _ralph_stashes(root)
     except _ERRORS as exc:

@@ -233,6 +233,10 @@ from ralph.project_policy.capture_failure_record import (
     forget_capture_failure,
     report_capture_failure,
 )
+from ralph.project_policy.restored_work import (
+    analysis_accepted_the_work,
+    forget_resolved_work,
+)
 from ralph.prompts.master_prompt import materialize_master_prompt
 from ralph.prompts.materialize import (
     MissingPlanHandoffError,
@@ -1323,6 +1327,18 @@ def _with_development_finished(
         for counter, value in after.outer_progress.items()
     ):
         finish_development(root)
+    return after
+
+
+def _with_comparison_finished(
+    before: PipelineState,
+    after: PipelineState,
+    event: Event | CommitReviewEvent,
+    policy: PipelinePolicy,
+    root: Path,
+) -> PipelineState:
+    if analysis_accepted_the_work(policy.phases.get(before.phase), event):
+        forget_resolved_work(root)
     return after
 
 
@@ -2600,7 +2616,13 @@ def _run_pipeline_step(
             development_policy=dt_policy,
         )
         next_state = _finalize_step_state(
-            _with_development_finished(state, next_state, workspace_scope.root),
+            _with_comparison_finished(
+                state,
+                _with_development_finished(state, next_state, workspace_scope.root),
+                event,
+                policy_bundle.pipeline,
+                workspace_scope.root,
+            ),
             workspace_scope,
             policy_bundle,
             _auto_integrate_outcome,
