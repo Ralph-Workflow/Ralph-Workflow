@@ -39,6 +39,7 @@ from ralph.pipeline.parallel.worker_runtime import build_worker_runtime_paths
 from ralph.pipeline.reducer import reduce as reducer_reduce
 from ralph.pipeline.verification_result import VerificationResult
 from ralph.pipeline.worker_state import WorkerStatus
+from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.workspace import FsWorkspace
 
 if TYPE_CHECKING:
@@ -189,7 +190,7 @@ def write_parallel_development_summary(
         },
     }
 
-    markdown = _render_parallel_summary_markdown(summary)
+    markdown = sanitize_surrogates(_render_parallel_summary_markdown(summary))
     agent_artifacts = workspace_scope.root / ".agent" / "artifacts"
     summary_path = agent_artifacts / "parallel_development_summary.md"
     summary_path.parent.mkdir(parents=True, exist_ok=True)
@@ -216,7 +217,7 @@ def write_parallel_summary_handoff(
     write_text_if_changed(
         backend,
         destination,
-        _render_parallel_summary_markdown(summary),
+        sanitize_surrogates(_render_parallel_summary_markdown(summary)),
         encoding="utf-8",
         prepare_write=lambda: backend.mkdir(destination.parent, parents=True, exist_ok=True),
     )

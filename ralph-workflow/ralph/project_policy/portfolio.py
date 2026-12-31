@@ -28,6 +28,7 @@ from ralph.project_policy.markers import (
 )
 from ralph.project_policy.models import PortfolioError
 from ralph.project_policy.starters import PORTFOLIO_STARTER_NAME, read_starter
+from ralph.text_size import utf8_size
 
 SUPPORTED_PORTFOLIO_SCHEMA_VERSIONS: Final[frozenset[str]] = supported_portfolio_schema_versions()
 
@@ -580,7 +581,7 @@ def _parse_portfolio_toml_strict(
     expected_schema_version: str | None = None,
     known_enforcers: Collection[str] | None = None,
 ) -> PolicyPortfolio:
-    if len(content.encode("utf-8")) > MAX_PORTFOLIO_BYTES:
+    if utf8_size(content) > MAX_PORTFOLIO_BYTES:
         raise _error(f"portfolio exceeds {MAX_PORTFOLIO_BYTES} bytes")
     try:
         root = cast("dict[str, object]", tomllib.loads(content))

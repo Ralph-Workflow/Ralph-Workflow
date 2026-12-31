@@ -164,6 +164,7 @@ def _add_buffered_file_sink(adder: SinkAdder, path: Path, **kwargs: object) -> i
             "_add_buffered_file_sink sets buffering=8192 internally;"
             " callers must NOT pass buffering"
         )
+    kwargs.setdefault("errors", "backslashreplace")
     return adder(str(path), buffering=_FILE_SINK_BUFFER_BYTES, **kwargs)
 
 

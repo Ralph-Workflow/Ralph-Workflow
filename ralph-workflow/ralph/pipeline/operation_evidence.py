@@ -86,7 +86,7 @@ def _is_closed_kind(kind: str) -> bool:
 
 
 def _hash_text(value: str) -> str:
-    return hashlib.sha256(value.encode()).hexdigest()
+    return hashlib.sha256(value.encode("utf-8", errors="surrogatepass")).hexdigest()
 
 
 def _should_capture_repair_facts(

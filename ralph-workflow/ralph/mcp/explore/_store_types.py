@@ -315,7 +315,17 @@ def normalize_index_path(path: str) -> str:
         or normalized.endswith("/..")
     ):
         raise ValueError(f"normalize_index_path: parent-escape path {path!r} is not allowed")
+    if not _can_be_stored(normalized):
+        raise ValueError(f"normalize_index_path: path {path!r} is not valid UTF-8")
     return normalized
+
+
+def _can_be_stored(path: str) -> bool:
+    try:
+        path.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _row_str(row: sqlite3.Row, key: str) -> str:
@@ -532,7 +542,9 @@ SKIP_DIR_NAMES: Final[frozenset[str]] = frozenset(
 )
 
 
-def iter_indexable_files(workspace_root: Path) -> Iterator[os.DirEntry[str]]:
+def iter_indexable_files(
+    workspace_root: Path, left_out: list[str] | None = None
+) -> Iterator[os.DirEntry[str]]:
     root = Path(workspace_root).resolve()
     stack: list[Path] = [root]
     while stack:
@@ -544,6 +556,10 @@ def iter_indexable_files(workspace_root: Path) -> Iterator[os.DirEntry[str]]:
             continue
         subdirs: list[Path] = []
         for entry in entries:
+            if not _can_be_stored(entry.name):
+                if left_out is not None:
+                    left_out.append(entry.name)
+                continue
             try:
                 is_dir = entry.is_dir(follow_symlinks=False)
             except OSError:
@@ -562,10 +578,12 @@ def iter_indexable_files(workspace_root: Path) -> Iterator[os.DirEntry[str]]:
         stack.extend(reversed(subdirs))
 
 
-def collect_workspace_files(workspace_root: Path) -> list[tuple[str, int, int]]:
+def collect_workspace_files(
+    workspace_root: Path, left_out: list[str] | None = None
+) -> list[tuple[str, int, int]]:
     root = Path(workspace_root).resolve()
     rows: list[tuple[str, int, int]] = []
-    for entry in iter_indexable_files(root):
+    for entry in iter_indexable_files(root, left_out):
         try:
             stat_result = entry.stat(follow_symlinks=False)
         except FileNotFoundError:

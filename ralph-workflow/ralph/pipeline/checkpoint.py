@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from loguru import logger
+from pydantic_core import PydanticSerializationError
 
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
@@ -13,6 +14,7 @@ from ralph.pipeline.state import (
     PipelineState,
     validate_no_retired_phases,
 )
+from ralph.prompts.payload_refs import sanitize_surrogates
 
 _RUN_STATE_FILENAME = "checkpoint.json"
 _AGENT_DIR = ".agent"
@@ -135,6 +137,14 @@ def _sanitize_last_error(state: PipelineState) -> PipelineState:
     return state
 
 
+def _serialized(state: PipelineState) -> str:
+    try:
+        return state.model_dump_json(indent=2)
+    except PydanticSerializationError:
+        text = json.dumps(state.model_dump(mode="json"), indent=2, ensure_ascii=False)
+        return sanitize_surrogates(text)
+
+
 def save(
     state: PipelineState,
     path: Path = CHECKPOINT_PATH,
@@ -142,7 +152,7 @@ def save(
     backend: FileBackend = DEFAULT_FILE_BACKEND,
 ) -> None:
     state = _normalize_recovery_state(state)
-    serialized = state.model_dump_json(indent=2)
+    serialized = _serialized(state)
     tmp_path = _staging_path(path)
     try:
         atomic_write_text_if_changed(

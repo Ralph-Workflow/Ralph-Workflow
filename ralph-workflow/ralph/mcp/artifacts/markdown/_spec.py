@@ -12,6 +12,7 @@ from ralph.mcp.artifacts.markdown._parser import parse_markdown_document, stray_
 from ralph.mcp.artifacts.markdown._references import validate_unique_ids
 from ralph.mcp.artifacts.markdown._section_rule import SectionRule
 from ralph.mcp.artifacts.plan._size_limits import check_plan_size
+from ralph.text_size import utf8_size
 
 if TYPE_CHECKING:
     from ralph.mcp.artifacts.markdown._frontmatter_vocabulary import FrontmatterVocabulary
@@ -111,7 +112,7 @@ def _parse_plan_sanity_only(text: str, spec: MdArtifactSpec) -> tuple[Content, l
     diagnostics = spec.validate_text(text) if spec.validate_text is not None else []
     if _has_errors(diagnostics):
         return {}, diagnostics
-    size_error = check_plan_size({"_raw_bytes": len(text.encode("utf-8"))})
+    size_error = check_plan_size({"_raw_bytes": utf8_size(text)})
     if size_error is not None:
         return {}, [Diagnostic(1, None, "SPEC010", str(size_error))]
     document, parser_diagnostics = parse_markdown_document(text, allow_nested_headings=True)

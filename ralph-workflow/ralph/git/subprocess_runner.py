@@ -213,7 +213,7 @@ def _spawn_git(
     input_data = (
         effective_options.input_data
         if isinstance(effective_options.input_data, bytes)
-        else effective_options.input_data.encode()
+        else effective_options.input_data.encode("utf-8", errors="surrogateescape")
         if isinstance(effective_options.input_data, str)
         else None
     )

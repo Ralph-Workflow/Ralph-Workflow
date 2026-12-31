@@ -67,6 +67,7 @@ from ralph.pipeline.state_init import create_initial_state
 from ralph.policy.loader import load_policy_for_workspace_scope
 from ralph.prompts.debug_dump import worker_multimodal_sidecar_path, worker_prompt_dump_path
 from ralph.prompts.master_prompt import worker_master_prompt_path, worker_product_criteria_path
+from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.workspace import FsWorkspace
 from ralph.workspace.scope import WorkspaceScope
 
@@ -141,7 +142,7 @@ def _write_worker_prompt(
     write_text_if_changed(
         backend,
         prompt_path,
-        rendered_prompt,
+        sanitize_surrogates(rendered_prompt),
         encoding="utf-8",
         prepare_write=lambda: backend.mkdir(prompt_path.parent, parents=True, exist_ok=True),
     )

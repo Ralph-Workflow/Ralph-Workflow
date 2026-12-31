@@ -15,6 +15,7 @@ from ralph.pipeline.conflict_resolution.conflict_versions import (
 )
 from ralph.pipeline.conflict_resolution.graph import PHASE_RESOLUTION
 from ralph.prompts.debug_dump import prompt_dump_path
+from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.prompts.template_engine import render_template
 from ralph.prompts.template_registry import (
     load_partial_templates,
@@ -138,7 +139,7 @@ def render_conflict_prompt(
     prompt_path = root / prompt_dump_path(PHASE_RESOLUTION)
     try:
         backend.mkdir(prompt_path.parent, parents=True, exist_ok=True)
-        write_text_if_changed(backend, prompt_path, rendered, encoding="utf-8")
+        write_text_if_changed(backend, prompt_path, sanitize_surrogates(rendered), encoding="utf-8")
     except OSError as write_exc:
         logger.warning(
             "conflict_resolution: failed to write the resolution prompt: {}",

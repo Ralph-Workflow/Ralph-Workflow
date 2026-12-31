@@ -54,6 +54,7 @@ from ralph.project_policy.verify_command import (
     review_of_asked_work,
     unrunnable_command_notice,
 )
+from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.verify_budget import contended_step_timeout, host_load_share
 
 if TYPE_CHECKING:
@@ -886,7 +887,7 @@ def write_loop_feedback(root: Path, policy: PipelinePolicy, loop_phase: str, fee
     hint = root / retry_hint_path(loop_target, pipeline_policy=policy)
     hint.parent.mkdir(parents=True, exist_ok=True)
     return atomic_write_text_if_changed(
-        DEFAULT_FILE_BACKEND, hint, feedback, tmp_path=hint.with_suffix(".tmp")
+        DEFAULT_FILE_BACKEND, hint, sanitize_surrogates(feedback), tmp_path=hint.with_suffix(".tmp")
     )
 
 

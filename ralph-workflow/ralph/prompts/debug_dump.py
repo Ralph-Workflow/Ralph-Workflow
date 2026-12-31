@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ralph.prompts._multimodal_sidecar_entry import MultimodalSidecarEntry
+from ralph.prompts.payload_refs import sanitize_surrogates
 
 if TYPE_CHECKING:
     from ralph.workspace.protocol import Workspace
@@ -156,5 +157,5 @@ def dump_rendered_prompt(
         if worker_namespace is not None
         else Path(prompt_dump_path(phase))
     )
-    workspace.write(str(path), prompt)
+    workspace.write(str(path), sanitize_surrogates(prompt))
     return str(path)

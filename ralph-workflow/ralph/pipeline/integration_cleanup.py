@@ -159,14 +159,14 @@ def compute_fingerprint(
     digest.update(head_sha.encode("utf-8"))
     digest.update(b"\0")
     for path in sorted(tracked_entries):
-        digest.update(path.encode("utf-8"))
+        digest.update(path.encode("utf-8", errors="surrogateescape"))
         digest.update(b"\0")
         digest.update(tracked_entries[path].encode("utf-8"))
         digest.update(b"\0")
         digest.update(tracked_diff_hash.encode("utf-8"))
     for path in sorted(flag_paths):
         digest.update(b"\0flag\0")
-        digest.update(path.encode("utf-8"))
+        digest.update(path.encode("utf-8", errors="surrogateescape"))
     return digest.hexdigest()
 
 

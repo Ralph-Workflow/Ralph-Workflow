@@ -38,7 +38,10 @@ def normalize_identity_name(name: str) -> str:
 
 
 def identity_slot(name: str, palette_size: int) -> int:
-    return zlib.crc32(normalize_identity_name(name).encode("utf-8")) % palette_size
+    return (
+        zlib.crc32(normalize_identity_name(name).encode("utf-8", errors="surrogatepass"))
+        % palette_size
+    )
 
 
 def simulate_cvd(

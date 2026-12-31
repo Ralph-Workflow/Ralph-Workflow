@@ -18,8 +18,9 @@ class PathFileBackend:
         return path.read_text(encoding=encoding)
 
     def write_text(self, path: Path, content: str, *, encoding: str = "utf-8") -> None:
-        with path.open("w", encoding=encoding) as stream:
-            stream.write(content)
+        encoded = content.encode(encoding)
+        with path.open("wb") as stream:
+            stream.write(encoded)
             stream.flush()
             descriptor = stream.fileno()
             if isinstance(descriptor, int):

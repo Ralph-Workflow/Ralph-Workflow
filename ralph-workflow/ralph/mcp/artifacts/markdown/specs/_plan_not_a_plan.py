@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from ralph.mcp.artifacts._half_character import half_character_in
 from ralph.mcp.artifacts.markdown._diagnostic import Diagnostic
 
 RULE_ID = "PLAN001"
@@ -84,13 +85,8 @@ def _is_all_readable(text: str) -> bool:
 
 
 def _sanity_failure_reason(text: str) -> str | None:
-    try:
-        text.encode("utf-8")
-        utf8_error = False
-    except UnicodeEncodeError:
-        utf8_error = True
-    if utf8_error:
-        return "text is not valid UTF-8"
+    if (half := half_character_in(text)) is not None:
+        return f"text is not valid UTF-8, it has {half}"
     if "\x00" in text:
         return "text contains a NUL character"
     if not text.strip():

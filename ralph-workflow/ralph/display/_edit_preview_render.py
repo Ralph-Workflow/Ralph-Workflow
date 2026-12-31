@@ -11,6 +11,7 @@ from ralph.display.theme import (
     preview_background_for_background,
     syntax_theme_for_background,
 )
+from ralph.text_size import utf8_size
 
 _MAX_PREVIEW_LINES: Final[int] = 40
 
@@ -43,7 +44,7 @@ def _safe_lines(content: str, *, max_lines: int) -> tuple[list[str], list[str], 
 def _elision_line(omitted: int, glyph: str, overflow_ref: str | None, source: str) -> str:
     noun = "line" if omitted == 1 else "lines"
     citation = f" [see {overflow_ref}]" if overflow_ref else ""
-    return f"{glyph} ({omitted} more {noun} · {len(source.encode('utf-8'))} B){citation}"
+    return f"{glyph} ({omitted} more {noun} · {utf8_size(source)} B){citation}"
 
 
 def _elision_text(

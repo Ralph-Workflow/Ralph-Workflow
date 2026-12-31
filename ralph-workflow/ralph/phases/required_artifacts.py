@@ -17,6 +17,7 @@ from ralph.mcp.tools.names import (
     SUBMIT_MD_ARTIFACT_TOOL,
 )
 from ralph.policy.models import PipelinePolicy
+from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.recovery.retry_prompt import (
     VALIDATION_FAILURE_BANNER,
     build_retry_error_block,
@@ -281,7 +282,7 @@ def build_validation_retry_hint(
         blocks.append(premise)
     blocks.append("\n\n".join(bounded_attempts))
     blocks.append(build_validation_retry_footer())
-    return "\n\n".join(blocks)
+    return sanitize_surrogates("\n\n".join(blocks))
 
 
 def _validation_retry_attempts(hint: str) -> list[str]:
@@ -414,7 +415,7 @@ def build_retry_hint(
         echoed = "\n".join(prior_output[-12:])
         lines.append("Your prior analysis (submit it, do not redo it):")
         lines.append(echoed)
-    return "\n".join(lines)
+    return sanitize_surrogates("\n".join(lines))
 
 
 def build_missing_input_hint(phase: str, upstream_phase: str, artifact_path: str) -> str:

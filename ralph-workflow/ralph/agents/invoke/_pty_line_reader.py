@@ -138,6 +138,7 @@ from ralph.process.manager import (
 from ralph.process.pty import read_master_chunk, wait_for_master_readable
 from ralph.recovery.attempt_facts import TerminationIssuer
 from ralph.runtime_events import current_runtime_event
+from ralph.text_size import utf8_size
 
 from ._implicit_completion import exit_zero_needs_no_evidence
 from ._monitor_factory import _make_process_monitor
@@ -1299,7 +1300,7 @@ class PtyLineReader:
                 activity_signal.kind != AgentActivityKind.LIFECYCLE
                 and not activity_signal.is_harness_echo
             ):
-                watchdog.record_any_output(byte_size=len(queued_line.encode("utf-8")))
+                watchdog.record_any_output(byte_size=utf8_size(queued_line))
             self._last_activity_kind = activity_signal.kind
             self._last_meaningful[0] = (
                 activity_signal.kind not in _NON_MEANINGFUL_ACTIVITY_KINDS

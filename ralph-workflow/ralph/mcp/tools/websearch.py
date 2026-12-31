@@ -23,6 +23,7 @@ from ralph.mcp.websearch.backends.exa import ExaBackend
 from ralph.mcp.websearch.backends.searxng import SearxngBackend
 from ralph.mcp.websearch.backends.tavily import TavilyBackend
 from ralph.mcp.websearch.secrets import resolve_secret
+from ralph.text_size import utf8_size
 
 if TYPE_CHECKING:
     from ralph.config._web_search_backend_spec import WebSearchBackendSpec
@@ -108,7 +109,7 @@ def _format_summary_envelope(
                 "title": r.title,
                 "url": r.url,
                 "snippet": snippet,
-                "snippet_budget_bytes": len(snippet.encode("utf-8")),
+                "snippet_budget_bytes": utf8_size(snippet),
             }
         )
     envelope = finalize_envelope_bytes_out(
@@ -119,9 +120,7 @@ def _format_summary_envelope(
             "results": cards,
             "backend_chain_used": list(backend_chain_used),
             "bytes_in": sum(
-                len((r.title or "").encode("utf-8"))
-                + len((r.url or "").encode("utf-8"))
-                + len((r.snippet or "").encode("utf-8"))
+                utf8_size(r.title or "") + utf8_size(r.url or "") + utf8_size(r.snippet or "")
                 for r in results
             ),
         }

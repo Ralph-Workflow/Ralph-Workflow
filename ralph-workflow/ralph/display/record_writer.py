@@ -317,7 +317,7 @@ class RenderedRecordWriter:
             self._buffer.clear()
             try:
                 self._path.parent.mkdir(parents=True, exist_ok=True)
-                with self._path.open("a", encoding="utf-8") as fp:
+                with self._path.open("a", encoding="utf-8", errors="backslashreplace") as fp:
                     fp.write("\n".join(lines))
                     fp.write("\n")
             except OSError as exc:

@@ -239,6 +239,7 @@ from ralph.prompts.materialize import (
     materialize_prompt_for_phase,
     prompt_file_for_phase,
 )
+from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.recovery.classifier import FailureContext
 from ralph.telemetry._sentry import record_phase_execution
 from ralph.visual.before_set import (
@@ -2169,7 +2170,7 @@ def _write_rejection_hint(
             f"Proposal ref: {state.rollback_ref}\n"
             f"{baseline_note} To inspect rejected changes: git checkout {state.rollback_ref} -- .\n"
         )
-    dev_hint_path.write_text(rejection_text, encoding="utf-8")
+    dev_hint_path.write_text(sanitize_surrogates(rejection_text), encoding="utf-8")
 
 
 def _rejected_changes_predate_the_run(workspace_root: Path, state: PipelineState) -> bool:

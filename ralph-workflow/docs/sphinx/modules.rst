@@ -309,6 +309,13 @@ ralph.timeout_defaults
    :members:
    :show-inheritance:
 
+ralph.text_size
+~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.text_size
+   :members:
+   :show-inheritance:
+
 ralph.verify_timeout
 ~~~~~~~~~~~~~~~~~~~~
 

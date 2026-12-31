@@ -133,6 +133,7 @@ from ralph.policy.resolution_names import RESOLUTION_DRAIN_NAME
 from ralph.policy.validation.artifact_contract import validate_artifact_contract
 from ralph.project_policy.pipeline_graph import PHASE_ANALYSIS as PHASE_POLICY_ANALYSIS
 from ralph.project_policy.pipeline_graph import PHASE_REMEDIATION as PHASE_POLICY_REMEDIATION
+from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.recovery.attempt_failure_log_line import render_attempt_failure_log_line
 from ralph.recovery.classifier import SESSION_NOT_FOUND_SUBSTRINGS as _SESSION_NOT_FOUND_SUBSTRINGS
 from ralph.recovery.cooldown_end_text import cooldown_end_text
@@ -2631,7 +2632,7 @@ def _write_retry_context_file(
     context_path = prompt_dir / f"agent_retry_context_{uuid.uuid4().hex}.md"
     condensed = _condense_recovery_context_lines(context_lines, untruncated=untruncated)
     summary = "\n".join(condensed) if condensed else "(no output captured)"
-    context_path.write_text(summary, encoding="utf-8")
+    context_path.write_text(sanitize_surrogates(summary), encoding="utf-8")
     if run_id is not None:
         from ralph.workspace.agent_dir_retention import register_temporary_path_owner
 
@@ -2762,7 +2763,7 @@ def _write_agent_retry_prompt(
     if recovery_action in {"resume", "new_session_with_id"}:
         tail = _resume_mode_tail(prompt_path)
         retry_prompt_path.write_text(
-            (
+            sanitize_surrogates(
                 f"{error_block}\n\n"
                 f"{premise + chr(10) + chr(10) if premise else ''}"
                 f"{validation_block + chr(10) + chr(10) if validation_block else ''}"
@@ -2824,7 +2825,7 @@ def _write_agent_retry_prompt(
     if validation_footer:
         body_parts.extend(["", validation_footer])
     retry_prompt_path.write_text(
-        "\n".join(body_parts) + "\n",
+        sanitize_surrogates("\n".join(body_parts) + "\n"),
         encoding="utf-8",
     )
     if run_id is not None:

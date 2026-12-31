@@ -36,6 +36,7 @@ def bind_worker_sink(
         filter=worker_filter,
         format="{time} {level} {message}",
         buffering=8192,
+        errors="backslashreplace",
     )
     return WorkerSinkHandle(sink_id=sink_id, log_path=log_path)
 

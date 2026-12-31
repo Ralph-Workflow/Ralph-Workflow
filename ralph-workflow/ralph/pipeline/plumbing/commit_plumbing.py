@@ -108,6 +108,7 @@ from ralph.prompts.commit_evidence import (
 )
 from ralph.prompts.master_prompt import materialize_master_prompt
 from ralph.prompts.materialize import submit_artifact_tool_name_for_transport
+from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.prompts.template_registry import TemplateRegistry, default_template_dirs
 from ralph.recovery.failure_classifier import (
     SESSION_NOT_FOUND_SUBSTRINGS,
@@ -1391,7 +1392,7 @@ def _write_commit_prompt_file(repo_root: Path, prompt: str) -> str:
     for stale_path in prompt_dir.glob("commit_prompt*.md"):
         stale_path.unlink(missing_ok=True)
     prompt_path = prompt_dir / f"commit_prompt_{uuid.uuid4().hex}.md"
-    prompt_path.write_text(prompt, encoding="utf-8")
+    prompt_path.write_text(sanitize_surrogates(prompt), encoding="utf-8")
     return str(prompt_path)
 
 

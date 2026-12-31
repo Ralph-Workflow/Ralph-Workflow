@@ -286,7 +286,7 @@ def write_record(
     backend: FileBackend = DEFAULT_FILE_BACKEND,
 ) -> None:
     record_file = record_path(workspace_root)
-    payload = record.model_dump_json().encode("utf-8")
+    payload = json.dumps(record.model_dump(mode="json"), separators=(",", ":")).encode("utf-8")
     atomic_write_bytes_if_changed(
         backend,
         record_file,

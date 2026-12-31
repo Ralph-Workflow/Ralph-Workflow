@@ -15,6 +15,7 @@ from ralph.mcp.explore.index_guard import index_is_built, report_index_error
 from ralph.mcp.explore.store import ExploreStore
 from ralph.mcp.tools._flag_param import flag_param
 from ralph.mcp.tools._text_param import optional_text_param
+from ralph.mcp.tools._whole_characters import require_whole_characters
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.mcp.tools.coordination import (
     CoordinationSessionLike,
@@ -127,7 +128,7 @@ def handle_write_file(
         WORKSPACE_WRITE_TRACKED_CAPABILITY if is_tracked else WORKSPACE_WRITE_EPHEMERAL_CAPABILITY
     )
     require_capability(session, capability, "Workspace write")
-    content = required_string_param(params, "content")
+    content = require_whole_characters("'content'", required_string_param(params, "content"))
     _write_file_to_workspace(workspace, normalized, content)
     handle = resolve_explore_index(session)
     mark_path(handle, path=normalized, source_tool="write_file")
@@ -166,6 +167,8 @@ def handle_edit_file(
     check_edit_area_restriction(session, normalized)
     require_capability(session, WORKSPACE_EDIT_CAPABILITY, "Workspace edit")
     edits = parse_text_edits(params)
+    for index, edit in enumerate(edits):
+        require_whole_characters(f"Edit {index}: 'newText'", edit.new_text)
     dry_run = flag_param(params, "dry_run")
     expected_hash = optional_text_param(params, "expected_content_hash")
     target_param = params.get("target")
@@ -554,7 +557,7 @@ def handle_append_file(
     normalized = workspace_relative_path(workspace, path)
     check_edit_area_restriction(session, normalized)
     require_capability(session, WORKSPACE_EDIT_CAPABILITY, "Workspace append")
-    content = required_string_param(params, "content")
+    content = require_whole_characters("'content'", required_string_param(params, "content"))
 
     try:
         workspace.append(normalized, content)

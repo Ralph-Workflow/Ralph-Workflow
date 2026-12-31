@@ -298,7 +298,10 @@ def _snapshot_build_tree(
             rows.append(("040000", "tree", subtree, name))
         else:
             rows.append((mode, kind, oid, name))
-    payload = b"".join(f"{mode} {kind} {oid}\t{name}\0".encode() for mode, kind, oid, name in rows)
+    payload = b"".join(
+        f"{mode} {kind} {oid}\t{name}\0".encode("utf-8", errors="surrogateescape")
+        for mode, kind, oid, name in rows
+    )
     result = run_git(
         ("mktree", "-z"),
         cwd=root,

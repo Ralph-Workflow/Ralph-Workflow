@@ -366,7 +366,7 @@ class RawOverflowLog:
             if self._disabled:
                 return False
         return self._write(
-            (line.rstrip("\n") + "\n").encode("utf-8"),
+            (line.rstrip("\n") + "\n").encode("utf-8", errors="backslashreplace"),
             counts_as_liveness=counts_as_liveness,
         )
 

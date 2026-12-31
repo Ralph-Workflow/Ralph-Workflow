@@ -92,6 +92,7 @@ from ralph.pipeline.operation_fact import (
     _KIND_MERGE_OBJECT_RESOLVABLE,
     _KIND_REBASE_OBJECT_RESOLVABLE,
 )
+from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.workspace.context import WorkspaceContextError, workspace_context
 
 if TYPE_CHECKING:
@@ -885,7 +886,7 @@ def handoff_integration_diagnostic(
         "authorize landing; Ralph independently retries and verifies Git evidence.\n"
     )
     backend.mkdir(prompt.parent, parents=True, exist_ok=True)
-    write_text_if_changed(backend, prompt, content)
+    write_text_if_changed(backend, prompt, sanitize_surrogates(content))
     write_record(
         root,
         record.with_transition(BUMP_DIAGNOSTIC_ATTEMPT, repair_last_error=failure[:8192]),

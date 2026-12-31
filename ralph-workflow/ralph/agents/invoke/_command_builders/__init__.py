@@ -17,6 +17,7 @@ from ralph.mcp.tools.names import CLAUDE_NATIVE_TOOLS_TO_KEEP, READ_MEDIA_TOOL
 from ralph.mcp.transport.claude import claude_mcp_config
 from ralph.mcp.transport.pi import pi_mcp_extension_path
 from ralph.pro_support.prompt import resolve_effective_prompt_path
+from ralph.prompts.payload_refs import sanitize_surrogates
 
 if TYPE_CHECKING:
     from ralph.agents.invoke._types import _BuildCommandOptions
@@ -137,7 +138,7 @@ def _load_prompt_text(
     text = _resolve_prompt_path(prompt_file, workspace_path).read_text(encoding="utf-8")
     artifacts = _read_multimodal_sidecar(prompt_file, workspace_path)
     if artifacts:
-        text += _build_multimodal_appendix(artifacts, transport)
+        text += sanitize_surrogates(_build_multimodal_appendix(artifacts, transport))
     return text
 
 

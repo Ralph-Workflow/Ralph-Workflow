@@ -219,7 +219,9 @@ def shared_rung_result_key(
     conflicting_paths: tuple[str, ...],
 ) -> str:
     paths = "\0".join(sorted(set(conflicting_paths)))
-    identity = f"{target_tip}\0{vendor_pointer or ''}\0{paths}".encode()
+    identity = f"{target_tip}\0{vendor_pointer or ''}\0{paths}".encode(
+        "utf-8", errors="surrogatepass"
+    )
     return f"rung-result:{sha256(identity).hexdigest()}"
 
 

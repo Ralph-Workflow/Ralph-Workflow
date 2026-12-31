@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ralph.text_size import utf8_size
+
 BROKEN_AGENT_MAX_NONBLANK_LINES: int = 2
 BROKEN_AGENT_MAX_OUTPUT_BYTES: int = 256
 
@@ -19,7 +21,7 @@ def is_structurally_small_output(
 def is_structurally_small_bounded_output(bounded_output: list[str]) -> bool:
     return is_structurally_small_output(
         nonblank_line_count=sum(1 for line in bounded_output if line.strip()),
-        total_bytes=sum(len(line.encode("utf-8")) for line in bounded_output),
+        total_bytes=sum(utf8_size(line) for line in bounded_output),
     )
 
 

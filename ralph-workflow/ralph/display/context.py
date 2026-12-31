@@ -5,8 +5,9 @@ import signal
 import sys
 import threading
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final, Literal, TextIO, cast
+from typing import TYPE_CHECKING, Final, Literal, Protocol, TextIO, cast, runtime_checkable
 
+from ralph._typed_attrs import read_attr
 from ralph.display._mode_adaptive_limits import _DEFAULT_LIMITS
 from ralph.display._resolved_env import _ResolvedEnv
 from ralph.display.fault_log import LogDisplayFaults
@@ -22,6 +23,8 @@ if TYPE_CHECKING:
     from ralph.interrupt.signal_setter import SignalSetter
 
 _STREAMING_CHECKPOINT_FRAGMENTS: Final[int] = 20
+
+_UNPRINTABLE_AS_ESCAPE: Final = "backslashreplace"
 
 _STREAMING_DEDUP_DISABLED_VALUES: frozenset[str] = frozenset({"0", "false", "no", "off"})
 _STREAMING_CHECKPOINTS_DISABLED_VALUES: frozenset[str] = frozenset({"0", "false", "no", "off"})
@@ -297,6 +300,19 @@ class DisplayContext:
         )
 
 
+@runtime_checkable
+class _CanSayHowItEncodes(Protocol):
+    def reconfigure(self, *, errors: str) -> None: ...
+
+
+def _escape_unprintable_characters(stream: object) -> None:
+    if read_attr(stream, "errors", None) == _UNPRINTABLE_AS_ESCAPE:
+        return
+    with LogDisplayFaults():
+        if isinstance(stream, _CanSayHowItEncodes):
+            stream.reconfigure(errors=_UNPRINTABLE_AS_ESCAPE)
+
+
 def make_display_context(
     *,
     env: Mapping[str, str] | None = None,
@@ -342,6 +358,7 @@ def make_display_context(
             resolved_console.push_theme(
                 theme_for_background(resolved_background, surface_hex=resolved_background_hex)
             )
+    _escape_unprintable_characters(resolved_console.file)
     width = _compute_width(
         resolved_env,
         resolved_console,

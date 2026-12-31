@@ -9,7 +9,7 @@ PREMISE_CHECK_LINE: Final[str] = "test the premise shared by the failed fixes be
 
 def failure_fingerprint(failure_summary: str, diagnostic_identity: str = "") -> str:
     payload = "\x1f".join((failure_summary.strip(), diagnostic_identity.strip()))
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return hashlib.sha256(payload.encode("utf-8", errors="backslashreplace")).hexdigest()
 
 
 def premise_check_line(current: str, prior: str) -> str:

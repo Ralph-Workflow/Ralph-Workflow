@@ -8,6 +8,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Final
 
+from loguru import logger as loguru_logger
+
 from ralph.mcp.explore import pipeline as _pipeline_module
 from ralph.mcp.explore._pipeline_state import (
     EXTRACTOR_VERSION,
@@ -39,6 +41,22 @@ logger = logging.getLogger(__name__)
 
 _BATCH_SIZE: Final[int] = 50
 
+_LEFT_OUT_SETTING: Final = "names_left_out"
+
+
+def _report_left_out(store: ExploreStore, names: Sequence[str]) -> None:
+    count = str(len(names))
+    if count == (store.get_setting(_LEFT_OUT_SETTING) or "0"):
+        return
+    store.set_setting(_LEFT_OUT_SETTING, count)
+    if names:
+        loguru_logger.warning(
+            "Search index: {} files or folders are left out because their names are not valid "
+            "UTF-8, for example {}. grep_files still searches them.",
+            count,
+            ascii(min(names)),
+        )
+
 
 def _run_reindex(
     store: ExploreStore,
@@ -61,7 +79,9 @@ def _run_reindex(
     state.dirty_paths_count = len(dirty_paths)
     path_scope = set(options.path_scope)
 
-    manifest_rows = collect_workspace_files(workspace_root)
+    left_out: list[str] = []
+    manifest_rows = collect_workspace_files(workspace_root, left_out)
+    _report_left_out(store, left_out)
     next_manifest: dict[str, tuple[int, int]] = {}
     for relative_path, size_bytes, mtime_ns in manifest_rows:
         if path_scope and relative_path not in path_scope:

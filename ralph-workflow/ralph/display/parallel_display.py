@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Final, Protocol, TypeGuard, cast
 
 from ralph.display.fault_log import LogDisplayFaults
 from ralph.program_name import started_command
+from ralph.text_size import utf8_size
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -2355,7 +2356,7 @@ class ParallelDisplay:
         )
         if count >= _MIN_TOOL_RESULT_COLLAPSE_COUNT:
             hidden_count = count - 1
-            hidden_bytes = hidden_count * len(content.encode())
+            hidden_bytes = hidden_count * utf8_size(content)
             overflow = self._get_condensed_log(unit_id)
             overflow.append("\n".join([content] * hidden_count))
             self._check_overflow_size(unit_id, overflow)

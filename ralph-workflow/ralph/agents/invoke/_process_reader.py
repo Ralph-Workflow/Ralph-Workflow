@@ -156,6 +156,7 @@ from ralph.process.manager import (
 )
 from ralph.recovery.attempt_facts import TerminationIssuer
 from ralph.runtime_events import current_runtime_event
+from ralph.text_size import utf8_size
 from ralph.timeout_defaults import (
     BROKEN_AGENT_EXIT_SETTLE_SECONDS,
     BROKEN_AGENT_OUTPUT_GRACE_SECONDS,
@@ -1479,7 +1480,7 @@ class ProcessLineReader:
             activity_signal.kind != AgentActivityKind.LIFECYCLE
             and not activity_signal.is_harness_echo
         ):
-            watchdog.record_any_output(byte_size=len(queued_line.encode("utf-8")))
+            watchdog.record_any_output(byte_size=utf8_size(queued_line))
         self._last_activity_kind = str(activity_signal.kind)
         _observe_attempt_event(self, activity_signal)
         self._last_activity_meaningful[0] = (

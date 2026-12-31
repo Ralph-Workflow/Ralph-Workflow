@@ -30,6 +30,7 @@ from ralph.project_policy.pipeline_graph import (
     phase_definition,
 )
 from ralph.project_policy.starter_requirements import reworded_requirements
+from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.prompts.template_engine import render_template
 from ralph.prompts.template_registry import (
     load_partial_templates,
@@ -146,7 +147,7 @@ def _write_prompt(workspace: Workspace, prompt_text: str) -> str:
     parent_dir = "/".join(ANALYSIS_PROMPT_REL_PATH.split("/")[:-1])
     if parent_dir:
         workspace.mkdirs(parent_dir)
-    workspace.write(ANALYSIS_PROMPT_REL_PATH, prompt_text)
+    workspace.write(ANALYSIS_PROMPT_REL_PATH, sanitize_surrogates(prompt_text))
     return ANALYSIS_PROMPT_REL_PATH
 
 

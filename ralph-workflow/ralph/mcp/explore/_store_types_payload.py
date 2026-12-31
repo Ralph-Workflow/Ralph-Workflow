@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ralph.mcp.explore._store_types_chunk import ContentCacheChunk
+from ralph.text_size import utf8_size
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,7 +16,7 @@ class ContentCachePayload:
         return len(self.chunks)
 
     def chunk_bytes(self) -> int:
-        return sum(len(chunk.text.encode("utf-8")) for chunk in self.chunks)
+        return sum(utf8_size(chunk.text) for chunk in self.chunks)
 
 
 __all__ = [

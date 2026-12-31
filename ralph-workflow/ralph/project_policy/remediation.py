@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from ralph.project_policy import markers, preflight, validators
 from ralph.project_policy.check import READINESS_CHECK_COMMAND, write_check_launcher
 from ralph.project_policy.pipeline_graph import PHASE_REMEDIATION
+from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.prompts.template_engine import render_template
 from ralph.prompts.template_registry import (
     load_partial_templates,
@@ -116,7 +117,7 @@ def _write_prompt(workspace: Workspace, prompt_text: str) -> str:
     parent_dir = "/".join(path.split("/")[:-1])
     if parent_dir:
         workspace.mkdirs(parent_dir)
-    workspace.write(path, prompt_text)
+    workspace.write(path, sanitize_surrogates(prompt_text))
     return path
 
 

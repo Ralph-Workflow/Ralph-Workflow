@@ -14,6 +14,7 @@ from ralph.display.long_content_summary import (
     build_headline_or_placeholder,
     should_summarize,
 )
+from ralph.text_size import utf8_size
 
 _SOFT_LIMIT = 400
 _HARD_LIMIT = 4000
@@ -120,7 +121,7 @@ def _return_result(
 
 def _condense_head_only(text: str, options: CondenseOptions) -> _CondensedResult:
     head = _slice_to_cells(text, options.soft_limit)
-    total_bytes = len(text.encode("utf-8"))
+    total_bytes = utf8_size(text)
     hidden_lines = max(1, text.count("\n") - head.count("\n"))
     visible = head + _truncation_suffix(
         options.overflow_ref, total_chars=total_bytes, hidden_lines=hidden_lines
@@ -136,7 +137,7 @@ def _condense_head_and_tail(text: str, total: int, options: CondenseOptions) -> 
     tail = _extract_tail(text, tail_cells)
 
     omitted = total - cell_len(head) - cell_len(tail)
-    total_bytes = len(text.encode("utf-8"))
+    total_bytes = utf8_size(text)
     hidden_lines = max(1, text.count("\n") - head.count("\n") - tail.count("\n"))
     visible = (
         head

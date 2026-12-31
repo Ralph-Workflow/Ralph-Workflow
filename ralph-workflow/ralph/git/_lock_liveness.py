@@ -229,8 +229,8 @@ def _resolve_repo_identity(
             top = linked.read_text(encoding="utf-8").strip()
             if top:
                 live_cwds.add(Path(top).resolve().parent)
-    gitdir_bytes = str(gitdir_path).encode()
-    gitdir_common_bytes = str(gitdir_common_path).encode()
+    gitdir_bytes = os.fsencode(gitdir_path)
+    gitdir_common_bytes = os.fsencode(gitdir_common_path)
 
     return lock, live_cwds, common_worktrees_dir, gitdir_bytes, gitdir_common_bytes
 

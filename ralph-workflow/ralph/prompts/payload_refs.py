@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.text_size import utf8_size
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -30,7 +31,7 @@ def build_prompt_payload_variables(
     variables: dict[str, str] = {}
     for name, content in values.items():
         safe_content = sanitize_surrogates(content)
-        if len(safe_content.encode("utf-8")) > MAX_INLINE_PROMPT_BYTES:
+        if utf8_size(safe_content) > MAX_INLINE_PROMPT_BYTES:
             relative_path = prompt_payload_relative_path(prompt_name_prefix, name)
             variables[name] = ""
             variables[f"{name}_PATH"] = write_payload(relative_path, safe_content)

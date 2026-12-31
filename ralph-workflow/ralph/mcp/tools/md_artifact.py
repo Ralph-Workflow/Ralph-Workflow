@@ -38,6 +38,7 @@ from ralph.mcp.tools._validation_retry_hints import (
 from ralph.mcp.tools._validation_retry_hints import (
     persist_validation_retry_hint as _persist_validation_retry_hint,
 )
+from ralph.mcp.tools._whole_characters import require_whole_characters
 from ralph.mcp.tools.artifact import (
     DEFAULT_ARTIFACT_HANDLER_DEPS,
     ArtifactHandlerDeps,
@@ -106,6 +107,8 @@ def handle_verify_md_artifact(
 ) -> ToolResult:
     require_capability(session, _PLAN_READ_CAPABILITY, "Markdown artifact verification")
     artifact_type, content = _params(params)
+    if artifact_type != "plan":
+        require_whole_characters(f"the {artifact_type} document", content)
     _, diagnostics = _check_submission(session, workspace, artifact_type, content, None)
     payload = _validation_payload(artifact_type, diagnostics)
     payload["submitted"] = False
@@ -469,6 +472,7 @@ def _require_artifact_write_capability(
 
 def _unstageable_plan_result(artifact_type: str, content: str) -> ToolResult | None:
     if artifact_type != "plan":
+        require_whole_characters(f"the {artifact_type} document", content)
         return None
     try:
         size = len(content.encode("utf-8"))

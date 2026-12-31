@@ -40,7 +40,7 @@ _REQUIRED_OUTCOME: Final[str] = (
 
 
 def _digest(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return hashlib.sha256(text.encode("utf-8", errors="surrogatepass")).hexdigest()
 
 
 def _excerpt(reason: str) -> str:

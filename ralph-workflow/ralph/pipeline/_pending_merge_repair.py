@@ -26,6 +26,7 @@ from ralph.pipeline.conflict_resolution.resolver_health import (
     record_resolver_failure,
     record_resolver_success,
 )
+from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.workspace.context import WorkspaceContextError
 
 if TYPE_CHECKING:
@@ -320,7 +321,7 @@ def handoff_pending_merge_repair(
     reported: list[bool] = []
     try:
         backend.mkdir(prompt.parent, parents=True, exist_ok=True)
-        write_text_if_changed(backend, prompt, content)
+        write_text_if_changed(backend, prompt, sanitize_surrogates(content))
         backend.unlink(declaration, missing_ok=True)
         write_record(
             root,
