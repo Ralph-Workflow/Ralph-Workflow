@@ -180,3 +180,15 @@ def test_main_returns_one_on_regression_in_strict_mode(
     assert pass1_violations, "PASS 1 must report the violation for main() to fail"
     total = len(pass1_violations)
     assert total > 0
+
+
+def test_no_line_of_a_file_is_exempt_by_its_number(tmp_path: Path) -> None:
+    package_root = _write_fake_package(tmp_path)
+    module = package_root / "mcp" / "server" / "_start_stage_tracker.py"
+    module.write_text("import os\n" + "\n" * 16 + "TOKEN = os.getenv('X')\n", encoding="utf-8")
+
+    violations, _files_checked = audit_di_seam.audit_pass1(package_root)
+
+    assert [(found.file_path, found.line) for found in violations] == [
+        ("mcp/server/_start_stage_tracker.py", 18)
+    ]

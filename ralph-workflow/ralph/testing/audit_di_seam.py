@@ -24,23 +24,6 @@ _SKIP_DIRS: frozenset[str] = frozenset(
 PASS1_ALLOWLIST: tuple[str, ...] = (
     "mcp/protocol/env.py",
     "mcp/server/_timing_safety.py",
-    "mcp/server/runtime.py:211",
-    "mcp/server/runtime.py:389",
-    "mcp/server/runtime.py:428",
-    "mcp/server/_start_stage_tracker.py:18",
-    "mcp/server/_fallback_standalone_server.py:65",
-    "mcp/server/_fallback_standalone_server.py:79",
-    "mcp/transport/nanocoder.py:64",
-    "mcp/transport/nanocoder.py:69",
-    "mcp/transport/kimi.py:92",
-    "mcp/websearch/secrets.py:17",
-    "pipeline/runner.py:804",
-    "pipeline/plumbing/smoke_plumbing.py:443",
-    "pipeline/plumbing/smoke_plumbing.py:490",
-    "agents/invoke/_process_reader.py:225",
-    "pipeline/plumbing/smoke_plumbing.py:516",
-    "pipeline/plumbing/smoke_plumbing.py:1542",
-    "pipeline/plumbing/smoke_plumbing.py:1761",
 )
 
 PASS1_TOP_LEVEL_ALLOWLIST: tuple[str, ...] = (
@@ -82,14 +65,9 @@ def _is_dry_run() -> bool:
     return raw.strip().lower() not in {"false", "0", "no", "off"}
 
 
-def _is_allowlisted(rel_path: str, line: int) -> bool:
-    for entry in PASS1_ALLOWLIST:
-        if ":" in entry:
-            file_part, line_part = entry.rsplit(":", 1)
-            if rel_path == file_part and str(line) == line_part:
-                return True
-        elif rel_path == entry:
-            return True
+def _is_allowlisted(rel_path: str) -> bool:
+    if rel_path in PASS1_ALLOWLIST:
+        return True
     for top in PASS1_TOP_LEVEL_ALLOWLIST:
         if top.endswith("/") and rel_path.startswith(top):
             return True
@@ -142,7 +120,7 @@ class _Pass1EnvOpenVisitor(ast.NodeVisitor):
 
     def visit_Call(self, node: ast.Call) -> None:
         env_access = _is_env_access(node)
-        if env_access is not None and not _is_allowlisted(self.file_path, node.lineno):
+        if env_access is not None and not _is_allowlisted(self.file_path):
             self.violations.append(
                 DiSeamViolation(
                     file_path=self.file_path,
