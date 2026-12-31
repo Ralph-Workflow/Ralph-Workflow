@@ -21,6 +21,7 @@ from ralph.mcp.multimodal.resources import (
     new_artifact_id,
 )
 from ralph.mcp.server._wire_ledger import append_wire_record
+from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.mcp.tools.workspace._media_io import (
     BEFORE_SET,
     persist_media_registry_rows,
@@ -59,7 +60,7 @@ _CAPTURE_CELL_ID_ENV: str = "RALPH_CAPTURE_CELL_ID"
 
 
 class MediaCaptureError(RuntimeError):
-    __slots__ = ("cell_id", "reason", "returncode", "target")
+    __slots__ = ("cell_id", "finished", "reason", "returncode", "target")
 
     def __init__(
         self,
@@ -68,11 +69,13 @@ class MediaCaptureError(RuntimeError):
         cell_id: str,
         reason: str,
         returncode: int | None = None,
+        finished: MediaCaptureResult | None = None,
     ) -> None:
         self.target = target
         self.cell_id = cell_id
         self.reason = reason
         self.returncode = returncode
+        self.finished = finished
         super().__init__(reason)
 
 
@@ -248,16 +251,22 @@ def handle_media_capture(
     pending_ledger: list[dict[str, object]] = []
 
     for cell in capture_request.matrix:
-        cell_result, ledger_params = _capture_one_cell(
-            workspace_root=workspace_root,
-            output_dir_abs=output_dir_abs,
-            target=target,
-            cell=cell,
-            matrix_key=matrix_key,
-            design_capture_command=design_capture_command,
-            executor=executor,
-            per_cell_timeout_seconds=per_cell_timeout_seconds,
-        )
+        try:
+            cell_result, ledger_params = _capture_one_cell(
+                workspace_root=workspace_root,
+                output_dir_abs=output_dir_abs,
+                target=target,
+                cell=cell,
+                matrix_key=matrix_key,
+                design_capture_command=design_capture_command,
+                executor=executor,
+                per_cell_timeout_seconds=per_cell_timeout_seconds,
+            )
+        except MediaCaptureError as exc:
+            exc.finished = MediaCaptureResult(
+                target=target, matrix_key=matrix_key, cells=tuple(results)
+            )
+            raise
         results.append(cell_result)
         pending_ledger.append(ledger_params)
 
@@ -379,37 +388,73 @@ def handle_media_capture_tool(
         themes=facts.themes,
         states=facts.states,
     )
-    result = handle_media_capture(
-        workspace_root,
-        run_id=session.run_id,
-        capture_request=request,
-        design_capture_command=facts.design_capture_command,
-        secret=session.broker_secret,
-    )
+    incomplete: dict[str, object] = {}
+    try:
+        result = handle_media_capture(
+            workspace_root,
+            run_id=session.run_id,
+            capture_request=request,
+            design_capture_command=facts.design_capture_command,
+            secret=session.broker_secret,
+        )
+    except MediaCaptureError as exc:
+        failed = next((cell for cell in request.matrix if cell.cell_id == exc.cell_id), None)
+        if failed is None or exc.finished is None:
+            raise
+        result = exc.finished
+        incomplete = _incomplete_set(failed, exc.reason, len(result.cells), len(request.matrix))
     manifest = _get_media_manifest(session)
     if manifest is None:
         raise InvalidParamsError(
             "media_capture requires an active session manifest for replayable captures"
         )
     register_media_capture_result(manifest, workspace=workspace, result=result)
-    payload = {
+    payload: dict[str, object] = {
+        **incomplete,
         "target": result.target,
         "matrix_key": result.matrix_key,
-        "captures": [
-            {
-                "cell_id": cell.cell.cell_id,
-                "uri": cell.uri,
-                "sha256": cell.sha256,
-                "width": cell.width,
-                "height": cell.height,
-            }
-            for cell in result.cells
-        ],
+        "captures": [_capture_row(cell, named=bool(incomplete)) for cell in result.cells],
     }
     return ToolResult(
         content=[ToolContent.text_content(json.dumps(payload, separators=(",", ":")))],
-        is_error=False,
+        is_error=bool(incomplete),
     )
+
+
+def _picture(cell: CaptureCell) -> dict[str, object]:
+    return {
+        "viewport": f"{cell.viewport.width}x{cell.viewport.height}",
+        "theme": cell.theme,
+        "state": cell.state,
+    }
+
+
+def _capture_row(cell: MediaCaptureCellResult, *, named: bool) -> dict[str, object]:
+    return {
+        "cell_id": cell.cell.cell_id,
+        "uri": cell.uri,
+        "sha256": cell.sha256,
+        "width": cell.width,
+        "height": cell.height,
+        **(_picture(cell.cell) if named else {}),
+    }
+
+
+def _incomplete_set(
+    failed: CaptureCell, reason: str, finished: int, total: int
+) -> dict[str, object]:
+    return {
+        "incomplete_set": (
+            f"{finished} of {total} pictures, 1 failed, {total - finished - 1} not attempted"
+        ),
+        "failed_picture": {"target": failed.target, **_picture(failed), "error": reason},
+        "next_step": name_tools_for_connected_client(
+            "Call media_capture once more with the same target; it captures the whole set "
+            "again. If that fails too, go on with the pictures under `captures` and name the "
+            "missing ones in your result. This set is not complete evidence: a design_verdict "
+            "on it may report findings, but it must not pass."
+        ),
+    }
 
 
 def _matrix_key_for(capture_request: CaptureRequest) -> str:

@@ -363,6 +363,17 @@ def test_without_before_pictures_the_agent_reviews_the_current_ones_and_is_not_b
     assert "no reason to report `blocked`" in prompt
 
 
+def test_an_incomplete_capture_never_becomes_the_before_pictures(
+    workspace: FsWorkspace, develop_with_real_captures: Callable[..., str]
+) -> None:
+    capture = workspace.read("capture.sh")
+    workspace.write("capture.sh", f'[ "$RALPH_CAPTURE_STATE" = overflow ] && exit 3\n{capture}')
+
+    prompt = develop_with_real_captures()
+
+    _assert_no_before(workspace, prompt, "before the first development run")
+
+
 def test_an_expired_before_picture_is_not_offered(
     workspace: FsWorkspace, develop: Callable[..., str]
 ) -> None:
