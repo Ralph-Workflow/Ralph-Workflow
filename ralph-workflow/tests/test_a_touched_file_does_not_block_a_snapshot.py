@@ -10,7 +10,7 @@ from ralph.git.rebase.set_aside import unstaged_changes
 from ralph.git.subprocess_runner import GitRunResult, run_git
 from ralph.git.worktree_snapshot import WorktreeSnapshotError, snapshot_of_changes
 from ralph.pipeline.auto_integrate_backup_refs import create_stale_resolution_snapshot
-from ralph.pipeline.auto_integrate_catchup import local_edits_overlapping_incoming
+from ralph.pipeline.catchup_local_copies import LocalCopies, find_local_copies
 from ralph.pipeline.integration_cleanup import (
     RunGitCleanupPort,
     capture_planning_baseline,
@@ -24,6 +24,13 @@ if TYPE_CHECKING:
     from ralph.pipeline.integration_cleanup import PlanningResidue
 
 pytestmark = pytest.mark.subprocess_e2e
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_touched_file_is_no_local_edit_whatever_the_git_settings_say": (
+        "catch-up now looks for local edits in find_local_copies; no edit, no staged file and no "
+        "file to be replaced is what the empty list of overlapping edits meant before"
+    ),
+}
 
 
 def _git(root: Path, *args: str) -> str:
@@ -62,7 +69,7 @@ def test_a_touched_file_is_no_local_edit_whatever_the_git_settings_say(root: Pat
     _git(root, "config", "diff.autoRefreshIndex", "false")
     before = _git(root, "rev-parse", "HEAD~1")
 
-    assert local_edits_overlapping_incoming(root, before, "HEAD") == ()
+    assert find_local_copies(root, before, "HEAD") == LocalCopies()
     assert unstaged_changes(root) == {}
 
 
