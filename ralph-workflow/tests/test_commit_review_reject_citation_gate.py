@@ -170,6 +170,7 @@ def test_correctly_cited_reject_is_still_a_rejection(tmp_git_repo: Path) -> None
         assert isinstance(event, CommitReviewRejected)
         assert event.hard is False
         assert "src/app.py" in event.reason
+        assert event.note == "the reviewer asked for changes"
 
 
 def test_the_next_reviewer_is_told_why_the_rejection_did_not_count(tmp_git_repo: Path) -> None:

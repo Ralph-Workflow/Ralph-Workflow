@@ -13,6 +13,7 @@ from ralph.display.parallel_display import (
     resolve_active_display,
 )
 from ralph.display.phase_lifecycle import ExitContext, PhaseEntryModel, PhaseExitModel
+from ralph.phases._commit_review_events import CommitReviewRejected
 from ralph.pipeline import progress
 from ralph.pipeline._phase_change_render_data import _PhaseChangeRenderData
 from ralph.pipeline._phase_exit import phase_exit_word, shown_exit_word
@@ -320,6 +321,17 @@ def _record_phase_transition_metadata(
             ),
         )
         _store_transition_detail(display, metadata)
+        return ()
+
+    if isinstance(event, CommitReviewRejected):
+        _store_transition_detail(
+            display,
+            PhaseTransitionDetail(
+                previous_phase=state.phase,
+                current_phase=next_state.phase,
+                routing_note=event.note or "no reason was recorded",
+            ),
+        )
         return ()
 
     bypass = _bypass_resolution_for_transition(state, event, next_state, pipeline_policy)

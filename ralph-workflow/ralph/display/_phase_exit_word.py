@@ -16,6 +16,7 @@ class PhaseExitWord(StrEnum):
     NOT_PUSHED_GATE_RED = "landed locally, not pushed, publication gate red"
     NOT_PUSHED_GATE_TIMED_OUT = "landed locally, not pushed, publication gate timed out"
     NOT_PUSHED_GATE_NOT_STARTED = "landed locally, not pushed, publication gate could not start"
+    SENT_BACK = "sent back"
     SKIPPED = "skipped"
     RECOVERING = "recovering"
 
@@ -31,6 +32,7 @@ EXIT_GLYPHS: dict[str, str] = {
     PhaseExitWord.NOT_PUSHED_GATE_RED: "warning",
     PhaseExitWord.NOT_PUSHED_GATE_TIMED_OUT: "warning",
     PhaseExitWord.NOT_PUSHED_GATE_NOT_STARTED: "warning",
+    PhaseExitWord.SENT_BACK: "sent_back",
     PhaseExitWord.SKIPPED: "arrow",
     PhaseExitWord.RECOVERING: "arrow",
 }

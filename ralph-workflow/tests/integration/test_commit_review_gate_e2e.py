@@ -883,6 +883,7 @@ def test_whole_repo_deletion_pipeline_preflight_rejects_without_agent(tmp_path: 
     assert isinstance(event, CommitReviewRejected)
     assert event.hard is True
     assert event.ref == effect.ref
+    assert event.note.startswith("Mass deletion: 60 deleted file(s) exceeds limit of 50")
 
     next_state, _ = reduce(state, event, policy_bundle.pipeline)
     assert next_state.rollback_pending is True

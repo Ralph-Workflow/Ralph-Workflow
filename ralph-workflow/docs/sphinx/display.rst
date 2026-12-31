@@ -778,6 +778,9 @@ without cropping a recovery-relevant value.
   - ``landed locally, not pushed``: the work is on the local target branch, but
     the remote does not have it yet. The state of the gate follows if it did
     not pass.
+  - ``sent back``: commit review rejected the work and development goes on. The
+    rich banner uses its own symbol (``↩``) and names the reason below, for
+    example a file that is too large with its size, the limit and the setting.
   - ``skipped``: there was nothing to do, or the phase's pass limit was reached.
   - ``recovering``: the run leaves the failed route and tries again.
 

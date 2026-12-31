@@ -9,3 +9,4 @@ class CommitReviewRejected:
     ref: str
     hard: bool = False
     fixable_in_place: bool = False
+    note: str = ""

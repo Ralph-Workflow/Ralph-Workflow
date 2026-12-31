@@ -82,6 +82,7 @@ __all__ = [
     "cached_default_policy_bundle",
     "default_dir",
     "disable_incompatible_inherited_cycle_timebox",
+    "effective_pipeline_file",
     "format_validation_error_detail",
     "format_validation_error_messages",
     "format_validation_location",
@@ -816,6 +817,14 @@ def _global_policy_path(filename: str) -> Path:
     base_dir = Path(xdg_config_home) if xdg_config_home else Path.home() / ".config"
     preferred_name = _GLOBAL_POLICY_FILENAME_MAP.get(filename, filename)
     return base_dir / preferred_name
+
+
+def effective_pipeline_file(root: Path) -> Path:
+    from ralph.workspace.scope import resolve_workspace_scope
+
+    own = resolve_workspace_scope(root).resolve_agent_file("pipeline.toml")
+    for_every_project = _global_policy_path("pipeline.toml")
+    return for_every_project if for_every_project.is_file() and not own.is_file() else own
 
 
 def load_policy_or_die(

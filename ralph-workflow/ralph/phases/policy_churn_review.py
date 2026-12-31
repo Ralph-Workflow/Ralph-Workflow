@@ -53,7 +53,7 @@ def proposal_policy_churn(repo_root: Path, base: str, tree_sha: str) -> tuple[st
         *run_measurements_in_added_lines(diff),
         *appended_gate_lane_reviews(diff, _base_review_entries(repo_root, base)),
         *refreshed_measurement_facts(diff),
-        *(f"{path}: {new[:80]}" for path, _old, new in refreshed_measurement_lines(diff)),
+        *(f"{path!r}: {new[:80]}" for path, _old, new in refreshed_measurement_lines(diff)),
     )
 
 

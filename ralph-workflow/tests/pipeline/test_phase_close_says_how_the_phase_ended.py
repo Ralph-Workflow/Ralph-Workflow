@@ -29,6 +29,13 @@ from ralph.pipeline.phase_transition import (
 from ralph.pipeline.state import PipelineState
 from ralph.policy.loader import load_policy
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_phase_that_did_its_work_is_completed": (
+        "the rejected review moved to the phases that are not called completed: the work went "
+        "back to development, so a check mark and completed told the user the opposite"
+    ),
+}
+
 _POLICY = load_policy(Path(__file__).parents[2] / "ralph" / "policy" / "defaults").pipeline
 _DEVELOPMENT_LIMIT = "development timebox reached 4200s (elapsed 5015s)"
 _CYCLE_LIMIT = "cycle timebox reached 36000s (elapsed 36001s)"
@@ -125,6 +132,13 @@ _AGENT_FAILURE = AgentFailureEvent(phase="development", agent="pi/minimax")
             "landed, publication gate timed out",
             id="timed-out-publication-gate",
         ),
+        pytest.param(
+            _REVIEW,
+            _DEVELOPMENT,
+            CommitReviewRejected(reason="bug", ref="r"),
+            "sent back",
+            id="rejected",
+        ),
         pytest.param(_COMMIT, _ANALYSIS, PipelineEvent.COMMIT_SKIPPED, "skipped", id="no-commit"),
         pytest.param(
             _ANALYSIS,
@@ -151,9 +165,6 @@ def test_a_phase_without_a_delivered_result_is_not_called_completed(
     ("before", "after", "event"),
     [
         pytest.param(_REVIEW, _COMMIT, CommitReviewApproved(tree_sha="abc"), id="approved"),
-        pytest.param(
-            _REVIEW, _DEVELOPMENT, CommitReviewRejected(reason="bug", ref="r"), id="rejected"
-        ),
         pytest.param(
             _ANALYSIS,
             _DEVELOPMENT,
@@ -193,6 +204,24 @@ def test_a_red_gate_after_the_landing_is_a_warning_and_not_a_failure() -> None:
 
     assert "⚠ Development Commit" in output
     assert "failed" not in output
+
+
+def test_a_rejection_names_its_reason_and_is_neither_done_nor_failed() -> None:
+    note = "1 file too large: demo.glb (1,072,284 bytes), limit 1,000,000 bytes"
+    output = _close(
+        _REVIEW, _DEVELOPMENT, CommitReviewRejected(reason="long text", ref="r", note=note)
+    )
+
+    assert "↩ Development Commit Review" in output
+    assert note in output
+    assert "long text" not in output
+    assert "failed" not in output
+
+
+def test_a_rejection_without_a_known_reason_says_so() -> None:
+    output = _close(_REVIEW, _DEVELOPMENT, CommitReviewRejected(reason="bug", ref="r"))
+
+    assert "no reason was recorded" in output
 
 
 def test_a_delivered_artifact_is_produced() -> None:

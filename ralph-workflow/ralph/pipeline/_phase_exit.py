@@ -3,7 +3,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ralph.display._phase_exit_word import PhaseExitWord
-from ralph.phases._commit_review_events import CommitReviewGateFailed, CommitReviewLoopback
+from ralph.phases._commit_review_events import (
+    CommitReviewGateFailed,
+    CommitReviewLoopback,
+    CommitReviewRejected,
+)
 from ralph.pipeline.events import (
     AgentFailureEvent,
     PhaseFailureEvent,
@@ -46,6 +50,12 @@ def phase_exit_word(
         return PhaseExitWord.FAILED
     if event is None:
         return _exit_without_event(before, after, policy)
+    return _exit_after_event(event)
+
+
+def _exit_after_event(event: Event | CommitReviewEvent) -> PhaseExitWord:
+    if isinstance(event, CommitReviewRejected):
+        return PhaseExitWord.SENT_BACK
     return PhaseExitWord.SKIPPED if event in _SKIP_EVENTS else PhaseExitWord.COMPLETED
 
 

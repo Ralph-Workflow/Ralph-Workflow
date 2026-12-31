@@ -222,10 +222,10 @@ def _failure(exc: OSError, target: Path, needed: int, outcome: str) -> OSError:
     if exc.errno == errno.ENOSPC:
         cause = (
             f"There is not enough disk space. {_free_bytes(target):,} bytes are free "
-            f"and the text needs {needed:,} bytes."
+            f"and the file needs {needed:,} bytes."
         )
     elif exc.errno == errno.EDQUOT:
-        cause = f"The disk quota is used up and the text needs {needed:,} bytes."
+        cause = f"The disk quota is used up and the file needs {needed:,} bytes."
     else:
         cause = f"{exc.strerror or exc}."
     return OSError(exc.errno, f"{cause} {outcome}")

@@ -16,3 +16,4 @@ class CommitReviewRejectEffect:
     reason: str
     ref: str
     hard: bool = True
+    note: str = ""

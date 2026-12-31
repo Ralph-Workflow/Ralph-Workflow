@@ -73,7 +73,6 @@ from ralph.phases._commit_review_events import (
 )
 from ralph.phases._commit_review_lint_bypasses import (
     proposal_lint_bypasses,
-    render_lint_bypass_reason,
 )
 from ralph.phases._commit_review_outcome import (
     build_commit_review_retry_hint,
@@ -101,11 +100,16 @@ from ralph.phases._commit_review_verdict import (
     persist_unconfirmed_rejection_hint,
 )
 from ralph.phases.agent_commit_fold import fold_agent_commits
+from ralph.phases.commit_review_sent_back import (
+    UNSAFE_SURVIVAL_CATEGORIES,
+    engine_rejection,
+    stage_one_note,
+    surviving_unsafe_reason,
+)
 from ralph.phases.landed_revert_review import (
     proposal_reverted_landings,
-    render_landed_revert_reason,
 )
-from ralph.phases.policy_churn_review import proposal_policy_churn, render_policy_churn_reason
+from ralph.phases.policy_churn_review import proposal_policy_churn
 from ralph.phases.required_artifacts import clear_validation_retry_hint
 from ralph.pipeline.effects import Effect, InvokeAgentEffect, PreparePromptEffect
 from ralph.pipeline.events import Event, PhaseFailureEvent, PipelineEvent
@@ -120,21 +124,6 @@ if TYPE_CHECKING:
 COMMIT_REVIEW_ARTIFACT_PATH = ".agent/artifacts/commit_review.md"
 _IDENTITY_STATE_PATH = ".agent/tmp/commit_review_identity.json"
 _COMMIT_REVIEW_CONTEXT_PATH = ".agent/tmp/commit_review_context.json"
-
-_CREDENTIAL_WAY_OUT: Final[str] = (
-    "Remove a real credential from the file, revoke it, and read it from the environment or "
-    "a secret store. A test that needs a key-shaped value uses the example key from the AWS "
-    "documentation, AKIAIOSFODNN7EXAMPLE, which is accepted. Untrack or ignore a file only "
-    "if it exists to hold secrets. Keep a file that other files need."
-)
-_LARGE_BINARY_WAY_OUT: Final[str] = (
-    "Make the binary smaller than the limit, or untrack or ignore it if it is generated."
-)
-_UNSAFE_CONTENT_WAYS_OUT: Final[dict[str, str]] = {
-    "secret": _CREDENTIAL_WAY_OUT,
-    "binary_size": _LARGE_BINARY_WAY_OUT,
-}
-_UNSAFE_SURVIVAL_CATEGORIES: Final[frozenset[str]] = frozenset(_UNSAFE_CONTENT_WAYS_OUT)
 
 _TREE_SHA_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-fA-F]{40}$")
 
@@ -587,7 +576,9 @@ def run_commit_review_stage1_preflight(
     if tripwire_report.has_hard_tripwires:
         reason = "; ".join(f.message for f in tripwire_report.hard)
         logger.warning("{}: Stage 1 hard tripwires triggered: {}", phase_name, reason)
-        return CommitReviewRejected(reason=reason, ref=seal.ref, hard=True)
+        return CommitReviewRejected(
+            reason=reason, ref=seal.ref, hard=True, note=stage_one_note(tripwire_report.hard)
+        )
 
     return seal, diff_entries, tripwire_report
 
@@ -673,43 +664,8 @@ def _surviving_unsafe_findings(
         allowed_dirs=allowed_dirs,
     )
     return tuple(
-        finding for finding in report.soft if finding.category in _UNSAFE_SURVIVAL_CATEGORIES
+        finding for finding in report.soft if finding.category in UNSAFE_SURVIVAL_CATEGORIES
     )
-
-
-def surviving_unsafe_reason(findings: tuple[Finding, ...]) -> str:
-    rendered = []
-    for finding in findings:
-        location = finding.path or "<unknown path>"
-        count = f" (count {finding.count})" if finding.count is not None else ""
-        rendered.append(f"{finding.category} at {location!r}{count}: {finding.message}")
-    ways_out = " ".join(
-        _UNSAFE_CONTENT_WAYS_OUT[category]
-        for category in sorted({finding.category for finding in findings})
-    )
-    return (
-        f"Unsafe content survived the commit-review edit step: {len(findings)} finding(s) "
-        f"remain in the sealed proposal ({'; '.join(rendered)}). The proposal is rejected on "
-        f"the engine's own evidence. {ways_out}"
-    )
-
-
-def _engine_rejection_reason(
-    diff_entries: list[DiffEntry],
-    phase_name: str,
-    ctx: PhaseContext,
-    bypasses: tuple[str, ...],
-    churn: tuple[str, ...] = (),
-    reverts: tuple[str, ...] = (),
-) -> str | None:
-    surviving = _surviving_unsafe_findings(diff_entries, phase_name, ctx)
-    reasons = (
-        surviving_unsafe_reason(surviving) if surviving else "",
-        render_lint_bypass_reason(bypasses) if bypasses else "",
-        render_policy_churn_reason(churn) if churn else "",
-        render_landed_revert_reason(reverts) if reverts else "",
-    )
-    return "\n\n".join(reason for reason in reasons if reason) or None
 
 
 def _evaluate_verdict(
@@ -719,6 +675,7 @@ def _evaluate_verdict(
     phase_name: str,
     ctx: PhaseContext,
     *,
+    repo_root: Path,
     bypasses: tuple[str, ...] = (),
     churn: tuple[str, ...] = (),
     reverts: tuple[str, ...] = (),
@@ -754,19 +711,30 @@ def _evaluate_verdict(
                 )
             ]
         clear_validation_retry_hint(ctx.workspace, phase_name, pipeline_policy=ctx.pipeline_policy)
-        return [CommitReviewRejected(reason=artifact.reason or "", ref=seal.ref, hard=False)]
-
-    clear_validation_retry_hint(ctx.workspace, phase_name, pipeline_policy=ctx.pipeline_policy)
-    engine_reason = _engine_rejection_reason(
-        diff_entries, phase_name, ctx, bypasses, churn, reverts
-    )
-    if engine_reason is not None:
-        logger.warning("{}: {}", phase_name, engine_reason)
         return [
             CommitReviewRejected(
-                reason=engine_reason, ref=seal.ref, hard=True, fixable_in_place=True
+                reason=artifact.reason or "",
+                ref=seal.ref,
+                hard=False,
+                note="the reviewer asked for changes",
             )
         ]
+
+    clear_validation_retry_hint(ctx.workspace, phase_name, pipeline_policy=ctx.pipeline_policy)
+    surviving = _surviving_unsafe_findings(diff_entries, phase_name, ctx)
+    thresholds, _ = _resolve_policy_thresholds(ctx.pipeline_policy, phase_name)
+    rejection = engine_rejection(
+        surviving,
+        bypasses,
+        churn,
+        reverts,
+        ref=seal.ref,
+        binary_size_limit=thresholds.binary_size_limit,
+        repo_root=repo_root,
+    )
+    if rejection is not None:
+        logger.warning("{}: {}", phase_name, rejection.reason)
+        return [rejection]
 
     return [CommitReviewApproved(tree_sha=seal.tree_sha, base_sha=seal.base_sha)]
 
@@ -819,6 +787,7 @@ def _stage2_process_artifact(
         diff_entries,
         phase_name,
         ctx,
+        repo_root=repo_root,
         bypasses=bypasses,
         churn=churn,
         reverts=reverts,

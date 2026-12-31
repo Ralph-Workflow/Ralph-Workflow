@@ -288,7 +288,7 @@ def _check_content_secrets(norm_path_str: str, content: str | None) -> list[Find
     findings.extend(
         Finding(
             category="secret",
-            message=f"Staged secret detected in {norm_path_str}: {label}",
+            message=f"Staged secret detected in {norm_path_str!r}: {label}",
             path=norm_path_str,
         )
         for label in secret_labels(content)
@@ -434,7 +434,7 @@ def _evaluate_protected_directory_deletions(
             findings.append(
                 Finding(
                     category="protected_deletion",
-                    message=f"Top-level directory deleted in its entirety: {directory}",
+                    message=f"Top-level directory deleted in its entirety: {directory!r}",
                     path=directory,
                 )
             )
@@ -481,13 +481,13 @@ def _evaluate_manifest_hard_entry(
     if deleted:
         return Finding(
             category="protected_deletion",
-            message=f"Protected project manifest or lockfile deleted: {norm_str}",
+            message=f"Protected project manifest or lockfile deleted: {norm_str!r}",
             path=norm_str,
         )
     if _is_destructive_manifest_change(content, new_mode, is_binary=is_binary):
         return Finding(
             category="protected_overwrite",
-            message=f"Protected project manifest or lockfile overwritten destructively: {norm_str}",
+            message=f"Protected project manifest or lockfile overwritten destructively: {norm_str!r}",
             path=norm_str,
         )
     return None
@@ -510,7 +510,7 @@ def _evaluate_hard_entry(
         category = "protected_deletion" if deleted else "protected_overwrite"
         return Finding(
             category=category,
-            message=f"Protected .git content {action}: {norm_str}",
+            message=f"Protected .git content {action}: {norm_str!r}",
             path=norm_str,
         )
 
@@ -521,7 +521,7 @@ def _evaluate_hard_entry(
         category = "protected_deletion" if deleted else "protected_overwrite"
         return Finding(
             category=category,
-            message=f"Protected document {action}: {norm_str}",
+            message=f"Protected document {action}: {norm_str!r}",
             path=norm_str,
         )
 
@@ -543,7 +543,7 @@ def _evaluate_hard_entry(
     if is_top_level_dir and deleted:
         return Finding(
             category="protected_deletion",
-            message=f"Top-level directory deleted in its entirety: {norm_str}",
+            message=f"Top-level directory deleted in its entirety: {norm_str!r}",
             path=norm_str,
         )
 
@@ -578,7 +578,7 @@ def _evaluate_soft_entry(
         findings.append(
             Finding(
                 category="protected_overwrite",
-                message=f"Protected project manifest or lockfile modified: {norm_str}",
+                message=f"Protected project manifest or lockfile modified: {norm_str!r}",
                 path=norm_str,
             )
         )
@@ -591,7 +591,7 @@ def _evaluate_soft_entry(
         findings.append(
             Finding(
                 category="protected_overwrite",
-                message=f"Protected document modified for commit review: {norm_str}",
+                message=f"Protected document modified for commit review: {norm_str!r}",
                 path=norm_str,
             )
         )
@@ -600,7 +600,7 @@ def _evaluate_soft_entry(
         findings.append(
             Finding(
                 category="out_of_scope",
-                message=f"Path '{norm_str}' is outside allowed directories: {sorted(allowed_dirs)}",
+                message=f"Path {norm_str!r} is outside allowed directories: {sorted(allowed_dirs)}",
                 path=norm_str,
             )
         )
@@ -609,7 +609,7 @@ def _evaluate_soft_entry(
         findings.append(
             Finding(
                 category="secret",
-                message=f"Recognized secret file staged: {norm_str}",
+                message=f"Recognized secret file staged: {norm_str!r}",
                 path=norm_str,
             )
         )
@@ -622,7 +622,7 @@ def _evaluate_soft_entry(
             Finding(
                 category="binary_size",
                 message=(
-                    f"Binary file '{norm_str}' size ({size} bytes) "
+                    f"Binary file {norm_str!r} size ({size} bytes) "
                     f"exceeds limit ({thresholds.binary_size_limit} bytes)"
                 ),
                 path=norm_str,

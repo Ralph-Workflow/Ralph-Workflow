@@ -317,6 +317,7 @@ def _commit_review_phase_effect(
             reason=preflight_outcome.reason,
             ref=preflight_outcome.ref,
             hard=preflight_outcome.hard,
+            note=preflight_outcome.note,
         )
     if isinstance(preflight_outcome, CommitReviewGateFailed) and workspace_scope.root.exists():
         return ExitFailureEffect(reason=f"Commit review gate failed: {preflight_outcome.detail}")

@@ -84,6 +84,21 @@ def test_an_approved_proposal_that_adds_an_inline_suppression_is_rejected(
     assert event.fixable_in_place is True
     assert "src/app.ts: // @ts-ignore" in event.reason
     assert "generated" in event.reason
+    assert event.note == "adds lint suppressions"
+
+
+def test_an_approved_proposal_with_a_file_that_is_too_large_is_sent_back_with_the_way_out(
+    tmp_git_repo: Path,
+) -> None:
+    (tmp_git_repo / "demo.glb").write_bytes(b"\0" * 1_000_001)
+    _approve(tmp_git_repo)
+
+    [event] = _run_phase(tmp_git_repo)
+
+    assert isinstance(event, CommitReviewRejected)
+    assert "'demo.glb' (1,000,001 bytes), limit 1,000,000 bytes" in event.note
+    assert "Only the user may raise the limit" in event.reason
+    assert "binary_size_limit" not in event.reason
 
 
 def test_an_approved_proposal_without_a_bypass_is_still_approved(tmp_git_repo: Path) -> None:

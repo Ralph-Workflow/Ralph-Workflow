@@ -630,6 +630,7 @@ def _execute_commit_auxiliary_effect(
             reason=effect.reason,
             ref=effect.ref,
             hard=effect.hard,
+            note=effect.note,
         )
     return _execute_empty_commit_effect(effect, workspace_scope)
 

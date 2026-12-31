@@ -56,6 +56,7 @@ UNICODE_GLYPHS: Final[dict[str, str]] = {
     "terminated": "\u25a0",
     "waiting": "\u25cb",
     "retrying": "\u21bb",
+    "sent_back": "\u21a9",
     "liveness": "\u280b",
 }
 
@@ -83,6 +84,7 @@ ASCII_GLYPHS: Final[dict[str, str]] = {
     "terminated": "[OK]",
     "waiting": "[ ]",
     "retrying": "[~]",
+    "sent_back": "[<]",
     "liveness": "*",
 }
 

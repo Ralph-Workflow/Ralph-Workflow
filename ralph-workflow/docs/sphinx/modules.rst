@@ -2346,6 +2346,13 @@ ralph.phases.commit_review
    :members:
    :show-inheritance:
 
+ralph.phases.commit_review_sent_back
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.phases.commit_review_sent_back
+   :members:
+   :show-inheritance:
+
 ralph.phases.agent_commit_fold
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

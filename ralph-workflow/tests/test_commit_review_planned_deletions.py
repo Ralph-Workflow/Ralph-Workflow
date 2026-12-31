@@ -171,6 +171,7 @@ def test_effect_router_regression_listed_protected_deletion_still_rejects(
 
     assert isinstance(result, CommitReviewRejectEffect), result
     assert "manifest or lockfile" in result.reason
+    assert "Protected project manifest or lockfile deleted: 'pyproject.toml'" in result.note
 
 
 def test_approved_deletion_pattern_is_ignored_as_nonliteral_path(tmp_git_repo: Path) -> None:

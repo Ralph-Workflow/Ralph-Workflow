@@ -102,7 +102,7 @@ def proposal_reverted_landings(
         if before_landing != _MISSING:
             modified.add(sha)
     return tuple(
-        f"{path} (undoes {sha[:9]} {touched[paths[0]][1]})"
+        f"{path!r} (undoes {sha[:9]} {touched[paths[0]][1]})"
         for sha, paths in undone.items()
         if len(paths) >= _MIN_UNDONE_PATHS and sha in modified
         for path in paths
