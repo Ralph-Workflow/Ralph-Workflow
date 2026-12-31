@@ -215,6 +215,7 @@ class AgyParser(NdjsonParserBase):
         self._has_prior_text_line: bool = False
         self._emitted_tool_use_ids: set[str] = set()
         self._pending_text_usage: dict[str, object] | None = None
+        self._text_step_index: object = None
         self._ended_by_ralph: bool = False
 
     def _classify_non_json_line(self, stripped: str) -> Iterator[AgentOutputLine]:
@@ -337,6 +338,8 @@ class AgyParser(NdjsonParserBase):
         text_delta = step.get("text_delta")
         if isinstance(text_delta, str) and text_delta:
             yield from self._accumulate_text_delta(text_delta, step, raw)
+            if step.get("state") == "DONE":
+                yield from self._flush_text()
             return
         tool_updates = _tool_updates(step)
         if tool_updates:
@@ -366,6 +369,7 @@ class AgyParser(NdjsonParserBase):
             metadata["usage"] = usage
         label = step_type if isinstance(step_type, str) and step_type else "update"
         if step_type != "agent_response":
+            yield from self._flush_text()
             if step_type == "system_message":
                 payload = _system_message_payload(step)
                 if payload is not None:
@@ -376,18 +380,35 @@ class AgyParser(NdjsonParserBase):
                 type="lifecycle", content=f"agy step {label}", raw=raw, metadata=metadata
             )
             return
-        if not has_usage:
-            return
+        error = self._answer_error(step)
         if self._text_accumulator is not None:
-            usage_dict = cast("dict[str, object]", usage)
-            if self._pending_text_usage is not None:
-                self._pending_text_usage = _merge_usage(self._pending_text_usage, usage_dict)
-            else:
-                self._pending_text_usage = usage_dict
+            if has_usage:
+                usage_dict = cast("dict[str, object]", usage)
+                if self._pending_text_usage is not None:
+                    self._pending_text_usage = _merge_usage(self._pending_text_usage, usage_dict)
+                else:
+                    self._pending_text_usage = usage_dict
+            finished = (
+                step.get("state") == "DONE" and step.get("step_index") == self._text_step_index
+            )
+            if finished or error is not None:
+                yield from self._flush_text()
+            if error is None:
+                return
+        if error is not None:
+            yield AgentOutputLine(type="error", content=error, raw=raw, metadata=metadata)
+            return
+        if not has_usage:
             return
         yield AgentOutputLine(
             type="lifecycle", content=f"agy step {label}", raw=raw, metadata=metadata
         )
+
+    def _answer_error(self, step: dict[str, object]) -> str | None:
+        error = step.get("error")
+        if not error or (self._ended_by_ralph and error == _INTERRUPTED):
+            return None
+        return str(error)
 
     def _accumulate_text_delta(
         self, text_delta: str, step: dict[str, object], raw: str
@@ -397,6 +418,7 @@ class AgyParser(NdjsonParserBase):
             return
         if self._text_accumulator is None:
             self._text_accumulator = TextAccumulator()
+        self._text_step_index = step.get("step_index")
         usage = step.get("usage")
         if isinstance(usage, dict):
             self._pending_text_usage = cast("dict[str, object]", usage)

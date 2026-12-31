@@ -82,6 +82,14 @@ def _is_empty_codex_wrapper_event(line: AgentOutputLine) -> bool:
     )
 
 
+def _is_agy_answer_without_text(line: AgentOutputLine) -> bool:
+    return (
+        line.type == "lifecycle"
+        and line.metadata.get("step_type") == "agent_response"
+        and line.metadata.get("state") == "DONE"
+    )
+
+
 def stream_parsed_agent_activity(
     lines: Iterable[object],
     parser_type: str,
@@ -144,6 +152,8 @@ def stream_parsed_agent_activity(
         rendered = _render_agent_activity_line(retained_line, agent_name)
         if rendered is not None and rendered_output_sink is not None:
             rendered_output_sink.append(rendered.plain)
+        if _is_agy_answer_without_text(retained_line):
+            continue
         if isinstance(display, parallel_display_cls):
             kind = map_parser_type_to_kind(retained_line.type)
             display.emit_parsed_event(

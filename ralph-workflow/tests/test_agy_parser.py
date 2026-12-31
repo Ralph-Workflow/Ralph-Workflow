@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
 
 from ralph.agents.parsers.agy import AgyParser
 from ralph.config.enums import AgentTransport
@@ -9,6 +13,9 @@ from ralph.pipeline.plumbing.smoke_plumbing import (
     _count_parsed_events,
     _meaningful_output_lines,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 _FIXTURES_DIR = Path(__file__).parent / "display" / "_fixtures"
 _AGY_WIRE_FIXTURE = _FIXTURES_DIR / "agy_wire.jsonl"
@@ -710,3 +717,100 @@ def test_v1_1_13_subagent_active_entries_carry_identity_and_workspace_uris() -> 
     assert [line.metadata.get("tool_use_id") for line in active] == ["6:0", "6:1"]
     assert [line.metadata.get("tool_use_id") for line in done] == ["6:0", "6:1"]
     assert done[0].metadata["tool_info"]["workspace_uris"] == ["file:///workspace"]
+
+
+def _answer_step(index: int, state: str, text: str) -> str:
+    step = {"step_index": index, "state": state, "step_type": "agent_response", "text_delta": text}
+    return json.dumps({"event": "step_update", "step_update": step})
+
+
+def _bodiless_step(index: int, step_type: str) -> str:
+    step = {"step_index": index, "state": "DONE", "step_type": step_type}
+    return json.dumps({"event": "step_update", "step_update": step})
+
+
+def test_a_finished_answer_is_shown_before_the_next_line_arrives() -> None:
+    lines = [
+        _answer_step(38, "ACTIVE", "Two subagents "),
+        _answer_step(38, "ACTIVE", "are still working."),
+        _answer_step(38, "DONE", "\n"),
+    ]
+
+    def stream() -> Iterator[str]:
+        yield from lines
+        pytest.fail("the parser read on before it showed the finished answer")
+
+    first = next(iter(AgyParser().parse(stream())))
+
+    assert (first.type, first.content) == ("text", "Two subagents are still working.")
+
+
+def test_an_answer_that_ends_with_a_frame_without_text_is_not_held_back() -> None:
+    until_the_end_of_the_answer = _AGY_WIRE_TEXT_FIXTURE.read_text(encoding="utf-8").splitlines()[
+        :4
+    ]
+
+    def stream() -> Iterator[str]:
+        yield from until_the_end_of_the_answer
+        pytest.fail("the parser read on before it showed the finished answer")
+
+    answer = next(line for line in AgyParser().parse(stream()) if line.type == "text")
+
+    assert answer.content == "OK"
+    assert answer.metadata["usage"] == {
+        "input_tokens": 120,
+        "output_tokens": 3,
+        "total_tokens": 123,
+    }
+
+
+def test_each_answer_between_system_messages_is_shown_in_its_place() -> None:
+    lines = [
+        _answer_step(38, "ACTIVE", "The first unit is done."),
+        _answer_step(38, "DONE", "\n"),
+        _bodiless_step(39, "system_message"),
+        _answer_step(40, "ACTIVE", "The second unit is done."),
+        _answer_step(40, "DONE", "\n"),
+        _bodiless_step(41, "system_message"),
+    ]
+
+    assert [line.content for line in AgyParser().parse(iter(lines))] == [
+        "The first unit is done.",
+        "agy step system_message",
+        "The second unit is done.",
+        "agy step system_message",
+    ]
+
+
+def test_an_answer_without_an_end_is_shown_before_the_step_after_it() -> None:
+    lines = [
+        _answer_step(38, "ACTIVE", "I will wait."),
+        _bodiless_step(39, "system_message"),
+    ]
+
+    assert [line.content for line in AgyParser().parse(iter(lines))] == [
+        "I will wait.",
+        "agy step system_message",
+    ]
+
+
+def test_an_answer_that_ends_with_an_error_shows_the_text_before_it_and_the_error() -> None:
+    failed = {
+        "step_index": 38,
+        "state": "DONE",
+        "step_type": "agent_response",
+        "usage": {"total_tokens": 7},
+        "error": "model overloaded",
+    }
+    lines = [
+        _answer_step(38, "ACTIVE", "I will wait."),
+        json.dumps({"event": "step_update", "step_update": failed}),
+    ]
+
+    shown = list(AgyParser().parse(iter(lines)))
+
+    assert [(line.type, line.content) for line in shown] == [
+        ("text", "I will wait."),
+        ("error", "model overloaded"),
+    ]
+    assert shown[0].metadata["usage"] == {"total_tokens": 7}
