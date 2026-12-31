@@ -4223,6 +4223,13 @@ ralph.git.rebase.rebase_state_machine
    :members:
    :show-inheritance:
 
+ralph.git.rebase.set_aside
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.rebase.set_aside
+   :members:
+   :show-inheritance:
+
 ralph.git.secret_content
 ~~~~~~~~~~~~~~~~~~~~~~~~
 

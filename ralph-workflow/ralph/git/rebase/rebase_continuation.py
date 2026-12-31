@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import os
 import subprocess
-import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from git import GitCommandError, InvalidGitRepositoryError, Repo
-from loguru import logger
 
 from ralph._typed_attrs import read_attr
 from ralph.git.agent_state import drop_agent_state_of_neither_side
@@ -22,8 +20,8 @@ from ralph.git.rebase._no_rebase_in_progress_error import NoRebaseInProgressErro
 from ralph.git.rebase._rebase_continuation_error import RebaseContinuationError
 from ralph.git.rebase._rebase_verification_error import RebaseVerificationError
 from ralph.git.rebase.rebase import is_empty_rebase_stop
+from ralph.git.rebase.set_aside import unstaged_changes, unstaged_changes_set_aside
 from ralph.git.subprocess_runner import GitRunOptions, run_git
-from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -144,76 +142,17 @@ def _blocked_by_unstaged_changes(stderr: str, stdout: str) -> bool:
     return _UNSTAGED_BLOCK_MARKER in f"{stderr}\n{stdout}"
 
 
-def _saved_patch_has_changes(patch: Path) -> bool:
-    if not DEFAULT_FILE_BACKEND.exists(patch):
-        return False
-    return bool(DEFAULT_FILE_BACKEND.read_bytes(patch))
-
-
-def _set_unstaged_changes_aside(repo_root: Path) -> Path | None:
-    located = run_git(
-        ["rev-parse", "--git-path", f"ralph-set-aside-{uuid.uuid4().hex}.patch"],
-        cwd=repo_root,
-        label="git-rebase:set-aside-path",
-        options=GitRunOptions(env=scrub_git_env(_git_env()), check=True),
-    )
-    patch = Path(located.stdout.strip())
-    if not patch.is_absolute():
-        patch = repo_root / patch
-    run_git(
-        ["diff", "--binary", "--no-ext-diff", "--no-color", f"--output={patch}"],
-        cwd=repo_root,
-        label="git-rebase:set-aside-diff",
-        options=GitRunOptions(env=scrub_git_env(_git_env()), check=True),
-    )
-    if not _saved_patch_has_changes(patch):
-        DEFAULT_FILE_BACKEND.unlink(patch, missing_ok=True)
-        return None
-    run_git(
-        ["checkout", "--", "."],
-        cwd=repo_root,
-        label="git-rebase:set-aside-checkout",
-        options=GitRunOptions(env=scrub_git_env(_git_env()), check=True),
-    )
-    logger.warning(
-        "rebase continuation: unstaged tracked changes blocked `git rebase --continue`; "
-        "set aside as {} and continuing with the staged resolution",
-        patch,
-    )
-    return patch
-
-
-def _restore_set_aside_changes(repo_root: Path, patch: Path) -> None:
-    restored = run_git(
-        ["apply", "--whitespace=nowarn", str(patch)],
-        cwd=repo_root,
-        label="git-rebase:set-aside-restore",
-        options=GitRunOptions(env=scrub_git_env(_git_env())),
-    )
-    if restored.returncode == 0:
-        DEFAULT_FILE_BACKEND.unlink(patch, missing_ok=True)
-        return
-    logger.error(
-        "rebase continuation: could not reapply the set-aside unstaged changes ({}); "
-        "they are preserved in {}",
-        (restored.stderr or restored.stdout).strip(),
-        patch,
-    )
-
-
 def continue_rebase_at(repo_root: Path | str, *, skip_empty: bool = True) -> None:
     try:
         _continue_rebase_once(repo_root, skip_empty=skip_empty)
     except RebaseContinuationError as exc:
         if not _blocked_by_unstaged_changes(str(exc), "") or not rebase_in_progress_at(repo_root):
             raise
-        patch = _set_unstaged_changes_aside(Path(repo_root))
-        if patch is None:
+        changes = unstaged_changes(Path(repo_root))
+        if not changes:
             raise
-        try:
+        with unstaged_changes_set_aside(Path(repo_root), changes):
             _continue_rebase_once(repo_root, skip_empty=skip_empty)
-        finally:
-            _restore_set_aside_changes(Path(repo_root), patch)
 
 
 def _continue_rebase_once(repo_root: Path | str, *, skip_empty: bool = True) -> None:

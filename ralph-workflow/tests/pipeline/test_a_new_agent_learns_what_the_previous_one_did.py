@@ -207,6 +207,16 @@ def test_the_next_agent_gets_the_recorded_facts(tmp_path: Path, phase: str) -> N
     assert len(note) < 1200
 
 
+@pytest.mark.parametrize("phase", ["development", "planning"])
+def test_an_agent_is_told_where_uncommitted_changes_are_kept(tmp_path: Path, phase: str) -> None:
+    patch = tmp_path / ".git" / "ralph-set-aside-1.patch"
+    patch.parent.mkdir()
+    assert "ralph-set-aside" not in _prompt_for(tmp_path, phase, _FIRST)
+    patch.write_text("diff\n")
+
+    assert f"- `{patch.resolve()}`" in _prompt_for(tmp_path, phase, _FIRST)
+
+
 def test_the_same_agent_gets_no_note(tmp_path: Path) -> None:
     _run_agent(tmp_path, "development", _FIRST, fails=True)
 

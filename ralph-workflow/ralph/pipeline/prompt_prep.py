@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from ralph.git.rebase.set_aside import set_aside_note
 from ralph.mcp.protocol.capability_mapping import DrainClass, SessionDrain
 from ralph.mcp.protocol.env import (
     CYCLE_DEADLINE_EPOCH_ENV,
@@ -329,6 +330,7 @@ def _handover_notes(
     )
     plans = required is not None and required.artifact_type == "plan"
     notes = (
+        set_aside_note(workspace.root),
         last_cycle_note(workspace, run=state.run_id) if plans else "",
         previous_agents_note(
             workspace.root, run=state.run_id, phase=phase, agent=effect.agent_name

@@ -54,7 +54,6 @@ EXPECTED_EXIT_CODES: Final[Mapping[str, frozenset[int]]] = {
     "git-ort-residue-label": frozenset({1}),
     "git-ort-residue-tracked": frozenset({1}),
     "git-rebase:merge-base": frozenset({1}),
-    "git-rebase:set-aside-path": frozenset({128}),
     "git-rebase-head-sha": frozenset({128}),
     "git-rebase-head-subject": frozenset({128}),
     "git-rebase-progress-path": frozenset({128}),

@@ -216,6 +216,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "lands; a failure of either is a real error, so the pinned digest of emitted labels "
         "changes"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.rebase_set_aside": (
+        "the reviewed process-label inventory now names each git step that sets uncommitted "
+        "changes aside for a rebase continuation; a failure of any of them is a real error, so "
+        "the pinned digest of emitted labels changes"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.lint_bypass_diff": (
         "the reviewed process-label inventory now includes commit review's lint-bypass diff, "
         "a git diff without --exit-code whose only answer is rc=0, so the pinned digest of "
@@ -244,7 +249,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "4e3c3579cb19582e98a393fed4b5ad828b9818584ded9b00ea40997d3e76bfac"
+    "a877c16acb0af55a040e8f2da1926ae3cf3ce8244d59a6add8defaf41c59f536"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "
@@ -302,7 +307,9 @@ _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "mktree, update-ref, reset, ls-files, update-index, and ls-tree of the saved copy); a failure "
     "of any of them is a real error. last-cycle:commits-since-analysis lists the commits since the "
     "analysed one (rc=128 is git's answer that this commit no longer exists). git-conflict-text-versions lists the text versions of the conflicted files (git grep of their blobs; rc=1 is git's answer that no blob is on that list), git-conflict-merge-head (rev-parse --verify --quiet of MERGE_HEAD; rc=1 is git's answer that no merge is in progress, as when set-aside work is put back) and git-conflict-onto (merge-base; rc=1 is git's answer that there is no common ancestor) prepare the conflict prompt; git-conflict-mainline-commits is a real error on any nonzero exit. Real recovery and conflict-resolution operations "
-    "whose nonzero exits are not answers keep the loud default. git-split-commit covers "
+    "whose nonzero exits are not answers keep the loud default. git-rebase:set-aside-{step} "
+    "saves, compares, takes out and puts back uncommitted changes around a rebase continuation "
+    "(stash create, diff, apply, checkout, restore); a failure of any of them is a real error. git-split-commit covers "
     "required Git commands during split recovery, so nonzero exits stay loud."
 )
 
