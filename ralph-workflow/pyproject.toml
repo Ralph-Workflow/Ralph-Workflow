@@ -47,7 +47,7 @@ dependencies = [
   "gitpython>=3.1",
   "ddgs>=9.14.0",
   "readability-lxml>=0.8.1",
-  "selectolax>=0.3.21",
+  "selectolax>=0.3.21,<1",
   "psutil>=5.9",
   "sentry-sdk>=2.0,<3",
   "tomli-w>=1.0",
@@ -70,7 +70,7 @@ dev = [
   "pydantic>=2.7",
   "vulture>=2.16",
   "readability-lxml>=0.8.1",
-  "selectolax>=0.3.21",
+  "selectolax>=0.3.21,<1",
 ]
 web-search = [
   "tavily-python>=0.7.23",

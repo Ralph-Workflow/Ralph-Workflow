@@ -123,6 +123,7 @@ tag exists yet — a link to one would be a dead link.
 
 ### Fixed
 
+- **HOTFIX fix(deps): new installs can load page retrieval again** — `selectolax` 1.0 removed the parser that `visit_url` uses, and Ralph Workflow accepted any version from 0.3.21, so an install since October 2026 could get a version with which `visit_url` cannot load. The range now ends before 1.0. Locked by `tests/test_page_retrieval_dependency_range.py`.
 - **fix(display): a run stopped with Ctrl-C ends as "Pipeline Interrupted"** — the interrupted flag was saved in the checkpoint but not passed to the final summary, which said "Pipeline Complete" and `exit=exited`. Locked by `tests/test_pipeline_runner_pipeline_runner_loop_1.py` and `tests/test_completion_summary_grouping.py`.
 - **fix(telemetry): a second Ctrl-C during the final flush no longer prints a traceback** — the exit hook let the interrupt escape while it waited to send its last events. Locked by `tests/test_telemetry_sentry.py`.
 - **fix(test): 48 test files carry shard weights measured in one full parallel run** — files that grew or arrived recently took up to twice their recorded time (`test_changed_agent_files_do_not_stop_integration_e2e.py` 69 s against 33 s), so one shard ran 134 s against a median of about 106 s and `make verify` missed its wall budget with cores idle. Locked by `tests/test_test_suites.py`.
