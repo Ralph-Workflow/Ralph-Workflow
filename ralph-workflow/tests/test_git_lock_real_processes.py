@@ -24,6 +24,23 @@ pytestmark = [
     pytest.mark.timeout_seconds(30),
 ]
 
+_SCAN_SECONDS = 10.0
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_orphaned_worktree_lock_is_proven_dead_and_removed": (
+        "the scan of all processes gets the 10 s that Ralph Workflow itself allows for a lock this old "
+        "instead of the 0.5 s default, which a busy host can exceed; the expected verdict is unchanged"
+    ),
+    "test_lock_held_open_by_a_live_process_is_never_removed": (
+        "the scan of all processes gets the 10 s that Ralph Workflow itself allows for a lock this old "
+        "instead of the 0.5 s default, which a busy host can exceed; the expected verdict is unchanged"
+    ),
+    "test_idle_read_only_git_helper_in_the_repo_does_not_pin_an_orphan": (
+        "the scan of all processes gets the 10 s that Ralph Workflow itself allows for a lock this old "
+        "instead of the 0.5 s default, which a busy host can exceed; the expected verdict is unchanged"
+    ),
+}
+
 _HOLDER = textwrap.dedent(
     """
     import ctypes, os, sys, time
@@ -108,7 +125,7 @@ def test_orphaned_worktree_lock_is_proven_dead_and_removed(worktree: Path) -> No
     lock.write_text("orphan")
     _age(lock, 5000)
     err = Exception(f"fatal: Unable to create '{lock}': File exists.")
-    assert lr.lock_has_no_live_holder(lock, lock.parent) == "dead"
+    assert lr.lock_has_no_live_holder(lock, lock.parent, probe_timeout_s=_SCAN_SECONDS) == "dead"
     assert lr.recover_stale_git_lock("stage_all", err) is True
     assert not lock.exists()
 
@@ -118,7 +135,7 @@ def test_lock_held_open_by_a_live_process_is_never_removed(worktree: Path, holde
     holder(lock)
     _age(lock, 5000)
     err = Exception(f"fatal: Unable to create '{lock}': File exists.")
-    assert lr.lock_has_no_live_holder(lock, lock.parent) == "live"
+    assert lr.lock_has_no_live_holder(lock, lock.parent, probe_timeout_s=_SCAN_SECONDS) == "live"
     assert lr.recover_stale_git_lock("stage_all", err) is False
     assert lock.exists()
 
@@ -141,7 +158,9 @@ def test_idle_read_only_git_helper_in_the_repo_does_not_pin_an_orphan(worktree: 
         stdout=subprocess.PIPE,
     )
     try:
-        assert lr.lock_has_no_live_holder(lock, lock.parent) == "dead"
+        assert (
+            lr.lock_has_no_live_holder(lock, lock.parent, probe_timeout_s=_SCAN_SECONDS) == "dead"
+        )
     finally:
         helper.kill()
         helper.wait()
