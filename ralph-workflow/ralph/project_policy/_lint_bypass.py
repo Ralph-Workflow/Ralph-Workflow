@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import codecs
+import io
 import re
+import tokenize
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from ralph.project_policy._config_comparison import config_loosened
@@ -29,13 +33,38 @@ _EXEMPT_SUFFIXES: Final[tuple[str, ...]] = ("_pb2.py", "_pb2.pyi", ".gen.ts", ".
 
 _EXEMPT_FILES: Final[tuple[str, ...]] = ("db/schema.rb", "db/structure.sql")
 
-_INLINE_SUPPRESSION_RE: Final[re.Pattern[str]] = re.compile(
-    r"eslint-disable|@ts-(?:ignore|expect-error|nocheck)|(?:istanbul|c8)\s+ignore"
-    r"|biome-ignore|rubocop:(?:disable|todo)|#\s*typed:\s*(?:false|ignore)"
-    r"|#\s*noqa\b|#\s*type:\s*ignore|pyright:\s*ignore|pylint:\s*disable"
-    r"|//\s*nolint\b|#\[allow\(|@SuppressWarnings",
-    re.IGNORECASE,
+_PYTHON_SUFFIXES: Final[tuple[str, ...]] = (".py", ".pyi", ".pyw")
+
+_ENCODINGS_READ_AS_UTF_8: Final[frozenset[str]] = frozenset({"utf-8", "ascii"})
+
+_LANGUAGES: Final[tuple[tuple[tuple[str, ...], str], ...]] = (
+    (
+        (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"),
+        r"eslint-disable|@ts-(?:ignore|expect-error|nocheck)|(?:istanbul|c8)\s+ignore"
+        r"|biome-ignore",
+    ),
+    (
+        (".rb", ".rbi", ".rake", ".gemspec", ".ru"),
+        r"rubocop:(?:disable|todo)|#\s*typed:\s*(?:false|ignore)",
+    ),
+    (
+        _PYTHON_SUFFIXES,
+        r"#\s*noqa\b|#\s*type:\s*ignore|pyright:\s*ignore|pylint:\s*disable",
+    ),
+    ((".go",), r"//\s*nolint\b"),
+    ((".rs",), r"#\[allow\("),
+    ((".java",), r"@SuppressWarnings"),
 )
+
+_MARKERS_OF_ANY_LANGUAGE: Final[re.Pattern[str]] = re.compile(
+    "|".join(markers for _suffixes, markers in _LANGUAGES), re.IGNORECASE
+)
+
+_MARKERS_BY_SUFFIX: Final[dict[str, re.Pattern[str]]] = {
+    suffix: re.compile(markers, re.IGNORECASE)
+    for suffixes, markers in _LANGUAGES
+    for suffix in suffixes
+}
 
 _COMMENT_INTRODUCERS: Final[tuple[str, ...]] = ("#", "//", "/*", "*", "<!--", "--", "%")
 
@@ -157,13 +186,48 @@ def _files(diff_text: str) -> list[tuple[str, str, list[AddedLine], list[str]]]:
     return files
 
 
-def _suppresses(line: str, number: int, text: str | None) -> bool:
-    markers = [*_INLINE_SUPPRESSION_RE.finditer(line)]
-    if not markers:
-        return False
+def _python_comments(text: str) -> dict[int, str] | None:
+    if "\r" in text.replace("\r\n", "\n"):
+        return None
+    comments: dict[int, str] = {}
+    try:
+        declared, _lines = tokenize.detect_encoding(io.BytesIO(text.encode()).readline)
+        if codecs.lookup(declared).name not in _ENCODINGS_READ_AS_UTF_8:
+            return None
+        for token in tokenize.generate_tokens(io.StringIO(text).readline):
+            if token.type == tokenize.COMMENT:
+                comments[token.start[0]] = token.string
+    except (tokenize.TokenError, SyntaxError, ValueError):
+        return None
+    return comments
+
+
+def _inline_suppressions(path: str, added: list[AddedLine], read_new: Read) -> list[str]:
+    suffix = PurePosixPath(path).suffix.lower()
+    markers = _MARKERS_BY_SUFFIX.get(suffix, _MARKERS_OF_ANY_LANGUAGE)
+    marked = [entry for entry in added if markers.search(entry[1])]
+    if not marked:
+        return []
+    text = read_new(path)
+    lines = [] if text is None else [line.removesuffix("\r") for line in text.split("\n")]
+    comments = None
+    if text is not None and suffix in _PYTHON_SUFFIXES:
+        comments = _python_comments(text)
+    found: list[str] = []
+    for number, line in marked:
+        if comments is not None and lines[number - 1 : number] == [line.removesuffix("\r")]:
+            suppresses = markers.search(comments.get(number, "")) is not None
+        else:
+            suppresses = _may_suppress(line, number, text, markers)
+        if suppresses:
+            found.append(line.strip())
+    return found
+
+
+def _may_suppress(line: str, number: int, text: str | None, markers: re.Pattern[str]) -> bool:
     if text is None or any(
         introducer in line[: marker.end()]
-        for marker in markers
+        for marker in markers.finditer(line)
         for introducer in _COMMENT_INTRODUCERS
     ):
         return True
@@ -208,11 +272,7 @@ def added_lint_bypasses(diff_text: str, read_old: Read, read_new: Read) -> list[
     for path, old_path, added, removed in _files(diff_text):
         if path == "/dev/null" or path.lower().endswith(_PROSE_SUFFIXES) or _exempt(path):
             continue
-        marked = [entry for entry in added if _INLINE_SUPPRESSION_RE.search(entry[1])]
-        text = read_new(path) if marked else None
-        found.extend(
-            f"{path}: {line.strip()}" for number, line in marked if _suppresses(line, number, text)
-        )
+        found.extend(f"{path}: {line}" for line in _inline_suppressions(path, added, read_new))
         found.extend(
             f"{path}: {loosened}"
             for loosened in _loosened(path, old_path, added, removed, read_old, read_new)
