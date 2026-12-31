@@ -2836,6 +2836,13 @@ ralph.agents.invoke.agent_scratch
    :members:
    :show-inheritance:
 
+ralph.agents.invoke.agent_scratch_in_use
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.invoke.agent_scratch_in_use
+   :members:
+   :show-inheritance:
+
 ralph.agents.invoke.agent_scratch_reclaim
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

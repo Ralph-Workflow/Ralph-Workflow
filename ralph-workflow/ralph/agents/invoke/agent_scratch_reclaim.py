@@ -17,6 +17,7 @@ from ralph.agents.invoke.agent_scratch import (
     reclaimable_location,
     scratch_dir,
 )
+from ralph.agents.invoke.agent_scratch_in_use import is_in_use
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
 from ralph.workspace.fs import FsWorkspace
@@ -122,8 +123,8 @@ def _delete_idle(tree: list[Path], cutoff: float, confinement: FsWorkspace) -> N
         unlinked.add(inode)
 
 
-def _remove(path: Path, cutoff: float, confinement: FsWorkspace) -> bool:
-    if _idle_tree(path, cutoff) is None or _has_a_mount(path):
+def _remove(path: Path, cutoff: float, confinement: FsWorkspace, workspace_root: Path) -> bool:
+    if _idle_tree(path, cutoff) is None or is_in_use(path, workspace_root) or _has_a_mount(path):
         return False
     tree = _idle_tree(path, cutoff)
     if tree is None:
@@ -162,7 +163,7 @@ def reclaim_unused_scratch(
         if candidate in claims and not reclaimable_location(candidate, workspace_root, temp_roots):
             settled.add(candidate)
             continue
-        if _remove(candidate, cutoff, confinement):
+        if _remove(candidate, cutoff, confinement, workspace_root):
             settled.add(candidate)
             removed += 1
     if settled.intersection(claims):

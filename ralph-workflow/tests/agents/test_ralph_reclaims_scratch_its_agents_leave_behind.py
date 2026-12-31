@@ -5,6 +5,7 @@ import sys
 import time
 from pathlib import Path
 
+import psutil
 import pytest
 
 from ralph.agents.invoke.agent_scratch import SCRATCH_DIR_ENV, TempRootCensus, scratch_env
@@ -23,6 +24,11 @@ RALPH_TEST_CHANGE_REASONS = {
         "moves the clock forward instead; the expected result is unchanged"
     ),
 }
+
+
+@pytest.fixture(autouse=True)
+def _no_other_processes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(psutil, "process_iter", lambda: [])
 
 
 def _age(path: Path, seconds: float) -> None:

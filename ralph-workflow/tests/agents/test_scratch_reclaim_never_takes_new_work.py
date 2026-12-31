@@ -22,6 +22,11 @@ from ralph.workspace.fs import FsWorkspace
 _THREE_HOURS = 3 * 3600.0
 
 
+@pytest.fixture(autouse=True)
+def _no_other_processes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(psutil, "process_iter", lambda: [])
+
+
 def _folder(workspace: Path, name: str, *files: str) -> Path:
     folder = workspace / ".agent" / "scratch" / name
     folder.mkdir(parents=True)

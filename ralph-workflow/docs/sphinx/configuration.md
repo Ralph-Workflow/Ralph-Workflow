@@ -979,5 +979,7 @@ Agents put temporary files under `.agent/scratch`, also when the project's
 rules name its own `tmp/` folder. When an attempt ends, Ralph Workflow removes
 a top-level entry of that directory once nothing in it was written, copied in
 or changed for two hours. One recently written file keeps the whole entry, and
-so does something mounted inside it or a part that cannot be read. A project's
-own `tmp/` folder is never cleaned.
+so does something mounted inside it or a part that cannot be read. An entry also
+stays while a running process works in it, runs a program from it, has a file in
+it open or names it on its command line, also as `$RALPH_SCRATCH_DIR/<name>`.
+A project's own `tmp/` folder is never cleaned.
