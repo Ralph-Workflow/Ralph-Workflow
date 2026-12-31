@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -111,6 +112,9 @@ Expect: the focused draft-staleness tests pass with exit code 0
 """,
         encoding="utf-8",
     )
+    draft = tmp_path / md_draft_workspace_path("plan")
+    before_the_draft = draft.stat().st_mtime_ns - 1_000_000_000
+    os.utime(fallback, ns=(before_the_draft, before_the_draft))
     required = RequiredArtifact(
         phase="planning",
         artifact_type="plan",
