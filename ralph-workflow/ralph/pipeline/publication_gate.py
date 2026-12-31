@@ -55,6 +55,7 @@ from ralph.pipeline.gate_time_limit import (
     steps_that_failed,
     steps_that_passed,
     stopped_from_outside,
+    telling_lines,
     unreported_steps,
 )
 from ralph.pipeline.gate_warnings import warn_gate_failed, why_only_told
@@ -744,10 +745,11 @@ def check_publication_gate(
 def _with_the_time_facts(
     result: PublicationGateResult, lines: list[str], *, ended_early: bool
 ) -> PublicationGateResult:
-    missing = unreported_steps(result.pass_steps, reported_steps(lines))
+    told = telling_lines(lines)
+    missing = unreported_steps(result.pass_steps, reported_steps(told))
     cut_off = failed_on_time_only(lines, stopped_by_limit=result.timed_out)
     too_slow = cut_off and (result.timed_out or not missing)
-    passed, failed = steps_that_passed(lines), steps_that_failed(lines)
+    passed, failed = steps_that_passed(told), steps_that_failed(told)
     output = "\n".join(lines)
     ended_early = ended_early or result.timed_out or TIME_BUDGET_MARKER.search(output) is not None
     only_passed_steps = bool(passed) and not failed
@@ -755,7 +757,7 @@ def _with_the_time_facts(
         step not in result.command.split()[-1:] for step in failed_steps(output)
     )
     unproven = cut_off or (not seen and (ended_early or only_passed_steps))
-    limit = limit_that_ended(lines, result.elapsed_seconds) if cut_off or result.timed_out else 0.0
+    limit = limit_that_ended(told, result.elapsed_seconds) if cut_off or result.timed_out else 0.0
     result = replace(result, reached_limit_seconds=limit)
     if not too_slow and not unproven:
         return result
@@ -763,7 +765,7 @@ def _with_the_time_facts(
         result,
         only_time_failed=too_slow,
         unproven=not too_slow,
-        slowest_steps=", ".join(slowest_steps(lines)),
+        slowest_steps=", ".join(slowest_steps(told)),
         unreported_steps=missing,
         steps_passed=tuple(passed),
         steps_cut_off=tuple(failed) if cut_off else (),

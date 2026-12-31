@@ -12,10 +12,10 @@ from ralph.failure_digest import (
 )
 
 FAILED_STEP_MARKERS = (
-    re.compile(r"^\s*\[verify\]\s+FAILED:\s*(.+?)\s*$", re.MULTILINE),
+    re.compile(r"^[^\S\n]*\[verify\]\s+FAILED:\s*(.+?)\s*$", re.MULTILINE),
     re.compile(r"^FAILED\s+(\S+)", re.MULTILINE),
     re.compile(r"failed while running:\s*(.+?)\s*$", re.MULTILINE),
-    re.compile(r"^\s*[❌✗✘✖✕\u00d7]\s+(.+?) failed (?:in|after) \d", re.MULTILINE),
+    re.compile(r"^[^\S\n]*[❌✗✘✖✕\u00d7]\s+(.+?) failed (?:in|after) \d", re.MULTILINE),
 )
 _FAILED_COMMAND_MARKERS = (
     re.compile(r"\bscript \"([^\"\n]+)\" exited with code (?!124\b)[1-9]\d*"),
@@ -25,7 +25,7 @@ _FAILED_COMMAND_MARKERS = (
     re.compile(r"\*\*\* \[(?:[^\]\n]*: )?([^\]\n]+)\] Error (?!124\b)[1-9]\d*"),
 )
 _SHOWN_FAILED_STEPS: Final[int] = 10
-CANCELLED_MARKER = re.compile(r"^\s*\[verify\]\s+CANCELLED\b", re.MULTILINE)
+CANCELLED_MARKER = re.compile(r"^[^\S\n]*\[verify\]\s+CANCELLED\b", re.MULTILINE)
 TIME_BUDGET_MARKERS: Final[tuple[str, ...]] = (
     "[DEADLINE REACHED]",
     "deadline exceeded",

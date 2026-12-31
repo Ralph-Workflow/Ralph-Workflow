@@ -116,12 +116,24 @@ def _has_a_failed_test_in_its_progress(line: str) -> bool:
     return row is not None and "." in row[0] and any(mark in row[0] for mark in "FE")
 
 
+def _says_something(line: str) -> bool:
+    folded = line.casefold()
+    for text in _SAYS_SOMETHING:
+        if text in folded:
+            return True
+    return _OTHER_FAILURE.search(line) is not None
+
+
 def _telling_lines(lines: Sequence[str]) -> Iterator[str]:
+    half = _LONGEST_LINE_CHARS // 2
     for line in lines:
-        folded = line.casefold()
-        if any(text in folded for text in _SAYS_SOMETHING) or _OTHER_FAILURE.search(line):
-            half = _LONGEST_LINE_CHARS // 2
-            yield line if len(line) <= 2 * half else f"{line[:half]} {line[-half:]}"
+        shown = line if len(line) <= 2 * half else f"{line[:half]} {line[-half:]}"
+        if _says_something(shown):
+            yield shown
+
+
+def telling_lines(lines: Sequence[str]) -> list[str]:
+    return list(_telling_lines(lines))
 
 
 def _shows_a_failed_test(line: str) -> bool:
@@ -264,5 +276,6 @@ __all__ = [
     "steps_that_failed",
     "steps_that_passed",
     "stopped_from_outside",
+    "telling_lines",
     "unreported_steps",
 ]

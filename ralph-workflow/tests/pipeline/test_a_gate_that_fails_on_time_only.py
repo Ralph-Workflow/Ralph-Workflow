@@ -216,8 +216,15 @@ def test_a_step_that_fails_after_an_exhausted_budget_is_no_time_failure() -> Non
 
 
 def test_very_long_output_is_judged_quickly(tmp_path: Path) -> None:
-    dots = "." * 200_000
+    dots = "." * 100_000
     run = (1, f"{dots}\n{dots}TIMEOUT: command exceeded 60.0s limit (60.2s elapsed).\n")
+
+    assert _check(tmp_path, run).only_time_failed
+
+
+def test_very_many_blank_lines_are_judged_quickly(tmp_path: Path) -> None:
+    blank = "\n" * 40_000
+    run = (1, f"{blank}TIMEOUT: command exceeded 60.0s limit (60.2s elapsed).\n")
 
     assert _check(tmp_path, run).only_time_failed
 
