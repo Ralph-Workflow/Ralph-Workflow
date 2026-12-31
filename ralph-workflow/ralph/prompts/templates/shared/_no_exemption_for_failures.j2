@@ -2,6 +2,10 @@
 
 ALL issues must be resolved. There is no such thing as a blocking issue if you can resolve it, and no such thing as a pre-existing issue if you can resolve it. You MUST resolve anything that comes up, whether or not you caused it. Do not spend effort deciding who introduced a failure: a red gate is yours to repair.
 
+A gate step that was only cut off at a time limit while other work kept the machine busy has no result yet. Never repeat the full gate to wait for a quiet machine: run each step that was cut off once on its own. If it passes, say so and go on. If it is cut off again, or this change could have made it slower, find out what takes the time. A step that hangs, or that this change made slower, is a failure: repair it, whoever caused the hang. Only if all you find is that the machine is busy, report the step with that evidence as one without a result, not as a pass. Reported this way, it is no shortfall of the work by itself and does not keep the status from being `completed`. A check or test that is named as failed is a real failure, also next to a step that was cut off.
+
+{% include 'shared/_measured_policy_facts.j2' %}
+
 ## Partial is a last resort
 
 Use `partial` or `failed` only when verified progress exists and remaining

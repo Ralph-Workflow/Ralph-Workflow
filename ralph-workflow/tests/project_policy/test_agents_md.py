@@ -631,3 +631,26 @@ def test_agents_md_renderer_double_render_into_tmp_is_byte_identical() -> None:
     assert b"{canonical_dir}" not in ready_first
     assert agents_md.condense_placeholder_block(ws) == []
     assert agents_path.read_bytes() == ready_first
+
+
+def test_a_project_with_the_earlier_pending_sentence_keeps_its_file() -> None:
+    ws = MemoryWorkspace()
+    agents_md.bootstrap(ws)
+    agents_md.condense_placeholder_block(ws)
+    ready = ws.read(markers.AGENTS_MD)
+    sentence = (
+        "Resolve RALPH-PENDING lines whose review trigger is met, except measured times and "
+        "budgets, which Ralph Workflow keeps; leaving any other resolvable item is a violation."
+    )
+    assert sentence in ready
+    assert ready.startswith("<!-- ralph-workflow-policy:begin v3 -->")
+    earlier = ready.replace(
+        sentence,
+        "Resolve RALPH-PENDING lines whose review trigger is met; leaving a resolvable item is a "
+        "violation.",
+    )
+    ws.write(markers.AGENTS_MD, earlier)
+
+    assert markers.AGENTS_MD not in agents_md.bootstrap(ws)
+    assert agents_md.condense_placeholder_block(ws) == []
+    assert ws.read(markers.AGENTS_MD) == earlier

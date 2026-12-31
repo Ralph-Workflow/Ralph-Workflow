@@ -92,7 +92,9 @@ reader how to fix it, and MUST cite the policy that says so.**
 * **On a TIMEOUT specifically**, a gate script MUST print the policy requirements
   governing time budgets — the verification time budget, its enforcement
   mechanism, and the rule that a slow gate is a DEFECT to be diagnosed, never a
-  budget to be raised — and cite the policy that states them. A timeout is the
+  budget to be raised, while a run cut off on a busy machine has no result and
+  is not repeated to wait for a quiet one; the step that was cut off is run
+  once on its own — and cite the policy that states them. A timeout is the
   one failure mode most likely to be "fixed" by weakening the gate, so the
   correct rule must be in front of the reader at the moment it happens.
 * The failure output MUST name the specific policy file, not "the policy". A

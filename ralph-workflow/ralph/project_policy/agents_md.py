@@ -87,7 +87,7 @@ Run declared RALPH-COMMAND gates; read `{canonical_dir}gate-script-policy.md` FI
 Search nearest coverage before a control; record REMOVE, MERGE, REPLACE, or KEEP; use the cheapest sufficient layer and keep the default-gate budget neutral — the testing policy's B5 below-budget browser carve-out (a new browser journey under the measured `browser_budget_seconds` needs no offset elsewhere in the lane) is the only relaxation of the mandatory offset, and the aggregate ceiling plus the distinct-risk requirement still hold.
 Give non-default work an owner, trigger, lane, evidence, and review condition. Material claims need a predeclared public-surface observation tied to an immutable subject and run, preserved artifact, validated oracle, and independent verdict.
 Telemetry, provenance, private-state inspection, and agent narration are not correctness proof. These are living documents: keep facts current without amending policy intent.
-Resolve RALPH-PENDING lines whose review trigger is met; leaving a resolvable item is a violation. Dead code is prohibited; remove it — rewriting later is better than retaining it.
+Resolve RALPH-PENDING lines whose review trigger is met, except measured times and budgets, which Ralph Workflow keeps; leaving any other resolvable item is a violation. Dead code is prohibited; remove it — rewriting later is better than retaining it.
 Readiness reports THREE dimensions, not two: structure complete={structure_complete}, implementation verified={implementation_verified}, outcome evidence reviewed={outcome_evidence_reviewed}. A structural READY is the caching gate; structural READY is NOT semantic correctness.
 {end}
 """
