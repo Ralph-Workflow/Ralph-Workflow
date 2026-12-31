@@ -11,15 +11,15 @@ from typing import TYPE_CHECKING, Final
 
 from loguru import logger
 
-from ralph.pipeline.integration_observation import InProgressKind
+from ralph.pipeline.integration_observation import InProgressKind, read_in_progress_kind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from ralph.pipeline._integration_ladder_seams import (
         EnvironmentFailure,
+        FollowResult,
         LandResult,
-        RepointResult,
     )
 
 _HOOKS_DISABLED: Final[tuple[str, ...]] = ("-c", "core.hooksPath=/dev/null")
@@ -240,8 +240,20 @@ class _ProductionGitPlumbing:
 
     def restore_tree_to_head(self, root: Path) -> bool:
         from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
+        from ralph.git.ignored_local_files import save_ignored_files
         from ralph.git.subprocess_runner import run_git
+        from ralph.pipeline._index_flag_records import read_index_flag_dirt
 
+        hidden = read_index_flag_dirt(root)
+        if not hidden.is_known_good or hidden.require_known().changed_paths:
+            logger.warning(
+                "integration ladder: the files in {} are not reset, because some hold edits that "
+                "git is told not to show, or git could not tell",
+                root,
+            )
+            return False
+        if save_ignored_files(root, "HEAD", untracked_too=True):
+            return False
         read = run_git(
             ("read-tree", "HEAD"),
             cwd=root,
@@ -305,7 +317,7 @@ class _ProductionGitPlumbing:
         from ralph.git.ignored_local_files import save_ignored_files
         from ralph.git.subprocess_runner import run_git
 
-        if save_ignored_files(root, revision):
+        if save_ignored_files(root, revision, untracked_too=True):
             return False
         result = run_git(
             (*_HOOKS_DISABLED, "reset", "--hard", revision),
@@ -333,20 +345,13 @@ class _ProductionGitPlumbing:
         return reap_ladder_stale_locks(git_dir, common_dir)
 
     def recreate_worktree(self, root: Path, branch: str) -> bool:
-        from ralph.git.subprocess_runner import run_git
-
-        removed = run_git(
-            ("worktree", "remove", "--force", str(root)),
-            cwd=root,
-            label="integration-ladder:worktree-remove",
+        logger.error(
+            "integration ladder: {} is not created again on {}, because that would delete every "
+            "file in it. Nothing in it was changed",
+            root,
+            branch,
         )
-        del removed
-        created = run_git(
-            ("worktree", "add", str(root), branch),
-            cwd=root,
-            label="integration-ladder:worktree-recreate",
-        )
-        return created.returncode == 0
+        return False
 
     def set_safe_directory(self, root: Path) -> bool:
         from ralph.git.subprocess_runner import run_git
@@ -360,26 +365,6 @@ class _ProductionGitPlumbing:
 
     def repair_gitdir(self, root: Path) -> bool:
         return self._git_dir(root) is not None
-
-    def create_worktree(self, root: Path, path: Path, target: str) -> bool:
-        from ralph.git.subprocess_runner import run_git
-
-        result = run_git(
-            ("worktree", "add", "--detach", str(path), target),
-            cwd=root,
-            label="integration-ladder:worktree-create",
-        )
-        return result.returncode == 0
-
-    def apply_preserved(self, root: Path, path: Path, preserved_ref: str) -> bool:
-        from ralph.git.subprocess_runner import run_git
-
-        result = run_git(
-            ("cherry-pick", preserved_ref),
-            cwd=path,
-            label="integration-ladder:apply-preserved",
-        )
-        return result.returncode == 0
 
     def land_in_worktree(
         self, root: Path, path: Path, target: str, expected_sha: str
@@ -417,53 +402,39 @@ class _ProductionGitPlumbing:
             return "update-failed"
         return "landed"
 
-    def repoint_original(self, root: Path, path: Path, observed_sha: str | None) -> RepointResult:
+    def follow_target(self, root: Path, target: str) -> FollowResult:
+        from ralph.git.ignored_local_files import LocalFileNotSavedError
+        from ralph.git.merge import fast_forward_via_worktree
+
+        own_tip = self.head_sha(root)
+        target_tip = self.target_sha(root, target)
+        if own_tip is None or target_tip is None:
+            return "git-gave-no-answer"
+        if own_tip == target_tip:
+            return "already-on-the-target"
+        reason = self._why_not_to_move(root, own_tip, target_tip)
+        if reason is not None:
+            return reason
+        with suppress(LocalFileNotSavedError):
+            if fast_forward_via_worktree(root, target_tip):
+                return "moved"
+        return "git-refused"
+
+    def _why_not_to_move(self, root: Path, own_tip: str, target_tip: str) -> FollowResult | None:
         from ralph.git.subprocess_runner import run_git
 
-        sha: str | None = None
-        with suppress(Exception):
-            from ralph.git.operations import get_head_sha
-
-            sha = get_head_sha(path)
-        if not sha:
-            tip = run_git(
-                ("rev-parse", "HEAD"),
-                cwd=path,
-                label="integration-ladder:fresh-tip-for-repoint",
-            )
-            sha = tip.stdout.strip()
-            if tip.returncode != 0 or not sha:
-                return "tip-unreadable"
-        if observed_sha is None:
-            return "head-unreadable"
-        unsafe = self._repoint_precheck(root, observed_sha)
-        if unsafe is not None:
-            return unsafe
-        if not self.reset_hard(root, sha):
-            return "reset-failed"
-        return "repointed"
-
-    def _repoint_precheck(self, root: Path, observed_sha: str) -> RepointResult | None:
-        from ralph.git.subprocess_runner import run_git
-
-        if not (Path(root) / ".git").exists():
-            return "worktree-missing"
-        current = self.head_sha(root)
-        if current is None:
-            return "head-unreadable"
-        if current == observed_sha:
-            return None
-        detached = run_git(
-            ("rev-parse", "--abbrev-ref", "HEAD"),
-            cwd=root,
-            label="integration-ladder:repoint-detached-probe",
+        operation = read_in_progress_kind(root)
+        if operation.is_known_good and operation.value is not InProgressKind.NONE:
+            return "operation-in-progress"
+        contained = run_git(
+            ("merge-base", "--is-ancestor", own_tip, target_tip), cwd=root, label="git-is-ancestor"
         )
+        if contained.returncode == 1:
+            return "own-commits-not-in-the-target"
         paths = self.changed_paths(root)
-        if detached.returncode != 0 or paths is None:
-            return "head-unreadable"
-        if detached.stdout.strip() != "HEAD" or paths:
-            return "head-moved"
-        return None
+        if not operation.is_known_good or contained.returncode != 0 or paths is None:
+            return "git-gave-no-answer"
+        return "uncommitted-changes" if paths else None
 
     def remote_reachable(self, root: Path, remote: str) -> bool:
         from ralph.git.subprocess_runner import run_git
@@ -505,26 +476,6 @@ class _ProductionFileQuarantine:
         except OSError:
             return None
         return str(dest)
-
-    def prune_regenerable_artifacts(self, state_dir: Path) -> tuple[str, ...]:
-        pruned: list[str] = []
-        try:
-            entries = list(state_dir.iterdir())
-        except OSError:
-            return ()
-        for entry in entries:
-            if entry.name.endswith(".staging") or entry.name == "tmp":
-                try:
-                    if entry.is_dir():
-                        import shutil
-
-                        shutil.rmtree(entry)
-                    else:
-                        entry.unlink()
-                except OSError:
-                    continue
-                pruned.append(entry.name)
-        return tuple(pruned)
 
     def path_is_readable(self, path: Path) -> bool:
         try:

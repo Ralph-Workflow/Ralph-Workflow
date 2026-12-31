@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 from loguru import logger
 
 from ralph._build_identity import build_identity
+from ralph.git.merge_obstructions import ancestry_state
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.pipeline import _terminal_emitter as terminal_emitter
@@ -296,10 +297,13 @@ def _preserved_copy_clause(
     state_dir: Path | None,
     observed_head: str | None,
 ) -> str:
-    identity = preserved_copy_identity(step, ladder.read())
+    identity = preserved_copy_identity(step)
     if identity:
         return identity
-    if not plumbing.changed_paths(root):
+    paths = plumbing.changed_paths(root)
+    if paths is None:
+        return "none, because git could not list the uncommitted changes"
+    if not paths:
         return f"nothing to preserve at HEAD {observed_head or 'unreadable'}"
     preserved = ensure_preserved_copy(
         root,
@@ -308,11 +312,10 @@ def _preserved_copy_clause(
         fs=fs,
         state_dir=state_dir,
     )
-    if preserved is not None:
-        identity = preserved_copy_identity(preserved, ladder.read())
-        if identity:
-            return identity
-    return "the uncommitted changes are not preserved in any durable copy"
+    return (
+        preserved_copy_identity(preserved)
+        or "the uncommitted changes are not preserved in any durable copy"
+    )
 
 
 def _record_ladder_facts(
@@ -392,7 +395,12 @@ def _handle_completion_in_place_escalation(
             land_res = plumbing.land_in_worktree(
                 root, root, effective_target, expected_sha=target_tip
             )
-            if land_res in ("landed", "landed-already"):
+            landed_tip = plumbing.target_sha(root, effective_target)
+            if (
+                land_res in ("landed", "landed-already")
+                and landed_tip is not None
+                and ancestry_state(root, candidate_tip, landed_tip)
+            ):
                 landed_sha = candidate_tip
         elif target_tip == candidate_tip:
             landed_sha = target_tip

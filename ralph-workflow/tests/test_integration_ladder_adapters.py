@@ -16,6 +16,10 @@ pytestmark = pytest.mark.timeout_seconds(30)
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_adapter_repoint_not_now_outcomes_never_reset": (
+        "removed together with the reset it guarded; tests/test_no_cleanup_step_drops_work.py "
+        "checks with real git that rung 4 never moves a folder that holds work of its own"
+    ),
     "test_adapter_land_uses_old_value_update_ref_and_races_issue_none": (
         "landing now checks that the new tip descends from the target before the compare-and-swap, "
         "so the scripted git answers that ancestry query; the landing assertions are unchanged"
@@ -112,27 +116,6 @@ def test_adapter_land_uses_old_value_update_ref_and_races_issue_none(
         == "target-moved"
     )
     assert [a for a in argv if a[:1] == ("update-ref",)] == update_refs
-
-
-def test_adapter_repoint_not_now_outcomes_never_reset(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-
-    def _script(args: Sequence[str], cwd: Path | None, label: str) -> GitRunResult:
-        return GitRunResult(args=("git", *args), returncode=0, stdout="b" * 40 + "\n", stderr="")
-
-    argv = _install_run_git_recorder(monkeypatch, _script)
-    plumbing = default_git_plumbing()
-    gone = tmp_path / "gone"
-    gone.mkdir()
-
-    def _reset_args() -> list[tuple[str, ...]]:
-        return [a for a in argv if a[2:3] == ("reset",)]
-
-    assert plumbing.repoint_original(gone, tmp_path, observed_sha="a" * 40) == "worktree-missing"
-    assert _reset_args() == []
-    assert plumbing.repoint_original(gone, tmp_path, observed_sha=None) == "head-unreadable"
-    assert _reset_args() == []
 
 
 def test_adapter_abort_operation_covers_every_in_progress_kind(

@@ -13,13 +13,14 @@ from ralph.pipeline.integration_decision import (
 from ralph.pipeline.integration_ladder import (
     EnvironmentProbe,
     FileQuarantine,
+    FollowResult,
     GitPlumbing,
     LadderStepResult,
     adapt_environment_and_retry,
+    follow_the_target,
     ladder_charge_count,
     preserve_via_temp_index,
     quarantine_and_restore,
-    rebuild_in_fresh_worktree,
     record_salvage_attempt,
     resume_rung,
     run_ladder_rung,
@@ -42,6 +43,22 @@ from tests._integration_ladder_fakes import (
 )
 
 pytestmark = pytest.mark.timeout_seconds(30)
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_rung4": (
+        "rung 4 rebuilt on the bare target and reset the original folder to it, which dropped a "
+        "branch's own commits and its uncommitted changes on two live runs; it no longer builds, "
+        "carries or lands anything and only fast-forwards a clean folder whose commits the target "
+        "already has, so the tests of the removed steps give way to one test per answer"
+    ),
+    "test_rung5": (
+        "making room deleted .agent/tmp with the drafts and partial results of running agents; "
+        "the step deletes nothing any more, and tests/test_no_cleanup_step_drops_work.py pins that"
+    ),
+    "test_rung2_ref_failure": (
+        "renamed, because the step no longer deletes temporary files before it writes the sidecar"
+    ),
+}
 
 
 def test_rung2_commits_dirt_to_a_verified_ref_and_survives_restart(
@@ -66,7 +83,7 @@ def test_rung2_commits_dirt_to_a_verified_ref_and_survives_restart(
     assert _evidence(tmp_path)["preserved:alternate_preservation"] == "refs/ralph-backup/fake"
 
 
-def test_rung2_ref_failure_prunes_and_writes_verified_sidecar(tmp_path: Path) -> None:
+def test_rung2_ref_failure_writes_verified_sidecar(tmp_path: Path) -> None:
     ledger = _ledger(tmp_path)
     git = _FakePlumbing(commit_ref=None, readable_refs=frozenset())
     fs = _FakeQuarantineFs(existing=git.written)
@@ -189,147 +206,39 @@ def test_rung3_restore_failure_is_a_typed_failure(tmp_path: Path) -> None:
     assert _evidence(tmp_path)["rung:quarantine_and_restore"] == "failed:restore-tree-to-head"
 
 
-def test_rung4_rebuilds_lands_and_records_salvage(tmp_path: Path) -> None:
+def test_rung4_records_that_the_folder_was_moved(tmp_path: Path) -> None:
     ledger = _ledger(tmp_path)
     git = _FakePlumbing()
 
-    result = rebuild_in_fresh_worktree(
-        tmp_path,
-        target="main",
-        branch="feature",
-        git=git,
-        ledger=ledger,
-        state_dir=tmp_path / ".agent",
-        clock=FakeClock(),
-        preserved_ref="refs/ralph-backup/fake",
-        expected_target_sha="cafe01",
-    )
+    result = follow_the_target(tmp_path, target="main", git=git, ledger=ledger)
 
     assert result.outcome == "succeeded"
-    assert "apply_preserved:refs/ralph-backup/fake" in git.calls
-    assert "land_in_worktree:main:cafe01" in git.calls
-    assert "repoint_original:abc123" in git.calls
+    assert git.calls == ["follow_target:main"]
     assert _evidence(tmp_path)["salvage:fresh_worktree_rebuild"] == "succeeded"
 
 
-def test_rung4_probes_expected_target_sha_when_the_caller_passes_none(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "already-on-the-target",
+        "own-commits-not-in-the-target",
+        "uncommitted-changes",
+        "operation-in-progress",
+        "git-refused",
+        "git-gave-no-answer",
+    ],
+)
+def test_rung4_that_moves_nothing_is_a_typed_failure(tmp_path: Path, reason: FollowResult) -> None:
     ledger = _ledger(tmp_path)
-    git = _FakePlumbing(target_shas={"main": "beef42"})
 
-    result = rebuild_in_fresh_worktree(
-        tmp_path,
-        target="main",
-        branch="feature",
-        git=git,
-        ledger=ledger,
-        state_dir=tmp_path / ".agent",
-        clock=FakeClock(),
-    )
-
-    assert result.outcome == "succeeded"
-    assert "target_sha:main" in git.calls
-    assert "land_in_worktree:main:beef42" in git.calls
-
-
-def test_rung4_unreadable_target_sha_fails_closed_before_any_mutation(tmp_path: Path) -> None:
-    ledger = _ledger(tmp_path)
-    git = _FakePlumbing(target_shas={})
-
-    result = rebuild_in_fresh_worktree(
-        tmp_path,
-        target="main",
-        branch="feature",
-        git=git,
-        ledger=ledger,
-        state_dir=tmp_path / ".agent",
-        clock=FakeClock(),
+    result = follow_the_target(
+        tmp_path, target="main", git=_FakePlumbing(follow_result=reason), ledger=ledger
     )
 
     assert result.outcome == "failed"
-    assert result.reason == "failed:land:target-sha-unreadable"
-    assert "create_worktree:main" not in git.calls
-    assert not any(call.startswith("land_in_worktree") for call in git.calls)
-
-
-def test_rung4_land_race_is_typed_names_the_race_and_overwrites_nothing(tmp_path: Path) -> None:
-    ledger = _ledger(tmp_path)
-    git = _FakePlumbing(land_result="target-moved")
-
-    result = rebuild_in_fresh_worktree(
-        tmp_path,
-        target="main",
-        branch="feature",
-        git=git,
-        ledger=ledger,
-        state_dir=tmp_path / ".agent",
-        clock=FakeClock(),
-        expected_target_sha="cafe01",
-    )
-
-    assert result.outcome == "failed"
-    assert result.reason == "failed:land:target-moved-concurrently"
-    assert "repoint_original" not in git.calls
-    assert _evidence(tmp_path)["rung:rebuild_in_fresh_worktree"] == (
-        "failed:land:target-moved-concurrently"
-    )
-
-
-def test_rung4_repoint_not_now_defers_without_failing_the_landed_rung(tmp_path: Path) -> None:
-    ledger = _ledger(tmp_path)
-    git = _FakePlumbing(repoint_result="head-moved")
-
-    result = rebuild_in_fresh_worktree(
-        tmp_path,
-        target="main",
-        branch="feature",
-        git=git,
-        ledger=ledger,
-        state_dir=tmp_path / ".agent",
-        clock=FakeClock(),
-        expected_target_sha="cafe01",
-    )
-
-    assert result.outcome == "succeeded"
-    assert "repoint-not-now:head-moved" in result.reason
-    assert _evidence(tmp_path)["salvage:fresh_worktree_rebuild"] == "succeeded"
-
-
-def test_rung4_repoint_reset_failure_is_a_typed_failure(tmp_path: Path) -> None:
-    ledger = _ledger(tmp_path)
-    git = _FakePlumbing(repoint_result="reset-failed")
-
-    result = rebuild_in_fresh_worktree(
-        tmp_path,
-        target="main",
-        branch="feature",
-        git=git,
-        ledger=ledger,
-        state_dir=tmp_path / ".agent",
-        clock=FakeClock(),
-        expected_target_sha="cafe01",
-    )
-
-    assert result.outcome == "failed"
-    assert result.reason == "failed:repoint-original"
-
-
-def test_rung4_step_failure_is_typed_and_stops_the_sequence(tmp_path: Path) -> None:
-    ledger = _ledger(tmp_path)
-    git = _FakePlumbing(land_result="update-failed")
-
-    result = rebuild_in_fresh_worktree(
-        tmp_path,
-        target="main",
-        branch="feature",
-        git=git,
-        ledger=ledger,
-        state_dir=tmp_path / ".agent",
-        clock=FakeClock(),
-    )
-
-    assert result.outcome == "failed"
-    assert result.reason == "failed:land:update-failed"
-    assert "repoint_original" not in git.calls
+    assert result.reason == f"failed:not-moved:{reason}"
+    assert _evidence(tmp_path)["rung:rebuild_in_fresh_worktree"] == result.reason
+    assert "salvage:fresh_worktree_rebuild" not in _evidence(tmp_path)
 
 
 def test_rung5_adapts_backs_off_on_the_fake_clock_and_reobserves(tmp_path: Path) -> None:
@@ -368,7 +277,6 @@ def test_rung5_adapts_backs_off_on_the_fake_clock_and_reobserves(tmp_path: Path)
     assert clock.now() == 503.0
     assert observed == ["fresh-sig"]
     assert "n=1:" in first.reason and "n=2:" in second.reason
-    assert "prune_regenerable_artifacts" in fs.calls
     assert "alternative_state_dir" in fs.calls
     assert len(reminders) == 1
 
@@ -409,7 +317,7 @@ def test_rung5_healthy_environment_still_reobserves_without_adapting(tmp_path: P
 
     assert result.outcome == "waiting"
     assert "set_safe_directory" not in git.calls
-    assert "prune_regenerable_artifacts" not in fs.calls
+    assert "alternative_state_dir" not in fs.calls
 
 
 def test_restart_resumes_at_the_recorded_rung_without_repeating(tmp_path: Path) -> None:

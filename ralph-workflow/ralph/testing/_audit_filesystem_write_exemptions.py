@@ -146,11 +146,6 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
         ),
         (
             "ralph/pipeline/_integration_ladder_adapters.py",
-            "_ProductionFileQuarantine.prune_regenerable_artifacts",
-            "raw_rmtree",
-        ),
-        (
-            "ralph/pipeline/_integration_ladder_adapters.py",
             "_ProductionFileQuarantine.rename_into_quarantine",
             "raw_renames",
         ),

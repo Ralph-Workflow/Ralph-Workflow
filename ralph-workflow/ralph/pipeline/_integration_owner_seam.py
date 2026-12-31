@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from ralph.pipeline._integration_action import IntegrationAction
 from ralph.pipeline._integration_record_facts import apply_record_facts
+from ralph.pipeline.integration_decision import AttemptState
 from ralph.pipeline.integration_ladder import (
     LAST_RESORT_WAIT_SECONDS,
     LadderStepResult,
@@ -24,6 +25,7 @@ from ralph.pipeline.integration_owner import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from ralph.pipeline.auto_integrate_record import IntegrationRecord
@@ -42,6 +44,7 @@ __all__ = [
     "decide_planning_sync",
     "decide_seam_action",
     "execute_planning_ladder_rung",
+    "observed_state",
 ]
 
 
@@ -148,6 +151,13 @@ def decide_planning_sync(
     )
 
 
+def observed_state(root: Path, target: str | None) -> str:
+    from ralph.pipeline.integration_director import DEFAULT_TARGET_BRANCH, IntegrationDirector
+
+    director = IntegrationDirector(root, target=target or DEFAULT_TARGET_BRANCH)
+    return AttemptState().signature(director.observe())
+
+
 def execute_planning_ladder_rung(
     root: Path,
     verdict: PlanningSyncVerdict,
@@ -155,6 +165,8 @@ def execute_planning_ladder_rung(
     ledger: AttemptLedger,
     target: str | None = None,
     expected_target_sha: str | None = None,
+    feature_tip: str | None = None,
+    observe: Callable[[], str] | None = None,
     git: GitPlumbing | None = None,
     fs: FileQuarantine | None = None,
     env: EnvironmentProbe | None = None,
@@ -176,5 +188,7 @@ def execute_planning_ladder_rung(
         target="main" if target is None else target,
         in_progress_kind=verdict.observation.in_progress_kind,
         expected_target_sha=expected_target_sha,
+        feature_tip=feature_tip,
+        observe=observe,
         last_resort_wait_seconds=last_resort_wait_seconds,
     )

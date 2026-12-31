@@ -13,6 +13,13 @@ pytestmark = [
     pytest.mark.timeout_seconds(30),
 ]
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_land_compares_and_swaps_and_a_stale_expectation_overwrites_nothing": (
+        "the original folder follows the target by fast-forward instead of a hard reset to the tip "
+        "of a temporary worktree; that it ends on the landed commit is asserted as before"
+    ),
+}
+
 
 def _git(cwd: Path, *args: str) -> str:
     env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
@@ -64,5 +71,5 @@ def test_land_compares_and_swaps_and_a_stale_expectation_overwrites_nothing(
     assert plumbing.land_in_worktree(repo, work, "main", expected_sha=observed) == "target-moved"
     assert _git(repo, "rev-parse", "refs/heads/main").strip() == tip
 
-    assert plumbing.repoint_original(repo, work, observed_sha=observed) == "repointed"
+    assert plumbing.follow_target(repo, "main") == "moved"
     assert _git(repo, "rev-parse", "HEAD").strip() == tip

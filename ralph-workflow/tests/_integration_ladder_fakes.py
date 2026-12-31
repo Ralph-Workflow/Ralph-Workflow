@@ -8,8 +8,8 @@ from ralph.pipeline.integration_decision import NextAction
 from ralph.pipeline.integration_ladder import (
     LADDER_ATTEMPT_BUDGET,
     EnvironmentFailure,
+    FollowResult,
     LandResult,
-    RepointResult,
     ladder_charge_count,
     record_salvage_attempt,
 )
@@ -39,10 +39,8 @@ class _FakePlumbing:
         fail_first_reset: bool = False,
         fail_reset_forever: bool = False,
         fail_recreate: bool = False,
-        fail_create_worktree: bool = False,
-        fail_apply: bool = False,
         land_result: LandResult = "landed",
-        repoint_result: RepointResult = "repointed",
+        follow_result: FollowResult = "moved",
         fail_safe_directory: bool = False,
     ) -> None:
         self._changed = changed
@@ -63,10 +61,8 @@ class _FakePlumbing:
         self.fail_reset_count = 0
         self.fail_reset_forever = fail_reset_forever
         self.fail_recreate = fail_recreate
-        self.fail_create_worktree = fail_create_worktree
-        self.fail_apply = fail_apply
         self._land_result = land_result
-        self._repoint_result = repoint_result
+        self._follow_result = follow_result
         self.fail_safe_directory = fail_safe_directory
         self.written: set[Path] = set()
         self.calls: list[str] = []
@@ -151,23 +147,15 @@ class _FakePlumbing:
         self.calls.append("repair_gitdir")
         return True
 
-    def create_worktree(self, root: Path, path: Path, target: str) -> bool:
-        self.calls.append(f"create_worktree:{target}")
-        return not self.fail_create_worktree
-
-    def apply_preserved(self, root: Path, path: Path, preserved_ref: str) -> bool:
-        self.calls.append(f"apply_preserved:{preserved_ref}")
-        return not self.fail_apply
-
     def land_in_worktree(
         self, root: Path, path: Path, target: str, expected_sha: str
     ) -> LandResult:
         self.calls.append(f"land_in_worktree:{target}:{expected_sha}")
         return self._land_result
 
-    def repoint_original(self, root: Path, path: Path, observed_sha: str | None) -> RepointResult:
-        self.calls.append(f"repoint_original:{observed_sha}")
-        return self._repoint_result
+    def follow_target(self, root: Path, target: str) -> FollowResult:
+        self.calls.append(f"follow_target:{target}")
+        return self._follow_result
 
     def remote_reachable(self, root: Path, remote: str) -> bool:
         self.calls.append(f"remote_reachable:{remote}")
@@ -180,12 +168,10 @@ class _FakeQuarantineFs:
         *,
         existing: set[Path] | None = None,
         rename_fails: frozenset[str] = frozenset(),
-        pruned: tuple[str, ...] = ("tmp", "stale.staging"),
         alternative: Path | None = None,
     ) -> None:
         self._existing = existing if existing is not None else set()
         self._rename_fails = rename_fails
-        self._pruned = pruned
         self._alternative = alternative
         self.renamed: list[tuple[str, str]] = []
         self.calls: list[str] = []
@@ -197,10 +183,6 @@ class _FakeQuarantineFs:
         dest = str(quarantine_dir / path)
         self.renamed.append((path, dest))
         return dest
-
-    def prune_regenerable_artifacts(self, state_dir: Path) -> tuple[str, ...]:
-        self.calls.append("prune_regenerable_artifacts")
-        return self._pruned
 
     def path_is_readable(self, path: Path) -> bool:
         self.calls.append(f"readable:{path.name}")

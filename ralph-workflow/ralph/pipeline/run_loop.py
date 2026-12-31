@@ -718,7 +718,9 @@ def _preserved_copy_clause_for_root(root: Path) -> str:
     except (OSError, RuntimeError, ValueError, KeyError):
         return "no preserved copy recorded"
     identity = evidence.get(PRESERVED_COPY_LEDGER_KEY) or evidence.get(QUARANTINE_COPY_LEDGER_KEY)
-    return identity or "no preserved copy recorded"
+    if not identity:
+        return "no preserved copy recorded"
+    return f"{identity} from an earlier repair, which may not hold the newest changes"
 
 
 def _config_failure_fix_text(root: Path | None) -> str:
@@ -2666,8 +2668,13 @@ def _execute_owner_ladder_rung(
     sync_verdict: PlanningSyncVerdict,
     target: str | None,
 ) -> None:
+    from ralph.git.git_operation_error import GitOperationError
     from ralph.git.merge import observe_branch_sha
-    from ralph.pipeline._integration_owner_seam import execute_planning_ladder_rung
+    from ralph.git.operations import get_head_sha
+    from ralph.pipeline._integration_owner_seam import (
+        execute_planning_ladder_rung,
+        observed_state,
+    )
     from ralph.pipeline.integration_attempt_ledger import AttemptLedger
 
     expected_sha: str | None = None
@@ -2675,6 +2682,9 @@ def _execute_owner_ladder_rung(
         with suppress(Exception):
             sha, query_ok = observe_branch_sha(root, target)
             expected_sha = sha if query_ok else None
+    own_tip: str | None = None
+    with suppress(GitOperationError):
+        own_tip = get_head_sha(root)
     try:
         result = execute_planning_ladder_rung(
             root,
@@ -2682,6 +2692,8 @@ def _execute_owner_ladder_rung(
             ledger=AttemptLedger(root),
             target=target,
             expected_target_sha=expected_sha,
+            feature_tip=own_tip,
+            observe=lambda: observed_state(root, target),
             last_resort_wait_seconds=configured_last_resort_wait_seconds(ctx.config),
         )
     except (OSError, RuntimeError, ValueError, KeyError) as rung_exc:
@@ -2825,6 +2837,30 @@ def _leave_red_gate_feedback(ctx: LoopContext, root: Path) -> None:
             leave_publication_gate_feedback(root, ctx.policy_bundle.pipeline)
 
 
+def _kept_work_goes_on(
+    state: PipelineState, ctx: LoopContext, root: Path, target: str | None
+) -> bool:
+    from ralph.git.branch_relation import BranchRelation, branch_relation
+    from ralph.git.operations import has_uncommitted_changes
+
+    if (
+        not (state.rejected_work_kept or state.uncommitted_work_kept)
+        or target is None
+        or not has_uncommitted_changes(root)
+        or branch_relation(root, target) is BranchRelation.UNKNOWN
+        or not inspect_integration_resolution(root, state.rebase).dispatch_allowed
+    ):
+        return False
+    line = (
+        f"planning goes on before '{target}' is integrated, because uncommitted work is kept "
+        "from the last commit review; the next landing integrates it"
+    )
+    logger.warning("{}", line)
+    with LogDisplayFaults():
+        emit_integration_warn_line(ctx.active_display, line)
+    return True
+
+
 def _ensure_planning_in_sync(
     state: PipelineState,
     ctx: LoopContext,
@@ -2864,7 +2900,7 @@ def _ensure_planning_in_sync(
         if gap is None:
             return _route_planning_commit(state, ctx, already_synced=True), None
         routed = _route_planning_commit(state, ctx)
-        if routed is not state:
+        if routed is not state or _kept_work_goes_on(state, ctx, root, target):
             return routed, None
         sync_verdict = _ask_owner_planning_sync(root, record=record, target=target, remote=remote)
         executed_rung, previous_action, rung_step = _dispatch_owner_ladder_rung(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
@@ -15,7 +16,6 @@ from ralph.pipeline.integration_decision import CleanupLadderRung
 from ralph.pipeline.integration_ladder import (
     LAST_RESORT_TERMINAL_NO_SIGNATURE,
     ensure_preserved_copy,
-    preserved_copy_identity,
     run_ladder_rung,
 )
 from ralph.pipeline.integration_owner import RecordFactOutcome
@@ -41,6 +41,14 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.timeout_seconds(30)
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_reset_capable_rung_creates_the_preserved_copy_before_the_reset": (
+        "the lookup no longer falls back to a copy in the ledger, which could be weeks old, so "
+        "the test reads the new copy from the ledger itself; the asserted copy is the same"
+    ),
+    "test_an_older_copy_in_the_ledger_does_not_replace_a_new_one": (
+        "the ledger keeps its entries for good, so a copy from weeks ago stood in for the current "
+        "work; the test that pinned skipping the copy now pins that a new one is made"
+    ),
     "terminal_complete_in_place": (
         "ladder terminals now emit complete_in_place with a resume point instead of "
         "NeedsOperator; assertions pin the autonomous terminal wording"
@@ -273,6 +281,47 @@ def test_non_terminal_escalation_names_a_real_preserved_copy(tmp_path: Path) -> 
     assert "no preserved copy yet" not in message
 
 
+@pytest.mark.parametrize(
+    ("git", "clause"),
+    [
+        (
+            _FakePlumbing(commit_ref=None, readable_refs=frozenset(), fail_patch=True),
+            "the uncommitted changes are not preserved in any durable copy",
+        ),
+        (
+            _FakePlumbing(changed_unreadable=True),
+            "none, because git could not list the uncommitted changes",
+        ),
+    ],
+)
+def test_an_older_copy_is_not_named_when_the_new_one_failed(
+    tmp_path: Path, git: _FakePlumbing, clause: str
+) -> None:
+    ledger = _ledger(tmp_path)
+    evidence = {
+        "preserved:alternate_preservation": "refs/ralph-backup/earlier",
+        "preserved:quarantine": "earlier-folder",
+    }
+    ledger.persist(replace(ledger.read(), ladder_evidence=evidence))
+
+    with _captured_warnings() as warnings:
+        escalate_record_fact_outcome(
+            tmp_path,
+            _record(),
+            RecordFactOutcome.STALE_INTENT,
+            reason="stale retained intent",
+            ledger=ledger,
+            git=git,
+            fs=_FakeQuarantineFs(),
+            clock=FakeClock(),
+            state_dir=tmp_path / ".agent",
+        )
+
+    message = next(entry for entry in warnings if "escalated autonomously" in entry)
+    assert f"preserved copy: {clause}" in message
+    assert "earlier" not in message
+
+
 def test_reset_capable_rung_creates_the_preserved_copy_before_the_reset(
     tmp_path: Path,
 ) -> None:
@@ -294,7 +343,9 @@ def test_reset_capable_rung_creates_the_preserved_copy_before_the_reset(
     assert result.outcome == "succeeded"
     order = [call for call in git.calls if call in ("commit_dirt", "restore_tree_to_head")]
     assert order == ["commit_dirt", "restore_tree_to_head"]
-    assert preserved_copy_identity(result, ledger.read()) == "refs/ralph-backup/fake"
+    assert ledger.read().ladder_evidence["preserved:alternate_preservation"] == (
+        "refs/ralph-backup/fake"
+    )
 
 
 def test_reset_capable_rung_is_refused_when_no_preserved_copy_can_be_created(
@@ -320,32 +371,23 @@ def test_reset_capable_rung_is_refused_when_no_preserved_copy_can_be_created(
     assert "preserved:alternate_preservation" not in ledger.read().ladder_evidence
 
 
-def test_ensure_preserved_copy_is_a_no_op_when_the_ledger_already_holds_one(
-    tmp_path: Path,
-) -> None:
+def test_an_older_copy_in_the_ledger_does_not_replace_a_new_one(tmp_path: Path) -> None:
     ledger = _ledger(tmp_path)
-    git = _FakePlumbing()
-    first = ensure_preserved_copy(
-        tmp_path,
-        ledger=ledger,
-        git=git,
-        fs=_FakeQuarantineFs(),
-        state_dir=tmp_path / ".agent",
-    )
 
-    assert first is not None
-    assert first.preserved_ref == "refs/ralph-backup/fake"
-    calls_after_first = list(git.calls)
-    second = ensure_preserved_copy(
-        tmp_path,
-        ledger=ledger,
-        git=git,
-        fs=_FakeQuarantineFs(),
-        state_dir=tmp_path / ".agent",
-    )
+    def _copy(ref: str) -> str | None:
+        return ensure_preserved_copy(
+            tmp_path,
+            ledger=ledger,
+            git=_FakePlumbing(commit_ref=ref),
+            fs=_FakeQuarantineFs(),
+            state_dir=tmp_path / ".agent",
+        ).preserved_ref
 
-    assert second is None
-    assert git.calls == calls_after_first
+    assert _copy("refs/ralph-backup/old") == "refs/ralph-backup/old"
+    assert _copy("refs/ralph-backup/new") == "refs/ralph-backup/new"
+    assert ledger.read().ladder_evidence["preserved:alternate_preservation"] == (
+        "refs/ralph-backup/new"
+    )
 
 
 def test_unchanged_retained_facts_end_in_exactly_one_terminal_round(
@@ -433,3 +475,20 @@ def test_unchanged_retained_facts_end_in_exactly_one_terminal_round(
     assert resolver_calls == [], captured
     assert _evidence(tmp_path)["rung:last_resort_recovery"] == LAST_RESORT_TERMINAL_NO_SIGNATURE
     assert LAST_RESORT_TERMINAL_NO_SIGNATURE in terminal[0]
+
+
+def test_a_copy_of_the_same_commits_is_not_answered_from_an_earlier_one(tmp_path: Path) -> None:
+    def _copy(ref: str) -> str | None:
+        return run_ladder_rung(
+            CleanupLadderRung.ALTERNATE_PRESERVATION,
+            root=tmp_path,
+            ledger=_ledger(tmp_path),
+            git=_FakePlumbing(commit_ref=ref),
+            fs=_FakeQuarantineFs(),
+            clock=FakeClock(),
+            state_dir=tmp_path / ".agent",
+            feature_tip="abc123",
+        ).preserved_ref
+
+    assert _copy("refs/ralph-backup/first") == "refs/ralph-backup/first"
+    assert _copy("refs/ralph-backup/newer") == "refs/ralph-backup/newer"

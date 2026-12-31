@@ -16,11 +16,11 @@ __all__ = [
     "EnvironmentFailure",
     "EnvironmentProbe",
     "FileQuarantine",
+    "FollowResult",
     "GitPlumbing",
     "LadderOutcome",
     "LandResult",
     "NextStrategyOutcome",
-    "RepointResult",
     "RungPostCondition",
 ]
 
@@ -38,13 +38,14 @@ type LandResult = Literal[
     "update-failed",
 ]
 
-type RepointResult = Literal[
-    "repointed",
-    "worktree-missing",
-    "head-moved",
-    "head-unreadable",
-    "tip-unreadable",
-    "reset-failed",
+type FollowResult = Literal[
+    "moved",
+    "already-on-the-target",
+    "own-commits-not-in-the-target",
+    "uncommitted-changes",
+    "operation-in-progress",
+    "git-refused",
+    "git-gave-no-answer",
 ]
 
 type EnvironmentFailure = Literal[
@@ -94,17 +95,11 @@ class _GitPlumbing(Protocol):
 
     def repair_gitdir(self, root: Path) -> bool: ...
 
-    def create_worktree(self, root: Path, path: Path, target: str) -> bool: ...
-
-    def apply_preserved(self, root: Path, path: Path, preserved_ref: str) -> bool: ...
-
     def land_in_worktree(
         self, root: Path, path: Path, target: str, expected_sha: str
     ) -> LandResult: ...
 
-    def repoint_original(
-        self, root: Path, path: Path, observed_sha: str | None
-    ) -> RepointResult: ...
+    def follow_target(self, root: Path, target: str) -> FollowResult: ...
 
     def remote_reachable(self, root: Path, remote: str) -> bool: ...
 
@@ -115,8 +110,6 @@ GitPlumbing = _GitPlumbing
 @runtime_checkable
 class _FileQuarantine(Protocol):
     def rename_into_quarantine(self, root: Path, quarantine_dir: Path, path: str) -> str | None: ...
-
-    def prune_regenerable_artifacts(self, state_dir: Path) -> tuple[str, ...]: ...
 
     def path_is_readable(self, path: Path) -> bool: ...
 

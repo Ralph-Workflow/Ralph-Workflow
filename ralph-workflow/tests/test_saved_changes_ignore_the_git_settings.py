@@ -289,12 +289,13 @@ def test_a_project_in_a_subfolder_is_only_reset_with_saved_changes(
     new = project / "new[1]*.txt"
     new.write_text("new\n", encoding="utf-8")
     _git(project, "add", "--all")
+    (project / "blocked.txt").write_text("in the way\n", encoding="utf-8")
     if not saved:
         monkeypatch.setattr(integration_preservation_bundle, "run_git", _OneFailure(1))
 
     step = quarantine_and_restore(
         project,
-        paths=(),
+        paths=("blocked.txt",),
         git=default_git_plumbing(),
         fs=default_file_quarantine(),
         ledger=AttemptLedger(project),

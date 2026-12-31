@@ -28,10 +28,10 @@ from ralph.pipeline._integration_ladder_seams import (
     EnvironmentFailure,
     EnvironmentProbe,
     FileQuarantine,
+    FollowResult,
     GitPlumbing,
     LadderOutcome,
     LandResult,
-    RepointResult,
     RungPostCondition,
 )
 from ralph.pipeline.integration_actions import Clock, current_clock
@@ -80,6 +80,7 @@ __all__ = [
     "EnvironmentFailure",
     "EnvironmentProbe",
     "FileQuarantine",
+    "FollowResult",
     "GitPlumbing",
     "LadderEffect",
     "LadderEffectKind",
@@ -90,13 +91,13 @@ __all__ = [
     "LadderTransition",
     "LandResult",
     "LandedVerdict",
-    "RepointResult",
     "RungPostCondition",
     "adapt_environment_and_retry",
     "configured_last_resort_wait_seconds",
     "decide_ladder_transition",
     "ensure_preserved_copy",
     "evaluate_last_resort_preconditions",
+    "follow_the_target",
     "ladder_charge_count",
     "ladder_facts_fingerprint",
     "last_resort_recovery",
@@ -105,7 +106,6 @@ __all__ = [
     "preserved_copy_identity",
     "quarantine_and_restore",
     "reap_worktree_stale_locks",
-    "rebuild_in_fresh_worktree",
     "record_salvage_attempt",
     "resume_rung",
     "run_ladder_rung",
@@ -175,7 +175,7 @@ _RUNG_POST_CONDITIONS: Final[dict[CleanupLadderRung, RungPostCondition]] = {
     CleanupLadderRung.NORMAL_CLEANUP: RungPostCondition.STOP_GONE,
     CleanupLadderRung.ALTERNATE_PRESERVATION: RungPostCondition.BLOCKING_OBSERVATION_CHANGED,
     CleanupLadderRung.QUARANTINE: RungPostCondition.BLOCKING_OBSERVATION_CHANGED,
-    CleanupLadderRung.FRESH_WORKTREE: RungPostCondition.BRANCH_LANDED,
+    CleanupLadderRung.FRESH_WORKTREE: RungPostCondition.TIP_MOVED,
     CleanupLadderRung.ENVIRONMENT_DEGRADE: RungPostCondition.BLOCKING_OBSERVATION_CHANGED,
     CleanupLadderRung.LAST_RESORT: RungPostCondition.TIP_MOVED,
 }
@@ -392,14 +392,12 @@ def preserve_via_temp_index(
                 rung, "succeeded", value, preserved_ref=ref, evidence={key: value}
             )
 
-    pruned = fs.prune_regenerable_artifacts(state_dir)
     pruned_refs: tuple[str, ...] = ()
     if is_landed is not None:
         pruned_refs = git.prune_landed_backup_refs(root, is_landed)
     logger.info(
-        "integration ladder rung 2: ref route failed; freed {} artifacts and "
-        "{} verified-landed backup refs before writing the sidecar",
-        len(pruned),
+        "integration ladder rung 2: ref route failed; freed {} verified-landed backup refs "
+        "before writing the sidecar",
         len(pruned_refs),
     )
     preserved_dir = state_dir / "preserved"
@@ -446,6 +444,10 @@ def quarantine_and_restore(
 ) -> LadderStepResult:
     rung = CleanupLadderRung.QUARANTINE
     key = _rung_key(rung)
+    if not paths:
+        value = "failed:nothing-to-quarantine"
+        _record_evidence(ledger, key, value)
+        return LadderStepResult(rung, "failed", value, evidence={key: value})
     _record_evidence(ledger, key, "intent")
     quarantine_dir = state_dir / "quarantine" / f"tick-{clock.now():.0f}"
     quarantined: list[str] = []
@@ -463,6 +465,7 @@ def quarantine_and_restore(
                 evidence={key: value},
             )
         quarantined.append(dest)
+    _record_evidence(ledger, "preserved:quarantine", str(quarantine_dir))
     in_a_repository = folder_with_git(root) is not None
     progress = (
         preserve_integration_state(root, state_dir=state_dir, target="HEAD")
@@ -482,11 +485,15 @@ def quarantine_and_restore(
             rung, "failed", value, quarantined_paths=tuple(quarantined), evidence={key: value}
         )
     if progress is not None:
-        _put_changes_back(root, progress, ledger)
         _record_evidence(ledger, "preserved:bundle", progress.manifest_path)
+        if not _put_changes_back(root, progress, ledger):
+            value = "failed:put-changes-back"
+            _record_evidence(ledger, key, value)
+            return LadderStepResult(
+                rung, "failed", value, quarantined_paths=tuple(quarantined), evidence={key: value}
+            )
     value = f"succeeded:quarantined={len(quarantined)}-paths"
     _record_evidence(ledger, key, value)
-    _record_evidence(ledger, "preserved:quarantine", str(quarantine_dir))
     logger.info(
         "integration ladder rung 3: quarantined {} path(s) under {}; tree restored",
         len(quarantined),
@@ -501,85 +508,27 @@ def quarantine_and_restore(
     )
 
 
-def rebuild_in_fresh_worktree(
-    root: Path,
-    *,
-    target: str,
-    branch: str,
-    git: GitPlumbing,
-    ledger: AttemptLedger,
-    state_dir: Path,
-    clock: Clock,
-    preserved_ref: str | None = None,
-    expected_target_sha: str | None = None,
+def follow_the_target(
+    root: Path, *, target: str, git: GitPlumbing, ledger: AttemptLedger
 ) -> LadderStepResult:
     rung = CleanupLadderRung.FRESH_WORKTREE
     key = _rung_key(rung)
     _record_evidence(ledger, key, "intent")
-    expected = (
-        expected_target_sha if expected_target_sha is not None else git.target_sha(root, target)
-    )
-    original_head = git.head_sha(root)
-    if expected is None:
-        value = "failed:land:target-sha-unreadable"
+    result = git.follow_target(root, target)
+    if result != "moved":
+        value = f"failed:not-moved:{result}"
         _record_evidence(ledger, key, value)
+        logger.warning(
+            "integration ladder rung 4: {} stays as it is and is not moved to {} ({})",
+            root,
+            target,
+            result,
+        )
         return LadderStepResult(rung, "failed", value, evidence={key: value})
-    digest = hashlib.sha256(f"{root}-{clock.now():.0f}".encode()).hexdigest()
-    fresh_path = state_dir.parent / f"fresh-worktree-{digest[:8]}"
-    in_a_repository = folder_with_git(root) is not None
-    progress = (
-        preserve_integration_state(root, state_dir=state_dir, target=target)
-        if in_a_repository
-        else None
-    )
-    steps: tuple[tuple[str, Callable[[], bool]], ...] = (
-        (
-            "save-uncommitted-changes",
-            lambda: progress is not None or not in_a_repository,
-        ),
-        ("create-worktree", lambda: git.create_worktree(root, fresh_path, target)),
-        (
-            "apply-preserved",
-            lambda: (
-                True
-                if preserved_ref is None
-                else git.apply_preserved(root, fresh_path, preserved_ref)
-            ),
-        ),
-    )
-    for step_name, step in steps:
-        if step():
-            continue
-        value = f"failed:{step_name}"
-        _record_evidence(ledger, key, value)
-        return LadderStepResult(rung, "failed", value, evidence={key: value})
-    if progress is not None:
-        _put_changes_back(fresh_path, progress, ledger)
-        _record_evidence(ledger, "preserved:bundle", progress.manifest_path)
-    land = git.land_in_worktree(root, fresh_path, target, expected_sha=expected)
-    if land == "target-moved":
-        value = "failed:land:target-moved-concurrently"
-        _record_evidence(ledger, key, value)
-        return LadderStepResult(rung, "failed", value, evidence={key: value})
-    if land not in ("landed", "landed-already"):
-        value = f"failed:land:{land}"
-        _record_evidence(ledger, key, value)
-        return LadderStepResult(rung, "failed", value, evidence={key: value})
-    repoint = git.repoint_original(root, fresh_path, observed_sha=original_head)
-    if repoint == "reset-failed":
-        value = "failed:repoint-original"
-        _record_evidence(ledger, key, value)
-        return LadderStepResult(rung, "failed", value, evidence={key: value})
-    not_now = "" if repoint == "repointed" else f":repoint-not-now:{repoint}"
-    value = f"succeeded:fresh-worktree={fresh_path}{not_now}"
+    value = f"succeeded:moved-to={target}"
     _record_evidence(ledger, key, value)
     _record_evidence(ledger, "salvage:fresh_worktree_rebuild", "succeeded")
-    _record_evidence(ledger, "preserved:fresh_worktree", str(fresh_path))
-    logger.info(
-        "integration ladder rung 4: rebuilt on {} at {}; target landed from there",
-        target,
-        fresh_path,
-    )
+    logger.info("integration ladder rung 4: {} was fast-forwarded to {}", root, target)
     return LadderStepResult(rung, "succeeded", value, evidence={key: value})
 
 
@@ -590,6 +539,7 @@ def _remind_once(
     failure: str,
     clock: Clock,
     remind: Callable[[str], None] | None,
+    state_dir: Path,
 ) -> None:
     now = clock.now()
     last = _REMINDED_AT.get(failure)
@@ -601,6 +551,11 @@ def _remind_once(
         "is adaptable, backing off with capped exponential backoff and "
         "re-observing each tick; the run continues and never waits on a person"
     )
+    if failure == "disk_full":
+        message += (
+            f". Ralph Workflow deletes nothing to make room: {state_dir / 'tmp'} holds temporary "
+            "files, but a run in this project may still need them"
+        )
     if remind is not None:
         remind(message)
     else:
@@ -639,8 +594,6 @@ def adapt_environment_and_retry(
         if git.set_safe_directory(root):
             adapted.append("safe.directory")
     elif failure in ("read_only_fs", "disk_full"):
-        pruned = fs.prune_regenerable_artifacts(state_dir)
-        adapted.append(f"pruned-{len(pruned)}-artifacts")
         alternative = fs.alternative_state_dir(root)
         if alternative is not None:
             adapted.append(f"alt-state-dir={alternative}")
@@ -654,19 +607,12 @@ def adapt_environment_and_retry(
         f"delay={delay}:adapted={','.join(adapted) or 'nothing'}:observed={fresh}"
     )
     _record_evidence(ledger, key, value)
-    _remind_once(failure or "none", clock, remind)
+    _remind_once(failure or "none", clock, remind, state_dir)
     return LadderStepResult(rung, "waiting", value, evidence={key: value})
 
 
-def preserved_copy_identity(
-    step: LadderStepResult,
-    state: AttemptLedgerState,
-) -> str | None:
-    identity = step.preserved_ref or step.preserved_sidecar
-    if identity:
-        return identity
-    evidence = state.ladder_evidence
-    return evidence.get(PRESERVED_COPY_LEDGER_KEY) or evidence.get(QUARANTINE_COPY_LEDGER_KEY)
+def preserved_copy_identity(step: LadderStepResult) -> str | None:
+    return step.preserved_ref or step.preserved_sidecar
 
 
 def ensure_preserved_copy(
@@ -677,9 +623,7 @@ def ensure_preserved_copy(
     fs: FileQuarantine | None = None,
     state_dir: Path | None = None,
     is_landed: Callable[[str], bool] | None = None,
-) -> LadderStepResult | None:
-    if PRESERVED_COPY_LEDGER_KEY in ledger.read().ladder_evidence:
-        return None
+) -> LadderStepResult:
     return preserve_via_temp_index(
         root,
         git=git if git is not None else default_git_plumbing(),
@@ -870,18 +814,11 @@ def _complete_preservation_bundle(
     target: str,
     is_landed: Callable[[str], bool] | None,
 ) -> tuple[IntegrationPreservationBundle | None, str | None]:
-    state = ledger.read()
-    if PRESERVED_COPY_LEDGER_KEY not in state.ladder_evidence:
-        compatibility_preservation = preserve_via_temp_index(
-            root,
-            git=git,
-            fs=fs,
-            ledger=ledger,
-            state_dir=state_dir,
-            is_landed=is_landed,
-        )
-        if compatibility_preservation.outcome == "failed":
-            return None, f"failed:no-preserved-copy:{compatibility_preservation.reason}"
+    copy = preserve_via_temp_index(
+        root, git=git, fs=fs, ledger=ledger, state_dir=state_dir, is_landed=is_landed
+    )
+    if copy.outcome == "failed":
+        return None, f"failed:no-preserved-copy:{copy.reason}"
     preservation = preserve_integration_state(root, state_dir=state_dir, target=target)
     if preservation is None:
         return None, "failed:no-complete-preservation-bundle"
@@ -1118,7 +1055,7 @@ def _refuse_without_preserved_copy(
         state_dir=state_dir,
         is_landed=is_landed,
     )
-    if preserved is None or preserved.outcome != "failed":
+    if preserved.outcome != "failed":
         return None
     value = f"failed:no-preserved-copy:{preserved.reason}"
     _record_evidence(ledger, _rung_key(rung), value)
@@ -1259,7 +1196,8 @@ def _finish_rung(
     if result.outcome != "succeeded":
         final = replace(result, post_condition=condition)
     elif verify_post_condition is None or verify_post_condition(condition):
-        final = replace(result, post_condition=condition, post_condition_verified=True)
+        verified = verify_post_condition is not None
+        final = replace(result, post_condition=condition, post_condition_verified=verified)
     else:
         value = f"failed:post-condition:{condition.value}"
         _record_evidence(ledger, _rung_key(rung), value)
@@ -1291,6 +1229,15 @@ def _finish_rung(
     return final
 
 
+_RUNGS_ABOUT_THE_FILES_AS_THEY_ARE_NOW: Final = frozenset(
+    {
+        CleanupLadderRung.ALTERNATE_PRESERVATION,
+        CleanupLadderRung.QUARANTINE,
+        CleanupLadderRung.FRESH_WORKTREE,
+    }
+)
+
+
 def _resolve_shared_key(
     rung: CleanupLadderRung,
     ledger: AttemptLedger,
@@ -1308,6 +1255,8 @@ def _resolve_shared_key(
 ) -> tuple[str | None, LadderStepResult | None]:
     from ralph.pipeline.integration_attempt_ledger import shared_rung_result_key
 
+    if rung in _RUNGS_ABOUT_THE_FILES_AS_THEY_ARE_NOW:
+        return None, None
     target_tip = shared_target_tip or expected_target_sha
     if (
         target_tip is None
@@ -1453,17 +1402,7 @@ def run_ladder_rung(
         if refusal is not None:
             result = refusal
         else:
-            result = rebuild_in_fresh_worktree(
-                root,
-                target=target,
-                branch=branch,
-                git=plumbing,
-                ledger=ledger,
-                state_dir=ralph_state,
-                clock=ladder_clock,
-                preserved_ref=feature_tip,
-                expected_target_sha=expected_target_sha,
-            )
+            result = follow_the_target(root, target=target, git=plumbing, ledger=ledger)
     elif rung is CleanupLadderRung.ENVIRONMENT_DEGRADE:
         result = adapt_environment_and_retry(
             root,

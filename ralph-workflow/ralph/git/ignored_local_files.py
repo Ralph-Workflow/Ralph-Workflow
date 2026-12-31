@@ -29,7 +29,7 @@ _OWN_FOLDER: Final = ".agent"
 _PRIVATE: Final = 0o700
 _KEY_LENGTH: Final = 16
 _SHOWN_FILES: Final = 5
-_NOT_SAVED: Final = "an ignored local file could not be saved, so the update waits"
+_NOT_SAVED: Final = "a local file that git does not track could not be saved, so the update waits"
 _waiting: deque[tuple[Path, str]] = deque(maxlen=64)
 _FAILURES: Final = (SubprocessError, OSError, RuntimeError, ValueError)
 
@@ -80,9 +80,12 @@ def _without_repositories(root: Path, ignored: Sequence[str], places: Sequence[s
     return files
 
 
-def _replaced_files(root: Path, incoming: str, *, replays_own_commits: bool) -> list[str]:
+def _replaced_files(
+    root: Path, incoming: str, *, replays_own_commits: bool, untracked_too: bool
+) -> list[str]:
     written = _written_paths(root, incoming, replays_own_commits=replays_own_commits)
     places = sorted({place for path in written if (place := _in_the_way(root, path)) is not None})
+    only_ignored = () if untracked_too else ("--ignored", "--exclude-standard")
     ignored: list[str] = []
     for start in range(0, len(places), PATHS_PER_CALL):
         ignored += listed_paths(
@@ -91,8 +94,7 @@ def _replaced_files(root: Path, incoming: str, *, replays_own_commits: bool) -> 
             "--literal-pathspecs",
             "ls-files",
             "--others",
-            "--ignored",
-            "--exclude-standard",
+            *only_ignored,
             "-z",
             "--",
             *places[start : start + PATHS_PER_CALL],
@@ -141,8 +143,8 @@ def _tell(root: Path, saved: Sequence[tuple[str, Path]]) -> None:
     ]
     more = len(saved) - _SHOWN_FILES
     logger.warning(
-        "{} local file(s) in {} that git ignores are replaced, because incoming commits have files "
-        "at the same place. Your versions are saved until {}. Git tracks these files from now on, "
+        "{} local file(s) in {} that git does not track are replaced, because incoming commits "
+        "have files at the same place. Your versions are saved until {}. Git tracks these files from now on, "
         "so do not commit private content in them.{}{}",
         len(saved),
         root,
@@ -152,8 +154,16 @@ def _tell(root: Path, saved: Sequence[tuple[str, Path]]) -> None:
     )
 
 
-def save_ignored_files(root: Path, incoming: str, *, replays_own_commits: bool = False) -> str:
-    reason = _reason_to_wait(root, incoming, replays_own_commits=replays_own_commits)
+def save_ignored_files(
+    root: Path,
+    incoming: str,
+    *,
+    replays_own_commits: bool = False,
+    untracked_too: bool = False,
+) -> str:
+    reason = _reason_to_wait(
+        root, incoming, replays_own_commits=replays_own_commits, untracked_too=untracked_too
+    )
     told = tuple(_waiting)
     if not reason:
         for entry in (entry for entry in told if entry[0] == root):
@@ -170,11 +180,15 @@ def save_ignored_files(root: Path, incoming: str, *, replays_own_commits: bool =
     return reason
 
 
-def _reason_to_wait(root: Path, incoming: str, *, replays_own_commits: bool) -> str:
+def _reason_to_wait(
+    root: Path, incoming: str, *, replays_own_commits: bool, untracked_too: bool
+) -> str:
     saved: list[tuple[str, Path]] = []
     path = ""
     try:
-        replaced = _replaced_files(root, incoming, replays_own_commits=replays_own_commits)
+        replaced = _replaced_files(
+            root, incoming, replays_own_commits=replays_own_commits, untracked_too=untracked_too
+        )
         if not replaced:
             return ""
         store = _store_of(root)

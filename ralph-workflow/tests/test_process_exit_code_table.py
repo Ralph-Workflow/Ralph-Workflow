@@ -80,6 +80,12 @@ _NEW_ANSWER_LABELS = (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_every_emitted_label_has_an_exit_code_decision.cleanup_steps_keep_work": (
+        "the cleanup ladder no longer builds a temporary worktree, carries a commit into it, "
+        "resets the original folder to it or deletes a folder to create it again, which drops six "
+        "integration-ladder labels; whether the branch is contained in the target is asked under "
+        "the reviewed label git-is-ancestor, so only the table and the pinned digest change"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.saved_changes": (
         "reclaiming a target worktree keeps a copy of its index instead of two patches and the "
         "preservation bundle no longer applies its diff to the index alone, which drops five "
@@ -307,7 +313,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "6b8bec25381ddd4558377cde292e7a40a980229397ff672dfc32292d3276fca4"
+    "5fe9b3e1a61e3a6e2d26db3ffe515142b0220bf793a45db7b6a6cd7b81f08a75"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds git-conflict-project-files (ls-files when a conflict begins; a "

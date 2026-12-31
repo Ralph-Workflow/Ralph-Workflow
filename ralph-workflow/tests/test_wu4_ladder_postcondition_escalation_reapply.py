@@ -39,6 +39,12 @@ from tests._integration_ladder_fakes import _FakePlumbing, _FakeQuarantineFs, _l
 pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.required_auto_integrate_e2e]
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_rung_stops_when_the_uncommitted_changes_could_not_be_saved": (
+        "rung 4 no longer touches a folder with uncommitted changes, so it has nothing to save "
+        "and refuses for its own reason; that the file and the worktree list stay as they are is "
+        "asserted for both rungs as before. Rung 3 now does nothing without a file to "
+        "quarantine, so the test gives it one"
+    ),
     "test_identical_pair_past_repeat_threshold_selects_different_rung": (
         "the gated repeat-threshold contract charges an identical observation/action pair "
         "exactly repeat_threshold times before climbing, so escalation is pinned at the "
@@ -256,9 +262,15 @@ def test_quarantine_rung_reapplies_resolved_index_after_restore(tmp_path: Path) 
 
 @pytest.mark.subprocess_e2e
 @pytest.mark.timeout_seconds(5)
-@pytest.mark.parametrize("rung", [CleanupLadderRung.QUARANTINE, CleanupLadderRung.FRESH_WORKTREE])
+@pytest.mark.parametrize(
+    ("rung", "reason"),
+    [
+        (CleanupLadderRung.QUARANTINE, "failed:save-uncommitted-changes"),
+        (CleanupLadderRung.FRESH_WORKTREE, "failed:not-moved:already-on-the-target"),
+    ],
+)
 def test_a_rung_stops_when_the_uncommitted_changes_could_not_be_saved(
-    tmp_path: Path, rung: CleanupLadderRung
+    tmp_path: Path, rung: CleanupLadderRung, reason: str
 ) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -268,6 +280,7 @@ def test_a_rung_stops_when_the_uncommitted_changes_could_not_be_saved(
     _git(repo, "add", "tracked.txt")
     _git(repo, "commit", "-q", "-m", "base")
     tracked.write_text("only here\n", encoding="utf-8")
+    (repo / "blocked.txt").write_text("in the way\n", encoding="utf-8")
     state_dir = tmp_path / "state"
     state_dir.mkdir()
     (state_dir / "integration-preservation").write_text("in the way\n", encoding="utf-8")
@@ -282,10 +295,10 @@ def test_a_rung_stops_when_the_uncommitted_changes_could_not_be_saved(
         state_dir=state_dir,
         target="main",
         branch="main",
-        paths=(),
+        paths=("blocked.txt",),
         observe=lambda: "unchanged",
     )
 
-    assert result.reason == "failed:save-uncommitted-changes"
+    assert result.reason == reason
     assert tracked.read_text(encoding="utf-8") == "only here\n"
     assert len(_git(repo, "worktree", "list").splitlines()) == 1
