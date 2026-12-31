@@ -878,6 +878,9 @@ def run_auto_integrate_recovery_preamble(
     _sweep_orphaned_git_locks(workspace_scope)
     try:
         from ralph.pipeline.auto_integrate import recover_incomplete_integration
+        from ralph.pipeline.auto_integrate_catchup import settle_interrupted_catchup
+
+        settle_interrupted_catchup(workspace_scope.root)
 
         if config is not None and conflict_resolver is None and rebase_stop_resolver is None:
             from ralph.pipeline.auto_integrate_recovery import build_recovery_context

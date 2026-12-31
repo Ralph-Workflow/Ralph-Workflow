@@ -19,6 +19,7 @@ from ralph.pipeline import auto_integrate_catchup as catchup
 from ralph.pipeline import run_loop
 from ralph.pipeline import runner as runner_module
 from ralph.pipeline._rebase_outcome_kind import RebaseOutcomeKind
+from ralph.pipeline.catchup_local_copies import LocalCopies
 from ralph.pipeline.integration_attempt_ledger import AttemptLedger
 from ralph.pipeline.integration_decision import EscalationRung
 from ralph.pipeline.rebase_state import RebaseState
@@ -150,6 +151,7 @@ def _install_seams(monkeypatch: pytest.MonkeyPatch, env: SimulatedGitEnvironment
 
     monkeypatch.setattr(catchup, "Repo", _repo)
     monkeypatch.setattr(catchup, "fast_forward_via_worktree", _merge)
+    monkeypatch.setattr(catchup, "find_local_copies", lambda *_args: LocalCopies())
     monkeypatch.setattr(catchup, "is_lease_held", _lease_held)
     monkeypatch.setattr(catchup, "try_acquire_lease", _acquire_lease)
     monkeypatch.setattr(catchup, "end_agent_lease", _end_lease)

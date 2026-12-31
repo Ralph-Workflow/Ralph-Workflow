@@ -21,6 +21,7 @@ from ralph.pipeline.auto_integrate_catchup import (
 )
 from ralph.pipeline.auto_integrate_ff import fast_forward_failure
 from ralph.pipeline.auto_integrate_sync import REFRESH_ALREADY_CURRENT, REFRESH_ORIGIN_AHEAD
+from ralph.pipeline.catchup_local_copies import LocalCopies
 from ralph.pipeline.effects import InvokeAgentEffect
 from ralph.pipeline.events import PipelineEvent
 from ralph.pipeline.integration_attempt_ledger import AttemptLedger
@@ -365,6 +366,7 @@ def _open_agent_gates(
     monkeypatch.setattr(catchup, "worktree_lookup", _owner)
     monkeypatch.setattr(catchup, "fast_forward_target", _advance)
     monkeypatch.setattr(catchup, "fast_forward_via_worktree", _checkout_ff)
+    monkeypatch.setattr(catchup, "find_local_copies", lambda *_args: LocalCopies())
     monkeypatch.setattr(remote_sync, "reconcile_remote_publication", _publish)
     return checkouts
 

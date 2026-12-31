@@ -33,7 +33,6 @@ from ralph.git.merge import (
     worktree_lookup,
 )
 from ralph.git.operations import find_main_worktree_root
-from ralph.git.subprocess_runner import run_git
 from ralph.pipeline._auto_integrate_agent_phase import (
     AgentPhaseActivity,
     process_agent_phases,
@@ -59,6 +58,12 @@ from ralph.pipeline.auto_integrate_sync import (
     REFRESH_UNREACHABLE,
     refresh_target_from_remote,
 )
+from ralph.pipeline.catchup_local_copies import (
+    count_changed_files,
+    find_local_copies,
+    settle_matched_copies,
+    stage_matched_copies,
+)
 from ralph.pipeline.integration_actions import default_clock
 from ralph.pipeline.integration_attempt_ledger import AttemptLedger
 from ralph.pipeline.integration_observation import InProgressKind, read_in_progress_kind
@@ -67,13 +72,14 @@ from ralph.pipeline.integration_preservation_bundle import prune_expired_preserv
 from ralph.workspace.checkout_moves import record_checkout_move
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Iterator
 
     from git import Head
 
     from ralph.config.models import UnifiedConfig
     from ralph.git.lock_recovery import LockIdentity
     from ralph.pipeline.auto_integrate_ff import RemoteClient
+    from ralph.pipeline.catchup_local_copies import LocalCopies
     from ralph.pipeline.conflict_resolution import RebaseStopResolver
     from ralph.pipeline.integration_actions import Clock
 
@@ -101,6 +107,12 @@ CATCHUP_FAST_FORWARDED = "fast-forwarded"
 CATCHUP_DEFERRED_AGENT_PHASE = "deferred: an agent phase is active in this checkout"
 CATCHUP_DEFERRED_LOCAL_EDITS = (
     "deferred: uncommitted edits overlap the incoming commit; retrying next tick"
+)
+CATCHUP_GIT_UNANSWERED = (
+    "failed: git did not say which files have local edits; no file was touched, retrying next tick"
+)
+CATCHUP_INDEX_BUSY = (
+    "deferred: another git command is using the index of this checkout; retrying next tick"
 )
 CATCHUP_DEFERRED_GIT_OPERATION = (
     "deferred: a git operation in this checkout belongs to the run, not to catch-up"
@@ -808,14 +820,10 @@ def _fast_forward_if_strictly_behind(
                 observation.summary,
             )
             return _lease_failure(lease_verdict)
-        refusal = (
-            _remove_abandoned_locks(abandoned)
-            or _mutation_refusal(
-                root, target, current, remote=remote, agent_active=phases.is_active(root)
-            )
-            or _overlap_refusal(root, observation)
+        copies, refusal = _copies_or_refusal(
+            root, observation, abandoned, remote=remote, agent_active=phases.is_active(root)
         )
-        if refusal:
+        if copies is None:
             return refusal
         attempt_count, charge_reason = _charge_attempt(
             root,
@@ -831,6 +839,7 @@ def _fast_forward_if_strictly_behind(
         return _execute_fast_forward(
             root,
             observation,
+            copies,
             attempt_count=attempt_count,
             clock=effective_clock,
             jitter=jitter,
@@ -844,131 +853,67 @@ def _checkout_is_busy(root: Path) -> bool:
         return True
 
 
-def _overlap_refusal(root: Path, observation: _CatchupObservation) -> str:
-    overlap = tuple(
-        path
-        for path in local_edits_overlapping_incoming(
-            root, observation.current_sha, observation.target_sha
-        )
-        if not _already_matches_incoming(
-            root, path, observation.current_sha, observation.target_sha
-        )
+def _copies_or_refusal(
+    root: Path,
+    observation: _CatchupObservation,
+    abandoned: tuple[tuple[Path, LockIdentity], ...],
+    *,
+    remote: str | None,
+    agent_active: bool,
+) -> tuple[LocalCopies | None, str]:
+    refusal = _remove_abandoned_locks(abandoned) or _mutation_refusal(
+        root, observation.target, observation.current, remote=remote, agent_active=agent_active
     )
-    if not overlap:
-        return ""
+    if refusal:
+        return None, refusal
+    copies = (
+        find_local_copies(root, observation.current_sha, observation.target_sha)
+        if settle_matched_copies(root)
+        else None
+    )
+    if copies is None:
+        return None, CATCHUP_GIT_UNANSWERED
+    if not copies.edited:
+        return copies, ""
     logger.debug(
         "auto_integrate catch-up tick deferred: {} ({}); {}",
         CATCHUP_DEFERRED_LOCAL_EDITS,
-        ", ".join(overlap[:5]),
+        ", ".join(copies.edited[:5]),
         observation.summary,
     )
-    return CATCHUP_DEFERRED_LOCAL_EDITS
+    return None, CATCHUP_DEFERRED_LOCAL_EDITS
 
 
-def _blob(root: Path, spec: str) -> str | None:
+def settle_interrupted_catchup(root: Path) -> None:
+    with _mutation_lease(root) as lease_verdict:
+        if lease_verdict == "acquired" and not settle_matched_copies(root):
+            logger.warning(
+                "auto_integrate catch-up: git did not answer while the index of {} was being "
+                "put back; the next catch-up tries again",
+                root,
+            )
+
+
+def _merge_beside_copies(root: Path, copies: LocalCopies, target_sha: str) -> bool | None:
     try:
-        result = run_git(
-            ("rev-parse", "--verify", "--quiet", spec), cwd=root, label="catchup-blob-of"
-        )
-    except OSError:
-        return None
-    value = result.stdout.strip()
-    return value if result.returncode == 0 and value else None
-
-
-def _worktree_blob(root: Path, path: str) -> str | None:
-    if not (root / path).is_file():
-        return None
-    try:
-        result = run_git(("hash-object", "--", path), cwd=root, label="catchup-hash-object")
-    except OSError:
-        return None
-    value = result.stdout.strip()
-    return value if result.returncode == 0 and value else None
-
-
-def _already_matches_incoming(root: Path, path: str, current_sha: str, target_sha: str) -> bool:
-    incoming = _blob(root, f"{target_sha}:{path}")
-    if _worktree_blob(root, path) != incoming:
-        return False
-    staged = _blob(root, f":{path}")
-    return staged in {incoming, _blob(root, f"{current_sha}:{path}")}
-
-
-def absorb_local_copies_of_incoming(
-    root: Path, current_sha: str, target_sha: str
-) -> tuple[str, ...]:
-    overlap = local_edits_overlapping_incoming(root, current_sha, target_sha)
-    absorbed = tuple(
-        path for path in overlap if _already_matches_incoming(root, path, current_sha, target_sha)
-    )
-    for path in absorbed:
-        if _blob(root, f"{current_sha}:{path}") is None:
-            (root / path).unlink(missing_ok=True)
-            continue
-        run_git(("checkout", current_sha, "--", path), cwd=root, label="catchup-absorb-local-copy")
-    return absorbed
-
-
-def restore_absorbed_copies(root: Path, target_sha: str, absorbed: Sequence[str]) -> None:
-    for path in absorbed:
-        restored = run_git(
-            ("checkout", target_sha, "--", path),
-            cwd=root,
-            label="catchup-restore-local-copy",
-        )
-        if restored.returncode == 0:
-            run_git(("reset", "-q", "--", path), cwd=root, label="catchup-unstage-local-copy")
-
-
-def _git_paths(root: Path, args: tuple[str, ...], label: str) -> frozenset[str] | None:
-    try:
-        result = run_git(args, cwd=root, label=label)
-    except OSError:
-        return None
-    if result.returncode != 0:
-        return None
-    return frozenset(path for path in result.stdout.split("\0") if path)
-
-
-def _changed_paths(root: Path, old: str, new: str) -> frozenset[str] | None:
-    return _git_paths(root, ("diff", "--name-only", "-z", old, new), "catchup-incoming-paths")
-
-
-def _count_changed_files(root: Path, old: str, new: str) -> int | None:
-    changed = _changed_paths(root, old, new)
-    return None if changed is None else len(changed)
-
-
-def local_edits_overlapping_incoming(
-    root: Path, current_sha: str, target_sha: str
-) -> tuple[str, ...]:
-    incoming = _changed_paths(root, current_sha, target_sha)
-    unstaged = _git_paths(root, ("diff", "--name-only", "-z"), "catchup-unstaged-paths")
-    staged = _git_paths(root, ("diff", "--cached", "--name-only", "-z"), "catchup-staged-paths")
-    untracked = _git_paths(
-        root,
-        ("ls-files", "--others", "--exclude-standard", "-z"),
-        "catchup-untracked-paths",
-    )
-    if incoming is None or unstaged is None or staged is None or untracked is None:
-        return ()
-    return tuple(sorted(incoming & (unstaged | staged | untracked)))
+        if not stage_matched_copies(root, copies):
+            return None
+        return fast_forward_via_worktree(root, target_sha)
+    finally:
+        settle_matched_copies(root)
 
 
 def _execute_fast_forward(
     root: Path,
     observation: _CatchupObservation,
+    copies: LocalCopies,
     *,
     attempt_count: int,
     clock: Clock,
     jitter: Callable[[], float] | None,
 ) -> str:
-    absorbed = absorb_local_copies_of_incoming(
-        root, observation.current_sha, observation.target_sha
-    )
     try:
-        merged = fast_forward_via_worktree(root, observation.target_sha)
+        merged = _merge_beside_copies(root, copies, observation.target_sha)
     except (
         subprocess.SubprocessError,
         GitError,
@@ -977,27 +922,26 @@ def _execute_fast_forward(
         ValueError,
         KeyError,
     ) as exc:
-        restore_absorbed_copies(root, observation.target_sha, absorbed)
         kind = _classify_git_exception(exc)
         if kind != GitOutcomeKind.FAILED:
             _backoff_after_failure(clock, attempt_count, jitter=jitter)
         return _failure_reason(kind, observation.summary)
+    if merged is None:
+        return CATCHUP_INDEX_BUSY
     kind = _classify_fast_forward_result(merged)
+    if kind == GitOutcomeKind.SUCCEEDED and copies.incoming:
+        logger.info(
+            "auto_integrate catch-up: kept {} uncommitted file(s) that already matched the "
+            "incoming commit",
+            len(copies.incoming),
+        )
     if kind == GitOutcomeKind.SUCCEEDED:
-        if absorbed:
-            logger.info(
-                "auto_integrate catch-up: absorbed {} uncommitted file(s) that already matched "
-                "the incoming commit",
-                len(absorbed),
-            )
         record_checkout_move(
             root,
             observation.current_sha,
             observation.target_sha,
-            lambda old, new: _count_changed_files(root, old, new),
+            lambda old, new: count_changed_files(root, old, new),
         )
-        return CATCHUP_FAST_FORWARDED
-    restore_absorbed_copies(root, observation.target_sha, absorbed)
     return _failure_reason(kind, observation.summary)
 
 
@@ -1341,7 +1285,9 @@ __all__ = [
     "CATCHUP_DIVERGED",
     "CATCHUP_DIVERGED_NOTICE",
     "CATCHUP_FAST_FORWARDED",
+    "CATCHUP_GIT_UNANSWERED",
     "CATCHUP_HEAD_UNREADABLE",
+    "CATCHUP_INDEX_BUSY",
     "CATCHUP_KILLED",
     "CATCHUP_LADDER_ESCALATED",
     "CATCHUP_LEASE_UNKNOWN",
@@ -1365,11 +1311,9 @@ __all__ = [
     "AgentPhaseActivity",
     "AutoIntegrateCatchupWorker",
     "CatchupLedgerFailureBudget",
-    "absorb_local_copies_of_incoming",
     "attempt_catchup_fast_forward",
-    "local_edits_overlapping_incoming",
     "process_agent_phases",
     "resolve_integration_target",
-    "restore_absorbed_copies",
+    "settle_interrupted_catchup",
     "start_catchup_worker_if_enabled",
 ]

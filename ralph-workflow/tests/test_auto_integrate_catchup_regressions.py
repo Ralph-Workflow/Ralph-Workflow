@@ -10,6 +10,7 @@ from loguru import logger
 
 from ralph.config.models import UnifiedConfig
 from ralph.pipeline import auto_integrate_catchup as catchup
+from ralph.pipeline.catchup_local_copies import LocalCopies
 from ralph.pipeline.integration_attempt_ledger import AttemptLedger, repository_ledger_path
 from ralph.pipeline.integration_decision import EscalationRung
 from ralph.process.manager import ProcessTerminationError
@@ -111,6 +112,7 @@ def _open_gates(
     monkeypatch.setattr(catchup, "is_ancestor", _ancestor)
     monkeypatch.setattr(catchup, "_still_safe_to_merge", _safe)
     monkeypatch.setattr(catchup, "fast_forward_via_worktree", _merge)
+    monkeypatch.setattr(catchup, "find_local_copies", lambda *_args: LocalCopies())
     monkeypatch.setattr(catchup, "is_lease_held", _held)
     monkeypatch.setattr(catchup, "try_acquire_lease", _acquire)
     monkeypatch.setattr(catchup, "end_agent_lease", _release)

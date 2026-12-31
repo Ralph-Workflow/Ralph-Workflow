@@ -18,6 +18,7 @@ from ralph.pipeline.auto_integrate_sync import (
     REFRESH_ORIGIN_AHEAD,
     REFRESH_UNREACHABLE,
 )
+from ralph.pipeline.catchup_local_copies import LocalCopies
 from ralph.pipeline.integration_attempt_ledger import AttemptLedger
 from ralph.pipeline.resolution_outcome import (
     ResolvedOutcome,
@@ -53,6 +54,7 @@ def _open_local_gates(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(catchup, "_still_safe_to_merge", lambda _root, _branch: True)
     monkeypatch.setattr(catchup, "is_ancestor", lambda _root, _older, _newer: True)
     monkeypatch.setattr(catchup, "find_main_worktree_root", lambda root: root)
+    monkeypatch.setattr(catchup, "find_local_copies", lambda *_args: LocalCopies())
     monkeypatch.setattr(catchup, "worktree_lookup", lambda _root, _target: ("not-found", None))
 
     def _observe(_root: Path, branch: str) -> tuple[str | None, bool]:

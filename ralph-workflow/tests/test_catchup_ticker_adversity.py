@@ -13,6 +13,7 @@ from ralph.git.lock_recovery import LockHolderCheck
 from ralph.pipeline import IntegrationAction
 from ralph.pipeline import auto_integrate_catchup as catchup
 from ralph.pipeline.auto_integrate_record import IntegrationRecord, write_record
+from ralph.pipeline.catchup_local_copies import LocalCopies
 from ralph.pipeline.integration_attempt_ledger import AttemptLedger, AttemptLedgerState
 from ralph.pipeline.integration_decision import EscalationRung
 from ralph.pipeline.integration_owner import RecordFactOutcome
@@ -119,6 +120,7 @@ def _install_seams(
 
     monkeypatch.setattr(catchup, "Repo", _FakeRepo)
     monkeypatch.setattr(catchup, "fast_forward_via_worktree", _merge)
+    monkeypatch.setattr(catchup, "find_local_copies", lambda *_args: LocalCopies())
     monkeypatch.setattr(catchup, "is_lease_held", lambda _root: state.agent_active)
     monkeypatch.setattr(
         catchup,

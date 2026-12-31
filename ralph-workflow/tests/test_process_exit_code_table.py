@@ -105,6 +105,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "copies that already match the incoming commit instead of staying behind forever, and "
         "its new probes add reviewed labels, so the label-site digest is refreshed"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.catchup_never_writes_files": (
+        "catch-up no longer checks files out or deletes them to pass over matching copies; its "
+        "per-file probes and checkouts are replaced by a fixed number of listings and one index "
+        "update under catchup-{step}, so the retired labels leave the reviewed inventory"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.interrupted_resolution": (
         "user requirement: an interrupted rebase or merge resolution whose finished edits "
         "are unstaged must go back to the resolver instead of being set aside; the new "
@@ -282,7 +287,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "a5fbc9313198bf22afd2458ad21a163592535d1694482ee41a55e4b93f126c92"
+    "5a6ba55b023729849f8583f8a3ee583c8646e763eee0be52c76f0ca46d9f06f6"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "
@@ -300,11 +305,10 @@ _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "of a Cursor login token; rc=44 is the keychain's answer that no such item exists), "
     "integration-preservation:list-content (ls-files of the "
     "tracked and unignored paths a preservation bundle archives; a failure is a real error), "
-    "catchup-blob-of (rev-parse --verify --quiet of a path at a "
-    "commit while deciding whether an uncommitted copy already matches the incoming version; "
-    "rc=1 is git's answer that the path does not exist there), catchup-hash-object, "
-    "catchup-absorb-local-copy, catchup-restore-local-copy and catchup-unstage-local-copy (a "
-    "failure is a real error), integration-resolution-rebase-head, "
+    "catchup-{step} (diff-tree, diff, ls-files, hash-object, config --default and update-index "
+    "while deciding whether uncommitted copies already match the incoming versions; a failure of "
+    "any of them means git gave no answer, so the catch-up is put off), "
+    "integration-resolution-rebase-head, "
     "integration-resolution-merge-head and integration-resolution-merge-base "
     "(rev-parse --verify --quiet of REBASE_HEAD or MERGE_HEAD and merge-base while "
     "checking an interrupted resolution for unstaged edits; rc=1 is git's answer that the "

@@ -13,6 +13,7 @@ from ralph.config.models import UnifiedConfig
 from ralph.pipeline import auto_integrate_catchup as catchup
 from ralph.pipeline.auto_integrate_remote_sync import FETCH_TIMEOUT_SECONDS
 from ralph.pipeline.auto_integrate_sync import REFRESH_UNREACHABLE
+from ralph.pipeline.catchup_local_copies import LocalCopies
 from ralph.pipeline.integration_attempt_ledger import AttemptLedger
 
 if TYPE_CHECKING:
@@ -118,6 +119,7 @@ def _open_all_gates(
         )
 
     monkeypatch.setattr(catchup, "fast_forward_via_worktree", _fake_ff)
+    monkeypatch.setattr(catchup, "find_local_copies", lambda *_args: LocalCopies())
     monkeypatch.setattr(catchup, "is_lease_held", _not_held)
     monkeypatch.setattr(catchup, "try_acquire_lease", _acquire)
     monkeypatch.setattr(catchup, "end_agent_lease", _release)

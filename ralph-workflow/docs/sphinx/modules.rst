@@ -23,6 +23,13 @@ ralph.pipeline.capture_progress
    :members:
    :show-inheritance:
 
+ralph.pipeline.catchup_local_copies
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.catchup_local_copies
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_slot_runner
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

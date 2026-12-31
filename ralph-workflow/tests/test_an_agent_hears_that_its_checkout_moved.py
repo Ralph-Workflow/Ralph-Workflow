@@ -12,7 +12,7 @@ from ralph.config.models import AgentConfig, UnifiedConfig
 from ralph.display.context import make_display_context
 from ralph.git.git_command_queue import route_git_method
 from ralph.git.git_run_result import GitRunResult
-from ralph.git.subprocess_runner import run_git
+from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.mcp.protocol.session import AgentSession
 from ralph.mcp.server.runtime import JsonRpcRequest, McpServer, ServerState
 from ralph.mcp.tools.bridge import build_ralph_tool_registry
@@ -311,13 +311,15 @@ def test_a_count_that_runs_out_of_time_still_leaves_a_notice(
 ) -> None:
     feature, old, new = _checkout_behind_main(tmp_path)
 
-    def slow_diff(args: Sequence[str], *, cwd: Path | None, label: str) -> GitRunResult:
-        if label == "catchup-incoming-paths" and (feature / "added.txt").exists():
+    def slow_diff(
+        args: Sequence[str], *, cwd: Path | None, label: str, options: GitRunOptions | None = None
+    ) -> GitRunResult:
+        if label == "catchup-changed-files":
             return GitRunResult(tuple(args), 124, "app.txt\0", "timed out")
-        return run_git(args, cwd=cwd, label=label)
+        return run_git(args, cwd=cwd, label=label, options=options)
 
     begin_agent_work(feature, "development", "execution")
-    monkeypatch.setattr("ralph.pipeline.auto_integrate_catchup.run_git", slow_diff)
+    monkeypatch.setattr("ralph.pipeline.catchup_local_copies.run_git", slow_diff)
 
     assert _catch_up(feature) == CATCHUP_FAST_FORWARDED
     notice = take_untold_move(feature)
