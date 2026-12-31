@@ -51,6 +51,7 @@ from ralph.project_policy import markers as policy_markers
 from ralph.project_policy import models as policy_models
 from ralph.project_policy import remediation as policy_remediation
 from ralph.project_policy import validators as policy_validators
+from ralph.project_policy.development_set_aside import warn_of_work_left_in_a_stash
 from ralph.project_policy.open_points import review_waits
 from ralph.project_policy.pipeline_driver import run_policy_pipeline
 from ralph.project_policy.pipeline_graph import (
@@ -729,6 +730,7 @@ IntegrationRecovery = Callable[["WorkspaceScope", "UnifiedConfig"], object]
 
 
 def _default_integration_recovery(scope: WorkspaceScope, config: UnifiedConfig) -> object:
+    warn_of_work_left_in_a_stash(Path(scope.root))
     release_superseded_record(Path(scope.root))
     return run_auto_integrate_recovery_preamble(scope, config)
 

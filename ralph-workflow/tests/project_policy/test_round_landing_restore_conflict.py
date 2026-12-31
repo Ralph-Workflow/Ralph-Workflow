@@ -135,3 +135,28 @@ def test_work_that_could_not_be_set_aside_cleanly_is_back_in_the_tree(
     assert repo.git.status("--porcelain") == before
     assert repo.git.stash("list") == ""
     assert any("back in the working tree" in line for line in warnings), warnings
+
+
+def test_a_landing_gets_back_its_own_work_when_another_worktree_stashes_meanwhile(
+    monkeypatch: pytest.MonkeyPatch, tmp_git_repo: Path, tmp_path: Path
+) -> None:
+    tracked = tmp_git_repo / "app.txt"
+    tracked.write_text("old\n", encoding="utf-8")
+    _commit(tmp_git_repo, "app.txt", "track app")
+    other = tmp_path / "other"
+    repo = Repo(tmp_git_repo)
+    repo.git.worktree("add", "-b", "other", str(other))
+    tracked.write_text("mine\n", encoding="utf-8")
+    (other / "app.txt").write_text("theirs\n", encoding="utf-8")
+    monkeypatch.setattr(
+        round_landing,
+        "auto_integrate_after_commit",
+        lambda *_a, **_k: Repo(other).git.stash("push", "-m", "theirs"),
+    )
+    scope = WorkspaceScope(root=str(tmp_git_repo), allowed_roots=[str(tmp_git_repo)])
+
+    landing = round_landing.round_landing(conflict_resolver=None, rebase_stop_resolver=None)
+    landing(scope, UnifiedConfig(), frozenset({"app.txt"}))
+
+    assert tracked.read_text(encoding="utf-8") == "mine\n"
+    assert repo.git.stash("list", "--format=%gs") == "On other: theirs"

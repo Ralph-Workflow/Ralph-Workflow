@@ -1865,6 +1865,13 @@ ralph.project_policy.open_points
    :members:
    :show-inheritance:
 
+ralph.project_policy.development_set_aside
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.development_set_aside
+   :members:
+   :show-inheritance:
+
 ralph.project_policy.resumed_development
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

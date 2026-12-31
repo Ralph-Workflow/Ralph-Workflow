@@ -236,6 +236,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "committed policy when a run resumes; both only name what HEAD holds, so any failure is "
         "a real error and the pinned digest of emitted labels changes"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.own_set_aside": (
+        "the policy round's stash commands moved to development_set_aside.py, which now confirms "
+        "that the work is back; only merge-check answers with rc=1 (the work conflicts with what "
+        "landed), and its caller handles that, so the pinned digest of emitted labels changes"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.lint_bypass_diff": (
         "the reviewed process-label inventory now includes commit review's lint-bypass diff, "
         "a git diff without --exit-code whose only answer is rc=0, so the pinned digest of "
@@ -264,7 +269,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "62ad47de3d05356d60abb11fda7901c04a0a868ef40c488cc34fd072534d5c67"
+    "35d82c8baa38987be38982d5ecda39a099bb78ab915f6c6044d8cf7d4c5b57d7"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "

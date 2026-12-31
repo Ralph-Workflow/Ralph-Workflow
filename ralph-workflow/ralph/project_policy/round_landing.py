@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -10,8 +9,6 @@ from loguru import logger
 
 from ralph.agents.registry import AgentRegistry
 from ralph.git._dirty_paths import list_dirty_paths
-from ralph.git.merge import stage_paths, unmerged_paths
-from ralph.git.subprocess_runner import run_git
 from ralph.pipeline.auto_integrate import auto_integrate_after_commit, resolve_integration_target
 from ralph.pipeline.auto_integrate_agent import (
     build_agent_conflict_resolver,
@@ -20,6 +17,10 @@ from ralph.pipeline.auto_integrate_agent import (
 from ralph.pipeline.conflict_resolution.pipeline_entrypoints import run_conflict_resolution_pipeline
 from ralph.pipeline.publication_gate import commit_tree
 from ralph.pipeline.rebase_state import RebaseState
+from ralph.project_policy.development_set_aside import (
+    RestoreConflictResolver,
+    development_work_set_aside,
+)
 from ralph.project_policy.finalization import commit_policy_changes
 from ralph.project_policy.publication import AGENT_STATE_PREFIX
 
@@ -145,78 +146,6 @@ def land_readiness_commits(scope: WorkspaceScope, config: UnifiedConfig) -> None
         logger.warning("landing the readiness commits failed: {}", exc)
 
 
-_SET_ASIDE_MESSAGE = "ralph: development work set aside while a policy round lands"
-
-
-RestoreConflictResolver = Callable[[Path], bool]
-
-
-def _resolve_conflicted_restore(root: Path, resolver: RestoreConflictResolver | None) -> bool:
-    paths = tuple(path for path in unmerged_paths(root) if path != "<unmerged-path-query-failed>")
-    if not paths:
-        return False
-    if resolver is None or not resolver(root) or not stage_paths(root, paths):
-        return False
-    if unmerged_paths(root):
-        return False
-    run_git(("stash", "drop"), cwd=root, label="policy-round:drop-restored")
-    logger.info(
-        "resolved {} path(s) where the restored development work conflicted with the round",
-        len(paths),
-    )
-    return True
-
-
-def _latest_stash(root: Path) -> str:
-    listed = run_git(
-        ("stash", "list", "--max-count=1", "--format=%H"), cwd=root, label="policy-round:latest"
-    )
-    return listed.stdout.strip()
-
-
-def _restored(root: Path, resolver: RestoreConflictResolver | None) -> bool:
-    popped = run_git(("stash", "pop", "--index"), cwd=root, label="policy-round:restore")
-    if popped.returncode != 0:
-        popped = run_git(("stash", "pop"), cwd=root, label="policy-round:restore")
-    if popped.returncode == 0 or _resolve_conflicted_restore(root, resolver):
-        return True
-    logger.error(
-        "development work stays in the stash '{}': {}",
-        _SET_ASIDE_MESSAGE,
-        (popped.stderr or popped.stdout).strip()[:200],
-    )
-    return False
-
-
-@contextmanager
-def _development_work_set_aside(
-    root: Path, resolver: RestoreConflictResolver | None = None
-) -> Iterator[None]:
-    if not list_dirty_paths(root):
-        yield
-        return
-    earlier = _latest_stash(root)
-    pushed = run_git(
-        ("stash", "push", "--include-untracked", "--message", _SET_ASIDE_MESSAGE),
-        cwd=root,
-        label="policy-round:set-aside",
-    )
-    if pushed.returncode != 0:
-        detail = (pushed.stderr or pushed.stdout).strip()[:200]
-        if _latest_stash(root) == earlier:
-            raise RuntimeError(f"could not set development work aside, nothing moved: {detail}")
-        whereabouts = (
-            "it is back in the working tree"
-            if _restored(root, resolver)
-            else f"it is in the stash '{_SET_ASIDE_MESSAGE}'"
-        )
-        raise RuntimeError(f"could not set development work aside, {whereabouts}: {detail}")
-    try:
-        yield
-    finally:
-        _restored(root, resolver)
-
-
 def _land_policy_round(
     scope: WorkspaceScope,
     config: UnifiedConfig,
@@ -233,7 +162,7 @@ def _land_policy_round(
     if refusals:
         return refusals
     try:
-        with _development_work_set_aside(Path(scope.root), restore_conflict_resolver):
+        with development_work_set_aside(Path(scope.root), restore_conflict_resolver):
             auto_integrate_after_commit(
                 config,
                 scope,

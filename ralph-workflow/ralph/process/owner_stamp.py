@@ -14,6 +14,7 @@ from ralph.process.session_orphan_reaper import start_ticks_of
 __all__ = [
     "drop_owner_record_of_a_vanished_dir",
     "drop_owner_stamp",
+    "own_identity",
     "owner_is_alive",
     "owner_shares_our_process_ids",
     "parsed_owner",
@@ -66,6 +67,11 @@ def owner_is_alive(owner: tuple[int, float], start_record: str | None) -> bool:
         return False
     except (psutil.Error, OSError):
         return True
+
+
+def own_identity() -> str:
+    pid = os.getpid()
+    return f"{_own_stamp(pid)} {start_ticks_of(pid)} {pid_namespace()}"
 
 
 def _owner_stamp_outside(directory: Path) -> Path:
