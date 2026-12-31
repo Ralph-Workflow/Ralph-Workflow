@@ -675,7 +675,6 @@ def build_status_bar_model(
 ) -> StatusBarModel:
     entry = build_phase_entry_model_from_state(state.phase, state, policy_bundle.pipeline)
     phase_style = phase_style_for_phase(state.phase, policy_bundle.pipeline)
-    entry_agent_name: object = read_attr(entry, "agent_name", None)
     return StatusBarModel(
         workspace_root=str(workspace_root),
         phase_label=entry.human_label(),
@@ -686,7 +685,6 @@ def build_status_bar_model(
         inner_analysis_cap=entry.inner_analysis_cap,
         integration_alert=_integration_alert_for_state(state, workspace_root),
         elapsed_seconds=elapsed_seconds,
-        agent_name=entry_agent_name if isinstance(entry_agent_name, str) else None,
         run_started_monotonic=run_started_monotonic,
         attention=attention,
         operation_display_state=state.rebase.operation_display_state,
@@ -3963,6 +3961,51 @@ def _cycle_cap_exhausted(state: PipelineState, ctx: LoopContext) -> bool:
     return isinstance(count, int) and count >= ctx.controller.cycle_cap
 
 
+def _settle_step_result(
+    before: PipelineState,
+    after: PipelineState,
+    ctx: LoopContext,
+    prev_phase: str,
+    last_status_sig: tuple[
+        str, int | None, int | None, str | None, str | None, str | None, str | None
+    ]
+    | None,
+    *,
+    entered_phase: str | None = None,
+) -> tuple[
+    PipelineState,
+    str,
+    tuple[str, int | None, int | None, str | None, str | None, str | None, str | None] | None,
+]:
+    pipeline_policy = ctx.policy_bundle.pipeline
+    record_phase_exit(ctx.active_display, before, after, None, pipeline_policy)
+    last_status_sig = _push_status_bar_if_changed(
+        ctx.active_display,
+        after,
+        ctx.policy_bundle,
+        ctx.workspace_scope.root,
+        last_status_sig,
+    )
+    _publish_state_snapshot(ctx, after)
+    state = _handle_cooldown_delay(after, ctx)
+    if (
+        str(state.phase) != (entered_phase or str(before.phase))
+        and state.phase not in pipeline_policy.terminal_states()
+    ):
+        state = _reselect_preferred_agent(state, ctx)
+    prev_phase = _runner_module.emit_phase_transition_if_changed(
+        ctx.active_display,
+        prev_phase,
+        state,
+        verbosity=ctx.effective_verbosity,
+        pipeline_policy=pipeline_policy,
+    )
+    if hasattr(ctx.active_display, "begin_phase"):
+        with LogDisplayFaults():
+            cast("_PhaseAwareDisplay", ctx.active_display).begin_phase(state.phase)
+    return state, prev_phase, last_status_sig
+
+
 def _run_inner_loop_after_startup(
     state: PipelineState,
     ctx: LoopContext,
@@ -4039,8 +4082,21 @@ def _run_inner_loop_after_startup(
             state = _wait_for_integration_retry(state, ctx, backend=backend)
             continue
         state = _apply_connectivity_check(state, ctx.connectivity_monitor)
-        state_holder[:] = ctx.latest_state[:] = [state]
         iter_pipeline_deps = _iteration_pipeline_deps(ctx, _live_connectivity, _live_is_waiting)
+        before_time_limit = state
+        state = _runner_module.redirect_expired_timeboxes(
+            state,
+            ctx.policy_bundle.pipeline,
+            iter_pipeline_deps,
+            cycle_sample_box,
+            development_sample_box,
+        )
+        state_holder[:] = ctx.latest_state[:] = [state]
+        if state.phase != before_time_limit.phase:
+            state, prev_phase, last_status_sig = _settle_step_result(
+                before_time_limit, state, ctx, prev_phase, last_status_sig
+            )
+            continue
         runner_step = cast("_RunPipelineStepFn", _runner_module.run_pipeline_step)
         planning_baseline = _capture_planning_baseline_if_entry(state, ctx)
         dispatch_step = functools.partial(
@@ -4080,32 +4136,9 @@ def _run_inner_loop_after_startup(
         step_result = _resume_planning_after_commit(step_result, ctx, state, backend=backend)
         if isinstance(step_result, int):
             return state, prev_phase, step_result
-        record_phase_exit(ctx.active_display, state, step_result, None, ctx.policy_bundle.pipeline)
-        state = step_result
-        last_status_sig = _push_status_bar_if_changed(
-            ctx.active_display,
-            state,
-            ctx.policy_bundle,
-            ctx.workspace_scope.root,
-            last_status_sig,
+        state, prev_phase, last_status_sig = _settle_step_result(
+            state, step_result, ctx, prev_phase, last_status_sig, entered_phase=captured_phase
         )
-        _publish_state_snapshot(ctx, state)
-        state = _handle_cooldown_delay(state, ctx)
-        if (
-            str(state.phase) != captured_phase
-            and state.phase not in ctx.policy_bundle.pipeline.terminal_states()
-        ):
-            state = _reselect_preferred_agent(state, ctx)
-        prev_phase = _runner_module.emit_phase_transition_if_changed(
-            ctx.active_display,
-            prev_phase,
-            state,
-            verbosity=ctx.effective_verbosity,
-            pipeline_policy=ctx.policy_bundle.pipeline,
-        )
-        if hasattr(ctx.active_display, "begin_phase"):
-            with LogDisplayFaults():
-                cast("_PhaseAwareDisplay", ctx.active_display).begin_phase(state.phase)
     return state, prev_phase, None
 
 

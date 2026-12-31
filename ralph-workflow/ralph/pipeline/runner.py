@@ -1819,7 +1819,7 @@ def _prepare_step_timeboxes(
     state, cycle_timing, development_timing, effective_timing, cycle_policy, dev_policy = prepared
     expired = redirect_expired_cycle_in_place(state, pipeline_policy, effective_timing)
     if expired is not None:
-        state, _ = expired
+        state = expired[0].clear_waiting().copy_with(last_retry_delay_ms=0)
     return (
         state,
         cycle_timing,
@@ -1828,6 +1828,18 @@ def _prepare_step_timeboxes(
         cycle_policy,
         dev_policy,
     )
+
+
+def redirect_expired_timeboxes(
+    state: PipelineState,
+    pipeline_policy: PipelinePolicy,
+    pipeline_deps: PipelineDeps | None,
+    cycle_sample_box: list[float | None],
+    development_sample_box: list[float | None],
+) -> PipelineState:
+    return _prepare_step_timeboxes(
+        state, pipeline_policy, pipeline_deps, cycle_sample_box, development_sample_box
+    )[0]
 
 
 def _fold_development_elapsed(
