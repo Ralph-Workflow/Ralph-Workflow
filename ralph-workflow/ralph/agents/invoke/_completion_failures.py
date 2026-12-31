@@ -82,6 +82,10 @@ def _raise_if_broken_agent_exit(
             grace_seconds=BROKEN_AGENT_OUTPUT_GRACE_SECONDS,
             returncode=returncode,
             stderr=stderr_text,
+            provider_answered=(
+                opts.execution_strategy is not None
+                and opts.execution_strategy.provider_has_answered()
+            ),
         )
     if opts.elapsed_seconds is not None and not bounded_output:
         supervisor.cleanup(ProcessTerminationIssuer.INVOKE_TEARDOWN)

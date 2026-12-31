@@ -1412,6 +1412,7 @@ class PtyLineReader:
             self._process_teardown,
             termination_recorder=self._attempt_supervisor().recorder,
             supervisor=self._attempt_supervisor(),
+            execution_strategy=self._strategy,
         )
         self._clock.wait_for_event(self._lines_event, self._policy.idle_poll_interval_seconds)
 

@@ -71,6 +71,7 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
         self._native_children: set[str] = set()
         self._open_step_messages: set[str] = set()
         self._anonymous_open_steps = 0
+        self._provider_has_answered = False
 
     def _active_label_prefix(self) -> str | None:
         if self._label_scope is None:
@@ -156,6 +157,12 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
     def open_step_count(self) -> int:
         return len(self._open_step_messages) + self._anonymous_open_steps
 
+    def provider_has_answered(self) -> bool:
+        return self._provider_has_answered
+
+    def provider_is_answering(self) -> bool:
+        return self.open_step_count > 0
+
     def observe_stream_end(self) -> None:
         self._open_step_messages.clear()
         self._anonymous_open_steps = 0
@@ -173,6 +180,7 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
             return
         message_id = _step_frame_message_id(envelope)
         if event_type == "step_start":
+            self._provider_has_answered = True
             if message_id is None:
                 self._anonymous_open_steps += 1
             else:

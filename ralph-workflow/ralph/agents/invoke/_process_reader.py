@@ -23,6 +23,7 @@ from ralph.agents.activity import AgentActivityKind
 from ralph.agents.completion_signals import completion_signals_terminal, evaluate_completion
 from ralph.agents.execution_state import (
     AgentExecutionState,
+    BaseExecutionStrategy,
     GenericExecutionStrategy,
     OpenCodeExecutionStrategy,
     with_prompt_echo_flag,
@@ -471,6 +472,7 @@ def check_broken_agent_timer(
     *,
     termination_recorder: _TerminationRecorder | None = None,
     supervisor: AttemptSupervisor | None = None,
+    execution_strategy: BaseExecutionStrategy | None = None,
 ) -> None:
     if watchdog._config.profile.value == "activity_only":
         return
@@ -513,6 +515,7 @@ def check_broken_agent_timer(
     if (
         elapsed_seconds < max(BROKEN_AGENT_OUTPUT_GRACE_SECONDS, grace_seconds)
         or evidence.has_meaningful_output
+        or (execution_strategy is not None and execution_strategy.provider_is_answering())
     ):
         return
     if not watchdog.observed_output_is_structurally_small():
@@ -530,6 +533,9 @@ def check_broken_agent_timer(
         reason="no_llm_activity" if has_output else "no_output",
         elapsed_seconds=elapsed_seconds,
         grace_seconds=grace_seconds,
+        provider_answered=(
+            execution_strategy is not None and execution_strategy.provider_has_answered()
+        ),
     )
     if termination_recorder is not None:
         publish_attempt_facts(error, attempt.recorder)
@@ -1712,6 +1718,7 @@ class ProcessLineReader:
                     _agent_command_name(self._config),
                     self._process_teardown,
                     termination_recorder=self.termination_recorder,
+                    execution_strategy=self._strategy,
                 )
                 self._clock.wait_for_event(
                     self._lines_event, self._policy.idle_poll_interval_seconds

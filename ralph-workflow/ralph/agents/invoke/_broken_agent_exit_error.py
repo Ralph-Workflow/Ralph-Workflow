@@ -26,6 +26,7 @@ class BrokenAgentExitError(AgentInvocationError):
         grace_seconds: float | None = None,
         returncode: int = 0,
         stderr: str = "",
+        provider_answered: bool = False,
     ) -> None:
         if reason not in _VALID_REASONS:
             msg = f"unsupported broken-agent reason: {reason!r}"
@@ -39,11 +40,13 @@ class BrokenAgentExitError(AgentInvocationError):
             "prompt_echo": "only prompt-echo output",
             "no_llm_activity": "no meaningful LLM activity",
         }[reason]
+        hint = (
+            "the provider answered, but with no text and no tool call"
+            if provider_answered
+            else "check credentials or provider availability"
+        )
         super().__init__(
-            agent_name,
-            returncode,
-            stderr
-            or f"agent appears broken: {context}; check credentials or provider availability",
+            agent_name, returncode, stderr or f"agent appears broken: {context}; {hint}"
         )
 
     typed_signal_provider_originated: bool = False

@@ -84,6 +84,12 @@ class BaseExecutionStrategy:
     def children_are_working(self) -> bool:
         return False
 
+    def provider_has_answered(self) -> bool:
+        return False
+
+    def provider_is_answering(self) -> bool:
+        return False
+
     def working_child_count(self) -> int:
         return 0
 
