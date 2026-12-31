@@ -22,8 +22,15 @@ from ralph.mcp.artifacts.history import (
     write_submission_snapshot,
 )
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
-from ralph.mcp.artifacts.markdown import MarkdownArtifactError, parse_and_validate
-from ralph.mcp.artifacts.markdown.registry import get_spec, registered_specs
+from ralph.mcp.artifacts.markdown import MarkdownArtifactError
+from ralph.mcp.artifacts.markdown.registry import registered_specs
+from ralph.mcp.artifacts.md_draft_io import (
+    is_newer,
+    load_md_draft,
+    md_draft_path,
+    save_md_draft,
+)
+from ralph.mcp.artifacts.submission_checks import check_submission
 
 _restore_artifact_receipt = write_artifact_receipt
 
@@ -456,25 +463,45 @@ class _FallbackDocument:
 
 
 def _read_fallback(
-    backend: FileBackend, fallback: Path, artifact_type: str, workspace_root: Path
+    backend: FileBackend,
+    fallback: Path,
+    artifact_type: str,
+    workspace_root: Path,
+    artifact_dir: Path | None = None,
 ) -> _FallbackDocument:
     from ralph.mcp.artifacts.markdown import specs as _markdown_specs
 
     _ = _markdown_specs
-    spec = get_spec(artifact_type)
     markdown, normalization_audit = _normalize_commit_submission(
         artifact_type, backend.read_text(fallback, encoding="utf-8"), workspace_root
     )
-    parsed_content, diagnostics = parse_and_validate(markdown, spec)
+    parsed_content, diagnostics = check_submission(
+        workspace_root,
+        artifact_type,
+        markdown,
+        artifact_dir=artifact_dir or workspace_root / ".agent" / "artifacts",
+        backend=backend,
+    )
     errors = [diagnostic for diagnostic in diagnostics if diagnostic.severity == "error"]
     if errors:
         raise MarkdownArtifactError(errors)
     return _FallbackDocument(markdown, dict(parsed_content), normalization_audit)
 
 
-def check_fallback_artifact(workspace_root: Path, artifact_type: str) -> str:
-    fallback = fallback_artifact_path(workspace_root, artifact_type)
-    return _read_fallback(DEFAULT_FILE_BACKEND, fallback, artifact_type, workspace_root).markdown
+def check_fallback_artifact(
+    workspace_root: Path,
+    artifact_type: str,
+    *,
+    fallback: Path | None = None,
+    artifact_dir: Path | None = None,
+) -> None:
+    _read_fallback(
+        DEFAULT_FILE_BACKEND,
+        fallback or fallback_artifact_path(workspace_root, artifact_type),
+        artifact_type,
+        workspace_root,
+        artifact_dir,
+    )
 
 
 def promote_fallback_artifact(
@@ -501,7 +528,7 @@ def promote_fallback_artifact(
     if not backend.exists(fallback):
         return None
     try:
-        document = _read_fallback(backend, fallback, artifact_type, workspace_root)
+        document = _read_fallback(backend, fallback, artifact_type, workspace_root, artifact_dir)
     except (OSError, ValueError):
         return None
     result = submit_artifact_canonical(
@@ -515,6 +542,12 @@ def promote_fallback_artifact(
         handoff_dir=handoff_dir,
         normalization_audit=document.normalization_audit,
     )
+    drafts = artifact_dir or workspace_root / ".agent" / "artifacts"
+    if is_newer(fallback, md_draft_path(drafts, artifact_type)) or (
+        load_md_draft(drafts, artifact_type, backend=backend)
+        == backend.read_text(fallback, encoding="utf-8")
+    ):
+        save_md_draft(drafts, artifact_type, document.markdown, backend=backend)
     backend.unlink(fallback, missing_ok=True)
     return result
 

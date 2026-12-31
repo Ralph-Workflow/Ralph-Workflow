@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from loguru import logger
 
@@ -10,7 +10,6 @@ from ralph._typed_attrs import read_attr
 from ralph.mcp.artifacts.canonical_submit import submit_artifact_canonical
 from ralph.mcp.artifacts.markdown import Diagnostic, parse_and_validate, parse_markdown_document
 from ralph.mcp.artifacts.markdown.registry import get_spec
-from ralph.mcp.artifacts.markdown.specs._plan_steps import step_number_map
 from ralph.mcp.artifacts.markdown.specs.design_verdict import active_run_diagnostics
 from ralph.mcp.artifacts.md_draft_io import (
     delete_md_draft,
@@ -21,6 +20,7 @@ from ralph.mcp.artifacts.md_draft_io import (
     md_draft_path,
     save_md_draft,
 )
+from ralph.mcp.artifacts.submission_checks import check_submission
 from ralph.mcp.tools._flag_param import flag_param
 from ralph.mcp.tools._md_artifact_payload import (
     diagnostic_payloads as _diagnostic_payloads,
@@ -77,7 +77,6 @@ from ralph.mcp.tools.text_edits import (
 )
 from ralph.phases.required_artifacts import validation_corrective_action
 from ralph.recovery.retry_prompt import build_validation_retry_footer
-from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
     from ralph.mcp.tools.text_edits import TextEdit
@@ -107,13 +106,7 @@ def handle_verify_md_artifact(
 ) -> ToolResult:
     require_capability(session, _PLAN_READ_CAPABILITY, "Markdown artifact verification")
     artifact_type, content = _params(params)
-    parsed_content, diagnostics = _parse_artifact(artifact_type, content)
-    diagnostics.extend(
-        _current_context_diagnostics(workspace, artifact_type, parsed_content, content)
-    )
-    diagnostics.extend(
-        _planning_finding_target_diagnostics(session, workspace, artifact_type, content, None)
-    )
+    _, diagnostics = _check_submission(session, workspace, artifact_type, content, None)
     payload = _validation_payload(artifact_type, diagnostics)
     payload["submitted"] = False
     payload["repair_hint"] = name_tools_for_connected_client(CHECK_ONLY_HINT)
@@ -139,12 +132,8 @@ def handle_submit_md_artifact(
     content, normalization_audit = _normalize_submission(
         session, workspace, artifact_type, content, deps
     )
-    parsed_content, diagnostics = _parse_artifact(artifact_type, content)
-    diagnostics.extend(
-        _current_context_diagnostics(workspace, artifact_type, parsed_content, content)
-    )
-    diagnostics.extend(
-        _planning_finding_target_diagnostics(session, workspace, artifact_type, content, deps)
+    parsed_content, diagnostics = _check_submission(
+        session, workspace, artifact_type, content, deps
     )
     result = _validation_result(artifact_type, diagnostics)
     if result.is_error:
@@ -231,12 +220,8 @@ def handle_edit_md_artifact(
     content, normalization_audit = _normalize_submission(
         session, workspace, artifact_type, outcome.content, deps
     )
-    parsed_content, diagnostics = _parse_artifact(artifact_type, content)
-    diagnostics.extend(
-        _current_context_diagnostics(workspace, artifact_type, parsed_content, content)
-    )
-    diagnostics.extend(
-        _planning_finding_target_diagnostics(session, workspace, artifact_type, content, deps)
+    parsed_content, diagnostics = _check_submission(
+        session, workspace, artifact_type, content, deps
     )
     submitted = not any(item.severity == "error" for item in diagnostics)
     validation_recovered = False
@@ -375,12 +360,8 @@ def handle_finalize_md_artifact(
     content, normalization_audit = _normalize_submission(
         session, workspace, artifact_type, content, deps
     )
-    parsed_content, diagnostics = _parse_artifact(artifact_type, content)
-    diagnostics.extend(
-        _current_context_diagnostics(workspace, artifact_type, parsed_content, content)
-    )
-    diagnostics.extend(
-        _planning_finding_target_diagnostics(session, workspace, artifact_type, content, deps)
+    parsed_content, diagnostics = _check_submission(
+        session, workspace, artifact_type, content, deps
     )
     result = _validation_result(artifact_type, diagnostics)
     if result.is_error:
@@ -708,142 +689,27 @@ def _validate_artifact(artifact_type: str, content: str) -> list[Diagnostic]:
     return diagnostics
 
 
-def _parse_artifact(artifact_type: str, content: str) -> tuple[dict[str, object], list[Diagnostic]]:
-    parsed_content, diagnostics = parse_and_validate(content, get_spec(artifact_type))
-    return parsed_content, diagnostics
-
-
-def _current_context_diagnostics(
-    workspace: WorkspaceLike,
-    artifact_type: str,
-    parsed_content: dict[str, object],
-    content: str,
-) -> list[Diagnostic]:
-    if artifact_type == "design_verdict":
-        return active_run_diagnostics(content)
-    if artifact_type == "policy_remediation_analysis_decision":
-        return _policy_approval_diagnostics(workspace, parsed_content)
-    return []
-
-
-def context_errors(
-    session: CoordinationSessionLike, workspace: WorkspaceLike, artifact_type: str, content: str
-) -> list[Diagnostic]:
-    parsed_content, _ = _parse_artifact(artifact_type, content)
-    found = [
-        *_current_context_diagnostics(workspace, artifact_type, parsed_content, content),
-        *_planning_finding_target_diagnostics(session, workspace, artifact_type, content, None),
-    ]
-    return [diagnostic for diagnostic in found if diagnostic.severity == "error"]
-
-
-def draft_file(
-    session: CoordinationSessionLike, workspace: WorkspaceLike, artifact_type: str
-) -> Path:
-    return md_draft_path(_resolve_artifact_dir(session, workspace), artifact_type)
-
-
-def replace_draft(
-    session: CoordinationSessionLike, workspace: WorkspaceLike, artifact_type: str, document: str
-) -> None:
-    save_md_draft(_resolve_artifact_dir(session, workspace), artifact_type, document)
-
-
-def _policy_approval_diagnostics(
-    workspace: WorkspaceLike, content: dict[str, object]
-) -> list[Diagnostic]:
-    from ralph.project_policy._judged_point import judged_points
-    from ralph.project_policy.guard_coverage import guards_without_verdict
-    from ralph.project_policy.open_points import scope_refusals
-
-    raw_verdicts = content.get("criterion_verdicts")
-    if not isinstance(raw_verdicts, list):
-        return []
-    verdicts = [str(verdict) for verdict in cast("list[object]", raw_verdicts)]
-    policy = FsWorkspace(_workspace_root(workspace))
-    judged = judged_points(content.get("earlier_points"))
-    refused = scope_refusals(policy, str(content.get("status")), judged)
-    if refused:
-        return [Diagnostic(1, "Earlier Points", "ANALYSIS022", text) for text in refused]
-    if content.get("status") != "completed":
-        return []
-    missing = guards_without_verdict(policy, verdicts)
-    if not missing:
-        return []
-    commands = "\n".join(f"- `{command}`" for command in missing)
-    return [
-        Diagnostic(
-            1,
-            "Criterion Verdicts",
-            "ANALYSIS021",
-            "an approval needs a verdict for every guard rail the policy declares as "
-            "'deterministic:'. Name each command below in the Criterion: of its verdict, spelled "
-            "as here; guard rails proven by the same seed may share one verdict. Judge the full "
-            f"gate and the whole suite by their wiring, without running them:\n{commands}",
-        )
-    ]
-
-
-def _planning_finding_target_diagnostics(
+def _check_submission(
     session: CoordinationSessionLike,
     workspace: WorkspaceLike,
     artifact_type: str,
     content: str,
     deps: ArtifactHandlerDeps | None,
-) -> list[Diagnostic]:
-    if artifact_type != "planning_analysis_decision":
-        return []
-    decision, _ = parse_markdown_document(content)
-    target_lines = {
-        item.identifier: item.line
-        for section_name in ("What Came Up Short", "Criterion Verdicts")
-        for section in decision.sections_named(section_name)
-        for item in section.items
-    }
-    raw_targets = _parse_artifact(artifact_type, content)[0].get("finding_targets", {})
-    if not isinstance(raw_targets, dict):
-        return []
-    targets = {
-        finding_id: target
-        for finding_id, target in raw_targets.items()
-        if isinstance(finding_id, str) and isinstance(target, str)
-    }
-    backend = (deps or DEFAULT_ARTIFACT_HANDLER_DEPS).backend
-    plan_path = _resolve_artifact_dir(session, workspace) / "plan.md"
-    try:
-        plan_content = backend.read_text(plan_path, encoding="utf-8")
-    except (KeyError, OSError, UnicodeDecodeError):
-        return [
-            Diagnostic(
-                target_lines.get(str(finding_id), 1),
-                "What Came Up Short",
-                "ANALYSIS004",
-                "planning finding target cannot be validated because no submitted plan is available",
-            )
-            for finding_id in targets
-        ]
-    plan, _ = parse_markdown_document(plan_content)
-    step_ids = step_number_map(plan, [])
-    return [
-        Diagnostic(
-            target_lines.get(str(finding_id), 1),
-            "What Came Up Short",
-            "ANALYSIS004",
-            f"planning finding references unknown step {target!r}; use an existing submitted plan step or 'Plan-level:'",
-        )
-        for finding_id, target in targets.items()
-        if target != "plan-level" and target not in step_ids
-    ]
+) -> tuple[dict[str, object], list[Diagnostic]]:
+    return check_submission(
+        _workspace_root(workspace),
+        artifact_type,
+        content,
+        artifact_dir=_resolve_artifact_dir(session, workspace),
+        backend=(deps or DEFAULT_ARTIFACT_HANDLER_DEPS).backend,
+    )
 
 
 __all__ = [
-    "context_errors",
-    "draft_file",
     "handle_discard_md_draft",
     "handle_finalize_md_artifact",
     "handle_get_md_draft",
     "handle_stage_md_artifact",
     "handle_submit_md_artifact",
     "handle_verify_md_artifact",
-    "replace_draft",
 ]

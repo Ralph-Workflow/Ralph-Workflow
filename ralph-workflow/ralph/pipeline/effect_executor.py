@@ -122,6 +122,7 @@ from ralph.pipeline.previous_agents import (
     record_ended_agent,
 )
 from ralph.pipeline.rebase_state import RebaseState
+from ralph.pipeline.refused_fallback import keep_refused_fallback
 from ralph.pipeline.retryable_failure import retryable_agent_failure_reason
 from ralph.pipeline.session_bridge import build_session_bridge, scoped_reset_tool_registry_callback
 from ralph.pipeline.waiting_dispatch import dispatch_waiting_event
@@ -713,6 +714,7 @@ class _AttemptState:
     artifact_baseline: list[int] | None = None
     observed_session_id: str | None = None
     bridge: RestartAwareMcpBridge | None = None
+    refused_fallback_kept: bool = False
 
 
 def _artifact_fingerprint(
@@ -1196,6 +1198,20 @@ def _has_fresh_valid_artifact(
         return False
 
 
+def _keep_refused_fallback(
+    ctx: _AgentInvocationCtx, state: _AttemptState, artifact: RequiredArtifact | None
+) -> None:
+    if artifact is None:
+        return
+    hint = retry_hint_path(
+        str(ctx.effect.phase),
+        pipeline_policy=ctx.policy_bundle.pipeline if ctx.policy_bundle is not None else None,
+    )
+    state.refused_fallback_kept = keep_refused_fallback(
+        ctx.workspace_scope.root, artifact, Path(hint).name
+    )
+
+
 def _missing_required_artifact_event(
     ctx: _AgentInvocationCtx,
     state: _AttemptState,
@@ -1209,6 +1225,7 @@ def _missing_required_artifact_event(
         return None
     if _has_fresh_valid_artifact(ctx, artifact, baseline=state.artifact_baseline):
         return None
+    _keep_refused_fallback(ctx, state, artifact)
     changed = (
         workspace_probe.has_changed(str(ctx.effect.phase), workspace)
         if state.attempt_observed and workspace_probe is not None
@@ -1476,6 +1493,7 @@ def _invoke_agent_with_recovery(
                         state.prompt_file,
                         session_id,
                     )
+                _keep_refused_fallback(ctx, state, resolved_required_artifact)
                 return _report_terminal_invocation_error(
                     ctx,
                     _handle_recovery_attempt_failure(
@@ -1514,7 +1532,8 @@ def _invoke_agent_with_recovery(
                 raise_resumable_exit and isinstance(exc, OpenCodeResumableExitError)
             ) or surfaces_supervision_error(ctx.effect, exc):
                 raise
-            _write_terminal_missing_artifact_hint(ctx, exc, resolved_required_artifact)
+            if not state.refused_fallback_kept:
+                _write_terminal_missing_artifact_hint(ctx, exc, resolved_required_artifact)
             return _handle_terminal_agent_invocation_error(
                 exc,
                 agent_invocation_error_sink=agent_invocation_error_sink,

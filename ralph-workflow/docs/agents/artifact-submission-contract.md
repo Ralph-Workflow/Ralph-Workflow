@@ -107,7 +107,8 @@ The only allowed writers are:
 
 ``promote_fallback_artifact`` supports the markdown fallback path used when an
 agent writes ``.agent/tmp/<artifact_type>.md`` instead of calling the MCP tool.
-It validates the document with the registered markdown spec, routes valid
+It validates the document with ``check_submission``, the same checks that a
+submission through the MCP tools has to pass, routes valid
 content through ``submit_artifact_canonical``, and removes the fallback only
 after successful submission. Invalid or absent fallback documents return
 ``None`` and never stamp a receipt.
@@ -243,10 +244,15 @@ action. The completion gate then uses the same validation and submission path
 as an MCP submission:
 
 - ``promote_fallback_artifact`` reads ``.agent/tmp/<type>.md``, validates it
-  with the registered ``MdArtifactSpec``, and calls
+  with ``check_submission``, and calls
   ``submit_artifact_canonical`` only when there are no error diagnostics.
-- Successful promotion removes the temporary markdown file. Missing, unreadable,
-  unknown-type, and invalid documents remain unsubmitted and stamp no receipt.
+- ``keep_refused_fallback`` runs when an attempt ends without its artifact. It
+  keeps a refused file as the draft, unless the draft is newer, and writes the
+  retry hint, so the next attempt learns what to repair. The attempt still
+  counts as one without its artifact.
+- Successful promotion replaces an older draft and removes the temporary
+  markdown file. Missing, unreadable, unknown-type, and invalid documents remain
+  unsubmitted and stamp no receipt.
 - ``_clear_fallback_artifacts`` removes stale registered
   ``.agent/tmp/<type>.md`` documents when a new run starts and leaves JSON
   state untouched.

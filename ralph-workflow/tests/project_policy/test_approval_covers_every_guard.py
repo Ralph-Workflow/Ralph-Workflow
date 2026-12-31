@@ -80,6 +80,23 @@ def test_an_approval_names_every_missing_guard_in_one_message(tmp_path: Path) ->
     assert "PROJECT-FACT" not in message
 
 
+def test_guards_that_share_a_name_are_all_missing(tmp_path: Path) -> None:
+    workspace = _corpus(tmp_path, ["deterministic: sh tools/a.sh", "deterministic: make lint"])
+    policy = tmp_path / CANONICAL_DIR / "linting-policy.md"
+    policy.write_text(
+        policy.read_text(encoding="utf-8").replace("Guard 1", "Guard 0"), encoding="utf-8"
+    )
+    controls = [
+        f'[[controls]]\n{name}enforcement = "deterministic: {command}"\n'
+        for name, command in (('id = "c"\n', "bin/ci"), ('id = "c"\n', "bin/e2e"), ("", "bin/x"))
+    ]
+    (tmp_path / PORTFOLIO_PATH).write_text("\n".join(controls), encoding="utf-8")
+
+    (message,) = _missing(workspace, _decision(["the portfolio"]))
+
+    assert "- `sh tools/a.sh`\n- `make lint`\n- `bin/ci`\n- `bin/e2e`\n- `bin/x`" in message
+
+
 def test_a_guard_is_not_covered_by_a_longer_command_that_contains_it(tmp_path: Path) -> None:
     longer = ["pytest tests/a.py tests/b.py", "make lint-strict"]
     workspace = _corpus(

@@ -4,7 +4,7 @@ import re
 from typing import TYPE_CHECKING
 
 from ralph.project_policy import markers
-from ralph.project_policy.guard_rows import control_rows, inventory_rows, plain_text
+from ralph.project_policy.guard_rows import listed_controls, listed_guards, plain_text
 from ralph.project_policy.starters import STARTER_NAMES
 
 if TYPE_CHECKING:
@@ -25,10 +25,10 @@ def _declared_guards(workspace: Workspace) -> tuple[str, ...]:
         row
         for name in STARTER_NAMES
         if workspace.exists(path := f"{markers.CANONICAL_DIR}{name}")
-        for row in inventory_rows(workspace.read(path)).values()
+        for row in listed_guards(workspace.read(path))
     ]
     if workspace.exists(markers.PORTFOLIO_PATH):
-        rows.extend(control_rows(workspace.read(markers.PORTFOLIO_PATH)).values())
+        rows.extend(listed_controls(workspace.read(markers.PORTFOLIO_PATH)))
     cells = (row.get("enforcement", "") for row in rows)
     commands = [
         _spelling(cell.removeprefix(_DETERMINISTIC))

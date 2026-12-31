@@ -1238,6 +1238,13 @@ ralph.pipeline.rollback_baseline
    :members:
    :show-inheritance:
 
+ralph.pipeline.refused_fallback
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.refused_fallback
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.retry_diagnostic
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -3253,6 +3260,13 @@ ralph.mcp.artifacts.md_draft_io
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.mcp.artifacts.md_draft_io
+   :members:
+   :show-inheritance:
+
+ralph.mcp.artifacts.submission_checks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.artifacts.submission_checks
    :members:
    :show-inheritance:
 

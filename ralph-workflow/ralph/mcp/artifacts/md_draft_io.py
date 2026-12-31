@@ -151,6 +151,13 @@ def is_md_draft_seeded(
     return backend.exists(_seeded_draft_path(artifact_dir, artifact_type))
 
 
+def is_newer(path: Path, other: Path) -> bool:
+    try:
+        return path.stat().st_mtime_ns > other.stat().st_mtime_ns
+    except OSError:
+        return False
+
+
 def delete_md_draft(
     artifact_dir: Path,
     artifact_type: str,
@@ -171,6 +178,7 @@ __all__ = [
     "DEFAULT_MD_DRAFT_CHARACTER_CAP",
     "delete_md_draft",
     "is_md_draft_seeded",
+    "is_newer",
     "load_md_draft",
     "load_md_draft_revision",
     "mark_md_draft_seeded",

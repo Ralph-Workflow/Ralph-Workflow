@@ -228,7 +228,7 @@ def is_artifact_submitted(
     if artifact_receipt_present(workspace, run_id, artifact_type, receipt_secret=receipt_secret):
         return True
 
-    fallback_path, artifact_dir, handoff_dir = _worker_submission_paths(
+    fallback_path, artifact_dir, handoff_dir = worker_submission_paths(
         workspace,
         artifact_type,
         artifact_path,
@@ -246,7 +246,7 @@ def is_artifact_submitted(
     return result is not None and result.receipt_path is not None
 
 
-def _worker_submission_paths(
+def worker_submission_paths(
     workspace: Path,
     artifact_type: str,
     artifact_path: str | None,
@@ -396,4 +396,5 @@ __all__ = [
     "graded_phase_verdict",
     "graded_verdict",
     "is_artifact_submitted",
+    "worker_submission_paths",
 ]
