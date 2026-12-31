@@ -9,6 +9,7 @@ import re
 import sqlite3
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
@@ -18,6 +19,7 @@ from ralph.mcp.artifacts.completion_receipts import artifact_receipt_present
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.mcp.artifacts.markdown import MarkdownArtifactError
+from ralph.mcp.artifacts.md_draft_io import unsubmitted_draft_divergence
 from ralph.mcp.artifacts.policy_outcomes import is_policy_approved
 from ralph.mcp.artifacts.state_db import RunStateDB
 from ralph.mcp.multimodal import ImageContent
@@ -27,7 +29,12 @@ from ralph.mcp.tools._validation_retry_hints import (
     validation_retry_hint_file,
 )
 from ralph.mcp.tools.client_tool_names import connected_client_prefix
-from ralph.mcp.tools.names import DECLARE_COMPLETE_TOOL, SUBMIT_MD_ARTIFACT_TOOL
+from ralph.mcp.tools.names import (
+    DECLARE_COMPLETE_TOOL,
+    DISCARD_MD_DRAFT_TOOL,
+    FINALIZE_MD_ARTIFACT_TOOL,
+    SUBMIT_MD_ARTIFACT_TOOL,
+)
 
 from .capability_denied_error import CapabilityDeniedError
 from .coordination_session_like import CoordinationSessionLike
@@ -237,6 +244,9 @@ def handle_declare_complete(
     missing_artifact = _missing_artifact_message(session, workspace)
     if missing_artifact is not None:
         return _refused_completion(session, missing_artifact)
+    unsubmitted_draft = _unsubmitted_draft_message(session, workspace, fallback)
+    if unsubmitted_draft is not None:
+        return _refused_completion(session, unsubmitted_draft)
     if fallback is not None:
         _settle_with_fallback(session, workspace, fallback)
     message = (
@@ -314,8 +324,52 @@ def _settle_with_fallback(
     from ralph.mcp.tools.md_artifact import draft_file, replace_draft
 
     clear_validation_retry_hint(session, workspace, None)
-    if _is_newer(fallback.path, draft_file(session, workspace, fallback.artifact_type)):
+    if draft_file(session, workspace, fallback.artifact_type).exists():
         replace_draft(session, workspace, fallback.artifact_type, fallback.document)
+
+
+_FOR_A_SUBAGENT: Final = (
+    "If another agent started you for a part of the work, do neither: end with your answer "
+    "to that agent."
+)
+
+
+def _unsubmitted_draft_message(
+    session: CoordinationSessionLike, workspace: WorkspaceLike, fallback: _ValidFallback | None
+) -> str | None:
+    from ralph.mcp.tools.md_artifact import draft_file
+
+    artifact_type: object = read_attr(session, "required_artifact_type", None)
+    root: object = read_attr(workspace, "root", None)
+    if not isinstance(artifact_type, str) or not isinstance(root, Path):
+        return None
+    draft = draft_file(session, workspace, artifact_type)
+    if fallback is not None and _is_newer(fallback.path, draft):
+        return None
+    result = fallback.path if fallback is not None else draft.with_name(f"{artifact_type}.md")
+    if unsubmitted_draft_divergence(draft.parent, artifact_type, result) is None:
+        return None
+    prefix = connected_client_prefix()
+    shown_result = result.relative_to(root).as_posix()
+    return (
+        f"Task not complete: the draft {_with_time(draft, root)} was never submitted and differs "
+        f"from the result {_with_time(result, root)}. Such a draft keeps the task open.\n"
+        "Next: decide which of the two is right.\n"
+        "- The draft: call "
+        f"`{FINALIZE_MD_ARTIFACT_TOOL.with_prefix(tool_name_prefix=prefix)}` with artifact_type "
+        f"'{artifact_type}'.\n"
+        "- The result: call "
+        f"`{DISCARD_MD_DRAFT_TOOL.with_prefix(tool_name_prefix=prefix)}` with artifact_type "
+        f"'{artifact_type}'"
+        + (f", or write `{shown_result}` again in one step" if fallback is not None else "")
+        + f".\nThen call `{DECLARE_COMPLETE_TOOL.with_prefix(tool_name_prefix=prefix)}` again.\n"
+        f"{_FOR_A_SUBAGENT}"
+    )
+
+
+def _with_time(path: Path, root: Path) -> str:
+    written = datetime.fromtimestamp(path.stat().st_mtime, UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
+    return f"`{path.relative_to(root).as_posix()}` (written {written})"
 
 
 def _checked_fallback(
@@ -375,8 +429,7 @@ def _missing_artifact_message(
         f"step to `{shown_fallback}`, because it can be accepted as soon as it is valid. If you can rename "
         f"files, write it to `{shown_fallback}.part` first and then rename it. Then call "
         f"`{DECLARE_COMPLETE_TOOL.with_prefix(tool_name_prefix=prefix)}` again.\n"
-        "If another agent started you for a part of the work, do neither: end with your answer "
-        "to that agent."
+        f"{_FOR_A_SUBAGENT}"
     )
 
 
