@@ -509,7 +509,7 @@ def test_quotes_do_not_hide_a_refused_git_command(tmp_path: Path, tool: str, spe
         r"""bash -c 'for name in "a b" c; do git log -n 1 -- "$name"; done'""",
         r"""bash -c 'grep -rn "clean up" src; echo "it is done"'""",
         r"""bash -c "echo 'don'\''t' && git status" """,
-        r"""python3 -c 'import subprocess; subprocess.run(["git", "status"])'""",
+        r"""python3 -c 'from subprocess import run; run(["git", "status"])'""",
         r"""node -e 'console.log("git"); process.exit(0)'""",
         r"git -C 'my dir' log -n 2",
         r"git log --author='Add Commit'",
