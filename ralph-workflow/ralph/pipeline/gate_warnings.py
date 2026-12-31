@@ -54,7 +54,7 @@ def _what_happens_next(result: PublicationGateResult, most_rounds: int) -> str:
     earlier = "; also counts earlier Ralph runs" if result.route_backs else ""
     if result.routes_back_to_development:
         return (
-            "its failure routes back to development "
+            "its failure uses up a round only if it is handed to development "
             f"(round {result.route_backs + 1} of {most_rounds} since the last pass{earlier})"
         )
     told = "is too slow" if result.only_time_failed else "is red"

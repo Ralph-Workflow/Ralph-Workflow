@@ -120,6 +120,30 @@ def _write_prompt(workspace: Workspace, prompt_text: str) -> str:
     return path
 
 
+def _counted(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+def _round_reason(
+    findings: Sequence[PolicyFinding],
+    analysis_feedback: AnalysisDecision | None,
+    landing_refusals: Sequence[str],
+) -> str:
+    reasons: list[str] = []
+    if analysis_feedback is not None:
+        requested = len(analysis_feedback.what_came_up_short)
+        reasons.append(
+            f"{_counted(requested, 'change')} requested by the analysis"
+            if requested
+            else f"the analysis ended as '{analysis_feedback.status}'"
+        )
+    if landing_refusals:
+        reasons.append("the last policy commit was refused")
+    if findings or not reasons:
+        reasons.append(_counted(len(findings), "open finding"))
+    return ", ".join(reasons)
+
+
 def run_remediation_phase(
     workspace: Workspace,
     stack: ProjectStack,
@@ -141,7 +165,10 @@ def run_remediation_phase(
     prompt_path = _write_prompt(workspace, prompt_text)
     write_check_launcher(workspace)
     schema_lines_before = _schema_lines(workspace)
-    emit(f"project-policy-readiness: invoking remediation agent ({len(findings)} open findings)")
+    emit(
+        "project-policy-readiness: invoking remediation agent "
+        f"({_round_reason(findings, analysis_feedback, landing_refusals)})"
+    )
     validated: list[list[PolicyFinding]] = []
 
     def resolved_a_finding() -> bool:

@@ -10,6 +10,7 @@ from ralph.pipeline.publication_gate import (
     PublicationGateResult,
     PublicationGateRun,
     check_publication_gate,
+    last_publication_gate_result,
     publication_gate_feedback,
 )
 from ralph.policy.loader import cached_default_policy_bundle
@@ -108,3 +109,25 @@ def test_the_warning_names_the_earlier_rounds(
     assert "(round 2 of 5 since the last pass; also counts earlier Ralph runs)" in warnings[1]
     assert "the run moves on: all 5 rounds since the last pass are used up" in warnings[-1]
     assert "routes back to development" not in warnings[-1]
+    assert "handed to development" not in warnings[-1]
+
+
+@pytest.mark.parametrize("phase", ["", *cached_default_policy_bundle().pipeline.phases])
+def test_the_warning_names_no_destination_that_the_phase_does_not_give(
+    tmp_path: Path, warnings: list[str], phase: str
+) -> None:
+    policy = cached_default_policy_bundle().pipeline
+    _check(tmp_path, "bin/ci", _PASSED, 1)
+    red = _check(tmp_path, "bin/ci", _LINT_FAILED, 2)
+
+    handed_over = bool(phase)
+    goes_back_at_once = (
+        handed_over and publication_gate_feedback(tmp_path, policy, phase) is not None
+    )
+
+    record = last_publication_gate_result(tmp_path)
+    assert record is not None
+    assert record.route_backs == red.route_backs + handed_over
+    assert goes_back_at_once == (handed_over and policy.phases[phase].role == "commit")
+    assert "uses up a round only if it is handed to development (round 1 of 5" in warnings[0]
+    assert "back to development" not in warnings[0]

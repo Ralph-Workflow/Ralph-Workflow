@@ -305,3 +305,42 @@ def test_prompt_does_not_ask_descriptions_for_proof_nobody_can_supply() -> None:
     prompt = remediation.render_remediation_prompt([_stub_finding()])
 
     assert "immutable subject and run" not in prompt
+
+
+@pytest.mark.parametrize(
+    ("findings", "feedback", "refusals", "reason"),
+    [
+        (
+            0,
+            AnalysisDecision("request_changes", "", ["a", "b", "c"]),
+            (),
+            "3 changes requested by the analysis",
+        ),
+        (
+            2,
+            AnalysisDecision("request_changes", "", ["a"]),
+            (),
+            "1 change requested by the analysis, 2 open findings",
+        ),
+        (0, AnalysisDecision("failed", "no verdict"), (), "the analysis ended as 'failed'"),
+        (0, None, ("secret in a file",), "the last policy commit was refused"),
+        (1, None, (), "1 open finding"),
+        (0, None, (), "0 open findings"),
+    ],
+)
+def test_the_start_message_names_why_the_agent_runs(
+    findings: int, feedback: AnalysisDecision | None, refusals: tuple[str, ...], reason: str
+) -> None:
+    lines: list[str] = []
+
+    remediation.run_remediation_phase(
+        MemoryWorkspace(),
+        _stack(),
+        [_stub_finding()] * findings,
+        invoke_agent=_agent(),
+        analysis_feedback=feedback,
+        emit=lines.append,
+        landing_refusals=refusals,
+    )
+
+    assert lines[0] == f"project-policy-readiness: invoking remediation agent ({reason})"
