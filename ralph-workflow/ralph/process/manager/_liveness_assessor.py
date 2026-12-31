@@ -17,6 +17,7 @@ __all__ = [
     "assess",
     "awake",
     "cpu_busy",
+    "cpu_shows_work",
     "default_liveness_config",
     "evaluate_rules",
     "io_active",
@@ -53,6 +54,7 @@ class _LivenessWindow:
     output_novelty: float | None
     voluntary_ctx_per_s: float | None
     elapsed_s: float
+    whole_cpu_ratio: float | None = None
 
     @property
     def measures_activity(self) -> bool:
@@ -293,6 +295,12 @@ def assess(window: LivenessWindow, config: LivenessConfig) -> LivenessVerdict:
         },
         elapsed_s=window.elapsed_s,
     )
+
+
+def cpu_shows_work(window: LivenessWindow, config: LivenessConfig) -> bool:
+    if window.cpu_ratio is not None and window.cpu_ratio >= config.cpu_busy_min:
+        return True
+    return window.whole_cpu_ratio is not None and window.whole_cpu_ratio >= config.cpu_busy_max
 
 
 def step_with_assessment(

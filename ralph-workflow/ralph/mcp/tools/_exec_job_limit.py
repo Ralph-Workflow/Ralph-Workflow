@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Final
 import ralph.timeout_defaults as td
 from ralph.mcp.explore._narrowing import is_int_or_float
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
+from ralph.process.manager import cpu_shows_work
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -32,9 +33,8 @@ def remaining_s(job: _ActiveJob, now: float) -> int:
 
 def note_own_work(job: _ActiveJob, window: LivenessWindow, now: float) -> None:
     config = job.liveness_config
-    uses_cpu = window.cpu_ratio is not None and window.cpu_ratio >= config.cpu_busy_min
     uses_disk = window.io_bytes_per_s is not None and window.io_bytes_per_s >= config.io_kbps_active
-    if uses_cpu or uses_disk:
+    if cpu_shows_work(window, config) or uses_disk:
         job.last_own_work_at = now
 
 

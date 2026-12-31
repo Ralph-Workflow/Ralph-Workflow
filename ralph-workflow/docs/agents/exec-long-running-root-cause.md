@@ -240,11 +240,15 @@ from sampled liveness.
   Per-spec rule table (`:157`, `:202`): R1 z=1.0, R2 z=0.9, R3 z=0.9,
   R4 z=0.6, R5 z=0.0, R6 z=0.2 (fire-only, see docstring), R7 z=0.55.
 - `ralph-workflow/ralph/process/manager/_liveness_sampler.py` —
-  psutil-tree sampler (`TreeSampler` at `_liveness_sampler.py:238`) reads the process tree every
+  psutil-tree sampler (`TreeSampler` at `_liveness_sampler.py:302`) reads the process tree every
   `EXEC_LIVENESS_SAMPLE_INTERVAL_S` (2 s, `timeout_defaults.py:137`) over an
   `EXEC_LIVENESS_EVIDENCE_WINDOW_S` (30 s, `timeout_defaults.py:139`) window.
+  `whole_cpu_ratio` adds the CPU time of ended children that a live process of the
+  job has waited for. Only the time extension uses it (`cpu_shows_work`), from
+  `EXEC_CPU_BUSY_MAX` on; the liveness score does not. macOS does not report that
+  time, so only live processes count there.
   Each signal is independently `None`-on-read-failure (D5 fail-closed) and the
-  `_windowed_rate` rebaseline lives at `_liveness_sampler.py:182`; the typed
+  `_windowed_rate` rebaseline lives at `_liveness_sampler.py:205`; the typed
   adapter is local to the sampler because the existing
   `_PsutilProcessLike` protocol
   (`ralph/process/manager/_process_manager_types.py:27-38`) lacks

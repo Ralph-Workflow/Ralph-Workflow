@@ -40,6 +40,12 @@ class _CpuTimesObj(Protocol):
 
 
 @runtime_checkable
+class _EndedChildrenTimesObj(Protocol):
+    children_user: float
+    children_system: float
+
+
+@runtime_checkable
 class _IoCountersObj(Protocol):
     read_bytes: int | float
     write_bytes: int | float
@@ -119,6 +125,12 @@ def _extract_cpu_seconds(val: object) -> float:
     if isinstance(val, (int, float)):
         return float(val)
     raise TypeError(f"Unrecognized cpu_times shape: {type(val)!r}")
+
+
+def _extract_ended_children_cpu_seconds(val: object) -> float:
+    if isinstance(val, _EndedChildrenTimesObj):
+        return float(val.children_user) + float(val.children_system)
+    return 0.0
 
 
 def _extract_io_bytes(val: object) -> float:
@@ -218,11 +230,19 @@ def _windowed_rate(
     return max(0.0, rate)
 
 
-def _sum_cpu_seconds(procs: list[_LivenessProc]) -> tuple[float | None, bool]:
-    total = 0.0
+class _CpuSeconds(NamedTuple):
+    live: float
+    with_ended_children: float
+
+
+def _sum_cpu_seconds(procs: list[_LivenessProc]) -> _CpuSeconds | None:
+    live = 0.0
+    ended_children = 0.0
     for p in procs:
         try:
-            total += _extract_cpu_seconds(p.cpu_times())
+            times = p.cpu_times()
+            live += _extract_cpu_seconds(times)
+            ended_children += _extract_ended_children_cpu_seconds(times)
         except (
             PsutilError,
             OSError,
@@ -231,8 +251,18 @@ def _sum_cpu_seconds(procs: list[_LivenessProc]) -> tuple[float | None, bool]:
             AttributeError,
             TypeError,
         ):
-            return None, False
-    return total, True
+            return None
+    return _CpuSeconds(live, live + ended_children)
+
+
+def _highest_in_window(
+    history: deque[tuple[float, float]], now: float, total: float, evidence_window_s: float
+) -> float:
+    history.append((now, total))
+    latest_two = 2
+    while len(history) > latest_two and history[0][0] < now - evidence_window_s:
+        history.popleft()
+    return max(seen for _, seen in history)
 
 
 def _sum_io_bytes(procs: list[_LivenessProc]) -> tuple[float | None, bool]:
@@ -281,6 +311,8 @@ class TreeSampler:
         "_psutil_module",
         "_start_time",
         "_tracked_root_pid",
+        "_whole_cpu_history",
+        "_whole_cpu_totals",
     )
 
     def __init__(
@@ -300,6 +332,8 @@ class TreeSampler:
         self._child_events_history: deque[tuple[float, int]] = deque(maxlen=_HISTORY_MAXLEN)
 
         self._cpu_history: deque[tuple[float, float]] = deque(maxlen=_HISTORY_MAXLEN)
+        self._whole_cpu_totals: deque[tuple[float, float]] = deque(maxlen=_HISTORY_MAXLEN)
+        self._whole_cpu_history: deque[tuple[float, float]] = deque(maxlen=_HISTORY_MAXLEN)
         self._io_history: deque[tuple[float, float]] = deque(maxlen=_HISTORY_MAXLEN)
         self._ctx_history: deque[tuple[float, float]] = deque(maxlen=_HISTORY_MAXLEN)
 
@@ -308,9 +342,14 @@ class TreeSampler:
         self._start_time = None
         self._prev_child_pids = None
         self._child_events_history.clear()
-        self._cpu_history.clear()
+        self._clear_cpu_history()
         self._io_history.clear()
         self._ctx_history.clear()
+
+    def _clear_cpu_history(self) -> None:
+        self._cpu_history.clear()
+        self._whole_cpu_totals.clear()
+        self._whole_cpu_history.clear()
 
     def _determine_start_time(self, root: _LivenessProc | None, now: float) -> None:
         if self._start_time is not None:
@@ -350,21 +389,26 @@ class TreeSampler:
         cutoff = now - self._config.evidence_window_s
         return sum(cnt for ts, cnt in self._child_events_history if ts >= cutoff)
 
-    def _sample_cpu_ratio(
+    def _sample_cpu_ratios(
         self,
         procs: list[_LivenessProc],
         now: float,
-    ) -> float | None:
-        total, ok = _sum_cpu_seconds(procs)
-        if not ok or total is None:
-            return None
-        return _windowed_rate(
-            self._cpu_history,
+    ) -> tuple[float | None, float | None]:
+        seconds = _sum_cpu_seconds(procs)
+        if seconds is None:
+            return None, None
+        window_s = self._config.evidence_window_s
+        live = _windowed_rate(
+            self._cpu_history, now, seconds.live, window_s, cap_to_unit_interval=True
+        )
+        whole = _windowed_rate(
+            self._whole_cpu_history,
             now,
-            total,
-            self._config.evidence_window_s,
+            _highest_in_window(self._whole_cpu_totals, now, seconds.with_ended_children, window_s),
+            window_s,
             cap_to_unit_interval=True,
         )
+        return live, whole
 
     def _sample_io_bytes_per_s(
         self,
@@ -432,7 +476,7 @@ class TreeSampler:
 
         if root is None:
             self._prev_child_pids = None
-            self._cpu_history.clear()
+            self._clear_cpu_history()
             self._io_history.clear()
             self._ctx_history.clear()
             return LivenessWindow(
@@ -446,15 +490,17 @@ class TreeSampler:
             )
 
         procs, child_pids = _collect_tree(root)
+        cpu_ratio, whole_cpu_ratio = self._sample_cpu_ratios(procs, now)
 
         return LivenessWindow(
             seconds_since_output=seconds_since_output,
-            cpu_ratio=self._sample_cpu_ratio(procs, now),
+            cpu_ratio=cpu_ratio,
             io_bytes_per_s=self._sample_io_bytes_per_s(procs, now),
             child_events=self._sample_child_events(child_pids, now),
             output_novelty=output_novelty,
             voluntary_ctx_per_s=self._sample_voluntary_ctx(procs, now),
             elapsed_s=elapsed_s,
+            whole_cpu_ratio=whole_cpu_ratio,
         )
 
 
