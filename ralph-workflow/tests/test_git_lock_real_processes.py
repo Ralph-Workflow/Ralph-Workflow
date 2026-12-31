@@ -27,6 +27,10 @@ pytestmark = [
 _SCAN_SECONDS = 10.0
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_non_dumpable_live_holder_is_not_declared_dead": (
+        "the scan of all processes gets 10 s instead of the 0.5 s default: a scan that runs out of time "
+        "also answers unknown, so on a busy host the test passed without reaching the holder"
+    ),
     "test_orphaned_worktree_lock_is_proven_dead_and_removed": (
         "the scan of all processes gets the 10 s that Ralph Workflow itself allows for a lock this old "
         "instead of the 0.5 s default, which a busy host can exceed; the expected verdict is unchanged"
@@ -144,7 +148,7 @@ def test_non_dumpable_live_holder_is_not_declared_dead(worktree: Path, holder: _
     lock = _private_lock(worktree)
     proc = holder(lock, "nodump")
     assert not os.access(f"/proc/{proc.pid}/fd", os.R_OK)
-    assert lr.lock_has_no_live_holder(lock, lock.parent) == "unknown"
+    assert lr.lock_has_no_live_holder(lock, lock.parent, probe_timeout_s=_SCAN_SECONDS) == "unknown"
 
 
 def test_idle_read_only_git_helper_in_the_repo_does_not_pin_an_orphan(worktree: Path) -> None:

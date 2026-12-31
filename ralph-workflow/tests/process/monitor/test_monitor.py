@@ -3,7 +3,6 @@ from __future__ import annotations
 import contextlib
 import subprocess
 import sys
-import time
 from typing import TYPE_CHECKING
 
 import psutil
@@ -22,55 +21,53 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.subprocess_e2e
 
-
-def _wait_for_descendants(
-    host: subprocess.Popen[bytes],
-    *,
-    min_count: int = 1,
-    recursive: bool = False,
-    timeout: float = 0.5,
-) -> list[psutil.Process]:
-    deadline = time.monotonic() + timeout
-    last: list[psutil.Process] = []
-    while time.monotonic() < deadline:
-        if host.poll() is not None:
-            break
-        try:
-            last = psutil.Process(host.pid).children(recursive=recursive)
-        except psutil.Error:
-            last = []
-        if len(last) >= min_count:
-            return last
-        time.sleep(0.005)
-    return last
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_default_monitor_default_classifier_is_conservative": (
+        "the host says when its child has started instead of the test polling for it for 0.5 s, "
+        "which a busy host can exceed; the test still asserts that the child exists"
+    ),
+    "test_default_monitor_classifies_subagent_with_injected_classifier": (
+        "the host says when its child has started instead of the test polling for it for 0.5 s, "
+        "which a busy host can exceed; the test still asserts that the child exists"
+    ),
+    "test_default_monitor_includes_host_classification": (
+        "the host says when its child has started instead of the test polling for it for 0.5 s, "
+        "which a busy host can exceed; the test still asserts that the child exists"
+    ),
+}
 
 
 @contextlib.contextmanager
 def _host_with_child() -> Iterator[subprocess.Popen[bytes]]:
     host_script = (
         "import subprocess, sys, time; "
-        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)']); "
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], "
+        "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+        "print('child started', flush=True); "
         "time.sleep(600)"
     )
     host = subprocess.Popen(
         [sys.executable, "-c", host_script],
-        stdout=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
     )
+    assert host.stdout is not None
     try:
+        host.stdout.readline()
         yield host
     finally:
         with contextlib.suppress(psutil.Error):
             for child in psutil.Process(host.pid).children(recursive=True):
                 child.kill()
         host.kill()
-        host.wait(timeout=1.0)
+        host.wait()
+        host.stdout.close()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="psutil cross-platform tests")
 def test_default_monitor_default_classifier_is_conservative() -> None:
     with _host_with_child() as host:
-        assert _wait_for_descendants(host, min_count=1), "host child did not appear"
+        assert psutil.Process(host.pid).children(), "host child did not appear"
 
         monitor = DefaultProcessMonitor(host.pid, poll_interval_seconds=0.0)
         classified = monitor.classified_processes()
@@ -82,7 +79,7 @@ def test_default_monitor_default_classifier_is_conservative() -> None:
 @pytest.mark.skipif(sys.platform == "win32", reason="psutil cross-platform tests")
 def test_default_monitor_classifies_subagent_with_injected_classifier() -> None:
     with _host_with_child() as host:
-        assert _wait_for_descendants(host, min_count=1), "host child did not appear"
+        assert psutil.Process(host.pid).children(), "host child did not appear"
 
         monitor_with_role = DefaultProcessMonitor(
             host.pid,
@@ -99,7 +96,7 @@ def test_default_monitor_classifies_subagent_with_injected_classifier() -> None:
 @pytest.mark.skipif(sys.platform == "win32", reason="psutil cross-platform tests")
 def test_default_monitor_includes_host_classification() -> None:
     with _host_with_child() as host:
-        assert _wait_for_descendants(host, min_count=1), "host child did not appear"
+        assert psutil.Process(host.pid).children(), "host child did not appear"
 
         monitor = DefaultProcessMonitor(
             host.pid,
@@ -153,7 +150,7 @@ def test_role_classifier_for_unknown_transport_is_conservative() -> None:
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals only")
 def test_default_monitor_classifies_subagent_via_child_liveness_registry() -> None:
     with _host_with_child() as host:
-        children = _wait_for_descendants(host, min_count=1, recursive=False)
+        children = psutil.Process(host.pid).children()
         assert len(children) >= 1, "host should have spawned at least one child"
 
         child_pid = children[0].pid
@@ -182,26 +179,8 @@ def test_default_monitor_classifies_subagent_via_child_liveness_registry() -> No
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals only")
 @pytest.mark.timeout_seconds(5)
 def test_process_monitor_discovers_and_classifies_subagent() -> None:
-    host_script = (
-        "import subprocess, sys, time; "
-        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], "
-        "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
-        "time.sleep(600)"
-    )
-    host = subprocess.Popen(
-        [sys.executable, "-c", host_script],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    deadline = time.monotonic() + 2.0
-    children: list[psutil.Process] = []
-    host_proc = psutil.Process(host.pid)
-    while time.monotonic() < deadline:
-        children = host_proc.children(recursive=False)
-        if children:
-            break
-        time.sleep(0.005)
-    try:
+    with _host_with_child() as host:
+        children = psutil.Process(host.pid).children()
         assert len(children) >= 1
         child_pid = children[0].pid
 
@@ -224,8 +203,3 @@ def test_process_monitor_discovers_and_classifies_subagent() -> None:
         roles = {p.pid: p.role for p in processes}
         assert roles[host.pid] == ProcessRole.HOST
         assert roles[child_pid] == ProcessRole.SPAWNED_SUBAGENT
-    finally:
-        for proc in [host_proc, *children]:
-            with contextlib.suppress(psutil.Error):
-                proc.kill()
-        host.wait(timeout=0.5)

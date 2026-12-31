@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import subprocess
 import sys
 import time
@@ -41,6 +40,14 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "host load a killed descendant can still be visible for a moment after teardown returns; "
         "the assertion now gives killed descendants a bounded time to disappear"
     ),
+    "test_teardown_subtree_reaps_nested_children waits for the host": (
+        "the test waits for the host's exit instead of asserting it after 0.5 s; a surviving host "
+        "sleeps 600 s, so the per-test limit, which grows with host load, fails the test"
+    ),
+    "test_teardown_subtree_reaps_orphaned_children_after_host_exit": (
+        "the test waits for the child's exit instead of failing after 0.5 s; a surviving child "
+        "sleeps 600 s, so the per-test limit, which grows with host load, fails the test"
+    ),
 }
 
 
@@ -72,9 +79,7 @@ def test_teardown_subtree_reaps_nested_children() -> None:
     teardown = DefaultProcessTeardown(kill_escalation_ms=5.0)
     teardown.teardown_subtree(host.pid, issuer=ProcessTerminationIssuer.INVOKE_TEARDOWN)
 
-    with contextlib.suppress(subprocess.TimeoutExpired):
-        host.wait(timeout=0.5)
-    assert host.poll() is not None
+    host.wait()
 
     survivors = _survivors_after_kill_delivery(child_pids)
     assert not survivors, f"some descendants survived teardown: {survivors}"
@@ -136,15 +141,7 @@ def test_teardown_subtree_reaps_orphaned_children_after_host_exit() -> None:
         host.pid, issuer=ProcessTerminationIssuer.INVOKE_TEARDOWN, pgid=host_pgid
     )
 
-    deadline = time.monotonic() + 0.5
-    while time.monotonic() < deadline:
-        try:
-            psutil.Process(child_pid)
-        except psutil.NoSuchProcess:
-            break
-        time.sleep(0.005)
-    else:
-        pytest.fail(f"descendant {child_pid} survived process-group teardown")
+    children[0].wait()
 
     with pytest.raises(psutil.NoSuchProcess):
         psutil.Process(child_pid)
