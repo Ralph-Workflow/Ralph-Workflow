@@ -33,11 +33,22 @@ def refused_combination(sel: _ReadSelector) -> str | None:
     )
     if sum(groups) <= 1:
         return None
-    calls = "; ".join(f"for {what}: {call}" for what, call in _calls(sel))
+    calls = "; ".join(f"for {what}: {call}" for what, call in _calls(_possible(sel)))
+    choice = f"Choose one, {calls}." if calls else "Give one of them, with a positive number."
     return (
         "One read takes one window. line_start, line_end, head and tail count lines; "
-        f"offset and limit count bytes. Choose one, {calls}."
+        f"offset and limit count bytes. {choice}"
     )
+
+
+def _possible(sel: _ReadSelector) -> _ReadSelector:
+    start, end, lim, head, tail = (
+        number if number is not None and number > 0 else None
+        for number in (sel.start, sel.end, sel.lim, sel.head, sel.tail)
+    )
+    if start is not None and end is not None and start > end:
+        end = None
+    return sel._replace(start=start, end=end, lim=lim, head=head, tail=tail)
 
 
 def _calls(sel: _ReadSelector) -> list[tuple[str, str]]:

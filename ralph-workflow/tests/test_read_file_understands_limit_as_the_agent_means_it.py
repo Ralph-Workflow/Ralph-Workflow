@@ -129,6 +129,40 @@ def test_a_refused_combination_names_the_calls_that_work(
         assert call in str(refused.value)
 
 
+@pytest.mark.parametrize(
+    ("given", "named", "unusable"),
+    [
+        (
+            {"line_start": 300, "line_end": 250, "limit": 4},
+            "line_start=300, line_end=303",
+            "line_end=250",
+        ),
+        ({"line_start": 250, "limit": -5}, "line_start=250", "line_end="),
+        ({"line_start": -3, "tail": 4}, "tail=4", "line_start=-3"),
+        ({"line_start": -3, "limit": -5}, "with a positive number", "Choose one"),
+    ],
+)
+def test_a_refusal_names_no_call_that_cannot_work(
+    tmp_path: Path, given: dict[str, object], named: str, unusable: str
+) -> None:
+    with pytest.raises(InvalidParamsError) as refused:
+        _read(tmp_path, given)
+
+    assert named in str(refused.value)
+    assert unusable not in str(refused.value)
+
+
+@pytest.mark.parametrize(("cap", "cut"), [(30, True), (4000, False)])
+def test_the_note_of_an_item_says_when_the_cap_cut_it(tmp_path: Path, cap: int, cut: bool) -> None:
+    item = {"path": "a.py", "line_start": 250, "limit": 40}
+
+    reply = _call(tmp_path, "read_multiple_files", {"items": [item], "per_item_max_bytes": cap})
+
+    [read] = as_object_list(reply["files"])
+    assert isinstance(read, dict)
+    assert (f"Cut by per_item_max_bytes={cap}." in read["note"]) is cut
+
+
 def test_a_small_window_says_that_it_counted_bytes(tmp_path: Path) -> None:
     reply = _read(tmp_path, {"offset": 250, "limit": 40})
 

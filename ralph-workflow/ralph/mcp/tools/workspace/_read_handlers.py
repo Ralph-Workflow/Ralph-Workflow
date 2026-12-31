@@ -994,6 +994,7 @@ def _read_multiple_item(
         AttributeError,
     ) as exc:
         return {"path": path, "error": str(exc), "is_error": True}
+    shortened = 0 < per_item_max_bytes < len(content)
     if per_item_max_bytes:
         content = content[:per_item_max_bytes]
         truncated = True
@@ -1007,7 +1008,8 @@ def _read_multiple_item(
     if window.start is not None:
         path_payload["line_start"] = window.start
     if note is not None:
-        path_payload["note"] = note
+        cut = f" Cut by per_item_max_bytes={per_item_max_bytes}." if shortened else ""
+        path_payload["note"] = note + cut
     if return_metadata:
         path_payload["content_hash"] = _hash_file(workspace, normalized)
         path_payload.update(_freshness_for_read(session))
