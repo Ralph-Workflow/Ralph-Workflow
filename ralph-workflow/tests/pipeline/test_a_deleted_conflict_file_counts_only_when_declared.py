@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from ralph.git.conflict_stage_entries import ConflictStageEntries
+from ralph.git.git_run_result import GitRunResult
 from ralph.pipeline.accepted_conflict_deletions import (
     accepted_deletions_notice,
     remember_accepted_deletions,
@@ -22,6 +23,12 @@ from ralph.pipeline.conflict_resolution.prompt import render_conflict_prompt
 if TYPE_CHECKING:
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_file_that_may_be_deleted_anyway_needs_no_declaration": (
+        "a failed file list also opens no declaration, so the list succeeds here and only the "
+        "rule under test can decide"
+    ),
+}
 _STOP = "0123456789abcdef"
 _BLOBS = {"old.py": {2: "b2", 3: "b3"}}
 _FILES = frozenset({"old.py", "new.py", "gone.py"})
@@ -152,6 +159,11 @@ def test_a_file_that_may_be_deleted_anyway_needs_no_declaration(
         declared_deletions,
         "conflict_stage_entries",
         lambda _root, _paths: ConflictStageEntries(stages),
+    )
+    monkeypatch.setattr(
+        declared_deletions,
+        "run_git",
+        lambda args, **_options: GitRunResult(tuple(args), 0, "old.py\0", ""),
     )
 
     opened = open_declaration(tmp_path, ("old.py",), decided_by_presence=decided_by_presence)
