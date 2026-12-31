@@ -2260,7 +2260,6 @@ def _run_pipeline_step(
     _cycle_sample_box: list[float | None] | None = None,
     _development_sample_box: list[float | None] | None = None,
 ) -> PipelineState | int:
-    _phase_role, _phase_drain, _phase_timer = _start_phase_telemetry(state, policy_bundle.pipeline)
     _ = determine_effect_from_policy
     _phase_outcome = "crashed"
 
@@ -2278,6 +2277,7 @@ def _run_pipeline_step(
         _cycle_sample_box,
         _development_sample_box,
     )
+    _phase_role, _phase_drain, _phase_timer = _start_phase_telemetry(state, policy_bundle.pipeline)
 
     try:
         state, effect = _prepare_pipeline_step_dispatch(
