@@ -473,6 +473,10 @@ _SPELLINGS: tuple[str, ...] = (
     r"""bash -c 'git 2>log {0} {1}'""",
     r"git 2>log {0} {1}",
     r"""watch 'the-wrapper git "{0}" {1}'""",
+    "bash <<< 'git {0} {1}'",
+    r"""sh <<< 'git "{0}" {1}'""",
+    r"""bash -c 'sh <<< "git {0} {1}"'""",
+    r"""bash <<< "git '{0}' {1}" """,
     r"""doas -u me sh -c 'git "{0}" {1}'""",
     r"""bash -c 'some-wrapper git "{0}" {1}'""",
     r"""bash -c 'if true; then GIT_DIR=x git "{0}" {1}; fi'""",
@@ -533,6 +537,11 @@ def test_quotes_do_not_hide_a_refused_git_command(tmp_path: Path, tool: str, spe
         "bin/tool -m 'the git-commit skill'",
         "pytest -k 'git and commit'",
         'pytest -k "git or push"',
+        "wc -w <<< 'one git status'",
+        "ls {docs,tests}",
+        "cp docs/{git,commit}.md backup",
+        "bash -c 'git log -n 1 -- {a,b}.py'",
+        r"""jq '{git,add}' a.json""",
         r"""jq -r '.git "commit"' a.json""",
         r"""node -e 'spawn("git", ["commit"])'""",
     ],
@@ -552,6 +561,22 @@ def _is_refused(root: Path, tool: str, command: str) -> bool:
     except CapabilityDeniedError:
         return True
     return False
+
+
+@pytest.mark.parametrize("tool", ["exec", "unsafe_exec"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git {commit,-m,x}",
+        "bash -c 'git {commit,-m,x}'",
+        "bash -c '{git,commit,-m,x}'",
+        "bash -c 'cd sub && {git,push}; ls'",
+        "{git,push}",
+        "timeout 5 {git,push}",
+    ],
+)
+def test_braces_do_not_hide_a_refused_git_command(tmp_path: Path, tool: str, command: str) -> None:
+    assert _is_refused(tmp_path, tool, command)
 
 
 @pytest.mark.timeout_seconds(2)

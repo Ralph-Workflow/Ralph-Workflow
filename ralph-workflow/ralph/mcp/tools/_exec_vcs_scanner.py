@@ -139,6 +139,7 @@ _RUNS_ANOTHER_COMMAND: frozenset[str] = _RUNS_ITS_ARGUMENT | {
     "uv",
     "npx",
 }
+_BRACES = re.compile(r"(?<![^\s;|&(])\{([^\s{},;|&()]+(?:,[^\s{},;|&()]*)+)\}(?![^\s;|&)])")
 _COMMAND_START = re.compile(r"[;|&(){}`\n]")
 _ASSIGNMENT = re.compile(r"\w+=")
 _LONGEST_COMMAND_PREFIX = 400
@@ -318,11 +319,27 @@ def _literal(match: re.Match[str]) -> str:
     return single or _without_escapes(double or "")
 
 
+def _with_braces_expanded(joined_text: str) -> str:
+    def expanded(match: re.Match[str]) -> str:
+        words: str = match.group(1)
+        return words.replace(",", " ")
+
+    return _BRACES.sub(expanded, joined_text)
+
+
+def _joined_words(words: list[str]) -> str:
+    joined = " ".join(map(_as_one_word, words))
+    command = words[0].rsplit("/", 1)[-1]
+    if command.startswith("{") or command in {"git", *_RUNS_ANOTHER_COMMAND}:
+        return _with_braces_expanded(joined)
+    return joined
+
+
 def _as_the_shell_joins_it(shell_text: str) -> str:
     def joined(match: re.Match[str]) -> str:
         return _as_one_word(_literal(match))
 
-    return _REDIRECT.sub(" ", _QUOTED_OR_ESCAPED.sub(joined, shell_text))
+    return _with_braces_expanded(_REDIRECT.sub(" ", _QUOTED_OR_ESCAPED.sub(joined, shell_text)))
 
 
 def _starts_a_command(text: str, position: int) -> bool:
@@ -355,7 +372,7 @@ def check_version_control(command: str, args: list[str]) -> str | None:
     words = [_drop_harmless_redirects(arg) if len(arg.split()) > 1 else arg for arg in args]
     reason = (
         _scan_text_for_vcs_violation(" ".join([command, *words]))
-        or _scan_text_for_vcs_violation(" ".join(map(_as_one_word, [command, *words])))
+        or _scan_text_for_vcs_violation(_joined_words([command, *words]))
         or _first_violation(
             (word for word in words if _SPLITS_WORDS.search(word)),
             anywhere=_runs_a_shell([command, *words]),

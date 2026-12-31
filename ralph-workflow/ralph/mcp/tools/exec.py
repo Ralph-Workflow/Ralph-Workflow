@@ -289,7 +289,7 @@ def _shell_command_segments(command: str) -> list[tuple[str, list[str]]]:
             continue
         if _is_operator_token(token):
             if any(char in _REDIRECTION_CHARS for char in token):
-                skip_next = True
+                skip_next = not token.startswith("<<<")
                 continue
             if current:
                 segments.append((current[0], current[1:]))
