@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "DIRTY_TREE_REASON",
+    "STAGED_WORK_REASON",
     "fast_forward_only_result",
     "has_uncommitted_tracked_changes",
     "lands_without_worktree",
@@ -27,6 +28,7 @@ __all__ = [
 DIRTY_TREE_REASON: Final[str] = (
     "worktree not clean; uncommitted tracked changes deferred catch-up integration"
 )
+STAGED_WORK_REASON: Final[str] = "staged uncommitted work blocks integration"
 _FAST_FORWARDABLE: Final[frozenset[BranchRelation]] = frozenset(
     {BranchRelation.FEATURE_AHEAD, BranchRelation.SYNCED}
 )
@@ -34,10 +36,13 @@ _NAMED_FILES: Final[int] = 5
 _LOGGED_WAITS: deque[tuple[tuple[str, str], tuple[str, str]]] = deque(maxlen=64)
 
 
-def lands_without_worktree(root: Path, target: str, readiness: TreeReadinessAssessment) -> bool:
+def lands_without_worktree(
+    root: Path, target: str, readiness: TreeReadinessAssessment, *, just_folded: bool = False
+) -> bool:
     if readiness.block_kinds or not readiness.blocking_reasons:
         return False
-    if any(reason != DIRTY_TREE_REASON for reason in readiness.blocking_reasons):
+    harmless = {DIRTY_TREE_REASON, STAGED_WORK_REASON} if just_folded else {DIRTY_TREE_REASON}
+    if any(reason not in harmless for reason in readiness.blocking_reasons):
         return False
     branch = _rev(root, "symbolic-ref", "--quiet", "--short", "HEAD", label="git-symbolic-ref-head")
     if not branch or branch == target:

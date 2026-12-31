@@ -67,6 +67,7 @@ def phase_boundary_outcome(
     rebase_stop_resolver: RebaseStopResolver | None,
     readiness: TreeReadinessAssessment | None = None,
     get_head_sha_fn: Callable[[Path | str], str] | None = None,
+    just_folded: bool = False,
 ) -> tuple[bool, RebaseState | None]:
     if target is None:
         return True, _record_skip(
@@ -75,7 +76,9 @@ def phase_boundary_outcome(
     _reattach_head_if_detached(root, config=config, auto_integrate_target=target)
     if readiness is None:
         readiness = assess_tree_readiness(root)
-    if not readiness.integration_ready and not lands_without_worktree(root, target, readiness):
+    if not readiness.integration_ready and not lands_without_worktree(
+        root, target, readiness, just_folded=just_folded
+    ):
         return True, defer_dirty_boundary(
             config, root, target, readiness=readiness, get_head_sha_fn=get_head_sha_fn
         )

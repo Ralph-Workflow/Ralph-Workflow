@@ -32,6 +32,7 @@ from ralph.mcp.tools.client_tool_names import (
 from ralph.mcp.tools.names import (
     SUBMIT_MD_ARTIFACT_TOOL,
 )
+from ralph.phases.agent_commit_fold import AGENT_COMMIT_SUBJECTS_PATH
 from ralph.phases.required_artifacts import (
     resolve_required_artifact,
     retry_hint_path,
@@ -425,6 +426,8 @@ def _render_prompt_for_phase(
             pipeline_policy=pipeline_policy,
             artifacts_policy=artifacts_policy,
         )
+        if workspace.exists(AGENT_COMMIT_SUBJECTS_PATH):
+            optional_context_paths += (AGENT_COMMIT_SUBJECTS_PATH,)
         return prompt_commit_message(
             evidence,
             template_registry=tmpl_ctx.registry,

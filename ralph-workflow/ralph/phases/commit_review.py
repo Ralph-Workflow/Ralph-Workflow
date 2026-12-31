@@ -547,6 +547,7 @@ def run_commit_review_stage1_preflight(
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         logger.warning("ensure_git_initialized failed: {}", exc)
 
+    fold_agent_commits(repo_root)
     try:
         untrack_engine_internal_files(repo_root, is_log_or_checkpoint_of_ralph)
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
@@ -566,7 +567,6 @@ def run_commit_review_stage1_preflight(
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         logger.warning("auto_seed_default_git_exclude failed: {}", exc)
 
-    fold_agent_commits(repo_root)
     try:
         from ralph.project_policy import pin_measurement_facts
 
@@ -900,6 +900,7 @@ def handle_commit_review_phase(
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         logger.warning("ensure_git_initialized failed: {}", exc)
 
+    fold_agent_commits(repo_root)
     try:
         untrack_engine_internal_files(repo_root, is_log_or_checkpoint_of_ralph)
     except (OSError, RuntimeError, ValueError, KeyError) as exc:

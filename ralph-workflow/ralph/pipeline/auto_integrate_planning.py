@@ -10,6 +10,7 @@ from ralph.git.branch_relation import branch_relation
 from ralph.git.held_back_files import holding_back_agent_files
 from ralph.git.rebase.rebase_continuation import rebase_in_progress
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
+from ralph.phases.agent_commit_fold import fold_agent_commits_before_integration
 from ralph.pipeline._auto_integrate_once import _integrate_once
 from ralph.pipeline._dirty_landing import (
     DIRTY_TREE_REASON,
@@ -226,10 +227,14 @@ def _integrate_before_planning(
     if unfinished is not None:
         return unfinished
     _reattach_head_if_detached(root, config=config, auto_integrate_target=target)
+    folded = 0 if retained is not None else fold_agent_commits_before_integration(root, target)
+    if folded:
+        readiness = None
     if readiness is None:
         readiness = assess_tree_readiness(root)
     if (
-        readiness.integration_ready or lands_without_worktree(root, target, readiness)
+        readiness.integration_ready
+        or lands_without_worktree(root, target, readiness, just_folded=folded > 0)
     ) and not branch_relation(root, target).needs_catch_up:
         return auto_integrate_after_commit(
             config,

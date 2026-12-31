@@ -16,6 +16,10 @@ from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.parallel_display import resolve_active_display
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.phases.agent_commit_fold import (
+    commits_go_through_ralph,
+    mark_agent_work_started,
+)
 from ralph.phases.execution import handle_execution_phase
 from ralph.pipeline.agent_entry_point import AgentEntryPoint
 from ralph.pipeline.attempt_runner import (
@@ -297,6 +301,11 @@ def run_worker_auto_integration(
     return outcome
 
 
+def _mark_agent_work(policy_bundle: PolicyBundle | None, root: Path) -> None:
+    if policy_bundle is not None and commits_go_through_ralph(policy_bundle.pipeline):
+        mark_agent_work_started(root)
+
+
 def _invoke_worker_effect(
     target: InvokeAgentEffect | AgentConfig,
     *args: object,
@@ -435,6 +444,7 @@ def run_parallel_worker_from_manifest(
             recover_first=True,
             state=state.rebase,
         )
+    _mark_agent_work(policy_bundle, workspace_root)
     if startup_outcome is not None:
         state = state.copy_with(rebase=startup_outcome)
     verdict = inspect_integration_resolution(workspace_root, state.rebase)
@@ -545,6 +555,7 @@ def run_parallel_worker_from_manifest(
                 recover_first=False,
                 state=startup_outcome,
             )
+        _mark_agent_work(policy_bundle, workspace_root)
         boundary_rebase = boundary_outcome or state.rebase
         boundary_verdict = inspect_integration_resolution(workspace_root, boundary_rebase)
         if boundary_verdict.dispatch_allowed:

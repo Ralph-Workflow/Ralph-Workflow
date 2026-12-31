@@ -46,6 +46,11 @@ from ralph.phases._commit_review_events import (
     CommitReviewGateFailed,
     CommitReviewRejected,
 )
+from ralph.phases.agent_commit_fold import (
+    commits_go_through_ralph,
+    forget_agent_commit_subjects,
+    mark_agent_work_started,
+)
 from ralph.phases.timing import PhaseTimer
 from ralph.pipeline import checkpoint as ckpt
 from ralph.pipeline import progress
@@ -520,6 +525,8 @@ def _execute_effect(
         pipeline_deps = DefaultPipelineFactory().build(config, resolved_display_context)
     if isinstance(effect, InvokeAgentEffect):
         with process_agent_phases().agent_phase(workspace_scope.root):
+            if policy_bundle is not None and commits_go_through_ralph(policy_bundle.pipeline):
+                mark_agent_work_started(workspace_scope.root)
             deps = AttemptRunnerDeps(
                 clock=SystemClock(),
                 invoke=_keyword_effect_invoker(execute_agent_effect),
@@ -1246,6 +1253,7 @@ def _maybe_auto_integrate(
             recovery_controller=recovery_controller,
         )
     clear_cycle_baseline(workspace_scope.root)
+    forget_agent_commit_subjects(workspace_scope.root)
     if isinstance(effect, EmptyCommitEffect):
         return _integrate_on_phase_transition(
             event=PipelineEvent.COMMIT_SKIPPED,

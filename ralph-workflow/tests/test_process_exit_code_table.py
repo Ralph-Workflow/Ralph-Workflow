@@ -186,6 +186,14 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "reflog read (rc=128 is git's answer that HEAD does not exist yet) and the soft reset "
         "whose failure is a real error, so the pinned digest of emitted labels changes"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.agent_commit_fold_before_integration": (
+        "the reviewed process-label inventory now includes the fold's record of where the agents' "
+        "work starts: a rev-parse --quiet of refs that may not exist (rc=1, or rc=128 outside a "
+        "repository), an ancestry probe (rc=1 is git's 'not an ancestor'), git var of the "
+        "checkout's own identity (rc=128 when none is configured), a listing of the kept originals "
+        "and update-ref calls whose failure is a real error, so the pinned digest of emitted "
+        "labels changes"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.policy_churn_base": (
         "the reviewed process-label inventory now includes commit review's read of a policy "
         "file at the proposal base, which counts its gate-lane review entries; rc=128 is git's "
@@ -236,7 +244,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "de9cda0b50c7b8a990d5c20ef01cce75f6be187cf3ec8a4bbcc48e0a47604e55"
+    "eaf5645d960b149ff25dd9dbf0496068087d0774516b404487831177c6ccc27f"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "

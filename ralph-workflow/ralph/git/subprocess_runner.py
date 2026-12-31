@@ -291,7 +291,9 @@ def _spawn_git(
     def _str(v: bytes | str | None) -> str:
         if v is None:
             return ""
-        return v.decode() if isinstance(v, bytes) else v
+        if isinstance(v, bytes):
+            return v.decode(errors="strict" if effective_options.text else "replace")
+        return v
 
     stdout = _str(raw_stdout)
     stderr = _str(raw_stderr)

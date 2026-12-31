@@ -40,6 +40,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "public run loop under adversity and join it too; the pinned registry now names "
         "those files, the assertion is unchanged"
     ),
+    "test_required_auto_integrate_e2e_registry_matches_discovery_contract agent commits": (
+        "tests/scenarios/test_run_soak_agent_commits.py drives whole real-git runs whose agents "
+        "commit themselves and joins the required real-git lane; the pinned registry now names "
+        "it, the assertion is unchanged"
+    ),
     "test_required_e2e_lane_shard_count_is_pinned_to_ten": (
         "renamed from test_required_e2e_lane_shard_count_is_pinned_to_twelve; "
         "two shards moved to the full ordinary lane (12 ordinary + 10 required, still 22 processes) because ordinary shards ran up to 81 s while required shards finished by 61 s, which put the suite at 82 s against the unchanged 75 s budget on a quiet 40-core host; "

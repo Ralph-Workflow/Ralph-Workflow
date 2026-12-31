@@ -17,6 +17,7 @@ from ralph.git.rebase import (
     RebasePreconditionError,
     check_rebase_preconditions,
 )
+from ralph.phases.agent_commit_fold import fold_agent_commits_before_integration
 from ralph.pipeline._auto_integrate_attempt_loop import (
     MAX_INTEGRATION_ATTEMPTS as _MAX_INTEGRATION_ATTEMPTS,
 )
@@ -528,8 +529,14 @@ def _auto_integrate_on_phase_transition_inner(
             return None
         target = resolve_integration_target(config, root)
         _reattach_head_if_detached(root, config=config, auto_integrate_target=target)
+        folded = fold_agent_commits_before_integration(root, target)
         boundary_handled, boundary_outcome = _phase_boundary_outcome(
-            config, root, target, state, rebase_stop_resolver=rebase_stop_resolver
+            config,
+            root,
+            target,
+            state,
+            rebase_stop_resolver=rebase_stop_resolver,
+            just_folded=folded > 0,
         )
         if boundary_handled:
             return boundary_outcome
