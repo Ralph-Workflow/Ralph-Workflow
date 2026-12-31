@@ -22,6 +22,7 @@ def capture_progress(
 ) -> Iterator[None]:
     started = clock()
     taken: int | None = None
+    ending = "stopped"
     _say(display, f"taking {total} '{when}' pictures...")
     try:
         with operation_status(display) as operation:
@@ -36,10 +37,13 @@ def capture_progress(
     except MediaCaptureError as exc:
         taken = 0 if exc.finished is None else len(exc.finished.cells)
         raise
+    except Exception:
+        ending = "ended with an error"
+        raise
     finally:
         seconds = f"{clock() - started:.0f} s"
         if taken is None:
-            _say(display, f"taking the '{when}' pictures ended with an error after {seconds}")
+            _say(display, f"taking the '{when}' pictures {ending} after {seconds}")
         else:
             _say(display, f"{taken} of {total} '{when}' pictures in {seconds}")
 

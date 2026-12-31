@@ -177,3 +177,16 @@ def test_a_set_that_ends_with_another_error_is_not_left_open() -> None:
         raise OSError("disk full")
 
     assert "taking the 'before' pictures ended with an error after 0 s" in screen.getvalue()
+
+
+def test_a_set_stopped_with_ctrl_c_is_not_called_an_error() -> None:
+    screen = _Tty()
+    context = make_display_context(console=Console(file=screen, width=160), env={})
+
+    with (
+        pytest.raises(KeyboardInterrupt),
+        capture_progress(ParallelDisplay(context), when="before", total=20),
+    ):
+        raise KeyboardInterrupt
+
+    assert "taking the 'before' pictures stopped after 0 s" in screen.getvalue()
