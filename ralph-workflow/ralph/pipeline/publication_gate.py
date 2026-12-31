@@ -872,7 +872,9 @@ def publication_gate_feedback(
         return None
     _save_record(root, result.sent_back())
     write_loop_feedback(root, policy, loop_phase, result.feedback())
-    return PublicationGateFailed(phase=commit_phase, detail=result.feedback())
+    return PublicationGateFailed(
+        phase=commit_phase, detail=result.feedback(), timed_out=result.timed_out
+    )
 
 
 def write_loop_feedback(root: Path, policy: PipelinePolicy, loop_phase: str, feedback: str) -> bool:

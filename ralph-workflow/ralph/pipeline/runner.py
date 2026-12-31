@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import os
 import time
 import uuid
@@ -176,6 +177,7 @@ from ralph.pipeline.integration_resolution import (
     inspect_integration_resolution,
     retained_integration_reason,
 )
+from ralph.pipeline.landed_commit import integrate_and_name_the_landed_commit
 from ralph.pipeline.landed_rebase_reconciler import reconcile_landed_rebase
 from ralph.pipeline.no_progress_reroute import (
     OVERRIDDEN_SUCCESS_LIMIT,
@@ -2532,19 +2534,27 @@ def _run_pipeline_step(
             )
 
         _commit_phase_def = policy_bundle.pipeline.phases.get(state.phase)
-        _auto_integrate_outcome = _maybe_auto_integrate(
-            effect=effect,
+        _auto_integrate_outcome = integrate_and_name_the_landed_commit(
+            functools.partial(
+                _maybe_auto_integrate,
+                effect=effect,
+                event=event,
+                commit_phase_def=_commit_phase_def,
+                config=config,
+                workspace_scope=workspace_scope,
+                state=state,
+                display=display,
+                policy_bundle=policy_bundle,
+                registry=registry,
+                pipeline_deps=pipeline_deps,
+                display_context=display_context,
+                recovery_controller=recovery_controller,
+            ),
             event=event,
-            commit_phase_def=_commit_phase_def,
+            phase=state.phase,
+            root=workspace_scope.root,
             config=config,
-            workspace_scope=workspace_scope,
-            state=state,
             display=display,
-            policy_bundle=policy_bundle,
-            registry=registry,
-            pipeline_deps=pipeline_deps,
-            display_context=display_context,
-            recovery_controller=recovery_controller,
         )
         event, _success_overridden = _event_after_integration_within_bound(
             state, event, _auto_integrate_outcome, workspace_scope, policy_bundle

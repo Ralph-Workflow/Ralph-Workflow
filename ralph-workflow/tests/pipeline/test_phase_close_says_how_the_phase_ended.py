@@ -118,6 +118,13 @@ _AGENT_FAILURE = AgentFailureEvent(phase="development", agent="pi/minimax")
             "landed, publication gate red",
             id="red-publication-gate",
         ),
+        pytest.param(
+            _COMMIT,
+            _DEVELOPMENT,
+            PublicationGateFailed(phase="development_commit", detail="no verdict", timed_out=True),
+            "landed, publication gate timed out",
+            id="timed-out-publication-gate",
+        ),
         pytest.param(_COMMIT, _ANALYSIS, PipelineEvent.COMMIT_SKIPPED, "skipped", id="no-commit"),
         pytest.param(
             _ANALYSIS,

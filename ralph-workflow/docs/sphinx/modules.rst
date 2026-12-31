@@ -6411,6 +6411,13 @@ ralph.pipeline.ladder_transition
    :members:
    :show-inheritance:
 
+ralph.pipeline.landed_commit
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.landed_commit
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.landed_verdict
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

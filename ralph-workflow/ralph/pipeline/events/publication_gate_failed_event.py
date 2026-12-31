@@ -7,6 +7,7 @@ from dataclasses import dataclass
 class PublicationGateFailed:
     phase: str
     detail: str
+    timed_out: bool = False
 
 
 __all__ = ["PublicationGateFailed"]
