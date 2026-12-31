@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ralph.agents.invoke._workspace import WorkspaceMonitor
+from ralph.cli.commands import run as run_module
 from ralph.mcp.explore import dirty_paths
 
 if TYPE_CHECKING:
@@ -121,8 +122,6 @@ def test_monitor_stop_invokes_on_workflow_complete(
 
 
 def test_execute_pipeline_wires_four_lifecycle_hooks() -> None:
-    from ralph.cli.commands import run as run_module
-
     source = inspect.getsource(run_module._execute_pipeline)
     assert "_dirty_scheduler.on_workflow_complete()" in source
     assert "_dirty_scheduler.on_workflow_cancel()" in source

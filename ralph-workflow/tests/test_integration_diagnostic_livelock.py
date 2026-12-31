@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from importlib import import_module
 from pathlib import Path
 
 import pytest
@@ -11,11 +12,14 @@ from ralph.pipeline.auto_integrate_record import (
     IntegrationRecord,
     parse_record_payload,
 )
+from ralph.pipeline.auto_integrate_recovery import recover_incomplete_integration
 from ralph.pipeline.operation_evidence import (
     EvidenceVerdict,
     identity_fingerprint,
 )
 from tests._resolver_controller import make_resolver_controller
+
+import_module("ralph.pipeline.runner")
 
 
 class _InMemoryBackend(FileBackend):
@@ -139,7 +143,6 @@ def test_lease_expired_auto_releases(tmp_path: Path) -> None:
         read_record,
         write_record,
     )
-    from ralph.pipeline.auto_integrate_recovery import recover_incomplete_integration
     from ralph.workspace.scope import WorkspaceScope
 
     record = _record_with_lease(held_at=time.time() - (diagnostic.EVIDENCE_LEASE_SECONDS + 100))
@@ -169,7 +172,6 @@ def test_ralph_moves_head_does_not_block(tmp_path: Path) -> None:
         read_record,
         write_record,
     )
-    from ralph.pipeline.auto_integrate_recovery import recover_incomplete_integration
     from ralph.workspace.scope import WorkspaceScope
 
     record = IntegrationRecord(
@@ -211,7 +213,6 @@ def test_ralph_moves_real_head_does_not_block(tmp_path: Path) -> None:
         read_record,
         write_record,
     )
-    from ralph.pipeline.auto_integrate_recovery import recover_incomplete_integration
     from ralph.workspace.scope import WorkspaceScope
 
     Git().init(str(tmp_path))
@@ -319,7 +320,6 @@ def test_recovery_on_flagged_record_without_evidence_auto_releases(tmp_path: Pat
         read_record,
         write_record,
     )
-    from ralph.pipeline.auto_integrate_recovery import recover_incomplete_integration
     from ralph.workspace.scope import WorkspaceScope
 
     record = IntegrationRecord(
@@ -398,7 +398,6 @@ def test_load_record_with_fingerprint_mismatched_lease_clears_hold_and_prevents_
         read_record,
         record_path,
     )
-    from ralph.pipeline.auto_integrate_recovery import recover_incomplete_integration
     from ralph.workspace.scope import WorkspaceScope
 
     raw_payload = {
