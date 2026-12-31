@@ -2177,11 +2177,7 @@ def _write_rejection_hint(
             if state.rollback_baseline_ref
             else "Working tree rolled back to HEAD."
         )
-        rejection_text = (
-            f"{reason_line}"
-            f"Proposal ref: {state.rollback_ref}\n"
-            f"{baseline_note} To inspect rejected changes: git checkout {state.rollback_ref} -- .\n"
-        )
+        rejection_text = f"{reason_line}Proposal ref: {state.rollback_ref}\n{baseline_note}\n"
     dev_hint_path.write_text(sanitize_surrogates(rejection_text), encoding="utf-8")
 
 

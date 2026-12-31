@@ -309,10 +309,12 @@ Only exact literal deletions listed in the planning-analysis-approved plan may b
 - **Rejection warning threshold:** The `commit_review_rejections` counter tracks consecutive rejections (default threshold: 2). Unlike iteration counters, it is not cleared by loop resets; an approved review resets it. Reaching the threshold emits a warning but still restores the run-start baseline and returns to development.
 - **Cycle-timebox exhaustion:** A rejection that arrives after the cycle timebox has elapsed still preserves the proposal, restores the complete run-start baseline, and returns to `development`. Review rejection itself is never a terminal condition.
 - **Fail-closed gate:** Reviewer malfunctions (such as unparseable artifacts or unverifiable reason citations) fail closed with `on_failure = "failed_terminal"` rather than discarding code.
-- **Manual proposal recovery:** Proposals are preserved under `refs/ralph/proposals/<run>/<iteration>` and can be inspected or restored:
+- **Manual proposal recovery:** Proposals are preserved under `refs/ralph/proposals/<run>/<iteration>` and can be read at any time:
   ```bash
-  git checkout refs/ralph/proposals/<run>/<iteration> -- .
+  git diff refs/ralph/proposals/<run>/<iteration>^ refs/ralph/proposals/<run>/<iteration>
+  git show refs/ralph/proposals/<run>/<iteration>:<path>
   ```
+  Restore only files that the diff lists, one at a time, with `git show <proposal-ref>:<path> > <path>`. Do not write the whole proposal over the working tree: it holds old versions of files that later commits changed. If a later commit changed a file you restore, carry your part over by hand.
 
 ### `[blocks.<name>.phase.parallelization]`
 

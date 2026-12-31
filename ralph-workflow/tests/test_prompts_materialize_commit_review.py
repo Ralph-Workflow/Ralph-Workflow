@@ -20,6 +20,17 @@ from ralph.prompts.materialize import (
 from ralph.prompts.types import SessionCapabilities
 from ralph.workspace.memory import MemoryWorkspace
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_developer_prompt_injects_commit_review_rejection_reason_and_ref": (
+        "the prompt no longer suggests `git checkout <ref> -- .`, which overwrites the whole "
+        "worktree and which the exec tool refuses; it names the reading commands instead"
+    ),
+    "test_developer_prompt_extracts_rejection_from_retry_hint_file": (
+        "the retry hint in the fixture is the one Ralph Workflow now writes, without the "
+        "suggestion to run `git checkout <ref> -- .`"
+    ),
+}
+
 
 def test_commit_review_phase_renders_prompt_successfully(tmp_path: Path) -> None:
     p = PipelinePolicy(
@@ -188,7 +199,10 @@ def test_developer_prompt_injects_commit_review_rejection_reason_and_ref(tmp_pat
     assert "PREVIOUS COMMIT REVIEW REJECTION" in rendered
     assert "Accidental deletion of auth module" in rendered
     assert "refs/ralph/proposals/test-run/1" in rendered
-    assert "git checkout refs/ralph/proposals/test-run/1 -- ." in rendered
+    ref = "refs/ralph/proposals/test-run/1"
+    assert f"`git diff {ref}^ {ref}`" in rendered
+    assert f"`git show {ref}:<path>`" in rendered
+    assert f"git checkout {ref}" not in rendered
 
 
 def test_developer_prompt_extracts_rejection_from_retry_hint_file(tmp_path: Path) -> None:
@@ -228,7 +242,7 @@ def test_developer_prompt_extracts_rejection_from_retry_hint_file(tmp_path: Path
     hint_text = (
         "Commit review rejected previous iteration: Stray credentials committed\n"
         "Proposal ref: refs/ralph/proposals/test-run/2\n"
-        "Working tree rolled back to HEAD. To inspect rejected changes: git checkout refs/ralph/proposals/test-run/2 -- .\n"
+        "Working tree rolled back to HEAD.\n"
     )
     ws.write(".agent/tmp/last_retry_error_development.txt", hint_text)
     caps = SessionCapabilities.defaults_for_drain(SessionDrain.DEVELOPMENT)

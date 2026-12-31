@@ -387,11 +387,14 @@ When the reviewer or a hard tripwire rejects a proposal:
 
 ### Manual recovery
 
-Because rejected proposals are sealed under `refs/ralph/proposals/<run>/<iteration>`, discarded changes are not lost. If a rejection was triggered in error, you can recover the sealed state directly:
+Because rejected proposals are sealed under `refs/ralph/proposals/<run>/<iteration>`, discarded changes are not lost. If a rejection was triggered in error, you can read the sealed state directly:
 
 ```bash
-git checkout refs/ralph/proposals/<run>/<iteration> -- .
+git diff refs/ralph/proposals/<run>/<iteration>^ refs/ralph/proposals/<run>/<iteration>
+git show refs/ralph/proposals/<run>/<iteration>:<path>
 ```
+
+Restore only files that the diff lists, one at a time, with `git show <proposal-ref>:<path> > <path>`. Do not write the whole proposal over the working tree: it holds old versions of files that later commits changed. If a later commit changed a file you restore, carry your part over by hand.
 
 ### Phase rename and checkpoint compatibility
 

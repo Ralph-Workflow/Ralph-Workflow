@@ -6,7 +6,13 @@ The previous iteration was rejected by commit review:
 {% if ROLLBACK_REF|default('') or LAST_PROPOSAL_REF|default('') -%}
 - Proposal ref: {{ ROLLBACK_REF|default(LAST_PROPOSAL_REF|default('')) }}
 The working tree has been rolled back to HEAD (or baseline).
-To inspect the rejected proposal changes: `git checkout {{ ROLLBACK_REF|default(LAST_PROPOSAL_REF|default('')) }} -- .`
+{% set rejected = ROLLBACK_REF|default(LAST_PROPOSAL_REF|default('')) -%}
+To see what it changed: `git diff {{ rejected }}^ {{ rejected }}`. To read one file of it: `git show {{ rejected }}:<path>`.
+To get work from it back, use this way; `git checkout`, `git restore` and `git apply` are refused:
+1. Pick from that diff only the files you need.
+2. For each, run `git diff {{ rejected }}^ HEAD -- <path>`. No output means that nobody changed it since: run `git show {{ rejected }}:<path> > <path>`.
+3. If there is output, others changed the file since: keep it and carry your part over by hand.
+Never write the whole proposal over the working tree, for example with `git archive`: it holds old versions of files that others changed since.
 {% endif %}
 Address the cited damage/issue in this iteration before completing.
 {% endif %}

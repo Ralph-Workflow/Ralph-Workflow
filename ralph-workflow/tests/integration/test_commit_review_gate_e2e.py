@@ -71,6 +71,10 @@ if TYPE_CHECKING:
     from ralph.policy.models import PipelinePolicy, PolicyBundle
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_rejection_reason_and_proposal_ref_reach_the_next_developer_prompt": (
+        "the prompt no longer suggests `git checkout <ref> -- .`, which overwrites the whole "
+        "worktree and which the exec tool refuses; it names the reading command instead"
+    ),
     "test_an_approved_review_reaches_the_commit_while_the_publication_gate_holds_the_run_commits": (
         "user requirement: the publication gate never blocks or delays a landing, so it never "
         "holds the run's commits and the held-review case no longer exists"
@@ -735,7 +739,8 @@ def test_the_rejection_reason_and_proposal_ref_reach_the_next_developer_prompt(
     assert "PREVIOUS COMMIT REVIEW REJECTION" in rendered
     assert "corrupt_data.bin contains binary payload" in rendered
     assert seal.ref in rendered
-    assert f"git checkout {seal.ref} -- ." in rendered
+    assert f"git diff {seal.ref}^ {seal.ref}" in rendered
+    assert f"git checkout {seal.ref}" not in rendered
 
 
 def test_commit_review_gate_counter_threshold_requests_complete_rollback(

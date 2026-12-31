@@ -330,11 +330,14 @@ See [Recovery](recovery.md#tool-availability-failures) for the three additive ca
 
 - Proposal ref: `refs/ralph/proposals/<run>/<iteration>`
 
-To inspect or restore the rejected proposal into your current worktree, run:
+To see what the rejected proposal changed, and to read one file of it, run:
 
 ```bash
-git checkout refs/ralph/proposals/<run>/<iteration> -- .
+git diff refs/ralph/proposals/<run>/<iteration>^ refs/ralph/proposals/<run>/<iteration>
+git show refs/ralph/proposals/<run>/<iteration>:<path>
 ```
+
+Restore only files that the diff lists, one at a time, with `git show <proposal-ref>:<path> > <path>`. Do not write the whole proposal over the working tree: it holds old versions of files that later commits changed. If a later commit changed a file you restore, carry your part over by hand.
 
 Inspect the rejection reason in the run output or proposal metadata, adjust your prompt or configuration if needed, and re-run `ralph`.
 

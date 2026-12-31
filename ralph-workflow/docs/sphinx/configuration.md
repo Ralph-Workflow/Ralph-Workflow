@@ -836,10 +836,12 @@ the validated edit actions is rejected on the engine's evidence.
 - **`on_success`**: Advances to the commit phase (`development_commit` or `development_final_commit`).
 - **`on_reject`**: Saves the rejected proposal ref, then resets every pending-commit file to `HEAD` (or the run-start baseline) and returns to `development`. Rejection is a whole-proposal damage disposition, not source review. The rejection count and cycle timebox never turn this recovery path into a terminal failure.
 - **`on_failure`**: Fail-closed transition to `failed_terminal` on reviewer malfunction (invalid artifact, unresolvable HEAD preflight, or unverifiable reason citation). No rollback is performed on malfunction.
-- **Manual recovery**: A rejected iteration's files can be inspected or recovered at any time via:
+- **Manual recovery**: A rejected iteration's files can be read at any time:
   ```bash
-  git checkout refs/ralph/proposals/<run>/<iteration> -- .
+  git diff refs/ralph/proposals/<run>/<iteration>^ refs/ralph/proposals/<run>/<iteration>
+  git show refs/ralph/proposals/<run>/<iteration>:<path>
   ```
+  Restore only files that the diff lists, one at a time, with `git show <proposal-ref>:<path> > <path>`. Do not write the whole proposal over the working tree: it holds old versions of files that later commits changed. If a later commit changed a file you restore, carry your part over by hand.
 
 #### Operational assumptions
 

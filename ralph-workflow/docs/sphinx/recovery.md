@@ -127,8 +127,9 @@ pending-commit file to `HEAD` or the run-start baseline, removes files added by
 the proposal, and returns to development with the reason and ref. If the
 rejection reaches the configured consecutive-rejection limit or arrives after
 the cycle timebox, the run retains the saved ref and routes to
-`failed_terminal` without another reset. Recover a saved proposal with
-`git checkout <proposal-ref> -- .`.
+`failed_terminal` without another reset. Read a saved proposal with
+`git diff <proposal-ref>^ <proposal-ref>`; [Troubleshooting](troubleshooting.md#commit-review-rejected-the-run)
+says how to restore single files.
 
 ### Where the checkpoint lives
 

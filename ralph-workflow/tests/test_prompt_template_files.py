@@ -1,8 +1,18 @@
 from __future__ import annotations
 
+import re
 from functools import lru_cache
+from pathlib import Path
 
+import ralph
 from ralph.prompts.template_context import TemplateContext
+
+_OVERWRITES_THE_WHOLE_WORKTREE = re.compile(
+    r"git (?:checkout|restore)\b[^`\n]*?\s\.(?=[\s`;&|\"'\\]|$)"
+    r"|git reset\b[^`\n]*--hard|git (?:stash|clean)\b|git archive\b[^`\n]*\|\s*tar\b",
+    re.MULTILINE,
+)
+_FORBIDS = re.compile(r"\b(?:never|do not|don't|must not|forbidden)\b", re.IGNORECASE)
 
 
 @lru_cache(maxsize=1)
@@ -47,3 +57,44 @@ def test_analysis_prompt_requires_criterion_level_findings() -> None:
 
     assert "Criterion:" in source
     assert "parallel decomposition" in source
+
+
+def _told_to_overwrite(text: str) -> list[str]:
+    return [
+        found.group()
+        for line in text.splitlines()
+        for found in _OVERWRITES_THE_WHOLE_WORKTREE.finditer(line)
+        if _FORBIDS.search(line[: found.start()]) is None
+    ]
+
+
+def test_no_text_of_ralph_suggests_to_overwrite_the_whole_worktree() -> None:
+    package = Path(ralph.__file__).parent
+    texts = {
+        path: path.read_bytes()
+        for path in sorted(package.rglob("*"))
+        if path.suffix in {".jinja", ".j2", ".md", ".toml", ".py"}
+    }
+    mentions_git = {path: raw.decode("utf-8") for path, raw in texts.items() if b"git " in raw}
+    folders = {path.relative_to(package).parts[0] for path in mentions_git}
+    assert {"prompts", "skills", "project_policy", "pipeline"} <= folders
+    suggested = {
+        str(path.relative_to(package)): commands
+        for path, text in mentions_git.items()
+        if (commands := _told_to_overwrite(text))
+    }
+    assert suggested == {}
+
+
+def test_the_search_for_overwriting_commands_finds_them_and_accepts_a_warning() -> None:
+    for command in (
+        "git checkout {{ REF }} -- .",
+        "git restore --source=<ref> .",
+        "git reset -q --hard HEAD",
+        "git stash",
+        "git clean -fd",
+        "git archive <ref> | tar -x",
+    ):
+        assert _told_to_overwrite(f"To inspect it: `{command}`") != []
+        assert _told_to_overwrite(f"Never run `{command}`.") == []
+    assert _told_to_overwrite("`git show <ref>:<path> > <path>`, `git checkout -- a.py`") == []

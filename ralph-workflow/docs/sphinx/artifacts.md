@@ -130,7 +130,7 @@ tree_sha: 0123456789abcdef0123456789abcdef01234567
 2. Stage 1 hard mass-deletion or protected-path findings reject immediately without an agent. Only exact deletions from the planning-analysis-approved plan bypass mass-deletion accounting; protected deletions never bypass, and no artifact field or reviewer text can widen the list. Soft out-of-scope, secret, and oversized-binary findings are supplied as Stage 2 evidence.
 3. If Stage 2 approves, actions are applied, the tree is resealed, and the commit executor verifies that staging matches the approved `tree_sha`.
 4. If Stage 2 rejects, the engine has already saved the whole proposal under its ref. A normal rejection checkpoints `rollback_pending` and resets every pending-commit file: `git read-tree --reset -u HEAD` (or the run-start baseline) restores tracked files, and the proposal diff removes proposal-added files. This is a proposal disposition, not a source review. The rollback uses neither `git stash` nor a saved patch file.
-5. Preserved proposal refs can be recovered manually with `git checkout refs/ralph/proposals/<run>/<iteration> -- .`.
+5. Preserved proposal refs can be read with `git diff refs/ralph/proposals/<run>/<iteration>^ refs/ralph/proposals/<run>/<iteration>`. [Troubleshooting](troubleshooting.md#commit-review-rejected-the-run) says how to restore single files.
 
 ## Validation
 
