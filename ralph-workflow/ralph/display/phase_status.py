@@ -81,6 +81,14 @@ def format_exit_trigger(snapshot: _ExitState) -> str:
     return "exited"
 
 
+def format_run_end_title(snapshot: _ExitState) -> str:
+    if snapshot.is_terminal_failure:
+        return "Pipeline Failed"
+    if snapshot.interrupted_by_user:
+        return "Pipeline Interrupted"
+    return "Pipeline Complete"
+
+
 def format_transition_context_items(context: dict[str, object]) -> list[str]:
     parts: list[str] = []
     for k, v in context.items():

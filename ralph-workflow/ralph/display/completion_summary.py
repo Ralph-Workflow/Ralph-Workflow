@@ -22,6 +22,7 @@ from ralph.display.phase_status import (
     format_dev_cycle,
     format_elapsed_seconds,
     format_exit_trigger,
+    format_run_end_title,
 )
 from ralph.mcp.artifacts.commit_message import read_commit_message_artifact
 
@@ -286,11 +287,7 @@ def render_completion_summary(
     failed = snapshot.is_terminal_failure
     validation_failure = has_active_artifact_validation_failure(snapshot)
     lines: list[str] = [
-        "VALIDATION FAILURE"
-        if validation_failure
-        else "Pipeline Failed"
-        if failed
-        else "Pipeline Complete"
+        "VALIDATION FAILURE" if validation_failure else format_run_end_title(snapshot)
     ]
 
     lines.append(f"Exit: {_exit_trigger_label(snapshot)}")

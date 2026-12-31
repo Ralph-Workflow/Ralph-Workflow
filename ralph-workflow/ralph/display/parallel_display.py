@@ -2976,7 +2976,7 @@ class ParallelDisplay:
                 style_for_role,
                 style_for_terminal_failure,
             )
-            from ralph.display.phase_status import format_elapsed_seconds
+            from ralph.display.phase_status import format_elapsed_seconds, format_run_end_title
 
             resolved_options = options if options is not None else CompletionSummaryOptions()
             if self._ctx.is_height_constrained():
@@ -2986,7 +2986,7 @@ class ParallelDisplay:
                     if failed
                     else style_for_role("terminal", resolved_options.pipeline_policy)
                 )
-                title = "Pipeline Failed" if failed else "Pipeline Complete"
+                title = format_run_end_title(snapshot)
                 heading = Text()
                 heading.append(title, style=style)
                 self._console.print(heading)

@@ -676,7 +676,7 @@ def report_handled_exception(exc: BaseException, *, origin: str) -> None:
 
 
 def flush_telemetry(timeout: float = 2.0) -> None:
-    with contextlib.suppress(Exception):
+    with contextlib.suppress(Exception, KeyboardInterrupt):
         sentry_sdk.flush(timeout=timeout)
 
 

@@ -24,7 +24,7 @@ from ralph.display.completion_summary import (
     style_for_role,
     style_for_terminal_failure,
 )
-from ralph.display.phase_status import format_elapsed_seconds
+from ralph.display.phase_status import format_elapsed_seconds, format_run_end_title
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -199,13 +199,7 @@ def render_completion_summary_group(
         if failed or validation_failure
         else style_for_role("terminal", options.pipeline_policy)
     )
-    title = (
-        "VALIDATION FAILURE"
-        if validation_failure
-        else "Pipeline Failed"
-        if failed
-        else "Pipeline Complete"
-    )
+    title = "VALIDATION FAILURE" if validation_failure else format_run_end_title(snapshot)
 
     renderables: list[Rule | Text] = [Rule(title, style=style)]
     renderables.append(Text(f"  exit={_exit_trigger_label(snapshot)}", style=style))

@@ -1270,6 +1270,16 @@ def test_flush_telemetry_is_fail_soft(
     _sentry.flush_telemetry(timeout=0.5)
 
 
+def test_a_second_ctrl_c_during_the_final_flush_ends_it_quietly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def interrupted(timeout: object = None) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("sentry_sdk.flush", interrupted)
+    _sentry.flush_telemetry(timeout=0.5)
+
+
 def test_init_sentry_marks_initialized(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

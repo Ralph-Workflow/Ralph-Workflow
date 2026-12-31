@@ -315,6 +315,28 @@ class TestPipelineRunnerLoop:
         assert result == INTERRUPT_EXIT_CODE
         ckpt_save.assert_called_once_with(interrupted_state, ANY)
 
+    def test_an_interrupted_run_is_summarised_as_interrupted(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        captured_console = _install_runner_display_context(monkeypatch)
+        monkeypatch.setattr(
+            runner_module, "determine_effect_from_policy", _raises(KeyboardInterrupt())
+        )
+        monkeypatch.setattr(ckpt, "save", MagicMock())
+
+        result = run_loop_module.run(
+            MagicMock(),
+            initial_state=PipelineState(phase="planning"),
+            verbosity=Verbosity.NORMAL,
+            connectivity_monitor=_unknown_connectivity_monitor(),
+        )
+
+        printed = captured_console.export_text()
+        assert result == INTERRUPT_EXIT_CODE
+        assert "exit=interrupted" in printed
+        assert "Pipeline Interrupted" in printed
+        assert "Pipeline Complete" not in printed
+
     def test_run_converts_system_exit_during_effect_execution_into_recovery(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

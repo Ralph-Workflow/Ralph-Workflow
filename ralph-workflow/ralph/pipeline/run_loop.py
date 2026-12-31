@@ -4566,6 +4566,7 @@ def _execute_with_cleanup(
             except KeyboardInterrupt:
                 state = loop_ctx.latest_state[0]
                 exit_code = _handle_keyboard_interrupt(state, loop_ctx)
+                state = state.copy_with(interrupted_by_user=True)
                 return exit_code
             except BaseException:
                 state = loop_ctx.latest_state[0]
@@ -4592,6 +4593,7 @@ def _execute_with_cleanup(
                     state = _report_pending_remote_publication(state, loop_ctx)
                 except KeyboardInterrupt:
                     exit_code = _handle_keyboard_interrupt(state, loop_ctx)
+                    state = state.copy_with(interrupted_by_user=True)
                     return exit_code
                 loop_ctx.active_display.emit(
                     "run", "[green]Pipeline completed successfully.[/green]"

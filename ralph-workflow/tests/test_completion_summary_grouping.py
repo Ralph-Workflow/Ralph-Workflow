@@ -153,6 +153,15 @@ def test_group_contains_pipeline_failed_title_on_failure() -> None:
     assert "Pipeline Failed" in out
 
 
+def test_group_contains_pipeline_interrupted_title_when_the_user_stopped_the_run() -> None:
+    snapshot = replace(_make_snapshot(is_terminal_success=False), interrupted_by_user=True)
+
+    out = _render_group(snapshot)
+
+    assert "Pipeline Interrupted" in out
+    assert "Pipeline Complete" not in out
+
+
 def test_group_active_artifact_validation_never_renders_success_headline() -> None:
     snapshot = _make_snapshot(last_error="SPEC008 missing proof")
     snapshot = replace(snapshot, last_failure_category="artifact_validation")
