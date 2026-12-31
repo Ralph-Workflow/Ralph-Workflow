@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import errno
+import json
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,17 +15,24 @@ from ralph.config.enums import Verbosity
 from ralph.config.models import UnifiedConfig
 from ralph.git import operations
 from ralph.git.operations import create_commit, stage_all
-from ralph.git.proposal_seal import seal_pending
+from ralph.git.proposal_seal import DiffEntry, diff_tree, seal_pending
 from ralph.git.proposal_seal_error import ProposalSealError
 from ralph.mcp.artifacts.commit_message import COMMIT_MESSAGE_ARTIFACT
-from ralph.phases import commit_review
-from ralph.phases.commit_review import CommitReviewApproved
+from ralph.phases import PhaseContext, commit_review
+from ralph.phases.commit_review import (
+    CommitReviewApproved,
+    CommitReviewLoopback,
+    CommitReviewRejected,
+    handle_commit_review_phase,
+)
 from ralph.pipeline import commit_executor, effect_router, run_loop, runner
 from ralph.pipeline.effects import CommitEffect, Effect, EmptyCommitEffect, InvokeAgentEffect
-from ralph.pipeline.events import PipelineEvent
+from ralph.pipeline.events import PhaseFailureEvent, PipelineEvent
 from ralph.pipeline.state import PipelineState
 from ralph.policy.loader import load_policy
+from ralph.workspace.fs import FsWorkspace
 from ralph.workspace.scope import WorkspaceScope
+from tests.integration import test_commit_review_gate_e2e as gate
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -394,3 +402,176 @@ def test_a_moved_branch_without_a_recorded_base_goes_to_a_review_that_is_retried
     assert subjects.count("feat: reviewed work") == 1
     assert _paths_of_head(tmp_git_repo) == ["app.py"]
     assert Repo(tmp_git_repo).git.show("HEAD:landed.py") == "landed = True"
+
+
+def _submit_review(checkout: Path, verdict: str, body: str) -> None:
+    context = json.loads(
+        (checkout / ".agent" / "tmp" / "commit_review_context.json").read_text(encoding="utf-8")
+    )
+    artifact = checkout / ".agent" / "artifacts" / "commit_review.md"
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    artifact.write_text(
+        f"---\ntype: commit_review\nverdict: {verdict}\ntree_sha: {context['tree_sha']}\n---\n"
+        f"\n{body}\n",
+        encoding="utf-8",
+    )
+
+
+def _finish_the_review(checkout: Path, effect: InvokeAgentEffect) -> object:
+    context = PhaseContext.construct(
+        workspace=FsWorkspace(checkout),
+        registry=object(),
+        chain_manager=object(),
+        pipeline_policy=_POLICY.pipeline,
+        artifacts_policy=_POLICY.artifacts,
+        agents_policy=object(),
+    )
+    events = handle_commit_review_phase(effect, context)
+    assert len(events) == 1
+    return events[0]
+
+
+@pytest.mark.parametrize(
+    ("verdict", "body", "decided"),
+    [
+        ("approve", "## Actions\n", CommitReviewApproved),
+        (
+            "reject",
+            "## Actions\n\n## Reason\n\n- [RS-1] app.py is destroyed.",
+            CommitReviewRejected,
+        ),
+    ],
+)
+def test_a_verdict_counts_when_only_the_base_moved_under_the_reviewed_change(
+    tmp_path: Path,
+    verdict: str,
+    body: str,
+    decided: type[object],
+) -> None:
+    checkout, main_root, main = gate._checkout_beside_main(tmp_path, gate._init_repo)
+    gate._write(checkout, {"app.py": "print('reviewed')"})
+    effect = gate._start_a_review(checkout)
+    _submit_review(checkout, verdict, body)
+    gate._land(main_root, main, {"landed.py": "landed = True\n"})
+    gate._catch_up(checkout, main)
+
+    event = _finish_the_review(checkout, effect)
+
+    assert isinstance(event, decided)
+    if isinstance(event, CommitReviewApproved):
+        assert event.base_sha == main.head.commit.hexsha
+
+
+def test_the_actions_of_a_verdict_on_a_moved_base_hit_only_the_reviewed_files(
+    tmp_path: Path,
+) -> None:
+    checkout, main_root, main = gate._checkout_beside_main(tmp_path, gate._init_repo)
+    gate._write(checkout, {"app.py": "print('reviewed')", "mine.bak": "mine", "mine.trace": "mine"})
+    effect = gate._start_a_review(checkout)
+    _submit_review(
+        checkout,
+        "approve",
+        "## Actions\n\n- [A-1] delete_file | mine.bak\n- [A-2] add_to_gitignore | *.trace\n",
+    )
+    gate._land(main_root, main, {"theirs.bak": "theirs", "theirs.trace": "theirs"})
+    gate._catch_up(checkout, main)
+
+    event = _finish_the_review(checkout, effect)
+
+    assert isinstance(event, CommitReviewApproved)
+    assert not (checkout / "mine.bak").exists()
+    approved = {entry.path: entry.status for entry in _proposed(checkout, event)}
+    assert approved == {"app.py": "M", ".gitignore": "M"}
+
+
+def _proposed(root: Path, event: CommitReviewApproved) -> list[DiffEntry]:
+    assert event.base_sha is not None
+    return diff_tree(root, event.tree_sha, base=event.base_sha)
+
+
+@pytest.mark.parametrize(
+    "unreviewed",
+    [{"extra.py": "extra = True\n"}, {"app.py": "print('changed')"}, {"landed.py": "undone\n"}],
+    ids=["a new file", "a reviewed file", "a landed file"],
+)
+def test_a_verdict_is_stale_when_the_change_itself_moved_on(
+    tmp_path: Path, unreviewed: dict[str, str]
+) -> None:
+    checkout, main_root, main = gate._checkout_beside_main(tmp_path, gate._init_repo)
+    gate._write(checkout, {"app.py": "print('reviewed')"})
+    effect = gate._start_a_review(checkout)
+    _submit_review(checkout, "approve", "## Actions\n\n- [A-1] add_to_gitignore | *.trace\n")
+    gate._land(main_root, main, {"landed.py": "landed = True\n"})
+    gate._catch_up(checkout, main)
+    gate._write(checkout, unreviewed)
+
+    event = _finish_the_review(checkout, effect)
+
+    assert isinstance(event, CommitReviewLoopback)
+    assert "Stale commit review" in event.hint
+    ignored = checkout / ".gitignore"
+    assert not ignored.exists() or "*.trace" not in ignored.read_text(encoding="utf-8")
+
+
+def _start_the_review_of_one_run(checkout: Path) -> InvokeAgentEffect:
+    effect = effect_router.determine_effect_from_policy(
+        PipelineState(phase=_REVIEW, run_id="one-run"), _POLICY, WorkspaceScope(checkout)
+    )
+    assert isinstance(effect, InvokeAgentEffect)
+    return effect
+
+
+def _review_until_the_branch_moved_without_the_files(
+    tmp_path: Path,
+) -> tuple[Path, Repo, InvokeAgentEffect]:
+    _, checkout, _ = gate._checkout_beside_main(tmp_path, gate._init_repo)
+    gate._write(checkout, {"app.py": "print('reviewed')"})
+    effect = _start_the_review_of_one_run(checkout)
+    _submit_review(checkout, "approve", "## Actions\n")
+    _land(checkout, "app.py", update_files=False)
+    return checkout, Repo(checkout), effect
+
+
+def test_a_verdict_does_not_count_when_the_change_now_undoes_a_landing(tmp_path: Path) -> None:
+    checkout, repo, effect = _review_until_the_branch_moved_without_the_files(tmp_path)
+
+    event = _finish_the_review(checkout, effect)
+
+    assert isinstance(event, CommitReviewLoopback)
+    assert repo.head.commit.hexsha in event.hint
+    assert "may now undo changes" in event.hint
+
+
+def test_a_branch_that_moves_again_during_the_repeated_review_goes_to_development(
+    tmp_path: Path,
+) -> None:
+    checkout, _, effect = _review_until_the_branch_moved_without_the_files(tmp_path)
+    assert isinstance(_finish_the_review(checkout, effect), CommitReviewLoopback)
+    effect = _start_the_review_of_one_run(checkout)
+    _submit_review(checkout, "approve", "## Actions\n")
+    _land(checkout, ".gitignore", update_files=False)
+
+    event = _finish_the_review(checkout, effect)
+
+    assert isinstance(event, CommitReviewRejected)
+    assert event.fixable_in_place
+    assert "bring in what landed" in event.reason
+
+
+@pytest.mark.parametrize("missing", ["the verdict", "the recorded base"])
+def test_the_base_of_a_verdict_is_the_one_its_prompt_showed(tmp_path: Path, missing: str) -> None:
+    _, checkout, _ = gate._checkout_beside_main(tmp_path, gate._init_repo)
+    gate._write(checkout, {"app.py": "print('reviewed')"})
+    effect = gate._start_a_review(checkout)
+    if missing == "the recorded base":
+        _submit_review(checkout, "approve", "## Actions\n")
+        context = checkout / ".agent" / "tmp" / "commit_review_context.json"
+        recorded = json.loads(context.read_text(encoding="utf-8"))
+        del recorded["base_sha"]
+        context.write_text(json.dumps(recorded), encoding="utf-8")
+    else:
+        _land(checkout, "app.py", update_files=False)
+        assert isinstance(_finish_the_review(checkout, effect), PhaseFailureEvent)
+        _submit_review(checkout, "approve", "## Actions\n")
+
+    assert isinstance(_finish_the_review(checkout, effect), CommitReviewLoopback)

@@ -91,6 +91,7 @@ from ralph.phases._commit_review_tripwires import (
 )
 from ralph.phases._commit_review_verdict import (
     _rebind_verdict_to_sealed_tree,
+    _reviewed_base,
     _tree_binding_events,
     _tree_binding_fault,
     _verdict_failure,
@@ -278,7 +279,7 @@ def _resolve_policy_thresholds(
     return thresholds, allowed_dirs
 
 
-def _persist_commit_review_context_to_root(
+def _persist_commit_review_context(
     repo_root: Path,
     seal: Seal,
     soft_findings: tuple[Finding, ...],
@@ -287,6 +288,7 @@ def _persist_commit_review_context_to_root(
     payload = {
         "proposal_ref": seal.ref,
         "tree_sha": seal.tree_sha,
+        "base_sha": seal.base_sha,
         "soft_tripwires": [
             {"category": f.category, "message": f.message, "path": f.path, "count": f.count}
             for f in soft_findings
@@ -308,17 +310,6 @@ def _persist_commit_review_context_to_root(
         ws.write(_COMMIT_REVIEW_CONTEXT_PATH, json.dumps(payload, indent=2))
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         logger.debug("Could not persist commit review context: {}", exc)
-
-
-def _persist_commit_review_context(
-    ctx: PhaseContext,
-    seal: Seal,
-    soft_findings: tuple[Finding, ...],
-    diff_entries: list[DiffEntry],
-) -> None:
-    repo_root, _ = _resolve_workspace_root_safe(ctx)
-    if repo_root is not None:
-        _persist_commit_review_context_to_root(repo_root, seal, soft_findings, diff_entries)
 
 
 @dataclass
@@ -509,6 +500,7 @@ def run_commit_review_stage1_preflight(
     phase_name: str,
     *,
     artifacts_policy: object | None = None,
+    before_the_prompt: bool = True,
 ) -> tuple[Seal, list[DiffEntry], TripwireReport] | CommitReviewRejected | CommitReviewGateFailed:
     try:
         ensure_git_initialized(str(repo_root))
@@ -589,7 +581,8 @@ def run_commit_review_stage1_preflight(
         approved_deletions=approved_deletions,
     )
 
-    _persist_commit_review_context_to_root(repo_root, seal, tripwire_report.soft, diff_entries)
+    if before_the_prompt:
+        _persist_commit_review_context(repo_root, seal, tripwire_report.soft, diff_entries)
 
     if tripwire_report.has_hard_tripwires:
         reason = "; ".join(f.message for f in tripwire_report.hard)
@@ -613,6 +606,7 @@ def _run_stage1(
         ctx.pipeline_policy,
         phase_name,
         artifacts_policy=ctx.artifacts_policy,
+        before_the_prompt=False,
     )
     if isinstance(res, (CommitReviewRejected, CommitReviewGateFailed)):
         return [res]
@@ -794,12 +788,13 @@ def _stage2_process_artifact(
     iteration: str,
     phase_name: str,
     ctx: PhaseContext,
+    reviewed_base: str | None,
 ) -> list[Event | CommitReviewEvent]:
     verdict_failure = _verdict_failure(artifact)
     if verdict_failure is not None:
         return [verdict_failure]
 
-    binding_fault = _tree_binding_fault(artifact, seal)
+    binding_fault = _tree_binding_fault(repo_root, artifact, seal, reviewed_base)
     if binding_fault is not None:
         _consume_commit_review_artifact(ctx)
         return _tree_binding_events(ctx, phase_name, binding_fault, artifact, seal)
@@ -885,6 +880,7 @@ def handle_commit_review_phase(
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         logger.warning("auto_seed_default_git_exclude failed: {}", exc)
 
+    reviewed_base = _reviewed_base(ctx, _COMMIT_REVIEW_CONTEXT_PATH)
     resolved = _resolve_run_id_and_iteration(ctx, effect)
     if isinstance(resolved, CommitReviewGateFailed):
         stage1_res: (
@@ -895,9 +891,7 @@ def handle_commit_review_phase(
         stage1_res = _run_stage1(repo_root, run_id, iteration, ctx, phase_name)
     if isinstance(stage1_res, list):
         return stage1_res
-    seal, diff_entries, tripwire_report = stage1_res
-
-    _persist_commit_review_context(ctx, seal, tripwire_report.soft, diff_entries)
+    seal, diff_entries, _ = stage1_res
 
     artifact_fingerprint = artifact_digest(ctx, COMMIT_REVIEW_ARTIFACT_PATH)
     artifact = _load_commit_review_artifact(ctx, phase_name)
@@ -918,7 +912,7 @@ def handle_commit_review_phase(
         )
 
     return _stage2_process_artifact(
-        repo_root, artifact, seal, diff_entries, run_id, iteration, phase_name, ctx
+        repo_root, artifact, seal, diff_entries, run_id, iteration, phase_name, ctx, reviewed_base
     )
 
 

@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Final, cast
 from loguru import logger
 
 from ralph._typed_attrs import attr_or_none, read_attr
+from ralph.git.git_call_policy import GIT_FAILURES
+from ralph.git.proposal_seal import is_the_approved_change
 from ralph.phases._commit_review_catalog import (
     COMMIT_REVIEW_IDENTITY_COUNTER,
     DEFAULT_IDENTITY_MAX,
@@ -17,6 +19,7 @@ from ralph.phases._commit_review_events import (
     CommitReviewEvent,
     CommitReviewGateFailed,
     CommitReviewLoopback,
+    CommitReviewRejected,
 )
 from ralph.phases._commit_review_outcome import build_unapplied_retry_hint
 from ralph.phases.required_artifacts import retry_hint_path
@@ -24,6 +27,8 @@ from ralph.policy.models._loop_counter_config import LoopCounterConfig
 from ralph.policy.models._pipeline_policy import PipelinePolicy
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from ralph.git.proposal_seal import Seal
     from ralph.phases import PhaseContext
     from ralph.phases._commit_review_actions import CommitReviewApplyReport
@@ -35,6 +40,9 @@ _IDENTITY_STATE_PATH = ".agent/tmp/commit_review_identity.json"
 _TREE_SHA_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-fA-F]{40}$")
 
 _MAX_IDENTITY_FINGERPRINTS: Final[int] = 32
+_UNKNOWN_BASE: Final[str] = ""
+_ANOTHER_BASE: Final[str] = "another-base"
+_REVIEWS_ON_ANOTHER_BASE: Final[int] = 2
 
 
 def _verdict_failure(artifact: CommitReviewParsedArtifact) -> CommitReviewGateFailed | None:
@@ -50,18 +58,62 @@ def _verdict_failure(artifact: CommitReviewParsedArtifact) -> CommitReviewGateFa
     return None
 
 
+def _reviewed_base(ctx: PhaseContext, context_path: str) -> str | None:
+    if not ctx.workspace.exists(context_path):
+        return None
+    try:
+        context: object = json.loads(ctx.workspace.read(context_path))
+    except (OSError, RuntimeError, ValueError, KeyError):
+        return _UNKNOWN_BASE
+    base: object = context.get("base_sha") if isinstance(context, dict) else None
+    return base if isinstance(base, str) and _TREE_SHA_PATTERN.fullmatch(base) else _UNKNOWN_BASE
+
+
+def _is_the_reviewed_change(
+    repo_root: Path, reviewed_base: str | None, reviewed_tree: str, seal: Seal
+) -> bool:
+    if not reviewed_base or seal.base_sha is None or reviewed_base == seal.base_sha:
+        return False
+    try:
+        same = is_the_approved_change(
+            repo_root,
+            approved_base=reviewed_base,
+            approved_tree=reviewed_tree,
+            base=seal.base_sha,
+            tree=seal.tree_sha,
+        )
+    except GIT_FAILURES as exc:
+        logger.warning("Could not compare the reviewed change with the sealed one: {}", exc)
+        return False
+    if same:
+        logger.info(
+            "The base moved from {} to {} during the review; the change itself is still exactly "
+            "the reviewed one, so the verdict counts",
+            reviewed_base[:8],
+            seal.base_sha[:8],
+        )
+    return same
+
+
 def _tree_binding_fault(
+    repo_root: Path,
     artifact: CommitReviewParsedArtifact,
     seal: Seal,
+    reviewed_base: str | None,
 ) -> str | None:
     tree_sha = artifact.tree_sha
     if tree_sha is None or not tree_sha.strip():
         return "absent"
     if not _TREE_SHA_PATTERN.fullmatch(tree_sha.strip()):
         return "invalid"
-    if tree_sha.strip() != seal.tree_sha:
-        return "stale"
-    return None
+    reviewed_tree = tree_sha.strip()
+    same_tree = reviewed_tree == seal.tree_sha
+    same_base = reviewed_base in (None, seal.base_sha or _UNKNOWN_BASE)
+    if (same_tree and same_base) or _is_the_reviewed_change(
+        repo_root, reviewed_base, reviewed_tree, seal
+    ):
+        return None
+    return _ANOTHER_BASE if same_tree else "stale"
 
 
 def _tree_binding_hint(
@@ -69,6 +121,13 @@ def _tree_binding_hint(
     artifact: CommitReviewParsedArtifact,
     seal: Seal,
 ) -> str:
+    if fault == _ANOTHER_BASE:
+        return (
+            f"Commit review for another base: the files are still those of tree {seal.tree_sha}, "
+            f"but the proposal is now compared with commit {seal.base_sha}, and that is not "
+            "known to be the commit it was reviewed against. The proposal may now undo changes "
+            "that others have landed; review its current diff again."
+        )
     if fault == "stale":
         return (
             f"Stale commit review: artifact tree SHA {artifact.tree_sha!r} "
@@ -88,6 +147,24 @@ def _tree_binding_hint(
     )
 
 
+def _review_again_for_another_base(
+    ctx: PhaseContext, phase_name: str, artifact: CommitReviewParsedArtifact, seal: Seal
+) -> list[Event | CommitReviewEvent]:
+    fingerprint = f"tree-binding:{_ANOTHER_BASE}:{seal.ref}"
+    if charge_identity(ctx, phase_name, fingerprint, limit=_REVIEWS_ON_ANOTHER_BASE):
+        reason = (
+            f"The branch moved to commit {seal.base_sha} without this working copy being updated, "
+            "also during the repeated review, so the proposal may undo changes that others have "
+            "landed. Compare the working copy with HEAD, bring in what landed, and keep your own "
+            "changes."
+        )
+        logger.warning("{}: {}", phase_name, reason)
+        return [CommitReviewRejected(reason=reason, ref=seal.ref, hard=True, fixable_in_place=True)]
+    hint = _tree_binding_hint(_ANOTHER_BASE, artifact, seal)
+    logger.warning("{}: {}", phase_name, hint)
+    return [CommitReviewLoopback(hint=hint)]
+
+
 def _tree_binding_events(
     ctx: PhaseContext,
     phase_name: str,
@@ -95,6 +172,8 @@ def _tree_binding_events(
     artifact: CommitReviewParsedArtifact,
     seal: Seal,
 ) -> list[Event | CommitReviewEvent]:
+    if fault == _ANOTHER_BASE:
+        return _review_again_for_another_base(ctx, phase_name, artifact, seal)
     fingerprint = f"tree-binding:{fault}:{seal.tree_sha}"
     if charge_identity(ctx, phase_name, fingerprint):
         detail = (
@@ -149,13 +228,15 @@ def artifact_digest(ctx: PhaseContext, artifact_path: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def charge_identity(ctx: PhaseContext, phase_name: str, fingerprint: str) -> bool:
+def charge_identity(
+    ctx: PhaseContext, phase_name: str, fingerprint: str, *, limit: int | None = None
+) -> bool:
     counts = _read_identity_counts(ctx)
     key = f"{phase_name}|{fingerprint}"
     count = counts.get(key, 0) + 1
     counts[key] = count
     _write_identity_counts(ctx, counts)
-    return count >= _identity_max(ctx)
+    return count >= (_identity_max(ctx) if limit is None else limit)
 
 
 def _identity_max(ctx: PhaseContext) -> int:
