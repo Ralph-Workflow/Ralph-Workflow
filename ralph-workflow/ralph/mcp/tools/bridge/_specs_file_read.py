@@ -19,8 +19,9 @@ def file_read_specs() -> list[ToolSpec]:
                 name=READ_FILE_TOOL,
                 description=(
                     "Read a file as text. Required param: path. Optional partial reads "
-                    "(see each param): line_start/line_end (1-based), offset/limit (bytes), "
-                    "head/tail (N lines). Partial reads return JSON — line mode: "
+                    "(see each param). Lines: line_start with line_end or limit (1-based), "
+                    "or head/tail. Bytes: offset/limit without line_start. "
+                    "Partial reads return JSON — line mode: "
                     "total_lines/returned_lines/truncated; byte mode (offset/limit): "
                     "total_bytes/returned_bytes/truncated — otherwise plain text. "
                     'Example: {"path": "ralph-workflow/README.md"}.'
@@ -40,8 +41,9 @@ def file_read_specs() -> list[ToolSpec]:
                             "type": "integer",
                             "description": (
                                 "1-based line number to start from (inclusive). "
-                                "Use with line_end for a line range. "
-                                "MUTUALLY EXCLUSIVE with offset/limit and head/tail."
+                                "Use with line_end for a line range, or with limit for "
+                                "that many lines. "
+                                "MUTUALLY EXCLUSIVE with offset and head/tail."
                             ),
                         },
                         "line_end": {
@@ -61,8 +63,9 @@ def file_read_specs() -> list[ToolSpec]:
                         "limit": {
                             "type": "integer",
                             "description": (
-                                "Maximum number of bytes to read from offset. "
-                                "MUTUALLY EXCLUSIVE with line_start/line_end and head/tail."
+                                "With line_start: maximum number of LINES to read. "
+                                "Otherwise: maximum number of BYTES to read from offset. "
+                                "MUTUALLY EXCLUSIVE with line_end and head/tail."
                             ),
                         },
                         "head": {
@@ -175,7 +178,6 @@ def file_read_specs() -> list[ToolSpec]:
                     ],
                     "allOf": [
                         {"not": {"required": ["line_start", "offset"]}},
-                        {"not": {"required": ["line_start", "limit"]}},
                         {"not": {"required": ["line_end", "offset"]}},
                         {"not": {"required": ["line_end", "limit"]}},
                         {"not": {"required": ["line_start", "head"]}},
@@ -257,8 +259,10 @@ def file_read_specs() -> list[ToolSpec]:
                                 "Mixed read selectors. Each item is one of "
                                 '{"path": "..."}, {"path": "...", '
                                 '"line_start": N, "line_end": N}, '
+                                '{"path": "...", "line_start": N, "limit": N} (N lines), '
                                 '{"evidence_id": "..."}, {"span_id": "..."}, '
-                                'or {"symbol": "..."}. The indexed selectors '
+                                'or {"symbol": "..."}. A path takes offset, limit, head '
+                                "and tail as in read_file. The indexed selectors "
                                 "resolve via the explore index when present."
                             ),
                             "items": {

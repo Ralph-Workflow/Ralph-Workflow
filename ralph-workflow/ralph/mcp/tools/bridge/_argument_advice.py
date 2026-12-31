@@ -34,8 +34,8 @@ _FOR_TOOL: Final[dict[str, str]] = {
     "ralph_submit_md_artifact": "Put the markdown text itself, with its title, in content.",
     "raw_exec": _WHOLE_COMMAND,
     "read_file": (
-        "Use line_start and line_end for lines, both 1-based and inclusive; offset and limit "
-        "count bytes."
+        "Use line_start and line_end for lines, both 1-based and inclusive, or line_start and "
+        "limit for a number of lines; offset, and limit without line_start, count bytes."
     ),
     "read_multiple_files": (
         'For line ranges use items: [{"path": "a", "line_start": 1, "line_end": 9}].'

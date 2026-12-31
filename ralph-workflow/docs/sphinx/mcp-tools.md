@@ -118,7 +118,11 @@ returned as a single text content block with no JSON envelope.
 
 **2. Partial-read JSON envelope** — when any of `line_start`/`line_end`, `offset`/`limit`,
 `head`, or `tail` is supplied. **These groups are mutually exclusive; use exactly one.**
-Combining two active groups (e.g. `line_start` with a non-zero `offset`) raises `InvalidParams`.
+The one exception is `limit` beside `line_start`: there it counts lines, and `note` names the
+lines returned. Without `line_start`, `offset` and `limit` count bytes; a cut-off window of at most
+1000 bytes says so in `note` and names the call for the same numbers as lines.
+Combining two active groups (e.g. `line_start` with a non-zero `offset`) raises `InvalidParams`,
+and the message names the calls that work with the given numbers.
 Broker-supplied zero defaults (`offset=0`, `limit=0`, `head=0`, `tail=0`, `line_start=0`,
 `line_end=0`) are treated as absent and do not count as choosing a mode.
 
@@ -423,7 +427,7 @@ The shipped indexed exploration adds optional indexed arguments to existing read
 
 * `search_files(ranked, role, contains_symbol, changed_only, return_evidence_ids)`. `contains_symbol` awards the indexed `SEARCH_SYMBOL_MENTION` score component when the index has symbol rows; otherwise the rank degrades to deterministic path/role scoring with an explicit `+0 component:no_indexed_data` reason. It keeps the files that define the symbol. When the index is not built, is stale, or does not know the symbol, the answer comes from a text search for the name, `contains_symbol_note` gives the reason (`index_not_built`, `index_stale`, `no_matching_symbol`, `no_explore_index_handle`), and `advice` gives a `grep_files` call for the definition. It also counts and names files that were not searched because of their size or an error. `limit` applies after all filters.
 * `read_file(evidence_id, span_id, symbol, context_lines, expected_content_hash, return_metadata)`. `span_id` and `symbol` resolve via the explore index when present; missing span/symbol lookups return `unknown_evidence` (or `ambiguous_symbol` when multiple candidates match) with an `advice` field; `reason` is `index_not_built` for a symbol asked before the first build. `expected_content_hash` fails closed before any mutation.
-* `read_multiple_files(items, per_item_max_bytes, return_metadata, fail_fast)`. Items may mix `{"path": ...}`, `{"path": ..., "line_start": ..., "line_end": ...}`, `{"evidence_id": ...}`, `{"span_id": ...}`, or `{"symbol": ...}`. Per-item metadata reports truncation, freshness, and fallback reason. A path that cannot be read does not stop the call unless `fail_fast=true` is given: its entry has the error, and `not_read` at the top names it. A call that stops early names the rest in `not_tried`.
+* `read_multiple_files(items, per_item_max_bytes, return_metadata, fail_fast)`. Items may mix `{"path": ...}`, `{"path": ..., "line_start": ..., "line_end": ...}`, `{"path": ..., "line_start": ..., "limit": ...}` (`limit` counts lines), `{"evidence_id": ...}`, `{"span_id": ...}`, or `{"symbol": ...}`. Per-item metadata reports truncation, freshness, and fallback reason. A path that cannot be read does not stop the call unless `fail_fast=true` is given: its entry has the error, and `not_read` at the top names it. A call that stops early names the rest in `not_tried`.
 
 ### Indexed selection exclusivity
 

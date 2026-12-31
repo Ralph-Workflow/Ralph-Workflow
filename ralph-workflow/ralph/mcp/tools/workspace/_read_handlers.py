@@ -44,6 +44,13 @@ from ralph.mcp.tools.workspace._path_patterns import (
     path_patterns_param,
     require_usable_pattern,
 )
+from ralph.mcp.tools.workspace._read_window import (
+    bytes_note,
+    limit_as_lines,
+    lines_note,
+    reads_bytes,
+    refused_combination,
+)
 from ralph.mcp.tools.workspace._utils import (
     _GREP_DEFAULT_LIMIT,
     FULL_READ_DEFAULT_MAX_BYTES,
@@ -187,45 +194,39 @@ def _hash_file(workspace: Workspace, path: str) -> str | None:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
+def _read_selected(
+    workspace: Workspace, normalized: str, given: _ReadSelector
+) -> tuple[str, dict[str, object], str | None]:
+    sel = limit_as_lines(given)
+    refusal = refused_combination(sel)
+    if refusal is not None:
+        raise InvalidParamsError(refusal)
+    if reads_bytes(sel):
+        offset = sel.off if sel.off is not None else 0
+        content, meta = workspace.read_bytes(normalized, offset=offset, limit=sel.lim)
+        return content, meta, bytes_note(offset, sel.lim, meta)
+    content, meta = workspace.read_lines(
+        normalized, start=sel.start, end=sel.end, head=sel.head, tail=sel.tail
+    )
+    return content, meta, None if sel == given else lines_note(sel.start or 1, meta)
+
+
 def _dispatch_partial_read(
     workspace: Workspace,
     normalized: str,
     path: str,
     sel: _ReadSelector,
 ) -> ToolResult:
-    line_range = (sel.start is not None) or (sel.end is not None)
-    byte_window = (sel.off is not None and sel.off > 0) or (sel.lim is not None)
-    head_mode = sel.head is not None
-    tail_mode = sel.tail is not None
-
-    if line_range and byte_window:
-        raise InvalidParamsError("Cannot combine line_start/line_end with offset/limit")
-    if byte_window and (head_mode or tail_mode):
-        raise InvalidParamsError("Cannot combine offset/limit with head/tail")
-    if line_range and (head_mode or tail_mode):
-        raise InvalidParamsError("Cannot combine line_start/line_end with head/tail")
-
-    if byte_window:
-        byte_offset = sel.off if sel.off is not None else 0
-        content, meta = workspace.read_bytes(normalized, offset=byte_offset, limit=sel.lim)
-        payload: dict[str, object] = {
-            "path": path,
-            "content": content,
-            "total_bytes": meta.get("total_bytes"),
-            "returned_bytes": meta.get("returned_bytes"),
-            "truncated": meta.get("truncated"),
-        }
-    else:
-        content, meta = workspace.read_lines(
-            normalized, start=sel.start, end=sel.end, head=sel.head, tail=sel.tail
-        )
-        payload = {
-            "path": path,
-            "content": content,
-            "total_lines": meta.get("total_lines"),
-            "returned_lines": meta.get("returned_lines"),
-            "truncated": meta.get("truncated"),
-        }
+    content, meta, note = _read_selected(workspace, normalized, sel)
+    unit = "bytes" if reads_bytes(limit_as_lines(sel)) else "lines"
+    payload: dict[str, object] = {
+        "path": path,
+        "content": content,
+        f"total_{unit}": meta.get(f"total_{unit}"),
+        f"returned_{unit}": meta.get(f"returned_{unit}"),
+        "truncated": meta.get("truncated"),
+        **({"note": note} if note else {}),
+    }
     return ToolResult(content=[ToolContent.text_content(_tool_json(payload))], is_error=False)
 
 
@@ -977,14 +978,21 @@ def _read_multiple_item(
     if not isinstance(path, str):
         return {"error": "missing_path", "is_error": True}
     normalized = normalize_relative_path(path)
-    line_start = _int_opt_param(item, "line_start")
-    line_end = _int_opt_param(item, "line_end")
+    note: str | None = None
     try:
-        if line_start is not None or line_end is not None:
-            content, _meta = workspace.read_lines(normalized, start=line_start, end=line_end)
+        window = _ReadSelector.from_params(item)
+        if window.is_active():
+            content, _meta, note = _read_selected(workspace, normalized, window)
         else:
             content = workspace.read(normalized)
-    except (OSError, RuntimeError, ValueError, KeyError, AttributeError) as exc:
+    except (
+        InvalidParamsError,
+        OSError,
+        RuntimeError,
+        ValueError,
+        KeyError,
+        AttributeError,
+    ) as exc:
         return {"path": path, "error": str(exc), "is_error": True}
     if per_item_max_bytes:
         content = content[:per_item_max_bytes]
@@ -996,8 +1004,10 @@ def _read_multiple_item(
         "content": content,
         "truncated": truncated,
     }
-    if line_start is not None:
-        path_payload["line_start"] = line_start
+    if window.start is not None:
+        path_payload["line_start"] = window.start
+    if note is not None:
+        path_payload["note"] = note
     if return_metadata:
         path_payload["content_hash"] = _hash_file(workspace, normalized)
         path_payload.update(_freshness_for_read(session))

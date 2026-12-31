@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+import pytest
+
+from ralph.checked_accessors import as_object_list
+from ralph.mcp.protocol.session import AgentSession
+from ralph.mcp.tools.bridge import ToolBridge, build_ralph_tool_registry
+from ralph.mcp.tools.invalid_params_error import InvalidParamsError
+from ralph.mcp.tools.tool_result import ToolResult
+from ralph.workspace.fs import FsWorkspace
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _tools(root: Path) -> ToolBridge:
+    session = AgentSession(
+        session_id="s", run_id="r", drain="development", capabilities={"WorkspaceRead"}
+    )
+    return build_ralph_tool_registry(session, FsWorkspace(root))
+
+
+def _call(root: Path, tool: str, params: dict[str, object]) -> dict[str, object]:
+    (root / "a.py").write_text("".join(f"line {number}\n" for number in range(1, 301)))
+    result = _tools(root).dispatch(tool, params)
+    assert isinstance(result, ToolResult)
+    reply: dict[str, object] = json.loads(result.content[0].text)
+    return reply
+
+
+def _read(root: Path, window: dict[str, object]) -> dict[str, object]:
+    return _call(root, "read_file", {"path": "a.py", **window})
+
+
+@pytest.mark.parametrize("beside", [{}, {"offset": 0, "line_end": 0}, {"offset": -1}])
+def test_limit_beside_line_start_counts_lines(tmp_path: Path, beside: dict[str, object]) -> None:
+    reply = _read(tmp_path, {"line_start": 250, "limit": 40, **beside})
+
+    assert reply["content"] == "".join(f"line {number}\n" for number in range(250, 290))
+    assert "lines 250-289 of 300" in str(reply["note"])
+
+
+def test_the_schema_allows_limit_beside_line_start(tmp_path: Path) -> None:
+    schema = _tools(tmp_path).get("read_file").metadata.definition.input_schema
+
+    refused = json.dumps(schema["allOf"])
+
+    assert '["line_end", "limit"]' in refused
+    assert '["line_start", "limit"]' not in refused
+
+
+def test_the_reply_names_the_lines_that_exist(tmp_path: Path) -> None:
+    assert "lines 290-300 of 300" in str(_read(tmp_path, {"line_start": 290, "limit": 40})["note"])
+    assert "has 300 lines" in str(_read(tmp_path, {"line_start": 301, "limit": 40})["note"])
+
+
+@pytest.mark.parametrize(
+    ("window", "content", "note"),
+    [
+        ({"line_start": 250, "limit": 2}, "line 250\nline 251\n", "lines 250-251 of 300"),
+        ({"offset": 7, "limit": 6}, "line 2", "6 bytes from byte 7"),
+        ({"limit": 6}, "line 1", "6 bytes from byte 0"),
+        ({"head": 1}, "line 1\n", ""),
+    ],
+)
+def test_an_item_reads_the_same_windows(
+    tmp_path: Path, window: dict[str, object], content: str, note: str
+) -> None:
+    item = {"path": "a.py", **window}
+
+    reply = _call(tmp_path, "read_multiple_files", {"items": [item, {"path": "a.py", "tail": 1}]})
+
+    [first, last] = as_object_list(reply["files"])
+    assert isinstance(first, dict) and isinstance(last, dict)
+    assert first["content"] == content
+    assert note in first.get("note", "")
+    assert last["content"] == "line 300\n"
+
+
+def test_an_item_with_a_refused_combination_names_the_calls_and_the_others_are_read(
+    tmp_path: Path,
+) -> None:
+    refused = {"path": "a.py", "line_start": 250, "offset": 5, "limit": 40}
+
+    reply = _call(
+        tmp_path, "read_multiple_files", {"items": [refused, {"path": "a.py", "head": 1}]}
+    )
+
+    [first, second] = as_object_list(reply["files"])
+    assert isinstance(first, dict) and isinstance(second, dict)
+    assert "line_start=250, line_end=289" in first["error"]
+    assert second["content"] == "line 1\n"
+    assert reply["not_read"] == ["a.py"]
+
+
+@pytest.mark.parametrize(
+    ("given", "calls"),
+    [
+        (
+            {"line_start": 250, "offset": 5, "limit": 40},
+            ["40 lines from line 250: line_start=250, line_end=289", "offset=5, limit=40"],
+        ),
+        (
+            {"line_start": 200, "line_end": 250, "limit": 10},
+            [
+                "line_start=200, line_end=250",
+                "10 lines from line 200: line_start=200, line_end=209",
+            ],
+        ),
+        ({"line_end": 289, "limit": 40}, ["line_start=250, line_end=289"]),
+        ({"line_start": 250, "offset": 5}, ["line_start=250", "offset=5"]),
+        ({"line_start": 250, "head": 40}, ["line_start=250, line_end=289"]),
+        ({"line_start": 250, "tail": 40}, ["line_start=250", "tail=40"]),
+        ({"offset": 5, "tail": 40}, ["offset=5", "tail=40"]),
+        ({"limit": 5, "head": 40}, ["limit=5", "head=40"]),
+        ({"head": 5, "tail": 40}, ["head=5", "tail=40"]),
+    ],
+)
+def test_a_refused_combination_names_the_calls_that_work(
+    tmp_path: Path, given: dict[str, object], calls: list[str]
+) -> None:
+    with pytest.raises(InvalidParamsError) as refused:
+        _read(tmp_path, given)
+
+    for call in calls:
+        assert call in str(refused.value)
+
+
+def test_a_small_window_says_that_it_counted_bytes(tmp_path: Path) -> None:
+    reply = _read(tmp_path, {"offset": 250, "limit": 40})
+
+    assert reply["returned_bytes"] == 40
+    assert "40 bytes from byte 250" in str(reply["note"])
+    assert "40 lines from line 250: line_start=250, line_end=289" in str(reply["note"])
+
+
+def test_reading_on_in_large_steps_of_bytes_gets_no_note(tmp_path: Path) -> None:
+    assert "note" not in _read(tmp_path, {"offset": 250, "limit": 2000})
+    assert "note" not in _read(tmp_path, {"line_start": 250, "line_end": 289})
