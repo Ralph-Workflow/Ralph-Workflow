@@ -10,6 +10,14 @@ if TYPE_CHECKING:
     from collections.abc import Dict
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_identical_write_skips_parent_directory_creation": (
+        "the text now goes to a staging file that is swapped in, so the path given to write_text "
+        "is no longer the path of the file; the test now reads the file back"
+    ),
+}
+
+
 class _CountingBackend(FileBackend):
     def __init__(self) -> None:
         self._files: Dict[Path, str] = {}
@@ -33,7 +41,7 @@ class _CountingBackend(FileBackend):
         self._files[path] = content
 
     def replace(self, source: Path, destination: Path) -> None:
-        del source, destination
+        self._files[destination] = self._files.pop(source)
 
     def unlink(self, path: Path, *, missing_ok: bool = False) -> None:
         if missing_ok:
@@ -76,7 +84,8 @@ def test_identical_write_skips_parent_directory_creation() -> None:
     ws.write("nested/output.txt", "alpha")
     ws.write("nested/output.txt", "alpha")
 
-    assert backend.write_text_calls == [(Path("/virtual-ws/nested/output.txt"), "alpha")]
+    assert [content for _path, content in backend.write_text_calls] == ["alpha"]
+    assert ws.read("nested/output.txt") == "alpha"
     assert backend.mkdir_calls == [Path("/virtual-ws/nested")]
 
 

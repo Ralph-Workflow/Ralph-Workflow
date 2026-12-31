@@ -119,6 +119,9 @@ class WorkspaceChangeCoalescer:
         dest_path = event.dest_path if isinstance(event, _HasDestPath) else None
         return not dest_path or self._is_ignored(dest_path, is_directory)
 
+    def _is_hidden(self, path: str, *, is_directory: bool = False) -> bool:
+        return self._is_ignored is not None and self._is_ignored(path, is_directory)
+
     def report_loss(self) -> None:
         self._on_overflow()
 
@@ -143,10 +146,9 @@ class WorkspaceChangeCoalescer:
                     if mutating or self._deliver_access is None
                     else self._deliver_access
                 )
-                if self._is_within(src_path):
-                    deliver(src_path)
-                elif dest_path is not None and self._is_within(dest_path):
-                    deliver(dest_path)
+                for path in (src_path, dest_path):
+                    if path and self._is_within(path) and not self._is_hidden(path):
+                        deliver(path)
         finally:
             with self._lock:
                 self._draining = False

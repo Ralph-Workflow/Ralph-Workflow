@@ -8,6 +8,7 @@ from ralph.cli._removed_on_termination import tmpdir_removed_on_termination
 from ralph.cli.commands._commit_attempt_context import CommitAttemptContext
 from ralph.cli.commands._commit_chain_config import CommitChainConfig
 from ralph.cli.commands._commit_plumbing_options import CommitPlumbingOptions
+from ralph.config.bootstrap import auto_seed_default_git_exclude
 from ralph.config.loader import load_config
 from ralph.display.context import DisplayContext, make_display_context
 from ralph.display.parallel_display import phase_style_for_phase, resolve_active_display
@@ -15,6 +16,7 @@ from ralph.display.status_bar import StatusBarModel
 from ralph.git.commit_result import CommitCreationResult, CommitCreationStatus
 from ralph.git.commit_review import stage_commit_changes_safely
 from ralph.git.errors import GitOperationError
+from ralph.git.git_call_policy import GIT_CALL_FAILURES
 from ralph.git.operations import (
     create_commit,
     find_repo_root,
@@ -57,6 +59,7 @@ if TYPE_CHECKING:
 
     from ralph.agents.invoke import AgentInvocationError, invoke_agent
     from ralph.config.models import UnifiedConfig
+    from ralph.display.parallel_display import ParallelDisplay
     from ralph.mcp.multimodal.capabilities import MultimodalModelIdentity
     from ralph.policy.models import AgentsPolicy
     from ralph.pro_support.hooks import ProPipelineHooks
@@ -122,6 +125,7 @@ def commit_plumbing(
         return 0
 
     if opts.generate_commit_msg or opts.generate_commit:
+        _hide_files_of_ralph(repo_root, display)
         show_phase_status(
             display,
             StatusBarModel(
@@ -143,6 +147,18 @@ def commit_plumbing(
         display.emit_warning("No staged changes to commit")
         return 1
     return 0
+
+
+def _hide_files_of_ralph(repo_root: Path, display: ParallelDisplay) -> None:
+    if not (repo_root / ".git").exists():
+        return
+    try:
+        auto_seed_default_git_exclude(repo_root)
+    except GIT_CALL_FAILURES as exc:
+        display.emit_warning(
+            f"The files of Ralph Workflow could not be added to .git/info/exclude: {exc}. "
+            "Check the permissions of that file; the commit may contain such files."
+        )
 
 
 def _commit_dispatch_allowed(

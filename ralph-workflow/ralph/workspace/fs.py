@@ -9,10 +9,10 @@ from stat import S_ISDIR, S_ISREG
 from typing import TYPE_CHECKING
 
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
-from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.workspace._snapshot import WorkspaceSnapshot
 from ralph.workspace._text_part import LONGEST_CHARACTER_TAIL, decode_text_part
+from ralph.workspace._whole_write import append_whole_text, write_whole_text
 from ralph.workspace.skip import RECURSIVE_SKIP_DIRECTORY_NAMES
 
 MAX_READ_BYTES: int = 5_000_000
@@ -167,20 +167,10 @@ class FsWorkspace:
         return WorkspaceSnapshot(stat=stat, content=raw.decode("utf-8"))
 
     def write(self, path: str, content: str) -> None:
-        p = self._abs(path)
-        write_text_if_changed(
-            self._backend,
-            p,
-            content,
-            encoding="utf-8",
-            prepare_write=lambda: self._backend.mkdir(p.parent, parents=True, exist_ok=True),
-        )
+        write_whole_text(self._backend, self._abs(path), content)
 
     def append(self, path: str, content: str) -> None:
-        p = self._abs(path)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        with p.open("a", encoding="utf-8") as fh:
-            fh.write(content)
+        append_whole_text(self._abs(path), content)
 
     def exists(self, path: str) -> bool:
         return self._abs(path).exists()

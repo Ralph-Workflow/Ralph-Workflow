@@ -4,6 +4,7 @@ import time
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from functools import lru_cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
@@ -15,6 +16,7 @@ from ralph.agents.invoke._workspace_change_coalescer import WorkspaceChangeCoale
 from ralph.agents.invoke.lost_change_rescan import RESCAN_DELAY_SECONDS, LostChangeRescan
 from ralph.agents.invoke.missed_workspace_changes import path_changed_at
 from ralph.agents.invoke.watchdog_event_queue import DroppingEventQueue
+from ralph.phases._agent_internal_paths import WRITE_STAGING_GLOB
 from ralph.workspace._shared_awareness import SharedAwarenessSidecar
 from ralph.workspace.awareness import awareness_for_workspace
 
@@ -114,8 +116,11 @@ def make_change_tracker(
     )
 
     def _is_ignored(path: str, is_directory: bool) -> bool:
-        return is_ignored_directory(path.rpartition("/")[0]) or (
-            is_directory and is_ignored_directory(path)
+        folder, _, name = path.rpartition("/")
+        return (
+            fnmatchcase(name, WRITE_STAGING_GLOB)
+            or is_ignored_directory(folder)
+            or (is_directory and is_ignored_directory(path))
         )
 
     def _on_overflow() -> None:

@@ -301,7 +301,7 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
         ("ralph/workspace/agent_dir_retention.py", "_sweep_codex_home_dirs", "raw_rmtree"),
         ("ralph/workspace/agent_dir_retention.py", "_sweep_receipt_dirs", "raw_rmtree"),
         ("ralph/workspace/fs.py", "FsWorkspace.append", "raw_mkdir"),
-        ("ralph/workspace/fs.py", "FsWorkspace.append", "raw_open_write"),
+        ("ralph/workspace/_whole_write.py", "append_whole_text", "raw_open_write"),
         ("ralph/workspace/fs.py", "FsWorkspace.copy", "raw_copy2"),
         ("ralph/workspace/fs.py", "FsWorkspace.copy", "raw_copytree"),
         ("ralph/workspace/fs.py", "FsWorkspace.delete", "raw_rmtree"),

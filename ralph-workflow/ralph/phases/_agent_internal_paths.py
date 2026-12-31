@@ -52,6 +52,9 @@ AGENT_INTERNAL_ROOT_BASENAMES: frozenset[str] = frozenset(
 
 _AGENT_INTERNAL_COMPLETION_SENTINEL_GLOB: str = "completion_seen_*.json"
 
+WRITE_STAGING_NAME: str = ".ralph-write"
+WRITE_STAGING_GLOB: str = f"{WRITE_STAGING_NAME}.*"
+
 _AGENT_INTERNAL_DIR_FILE_EXTENSIONS: dict[str, frozenset[str]] = {
     "raw": frozenset({".log"}),
     "tmp": frozenset({".log", ".md", ".json"}),

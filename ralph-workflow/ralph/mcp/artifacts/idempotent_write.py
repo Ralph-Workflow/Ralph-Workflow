@@ -69,6 +69,7 @@ def atomic_write_text_if_changed(
     encoding: str = "utf-8",
     sync_directory: bool = False,
     prepare_write: Callable[[], None] | None = None,
+    prepare_replace: Callable[[Path], None] | None = None,
 ) -> bool:
     _validate_staging_directory(destination, tmp_path)
     try:
@@ -82,6 +83,8 @@ def atomic_write_text_if_changed(
     staging_path = _unique_staging_path(tmp_path)
     try:
         backend.write_text(staging_path, content, encoding=encoding)
+        if prepare_replace is not None:
+            prepare_replace(staging_path)
         backend.replace(staging_path, destination)
     except BaseException:
         with suppress(OSError):

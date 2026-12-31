@@ -449,6 +449,8 @@ The shipped indexed exploration adds optional indexed arguments to existing read
 
 ### Mutation freshness metadata
 
+`write_file` and `edit_file` write the new text to a staging file next to the target (`.ralph-write.*`, hidden from git, search and the file watcher) and then swap it in, so a full disk or a killed process leaves the old file whole. Permissions and symbolic links stay. A file with more than one hard link, with extended attributes or another owner, or in a folder that cannot be written, is written in place after a check of the free space; if that write fails, the old content is put back, and a kill in that moment can still cut the file off. Any other error while the staging file is written leaves the old file alone. On macOS a swap does not keep extended attributes. `append_file` takes a partial addition back when the disk is full; a kill in the middle can leave part of it. The error names the cause and says whether the file is unchanged or damaged; for a full disk it also names the free bytes. Staging files left by a kill are removed at the next run start, once they are an hour old. In a folder that `.gitignore` excludes they stay until you delete them. `copy_file` onto an existing file still writes straight into it, so a full disk or a kill can cut that file off.
+
 Every successful `write_file`, `edit_file`, `append_file`, `move_file`, `copy_file`, and `delete_path` call returns a freshness block: `index_used`, `index_generation`, `is_stale`, `dirty_paths_count`, `stale_paths_count`, `reindex_in_progress`, and `changed_paths`. The block is omitted only when the explore index is disabled; the prompt never requires an agent to call `ralph_reindex` to keep the index current.
 
 ### Indexed responses

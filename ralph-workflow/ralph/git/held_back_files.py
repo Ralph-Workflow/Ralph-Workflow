@@ -32,11 +32,9 @@ from ralph.git.git_command_queue import route_git_method
 from ralph.git.merge import observe_unmerged_paths
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
-from ralph.mcp.artifacts.idempotent_write import (
-    atomic_write_bytes_if_changed,
-    write_bytes_if_changed,
-)
+from ralph.mcp.artifacts.idempotent_write import atomic_write_bytes_if_changed
 from ralph.phases._agent_internal_paths import (
+    WRITE_STAGING_NAME,
     is_log_or_checkpoint_of_ralph,
     is_log_or_state_of_ralph,
 )
@@ -356,6 +354,8 @@ def _write_back(file: Path, mode: str, content: bytes) -> None:
     if mode == _SYMLINK_MODE:
         file.symlink_to(os.fsdecode(content))
         return
-    write_bytes_if_changed(DEFAULT_FILE_BACKEND, file, content)
+    atomic_write_bytes_if_changed(
+        DEFAULT_FILE_BACKEND, file, content, tmp_path=file.with_name(WRITE_STAGING_NAME)
+    )
     if mode == _EXECUTABLE_MODE:
         file.chmod(0o755)

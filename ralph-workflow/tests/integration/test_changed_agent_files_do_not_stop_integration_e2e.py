@@ -272,7 +272,6 @@ def test_a_kill_at_any_moment_loses_nothing(
         for owner, name in (
             (git_command_queue, "route_run_git"),
             (held_back_files, "atomic_write_bytes_if_changed"),
-            (held_back_files, "write_bytes_if_changed"),
             (type(DEFAULT_FILE_BACKEND), "unlink"),
         ):
             killing.setattr(owner, name, killed_after(getattr(owner, name)))
@@ -293,6 +292,33 @@ def test_a_kill_at_any_moment_loses_nothing(
     integrate()
 
     _assert_landed_with_my_files_untouched(main, run)
+
+
+def test_a_kill_while_a_file_comes_back_does_not_leave_half_of_it(
+    main: Path, run: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _commit(run, "work.txt", "x")
+    _change_agent_files(run)
+    _main_changes_them_too(main)
+    write_bytes = type(DEFAULT_FILE_BACKEND).write_bytes
+
+    def killed_half_way(backend: object, path: Path, content: bytes) -> None:
+        if path.name.startswith((".ralph-write", "removed-by-main")):
+            path.write_bytes(content[:2])
+            raise _Killed
+        write_bytes(DEFAULT_FILE_BACKEND, path, content)
+
+    def rebase() -> None:
+        with holding_back_agent_files(run):
+            run_git(("rebase", "main"), cwd=run, label="git-test")
+
+    with monkeypatch.context() as killing:
+        killing.setattr(type(DEFAULT_FILE_BACKEND), "write_bytes", killed_half_way)
+        with pytest.raises(_Killed):
+            rebase()
+    rebase()
+
+    assert _agent_files(run).items() >= _MINE.items()
 
 
 def test_an_unfinished_rebase_keeps_the_files_held_back(main: Path, run: Path) -> None:

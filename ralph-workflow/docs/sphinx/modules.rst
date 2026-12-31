@@ -2166,6 +2166,13 @@ ralph.git.held_back_files
    :members:
    :show-inheritance:
 
+ralph.git.write_leftovers
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.write_leftovers
+   :members:
+   :show-inheritance:
+
 ralph.git.commit_review
 ~~~~~~~~~~~~~~~~~~~~~~~~
 

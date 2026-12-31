@@ -8,6 +8,14 @@ from ralph.agents.invoke._workspace_seams import WorkspaceWatchSeams
 from ralph.mcp.artifacts.file_backend import FileBackend
 from ralph.workspace.fs import FsWorkspace
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "_ActivityBackend.replace": (
+        "write_file writes to a staging file and swaps it in, so a full disk or a kill cannot cut "
+        "the old file off; the stand-in now records a swap under the name of the file that "
+        "changed, as the watcher does. No expectation changed"
+    ),
+}
+
 
 class _HealthyCrossProcessLock:
     def __init__(self) -> None:
@@ -88,6 +96,10 @@ class _ActivityBackend(FileBackend):
 
     def replace(self, source: Path, destination: Path) -> None:
         self._files[destination] = self._files.pop(source)
+        self.publications = [
+            (destination if path == source else path, content)
+            for path, content in self.publications
+        ]
 
     def sync_directory(self, path: Path) -> None:
         del path

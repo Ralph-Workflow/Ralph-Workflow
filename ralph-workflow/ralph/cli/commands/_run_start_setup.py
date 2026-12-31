@@ -260,6 +260,7 @@ def run_start_retention_sweep(
     emit_warning: Callable[[str], None],
 ) -> None:
     try:
+        from ralph.git.write_leftovers import remove_write_leftovers
         from ralph.workspace.agent_dir_retention import (
             DEFAULT_MAX_AGE_SECONDS,
             process_retention_coordinator,
@@ -276,6 +277,7 @@ def run_start_retention_sweep(
         )
         if removed:
             logger.debug("Retention sweep removed {} stale .agent entries", removed)
+        remove_write_leftovers(target_root)
     except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError) as exc:
         emit_warning(
             f"Retention sweep failed (non-fatal): {exc}. The run continues without cleanup; check .agent/ permissions."
