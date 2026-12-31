@@ -259,7 +259,9 @@ def test_a_mount_that_appears_during_the_process_check_is_not_emptied(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX process inspection")
 @pytest.mark.subprocess_e2e
-def test_a_real_shell_loop_keeps_the_folder_it_reads(workspace: Path) -> None:
+def test_a_real_shell_loop_keeps_the_folder_it_reads(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     used, unused = _folder(workspace, "loop"), _folder(workspace, "free")
     process = subprocess.Popen(
         ["sh", "-c", "read _; cat $RALPH_SCRATCH_DIR/loop/data.bin"],
@@ -267,6 +269,12 @@ def test_a_real_shell_loop_keeps_the_folder_it_reads(workspace: Path) -> None:
         env={**os.environ, **_agents_environment(workspace)},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
+    )
+    every_process = psutil.process_iter
+    monkeypatch.setattr(
+        psutil,
+        "process_iter",
+        lambda: [found for found in every_process() if found.pid == process.pid],
     )
     try:
         removed = _reclaim_later(workspace)
