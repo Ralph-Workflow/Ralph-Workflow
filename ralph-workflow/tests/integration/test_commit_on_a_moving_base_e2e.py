@@ -556,6 +556,7 @@ def test_a_branch_that_moves_again_during_the_repeated_review_goes_to_developmen
     assert isinstance(event, CommitReviewRejected)
     assert event.fixable_in_place
     assert "bring in what landed" in event.reason
+    assert event.note == "the branch moved and the working copy was not updated"
 
 
 @pytest.mark.parametrize("missing", ["the verdict", "the recorded base"])

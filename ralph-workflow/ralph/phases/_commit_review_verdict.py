@@ -159,7 +159,15 @@ def _review_again_for_another_base(
             "changes."
         )
         logger.warning("{}: {}", phase_name, reason)
-        return [CommitReviewRejected(reason=reason, ref=seal.ref, hard=True, fixable_in_place=True)]
+        return [
+            CommitReviewRejected(
+                reason=reason,
+                ref=seal.ref,
+                hard=True,
+                fixable_in_place=True,
+                note="the branch moved and the working copy was not updated",
+            )
+        ]
     hint = _tree_binding_hint(_ANOTHER_BASE, artifact, seal)
     logger.warning("{}: {}", phase_name, hint)
     return [CommitReviewLoopback(hint=hint)]
