@@ -2693,6 +2693,14 @@ class ParallelDisplay:
         if self._phase_counters is not None:
             self._phase_counters.exit_words.setdefault(phase, word)
 
+    def record_ended_phase(self, entry: PhaseEntryModel) -> None:
+        if self._phase_counters is not None:
+            self._phase_counters.ended_phases.setdefault(entry.phase_name, entry)
+
+    def ended_phase(self, phase: str) -> PhaseEntryModel | None:
+        counters = self.last_phase_counters
+        return counters.ended_phases.get(phase) if counters is not None else None
+
     def record_phase_transition_detail(self, detail: PhaseTransitionDetail | None) -> None:
         if self._phase_counters is not None:
             self._phase_counters.transition_detail = detail

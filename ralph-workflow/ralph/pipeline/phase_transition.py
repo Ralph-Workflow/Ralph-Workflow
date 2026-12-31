@@ -287,10 +287,18 @@ def record_phase_exit(
     display.record_phase_exit_word(
         before.phase, phase_exit_word(before, after, event, pipeline_policy)
     )
+    if hasattr(display, "record_ended_phase"):
+        display.record_ended_phase(
+            _build_phase_entry_model_from_state(before.phase, before, pipeline_policy)
+        )
 
 
 def _recorded_exit_word(display: ParallelDisplay, phase: str) -> PhaseExitWord | None:
     return display.phase_exit_word(phase) if hasattr(display, "phase_exit_word") else None
+
+
+def _recorded_ended_phase(display: ParallelDisplay, phase: str) -> PhaseEntryModel | None:
+    return display.ended_phase(phase) if hasattr(display, "ended_phase") else None
 
 
 def _record_phase_transition_metadata(
@@ -424,7 +432,9 @@ def _build_phase_change_render_data(
     artifact_outcome = ""
     raw_outcome = cast("str | None", getattr(display, "last_phase_artifact_outcome", None))
     artifact_outcome = raw_outcome if raw_outcome else ""
-    entry = _build_phase_entry_model_from_state(previous_phase, state, pipeline_policy)
+    entry = _recorded_ended_phase(display, previous_phase) or _build_phase_entry_model_from_state(
+        previous_phase, state, pipeline_policy
+    )
     prev_phase_def = pipeline_policy.phases.get(previous_phase)
     prev_phase_role: str | None = prev_phase_def.role if prev_phase_def is not None else None
     pending_metadata = _recorded_transition_detail(

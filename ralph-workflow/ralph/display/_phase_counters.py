@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from ralph.display._phase_exit_word import PhaseExitWord
     from ralph.display._phase_transition_detail import PhaseTransitionDetail
+    from ralph.display.phase_entry_model import PhaseEntryModel
 
 
 @dataclass
@@ -17,6 +18,7 @@ class PhaseCounters:
     start_time: float = 0.0
     phase: str = ""
     exit_words: dict[str, PhaseExitWord] = field(default_factory=dict)
+    ended_phases: dict[str, PhaseEntryModel] = field(default_factory=dict)
     transition_detail: PhaseTransitionDetail | None = None
     _calls_awaiting_a_result: int = 0
 
