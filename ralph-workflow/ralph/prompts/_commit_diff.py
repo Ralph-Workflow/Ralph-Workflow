@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Final
+import os
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 from ralph.executor.process import ProcessRunOptions, run_process
 from ralph.git._diff_options import (
@@ -41,14 +42,15 @@ _UNTRACKED_FOOTER_TEMPLATE: str = (
 _NO_DIFF_SENTINEL: str = "(no diff available)"
 _WITHHELD_HEADER: Final[str] = (
     "## Files whose content is withheld\n"
-    "Their names look like secrets, so what is in them is not shown. Do not open or quote them. "
-    "Normally such a file is not committed."
+    "What is in these files is not shown, because they are or could be secrets. Do not open or "
+    "quote a secret. Normally such a file is not committed."
 )
 _UNNAMED_WITHHELD_FILES: Final[str] = (
     "## Recognized secret changes\n"
-    "[redacted: the content of files whose names look like secrets is not shown]"
+    "[redacted: the content of files that are or could be secrets is not shown]"
 )
 _MAX_WITHHELD_FILES_SHOWN: Final[int] = 100
+_EVERY_FILE: Final[str] = ":(top,exclude,glob)**"
 _NAMES_PER_CALL: Final[int] = 400
 _CHANGE_KINDS: Final[dict[str, str]] = {"A": "new", "D": "deleted"}
 _WITHOUT_SECRET_NAMES: Final[tuple[str, ...]] = tuple(
@@ -112,23 +114,74 @@ def _shown_path(path: str) -> str:
     return json.dumps(path, ensure_ascii=False)
 
 
-def _changed_names(workspace_root: Path, *args: str) -> list[tuple[str, str, str]] | None:
+class _Change(NamedTuple):
+    status: str
+    source: str
+    path: str
+    blobs: frozenset[str]
+
+
+def _changed_names(workspace_root: Path, *args: str) -> list[_Change] | None:
     result = run_process(
         "git",
-        ("diff", "--name-status", "-z", *EVERY_CHANGE_ARGS, *args),
+        ("diff", "--raw", "--no-abbrev", "-z", *EVERY_CHANGE_ARGS, *args),
         options=ProcessRunOptions(cwd=workspace_root),
     )
     if result.returncode != 0:
         return None
     fields = iter(_sanitize_surrogates(result.stdout).split("\0"))
-    changes: list[tuple[str, str, str]] = []
-    for status in fields:
+    changes: list[_Change] = []
+    for record in fields:
         source = path = next(fields, "")
+        if not path:
+            continue
+        *_, before, after, status = record.split(" ")
         if status.startswith(("R", "C")):
             path = next(fields, "")
-        if path:
-            changes.append((status[:1], source, path))
+        blobs = frozenset(blob for blob in (before, after) if blob.strip("0"))
+        changes.append(_Change(status[:1], source, path, blobs))
     return changes
+
+
+def _tracked_secret_blobs(workspace_root: Path, revision: str) -> dict[str, str] | None:
+    if revision == "--cached":
+        return {}
+    listed = run_process(
+        "git",
+        ("ls-tree", "-r", "-z", "--full-tree", revision),
+        options=ProcessRunOptions(cwd=workspace_root),
+    )
+    if listed.returncode != 0:
+        return None
+    listing = _sanitize_surrogates(listed.stdout)
+    entries = (entry.partition("\t") for entry in listing.split("\0") if entry)
+    return {
+        details.split(" ")[-1]: path
+        for details, _, path in entries
+        if is_recognized_secret_path(path)
+    }
+
+
+def _copies_of_a_secret(
+    workspace_root: Path, revision: str, changes: list[_Change]
+) -> dict[str, str] | None:
+    if not changes:
+        return {}
+    secret_blobs = _tracked_secret_blobs(workspace_root, revision)
+    if secret_blobs is None:
+        return None
+    for change in changes:
+        if is_recognized_secret_path(change.path):
+            secret_blobs.update(dict.fromkeys(change.blobs, change.path))
+    if not secret_blobs:
+        return {}
+    secret_blobs.pop(_git_output_or_empty(workspace_root, "hash-object", os.devnull), None)
+    return {
+        change.path: secret_blobs[blob]
+        for change in changes
+        if not is_recognized_secret_path(change.path)
+        for blob in change.blobs & secret_blobs.keys()
+    }
 
 
 def _files_like_a_secret(
@@ -151,35 +204,56 @@ def _files_like_a_secret(
             found.update((path, secrets[0]) for path in batch)
             continue
         found.update(
-            (path, source)
-            for _, source, path in changes
-            if path != source and not is_recognized_secret_path(path)
+            (change.path, change.source)
+            for change in changes
+            if change.path != change.source and not is_recognized_secret_path(change.path)
         )
     return found
 
 
-def _withheld_changes(workspace_root: Path, *revisions: str) -> tuple[list[str], list[str]]:
-    changes = _changed_names(workspace_root, "--no-renames", *revisions, "--") or []
-    secrets = [(status, path) for status, _, path in changes if is_recognized_secret_path(path)]
-    others = [(status, path) for status, _, path in changes if not is_recognized_secret_path(path)]
-    lines = [
-        f"- {_shown_path(path)} ({_CHANGE_KINDS.get(status, 'changed')})"
-        for status, path in secrets
+def _not_compared(changes: list[_Change]) -> str:
+    named = [
+        f"{_shown_path(change.path)} ({_CHANGE_KINDS.get(change.status, 'changed')})"
+        for change in changes[:_MAX_WITHHELD_FILES_SHOWN]
     ]
-    withheld: list[str] = []
+    more = len(changes) - len(named)
+    return (
+        "- content not shown, because Ralph could not compare it with the secret files of the "
+        f"commit: {', '.join(named)}" + (f" and {more} more" if more else "")
+    )
+
+
+def _withheld_changes(workspace_root: Path, *revisions: str) -> tuple[list[str], list[str]]:
+    changes = _changed_names(workspace_root, "--no-renames", *revisions, "--")
+    if changes is None:
+        return ["- no content shown, because Ralph could not list the changed files"], [_EVERY_FILE]
+    alike = _copies_of_a_secret(workspace_root, revisions[0], changes)
+    if alike is None:
+        return [_not_compared(changes)], [_EVERY_FILE]
+    secrets = [change for change in changes if is_recognized_secret_path(change.path)]
+    others = [
+        change
+        for change in changes
+        if change.path not in alike and not is_recognized_secret_path(change.path)
+    ]
     for kind, compared in (("A", revisions), ("D", ("-R", *revisions))):
-        alike = _files_like_a_secret(
+        alike |= _files_like_a_secret(
             workspace_root,
-            [path for status, path in secrets if status != kind],
-            [path for status, path in others if status == kind],
+            [change.path for change in secrets if change.status != kind],
+            [change.path for change in others if change.status == kind],
             *compared,
         )
-        lines += [
-            f"- {_shown_path(path)} ({_CHANGE_KINDS[kind]}, with content like {_shown_path(secret)})"
-            for path, secret in alike.items()
-        ]
-        withheld += alike
-    return lines, [f":(top,exclude,literal){path}" for path in withheld]
+    lines = [
+        f"- {_shown_path(change.path)} ({_CHANGE_KINDS.get(change.status, 'changed')})"
+        for change in secrets
+    ]
+    lines += [
+        f"- {_shown_path(change.path)} ({_CHANGE_KINDS.get(change.status, 'changed')}, "
+        f"with content like {_shown_path(alike[change.path])})"
+        for change in changes
+        if change.path in alike
+    ]
+    return lines, [f":(top,exclude,literal){path}" for path in alike]
 
 
 def _with_withheld_files(diff: str, withheld: list[str]) -> str:

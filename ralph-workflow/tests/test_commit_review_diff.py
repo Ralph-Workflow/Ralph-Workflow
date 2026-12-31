@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
 import pytest
@@ -16,6 +17,7 @@ from ralph.policy.models import (
 )
 from ralph.prompts._commit_diff import (
     _UNTRACKED_HEADER,
+    commit_generation_diff,
     commit_review_diff,
 )
 from ralph.prompts.materialize import (
@@ -199,10 +201,19 @@ def test_commit_review_diff_and_prompt_redact_recognized_secrets(
         assert "untracked-placeholder" not in agent_input
 
 
+_LONG_AGO = 1_000_000_000
+_NOT_COMPARED = (
+    "- content not shown, because Ralph could not compare it with the secret files of the "
+    'commit: "app.py" (changed), "notes.txt" (new)'
+)
+_NOT_LISTED = "- no content shown, because Ralph could not list the changed files"
+
+
 def _commit_all(root: Path, files: dict[str, str]) -> None:
     for name, text in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text, encoding="utf-8")
+        os.utime(root / name, (_LONG_AGO, _LONG_AGO))
     with Repo(root) as repo:
         repo.git.add("-A", "-f")
         repo.git.commit("-q", "-m", "seed")
@@ -274,6 +285,74 @@ def test_a_secret_under_another_name_stays_hidden_whatever_git_is_set_to(
     assert '- "two.txt" (new, with content like ".env")' in diff
     assert "+other-1" in diff
     assert "made-up-" not in diff
+
+
+@pytest.mark.parametrize("sealed", [True, False])
+@pytest.mark.timeout_seconds(10)
+def test_an_exact_copy_of_a_secret_stays_hidden_under_any_name(
+    tmp_git_repo: Path, sealed: bool
+) -> None:
+    _commit_all(
+        tmp_git_repo,
+        {
+            "config/.env": "made-up-1\n",
+            "empty.pem": "",
+            "old-copy.txt": "made-up-1\n",
+            "settings.txt": "old\n",
+        },
+    )
+    for name, text in {
+        "docs/größe *.txt": "made-up-1\n",
+        "settings.txt": "made-up-1\n",
+        "id_rsa": "made-up-2\n",
+        "key-copy.txt": "made-up-2\n",
+        "empty.py": "",
+        "app.py": "written\n",
+    }.items():
+        (tmp_git_repo / name).parent.mkdir(exist_ok=True)
+        (tmp_git_repo / name).write_text(text, encoding="utf-8")
+    (tmp_git_repo / "old-copy.txt").unlink()
+    with Repo(tmp_git_repo) as repo:
+        repo.git.add("-A")
+
+    ref = seal_pending(tmp_git_repo, "run", "1").ref if sealed else None
+    diff = commit_review_diff(tmp_git_repo, ref)
+
+    assert '- "docs/größe *.txt" (new, with content like "config/.env")' in diff
+    assert '- "settings.txt" (changed, with content like "config/.env")' in diff
+    assert '- "old-copy.txt" (deleted, with content like "config/.env")' in diff
+    assert '- "key-copy.txt" (new, with content like "id_rsa")' in diff
+    assert "b/empty.py" in diff
+    assert "+written" in diff
+    assert "made-up-" not in diff
+
+
+@pytest.mark.parametrize(
+    ("sealed", "missing_folder", "reason"),
+    [
+        (True, "HEAD:config", _NOT_COMPARED),
+        (False, "HEAD:config", _NOT_COMPARED),
+        (False, "HEAD^{tree}", _NOT_LISTED),
+    ],
+)
+@pytest.mark.timeout_seconds(10)
+def test_nothing_is_shown_when_the_files_of_the_commit_cannot_be_listed(
+    tmp_git_repo: Path, sealed: bool, missing_folder: str, reason: str
+) -> None:
+    _commit_all(tmp_git_repo, {"config/.env": "made-up-1\n", "app.py": "made-up-2\n"})
+    (tmp_git_repo / "notes.txt").write_text("made-up-1\n", encoding="utf-8")
+    (tmp_git_repo / "app.py").write_text("made-up-3\n", encoding="utf-8")
+    with Repo(tmp_git_repo) as repo:
+        repo.git.add("-A")
+        folder = str(repo.git.rev_parse(missing_folder))
+    ref = seal_pending(tmp_git_repo, "run", "1").ref if sealed else None
+    (tmp_git_repo / ".git" / "objects" / folder[:2] / folder[2:]).unlink()
+
+    diff = commit_review_diff(tmp_git_repo, ref)
+
+    assert reason in diff.splitlines()
+    assert "made-up-" not in diff
+    assert "made-up-" not in commit_generation_diff(tmp_git_repo)
 
 
 def test_new_files_stay_hidden_when_they_cannot_be_compared_with_a_deleted_secret(
