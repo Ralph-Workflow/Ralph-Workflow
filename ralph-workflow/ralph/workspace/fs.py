@@ -12,7 +12,7 @@ from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.workspace._snapshot import WorkspaceSnapshot
 from ralph.workspace._text_part import LONGEST_CHARACTER_TAIL, decode_text_part
-from ralph.workspace._whole_write import append_whole_text, write_whole_text
+from ralph.workspace._whole_write import append_whole_text, copy_whole_file, write_whole_text
 from ralph.workspace.skip import RECURSIVE_SKIP_DIRECTORY_NAMES
 
 MAX_READ_BYTES: int = 5_000_000
@@ -376,10 +376,14 @@ class FsWorkspace:
         if dest_abs.exists() and not overwrite:
             raise FileExistsError(f"Destination '{dest}' already exists")
         if src_abs.is_dir():
-            shutil.copytree(str(src_abs), str(dest_abs), dirs_exist_ok=overwrite)
+            shutil.copytree(
+                src_abs, dest_abs, dirs_exist_ok=overwrite, copy_function=self._copy_file
+            )
         else:
-            self._backend.mkdir(dest_abs.parent, parents=True, exist_ok=True)
-            shutil.copy2(str(src_abs), str(dest_abs))
+            copy_whole_file(self._backend, src_abs, dest_abs)
+
+    def _copy_file(self, source: str, destination: str) -> None:
+        copy_whole_file(self._backend, Path(source), Path(destination))
 
     def delete(self, path: str, *, recursive: bool = False) -> None:
         p = self._abs_entry(path)

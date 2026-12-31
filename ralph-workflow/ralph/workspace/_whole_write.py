@@ -8,6 +8,7 @@ from contextlib import suppress
 from pathlib import Path
 from stat import S_IMODE, S_ISREG
 from typing import TYPE_CHECKING, Final
+from uuid import uuid4
 
 from ralph.mcp.artifacts.idempotent_write import (
     atomic_write_text_if_changed,
@@ -52,9 +53,7 @@ def write_whole_text(backend: FileBackend, path: Path, content: str) -> None:
     def look_like_the_old_file(staging: Path) -> None:
         if found is None:
             return
-        made = staging.stat()
-        if (made.st_uid, made.st_gid) != (found.st_uid, found.st_gid):
-            raise PermissionError(errno.EPERM, "the new file would have another owner")
+        _require_same_owner(staging, found)
         staging.chmod(S_IMODE(found.st_mode))
 
     if found is None or _can_be_swapped(target, found):
@@ -133,6 +132,55 @@ def append_whole_text(path: Path, content: str) -> None:
             raise _failure(exc, path, needed, outcome) from exc
 
 
+def copy_whole_file(backend: FileBackend, source: Path, path: Path) -> None:
+    target = Path(os.path.realpath(path / source.name if path.is_dir() else path))
+    found = _stat_or_none(target)
+    wanted = source.stat()
+    if found is not None and os.path.samestat(wanted, found):
+        raise shutil.SameFileError(f"{source} and {path} are the same file")
+    needed = wanted.st_size
+    if found is None or _can_be_swapped(target, found):
+        staging = target.with_name(f"{WRITE_STAGING_NAME}.{uuid4().hex}")
+        try:
+            backend.mkdir(target.parent, parents=True, exist_ok=True)
+            shutil.copy2(source, staging)
+            if found is not None:
+                _require_same_owner(staging, found)
+            backend.replace(staging, target)
+        except BaseException as exc:
+            with suppress(OSError):
+                backend.unlink(staging, missing_ok=True)
+            if not isinstance(exc, OSError) or exc.errno is None:
+                raise
+            if found is None:
+                raise _failure(exc, target, needed, _NOT_CREATED) from exc
+            if exc.errno not in _SWAP_IS_NOT_POSSIBLE_HERE:
+                raise _failure(exc, target, needed, _UNCHANGED) from exc
+        else:
+            return
+    _copy_in_place(backend, source, target, needed)
+
+
+def _copy_in_place(backend: FileBackend, source: Path, target: Path, needed: int) -> None:
+    if _free_bytes(target) < needed:
+        full = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        raise _failure(full, target, needed, _UNCHANGED)
+    old = _bytes_or_none(backend, target)
+    try:
+        shutil.copy2(source, target)
+    except OSError as exc:
+        if old is None:
+            raise _failure(exc, target, needed, _UNKNOWN) from exc
+        outcome = _UNCHANGED if _is_put_back(backend, target, old) else _DAMAGED
+        raise _failure(exc, target, needed, outcome) from exc
+
+
+def _require_same_owner(staging: Path, found: os.stat_result) -> None:
+    made = staging.stat()
+    if (made.st_uid, made.st_gid) != (found.st_uid, found.st_gid):
+        raise PermissionError(errno.EPERM, "the new file would have another owner")
+
+
 def _stat_or_none(path: Path) -> os.stat_result | None:
     try:
         return path.stat()
@@ -183,4 +231,4 @@ def _failure(exc: OSError, target: Path, needed: int, outcome: str) -> OSError:
     return OSError(exc.errno, f"{cause} {outcome}")
 
 
-__all__ = ["append_whole_text", "write_whole_text"]
+__all__ = ["append_whole_text", "copy_whole_file", "write_whole_text"]
