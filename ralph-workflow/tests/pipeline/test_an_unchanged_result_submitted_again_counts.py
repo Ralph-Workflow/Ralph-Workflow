@@ -45,6 +45,12 @@ _RUN_ID = "run-1"
 _SECRET = "secret"
 _DOCUMENT = f"---\ntype: {_TYPE}\nstatus: completed\n---\n\n## Summary\n\n- [SUM-1] Done.\n"
 _PHASES = {_TYPE: "development", "plan": "planning"}
+_LONG_AGO_NS = 1_000_000_000_000_000_000
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_submission_that_failed_on_the_way_leaves_no_result": (
+        "also covers an earlier text, which the rollback writes back into the result file"
+    ),
+}
 
 
 @pytest.fixture(autouse=True)
@@ -64,12 +70,13 @@ def _submit(
     artifact_type: str = _TYPE,
     run_id: str = _RUN_ID,
     backend: FileBackend = DEFAULT_FILE_BACKEND,
+    text_at_the_end: str = "",
 ) -> None:
     submit_artifact_canonical(
         root,
         artifact_type,
         {},
-        markdown=_DOCUMENT if artifact_type == _TYPE else _plan_document(),
+        markdown=(_DOCUMENT if artifact_type == _TYPE else _plan_document()) + text_at_the_end,
         run_id=run_id,
         deps=replace(DEFAULT_ARTIFACT_HANDLER_DEPS, receipt_secret=_SECRET, backend=backend),
     )
@@ -203,11 +210,13 @@ def test_a_resumed_agent_that_never_submitted_has_no_result(
     assert counts is False
 
 
+@pytest.mark.parametrize("earlier_text", ["", "\nAn earlier text.\n"])
 @pytest.mark.parametrize("artifact_type", [_TYPE, "plan"])
 def test_a_submission_that_failed_on_the_way_leaves_no_result(
-    tmp_path: Path, artifact_type: str
+    tmp_path: Path, artifact_type: str, earlier_text: str
 ) -> None:
-    _submit(tmp_path, artifact_type)
+    _submit(tmp_path, artifact_type, text_at_the_end=earlier_text)
+    os.utime(tmp_path / f".agent/artifacts/{artifact_type}.md", ns=(_LONG_AGO_NS, _LONG_AGO_NS))
 
     def fail(root: Path) -> None:
         (root / handoff_path_for_artifact(artifact_type)).unlink()
@@ -215,6 +224,18 @@ def test_a_submission_that_failed_on_the_way_leaves_no_result(
             _submit(root, artifact_type, backend=_NoRoomForTheHandoff())
 
     assert _run(tmp_path, fail, artifact_type=artifact_type)[0] is False
+
+
+def test_the_same_text_written_directly_is_a_result(tmp_path: Path) -> None:
+    _submit(tmp_path)
+    os.utime(tmp_path / _RESULT, ns=(_LONG_AGO_NS, _LONG_AGO_NS))
+
+    def write_it_again(root: Path) -> None:
+        (root / _RESULT).write_text(_DOCUMENT, encoding="utf-8")
+
+    assert _run(tmp_path, write_it_again)[0] is True
+
+    assert _is_stale(tmp_path) is False
 
 
 def test_a_refused_submission_leaves_no_result(tmp_path: Path) -> None:

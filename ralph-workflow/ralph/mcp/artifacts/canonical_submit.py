@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from importlib import import_module
@@ -69,13 +71,21 @@ def _artifact_dir(workspace_root: Path) -> Path:
     return workspace_root / ".agent" / "artifacts"
 
 
+def _modified_ns(path: Path) -> int | None:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
 def _capture_file_state(
     backend: FileBackend,
     path: Path,
-) -> tuple[bool, str]:
+) -> tuple[bool, str, int | None]:
     if not backend.exists(path):
-        return False, ""
-    return True, backend.read_text(path, encoding="utf-8")
+        return False, "", None
+    modified_ns = _modified_ns(path)
+    return True, backend.read_text(path, encoding="utf-8"), modified_ns
 
 
 _ROLLBACK_EXCEPTIONS = (
@@ -97,9 +107,15 @@ def _assert_canonical_write_matches(backend: FileBackend, path: Path, expected: 
 def _restore_file_state(
     backend: FileBackend,
     path: Path,
-    state: tuple[bool, str],
+    state: tuple[bool, str, int | None],
 ) -> None:
-    existed, content = state
+    existed, content, modified_ns = state
+
+    def keep_the_time(staged: Path) -> None:
+        if modified_ns is not None:
+            with suppress(OSError):
+                os.utime(staged, ns=(modified_ns, modified_ns))
+
     if existed:
         atomic_write_text_if_changed(
             backend,
@@ -107,6 +123,7 @@ def _restore_file_state(
             content,
             tmp_path=path.with_suffix(".md.tmp"),
             encoding="utf-8",
+            prepare_replace=keep_the_time,
         )
         return
     backend.unlink(path, missing_ok=True)
@@ -177,9 +194,9 @@ def _rollback_submission(
     workspace_root: Path,
     backend: FileBackend,
     artifact_path: Path,
-    artifact_state: tuple[bool, str],
+    artifact_state: tuple[bool, str, int | None],
     handoff_path: Path | None,
-    handoff_state: tuple[bool, str] | None,
+    handoff_state: tuple[bool, str, int | None] | None,
     history_paths: list[Path],
     history_dir: Path | None,
     history_paths_before: frozenset[Path],
@@ -190,7 +207,7 @@ def _rollback_submission(
     previous_receipt_snapshot: tuple[str, str] | None,
     receipt_secret: str | None,
     submission_snapshot_path_value: Path | None,
-    submission_snapshot_state: tuple[bool, str] | None,
+    submission_snapshot_state: tuple[bool, str, int | None] | None,
 ) -> None:
     rollback_errors: list[Exception] = []
     if handoff_path is not None and handoff_state is not None:
@@ -308,7 +325,7 @@ def submit_artifact_canonical(
     )
     receipt_path: Path | None = None
     snapshot_path: Path | None = None
-    snapshot_state: tuple[bool, str] | None = None
+    snapshot_state: tuple[bool, str, int | None] | None = None
     snapshot_digest: str | None = None
     restorable_receipt_preexisting = artifact_state[0] and (
         artifact_receipt_present(

@@ -177,7 +177,8 @@ The function:
 6. If both receipt stores fail, restores the previous artifact and handoff,
    removes history entries created by the failed attempt, and propagates
    ``ReceiptPersistenceError``. A failed submission therefore leaves neither
-   new canonical content nor a false receipt.
+   new canonical content nor a false receipt. A file that is put back also gets
+   its earlier modification time back, so it does not count as a new result.
 
 The receipt carries the SHA-256 of the accepted document and the time of its
 acceptance. An agent whose result file did not change still has a result if the
