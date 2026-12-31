@@ -9,6 +9,10 @@ from loguru import logger
 
 from ralph.agents.registry import AgentRegistry
 from ralph.git._dirty_paths import list_dirty_paths
+from ralph.pipeline._integration_recovery_controller import (
+    entry_recovery_controller,
+    shared_recovery_controller,
+)
 from ralph.pipeline.auto_integrate import auto_integrate_after_commit, resolve_integration_target
 from ralph.pipeline.auto_integrate_agent import (
     build_agent_conflict_resolver,
@@ -80,16 +84,20 @@ def _resolve_restore_with_agents(
         target = resolve_integration_target(load_result.config, root)
         if target is None:
             return False
-        return run_conflict_resolution_pipeline(
-            root=root,
-            target=target,
-            config=load_result.config,
-            pipeline_deps=pipeline_deps,
-            workspace_scope=scope,
-            policy_bundle=policy_bundle,
-            display=display,
-            display_context=display_context,
+        controller = entry_recovery_controller(
+            root, load_result.config, pipeline_deps.recovery_controller, ledger=pipeline_deps.ledger
         )
+        with shared_recovery_controller(controller):
+            return run_conflict_resolution_pipeline(
+                root=root,
+                target=target,
+                config=load_result.config,
+                pipeline_deps=pipeline_deps,
+                workspace_scope=scope,
+                policy_bundle=policy_bundle,
+                display=display,
+                display_context=display_context,
+            )
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         logger.warning("could not resolve the restored development work: {}", exc)
         return False

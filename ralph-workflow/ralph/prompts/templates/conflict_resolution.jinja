@@ -1,6 +1,6 @@
 {% include 'shared/_validation_failure.j2' -%}
 {% from 'shared/_skill_cues.j2' import render_conflict_resolution_completion_cue, render_conflict_resolution_diagnosis_cue %}
-Resolve the listed in-progress rebase or merge conflicts while preserving the intended change.
+Resolve the listed {% if work_put_back|default('') %}conflicts{% else %}in-progress rebase or merge conflicts{% endif %} while preserving the intended change.
 
 {% if replaying_commit_sha %}The repository at `{{ repo_root }}` has an IN-PROGRESS REBASE onto the mainline
 branch `{{ target }}`. The rebase is replaying your feature commits one by one
@@ -15,6 +15,23 @@ branch have not been replayed yet and must not be anticipated here.
 
 Commit {{ stop_index }} of at most {{ stop_cap }}, round {{ round_index }} of {{ round_cap }}.
 Each round is one full attempt; when rounds run out the rebase is aborted.
+{% elif work_put_back|default('') %}No rebase or merge is in progress in the repository at `{{ repo_root }}`, so
+there is no `MERGE_HEAD` or `REBASE_HEAD` to look for. This run had uncommitted
+work that Ralph Workflow set aside while other commits landed on this branch.
+Putting it back conflicted with them:
+
+- `<<<<<<<` side, version `:2:`: what is committed on this branch now
+- `>>>>>>>` side, version `:3:`: this run's own uncommitted work
+
+The behaviour of BOTH sides must survive. This run's work is in no commit of
+this branch yet, so whatever you leave out of it is missing from the result.
+Do not take the committed side whole because it looks newer or more complete;
+where both sides solve the same problem, keep one solution that covers both.
+New files of this run may already be back in the tree without a conflict. If
+your resolution leaves such a file without any caller, the resolution is
+probably wrong: put the call back into the conflicted file.
+
+Round {{ round_index }} of {{ round_cap }}.
 {% else %}The repository at `{{ repo_root }}` has an IN-PROGRESS merge of the mainline
 branch `{{ target }}` into the current feature branch. The merge stopped on
 conflicts.
@@ -81,7 +98,7 @@ These earlier strategies did not resolve this conflict. Use their outcomes to av
 {{ render_conflict_resolution_diagnosis_cue() }}
 
 1. Open each conflicted file listed above.
-2. Resolve every conflict-marker region thoughtfully. {% if replaying_commit_sha %}Preserve the replayed commit's intent on top of `{{ target }}` without anticipating later commits.{% else %}Preserve the intent of both merge heads.{% endif %}
+2. Resolve every conflict-marker region thoughtfully. {% if replaying_commit_sha %}Preserve the replayed commit's intent on top of `{{ target }}` without anticipating later commits.{% elif work_put_back|default('') %}Preserve this run's uncommitted work together with what is committed now.{% else %}Preserve the intent of both merge heads.{% endif %}
 3. Remove every `<<<<<<<`, `=======` and `>>>>>>>` marker line, so each file is
    left as valid, self-consistent content.
 4. A listed file with NO conflict markers still conflicts -- git just could not
@@ -101,7 +118,7 @@ These earlier strategies did not resolve this conflict. Use their outcomes to av
 - Read-only git tools are allowed. Every other git command is denied. DO NOT
   stage, commit, stash, reset, restore, clean, push, rebase, abort the merge or
   change refs: that is Ralph Workflow's job. It stages the resolved files and
-  {% if replaying_commit_sha %}continues the rebase{% else %}creates the merge commit{% endif %} itself. You only edit file contents.
+  {% if replaying_commit_sha %}continues the rebase{% elif work_put_back|default('') %}finishes putting the work back{% else %}creates the merge commit{% endif %} itself. You only edit file contents.
 - DO NOT run the project's full gate or whole test suite, and do not let a
   subagent run it. Ralph Workflow runs the project's gate on the resolved
   result before it lands. Check a resolution only with a bounded probe of the
@@ -114,7 +131,7 @@ These earlier strategies did not resolve this conflict. Use their outcomes to av
 {% if replaying_commit_sha %}- Ralph Workflow re-reads the worktree after you return. An edit to ANY other
   tracked path is reverted before the rebase continues, so it never lands.
 {% endif %}- A leftover conflict marker in ANY listed file REJECTS the whole resolution
-  and {% if replaying_commit_sha %}aborts the rebase{% else %}aborts the merge{% endif %}. Ralph Workflow re-scans every listed path
+  and {% if replaying_commit_sha %}aborts the rebase{% elif work_put_back|default('') %}leaves this run's work unfinished{% else %}aborts the merge{% endif %}. Ralph Workflow re-scans every listed path
   textually after you return, so for a file that HAS markers your own report is
   never the evidence. For a file that has none there is nothing to re-scan --
   that is why those need the completion call, and why an untouched one is

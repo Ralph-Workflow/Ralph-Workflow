@@ -12,6 +12,7 @@ from ralph.phases.required_artifacts import read_validation_retry_hint
 from ralph.pipeline.conflict_resolution.conflict_versions import (
     file_version_calls,
     mainline_commit_lines,
+    work_is_being_put_back,
 )
 from ralph.pipeline.conflict_resolution.graph import PHASE_RESOLUTION
 from ralph.prompts.debug_dump import prompt_dump_path
@@ -106,7 +107,9 @@ def render_conflict_prompt(
         root, listed, target=target, rebasing=replaying_commit_sha is not None
     )
     mainline = mainline_commit_lines(root, listed, target=target, replayed_sha=replaying_commit_sha)
+    putting_back = replaying_commit_sha is None and work_is_being_put_back(root)
     variables = {
+        "work_put_back": "true" if putting_back else "",
         "repo_root": str(root),
         "target": target,
         "conflicted_block": _conflicted_block(root, conflicted_paths, versions.by_path),

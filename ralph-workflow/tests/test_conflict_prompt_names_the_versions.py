@@ -172,6 +172,8 @@ def test_every_named_call_reads_its_version_in_a_merge(tmp_path: Path) -> None:
     )
     assert "main changes everything" in prompt
     assert "main touches something else" not in prompt
+    assert "IN-PROGRESS merge" in prompt
+    assert "No rebase or merge is in progress" not in prompt
 
 
 def test_the_prompt_lists_only_mains_commits_that_touched_the_files(tmp_path: Path) -> None:
@@ -258,6 +260,11 @@ def test_restored_work_is_not_called_the_feature_branch_or_main(tmp_path: Path) 
         ("the work being put back on top of it", "edited in the stash"),
     ]
     assert "## Commits on `main`" not in prompt
+    assert "No rebase or merge is in progress" in prompt
+    assert "The behaviour of BOTH sides must survive." in prompt
+    assert "leaves such a file without any caller" in " ".join(prompt.split())
+    for wrong in ("IN-PROGRESS", "in-progress", "merge heads", "aborts the merge", "merge commit"):
+        assert wrong not in prompt
     assert warnings == []
 
 

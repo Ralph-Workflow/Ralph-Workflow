@@ -15,7 +15,9 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
 
-__all__ = ["VersionCalls", "file_version_calls", "mainline_commit_lines"]
+    from ralph.git.git_run_result import GitRunResult
+
+__all__ = ["VersionCalls", "file_version_calls", "mainline_commit_lines", "work_is_being_put_back"]
 
 _GITLINK_MODE: Final = "160000"
 _MAX_COMMITS: Final = 20
@@ -23,8 +25,12 @@ _MAX_SUBJECT_CHARS: Final = 120
 _GIT_FAILURES: Final = (SubprocessError, GitOperationError, OSError, RuntimeError, ValueError)
 
 
+def _run(root: Path, label: str, *args: str) -> GitRunResult:
+    return run_git(args, cwd=root, label=label)
+
+
 def _git(root: Path, label: str, *args: str) -> str:
-    result = run_git(args, cwd=root, label=label)
+    result = _run(root, label, *args)
     return result.stdout if result.returncode == 0 else ""
 
 
@@ -50,9 +56,20 @@ def _text_blobs(root: Path, blobs: Sequence[str]) -> frozenset[str]:
     return frozenset(found)
 
 
+def _merge_head(root: Path) -> GitRunResult:
+    lookup = ("rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+    return _run(root, "git-conflict-merge-head", *lookup)
+
+
 def _merge_in_progress(root: Path) -> bool:
-    head = _git(root, "git-conflict-merge-head", "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
-    return bool(head.strip())
+    return _merge_head(root).returncode == 0
+
+
+def work_is_being_put_back(root: Path) -> bool:
+    try:
+        return _merge_head(root).returncode == 1
+    except _GIT_FAILURES:
+        return False
 
 
 def _version_names(root: Path, target: str, *, rebasing: bool) -> dict[int, str]:
