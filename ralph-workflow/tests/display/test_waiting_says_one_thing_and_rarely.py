@@ -651,3 +651,55 @@ def test_two_runs_of_the_same_agent_do_not_share_their_wait(tmp_path: Path) -> N
 
     assert len(wait.lines) == shown + 1
     assert "still waiting for its background work, last activity 9 min ago" in wait.lines[-1][1]
+
+
+def test_an_open_step_is_named_only_while_no_other_work_is_known(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, alive_by=None)
+    wait.corroboration = CorroborationSnapshot(only_a_step_is_open=True)
+
+    assert "is waiting for the model or a tool call to finish" in wait.run(2)[0]
+    assert "model or tool call open" in wait.status_bar()
+
+    wait.corroboration = CorroborationSnapshot(
+        only_a_step_is_open=True, alive_by=AliveBy.LOG_STALE_WHILE_ALIVE
+    )
+    assert "is still waiting for the model or a tool call to finish" in wait.run(150)[0]
+    assert "model or tool call open" in wait.status_bar()
+
+    wait.corroboration = CorroborationSnapshot(alive_by=AliveBy.OS_DESCENDANT_BUSY)
+    assert "a process it started is using the CPU" in wait.run(150)[0]
+    assert "tool call" not in wait.status_bar()
+
+
+def test_an_open_command_is_still_background_work(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, alive_by=None)
+    wait.corroboration = CorroborationSnapshot(only_a_step_is_open=True)
+    wait.watchdog.record_mcp_tool_call(tool_name="exec")
+
+    assert "background work" in wait.run(3)[0]
+
+
+def test_an_open_call_of_another_tool_is_not_taken_for_the_model(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, alive_by=None)
+    wait.corroboration = CorroborationSnapshot(only_a_step_is_open=True)
+    wait.watchdog.record_mcp_tool_call(tool_name="visit_url")
+
+    assert "is waiting for the model or a tool call to finish" in wait.run(3)[0]
+
+
+def test_without_a_known_open_step_the_bar_says_that_nothing_works(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, alive_by=None)
+
+    assert "is waiting for its background work" in wait.run(3)[0]
+    wait.run(200)
+
+    assert "no sign of work, quiet 3 min" in wait.status_bar()
+
+
+def test_a_silent_process_that_ralph_knows_is_still_no_sign_of_work(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, alive_by=AliveBy.OS_DESCENDANT_ONLY_STALE_PROGRESS)
+
+    assert "is waiting for its background work" in wait.run(3)[0]
+    wait.run(200)
+
+    assert "no sign of work, quiet 3 min" in wait.status_bar()

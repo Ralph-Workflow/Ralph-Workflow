@@ -69,6 +69,7 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
         self._working_children = WorkingChildren()
         self._children_in_a_turn = WorkingChildren()
         self._native_children: set[str] = set()
+        self._children_not_ended: set[str] = set()
         self._open_step_messages: set[str] = set()
         self._anonymous_open_steps = 0
         self._provider_has_answered = False
@@ -130,6 +131,7 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
         if ended_session_id is not None:
             self._working_children.note_end(ended_session_id)
             self._children_in_a_turn.note_end(ended_session_id)
+            self._children_not_ended.discard(ended_session_id)
 
     def children_are_working(self) -> bool:
         return self._working_children.any_working()
@@ -141,6 +143,7 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
         self._working_children.note_activity(child_id)
         self._children_in_a_turn.note_activity(child_id)
         self._native_children.add(child_id)
+        self._children_not_ended.add(child_id)
         registry = self._registry
         if registry is None:
             return
@@ -152,6 +155,7 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
 
     def record_native_child_end(self, child_id: str) -> None:
         self._children_in_a_turn.note_end(child_id)
+        self._children_not_ended.discard(child_id)
 
     @property
     def open_step_count(self) -> int:
@@ -162,6 +166,9 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
 
     def provider_is_answering(self) -> bool:
         return self.open_step_count > 0
+
+    def step_is_open(self) -> bool:
+        return self.open_step_count > 0 and not self._children_not_ended
 
     def observe_stream_end(self) -> None:
         self._open_step_messages.clear()

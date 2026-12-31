@@ -900,6 +900,8 @@ class IdleWatchdog:
             diag["lifecycle_only_activity"] = True
         if current.alive_by is not None:
             diag["alive_by"] = current.alive_by
+        if current.only_a_step_is_open and not self._tool_call_open:
+            diag["only_a_step_is_open"] = True
         return diag
 
     def _build_evidence_string(

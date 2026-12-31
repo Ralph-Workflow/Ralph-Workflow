@@ -93,6 +93,9 @@ class BaseExecutionStrategy:
     def working_child_count(self) -> int:
         return 0
 
+    def step_is_open(self) -> bool:
+        return False
+
     def seconds_since_child_progress(self) -> float | None:
         return None
 

@@ -969,6 +969,7 @@ class ProcessLineReader:
             alive_by = AliveBy.OS_DESCENDANT_ONLY_STALE_PROGRESS
         alive_by = alive_by_with_busy_descendants(alive_by, self._descendants_busy)
         alive_by = alive_by_with_child_tasks(alive_by, self._strategy.child_task_has_a_live_process)
+        only_a_step_is_open = alive_by is None and self._strategy.step_is_open()
 
         _cpu_idle = self._probe_cpu_idle(scoped_active=scoped_active, alive_by=alive_by)
         _log_stale = self._probe_log_growth(alive_by)
@@ -991,6 +992,7 @@ class ProcessLineReader:
             alive_by=alive_by,
             children_working=self._strategy.children_are_working(),
             working_child_count=self._strategy.working_child_count(),
+            only_a_step_is_open=only_a_step_is_open,
             seconds_since_child_progress=self._strategy.seconds_since_child_progress(),
             child_quiet_seconds=self._strategy.child_quiet_seconds(),
         )

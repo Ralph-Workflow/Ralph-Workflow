@@ -21,6 +21,7 @@ _SECONDS_ONLY_BELOW = 120.0
 _REPORT_OVERDUE_AFTER_INTERVALS = 1.5
 
 _NOTHING_SHOWS_WORK = "nothing shows that it is still working"
+_STEP_IS_OPEN = "the model or a tool call has not finished"
 _EVIDENCE: dict[object, str] = {
     AliveBy.FRESH_PROGRESS: "its background work is making progress",
     AliveBy.OS_DESCENDANT_BUSY: "a process it started is using the CPU",
@@ -196,11 +197,18 @@ def _so_far(event: WaitingStatusEvent) -> str:
         ran = _duration(event.current_run_seconds)
         quiet = _duration(event.idle_elapsed_seconds)
         return f"has been working for {ran}, last activity {quiet} ago{_allowance(event)}"
+    if _only_a_step_is_open(event):
+        return f"is still waiting for the model or a tool call to finish, {_last_activity(event)}"
     return f"is still waiting for its background work, {_last_activity(event)}: {_evidence(event)}"
 
 
 def _started_line(event: WaitingStatusEvent, agent: str) -> str:
-    line = f"{agent} is waiting for its background work, {_last_activity(event)}"
+    awaited = (
+        "the model or a tool call to finish"
+        if _only_a_step_is_open(event)
+        else "its background work"
+    )
+    line = f"{agent} is waiting for {awaited}, {_last_activity(event)}"
     return f"{_stop_near_prefix(event, agent)}{line}"
 
 
@@ -259,7 +267,13 @@ def _works(event: WaitingStatusEvent) -> bool:
     return shows_work(event.diagnostic.get("alive_by"), event.diagnostic.get("working_child_count"))
 
 
+def _only_a_step_is_open(event: WaitingStatusEvent) -> bool:
+    return event.diagnostic.get("only_a_step_is_open") is True and not _works(event)
+
+
 def _evidence(event: WaitingStatusEvent) -> str:
+    if _only_a_step_is_open(event):
+        return _STEP_IS_OPEN
     alive_by = event.diagnostic.get("alive_by")
     working = event.diagnostic.get("working_child_count")
     counts_workers = _works(event) and alive_by != AliveBy.CHILD_TASK_ALIVE
@@ -269,6 +283,8 @@ def _evidence(event: WaitingStatusEvent) -> str:
 
 
 def _work_in_brief(event: WaitingStatusEvent) -> str:
+    if _only_a_step_is_open(event):
+        return "model or tool call open"
     if not _works(event):
         return "no sign of work"
     if event.diagnostic.get("alive_by") == AliveBy.CHILD_TASK_ALIVE:

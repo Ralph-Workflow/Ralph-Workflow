@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import pytest
 from loguru import logger
 
-from ralph.agents.execution_state import OpenCodeExecutionStrategy
+from ralph.agents.execution_state import OpenCodeExecutionStrategy, strategy_for_transport
 from ralph.agents.execution_state.working_children import WorkingChildren
 from ralph.agents.idle_watchdog import TimeoutPolicy, WaitingStatusKind
 from ralph.agents.invoke import IdleStreamTimeoutError, ProcessReaderCtx, read_lines_from_process
@@ -30,6 +30,10 @@ if TYPE_CHECKING:
     from ralph.agents.idle_watchdog import WaitingStatusEvent
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_without_a_working_subagent_no_working_subagent_is_claimed": (
+        "the lead's step is open and no subagent is known, so the bar now says that the model or "
+        "a tool call is open instead of no sign of work; still no working subagent is claimed"
+    ),
     "test_a_lead_whose_subagents_work_is_shown_as_waiting": (
         "it expected the time since the wait was entered; the bar now shows the time since the "
         "last activity of the lead or a subagent, and says active while the subagents write"
@@ -364,7 +368,7 @@ def test_without_a_working_subagent_no_working_subagent_is_claimed(tmp_path: Pat
 
     waiting = [event for event in run.shown if event.status is not None]
     assert waiting
-    assert all(str(event.status).startswith("no sign of work") for event in waiting)
+    assert all(str(event.status).startswith("model or tool call open") for event in waiting)
     assert not any("working" in line for line in run.lines_until(run.ended_at))
 
 
@@ -401,3 +405,53 @@ def test_the_strategy_counts_the_subagents_of_the_store() -> None:
         strategy.record_native_child_progress(child)
 
     assert strategy.working_child_count() == 3
+
+
+_OPEN_STEP = (
+    _lead_event("step_start", type="step-start"),
+    _lead_event("text", type="text", text="Let me look at the documentation first."),
+)
+_LONG_TOOL_CALL_ENDS = _lead_event(
+    "tool_use",
+    type="tool",
+    tool="webfetch",
+    callID="call_1",
+    state={"status": "completed", "input": {}, "output": "page"},
+)
+
+
+@pytest.mark.timeout_seconds(10)
+@pytest.mark.parametrize("later", [(), ((700.0, _LONG_TOOL_CALL_ENDS),)])
+def test_an_open_step_without_output_claims_neither_the_model_nor_a_tool_call(
+    tmp_path: Path, later: tuple[tuple[float, str], ...]
+) -> None:
+    run = _run(tmp_path, {}, lead_lines=_OPEN_STEP, later_lead_lines=later)
+
+    entered = run.first(WaitingStatusKind.ENTERED)
+    assert "is waiting for the model or a tool call to finish, last activity 5 min ago" in str(
+        entered.line
+    )
+    assert entered.status == "model or tool call open, quiet 5 min"
+    told = run.lines_until(699.0)
+    assert any("is still waiting for the model or a tool call to finish" in line for line in told)
+    assert not any("background work" in line for line in told)
+
+
+@pytest.mark.timeout_seconds(10)
+def test_a_known_subagent_is_named_even_when_it_is_silent(tmp_path: Path) -> None:
+    run = _run(tmp_path, {_FIRST: _every(20, until=100)})
+
+    told = [str(event.line) for event in run.shown if event.line is not None]
+    assert told
+    assert not any("the model or a tool call" in line for line in told)
+    assert not any("tool call open" in str(event.status) for event in run.shown)
+
+
+@pytest.mark.parametrize("transport", list(AgentTransport))
+def test_only_opencode_reports_an_open_step(transport: AgentTransport) -> None:
+    strategy = strategy_for_transport(transport)
+
+    for line in _OPEN_STEP:
+        strategy.observe_line(line)
+
+    assert strategy.step_is_open() is (transport is AgentTransport.OPENCODE)
