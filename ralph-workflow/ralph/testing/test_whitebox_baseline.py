@@ -378,7 +378,6 @@ tests/test_auto_integrate_recovery_git_state_reflog_unit.py|0,1,0
 tests/test_auto_integrate_refresh_contract.py|5,0,0
 tests/test_auto_integrate_remote_push.py|0,5,0
 tests/test_auto_integrate_remote_refresh.py|15,0,0
-tests/test_auto_integrate_remote_sync_push.py|3,0,0
 tests/test_auto_integrate_remote_sync_reconcile.py|20,0,0
 tests/test_auto_integrate_resolution.py|2,1,1
 tests/test_auto_integrate_retained_recovery_seam.py|13,0,0

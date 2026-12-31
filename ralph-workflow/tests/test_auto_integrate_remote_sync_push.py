@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from ralph.git import remote_push as remote_push_module
+from ralph.git.git_run_result import GitRunResult
 from ralph.pipeline import auto_integrate_remote_sync as remote_sync
 from ralph.pipeline.auto_integrate_remote_sync import (
     push_target_after_landing,
@@ -213,14 +214,15 @@ def test_remote_sync_enabled_helper_checks_flag() -> None:
 def test_push_result_classifies_creation_and_failures_without_summary_parsing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(remote_push_module, "_list_remotes", lambda _root: ["origin"])
+    def _denied(args: tuple[str, ...], **_kw: object) -> GitRunResult:
+        if "push" in args:
+            return GitRunResult(
+                args=args, returncode=128, stdout="", stderr="remote: Permission denied (publickey)"
+            )
+        return GitRunResult(args=args, returncode=0, stdout="origin\n", stderr="")
+
+    monkeypatch.setattr(remote_push_module, "run_git", _denied)
     monkeypatch.setattr(remote_push_module, "branch_sha", lambda _root, _name: None)
-    monkeypatch.setattr(remote_push_module, "_remote_ref_sha", lambda _root, _r, _b: None)
-    monkeypatch.setattr(
-        remote_push_module,
-        "_push_to_remote",
-        lambda *_a, **_kw: (False, "remote: Permission denied (publickey)"),
-    )
 
     result = remote_push_module.push_branch_to_single_remote(
         Path("/repo"), "main", remote="origin", timeout_seconds=5.0

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,17 @@ PUSH_TIMEOUT_SECONDS = 30.0
 REF_QUERY_TIMEOUT_SECONDS = 10.0
 
 UP_TO_DATE_DETAIL = "remote ref already equals the local branch tip"
+
+
+_BEHIND_REMOTE = frozenset({"[rejected] (fetch first)", "[rejected] (non-fast-forward)"})
+_REF_NOT_UPDATED = "[remote rejected] (failed to update ref)"
+_REF_MOVED_DURING_PUSH = re.compile(
+    r"\[remote rejected\] \((?:"
+    r"cannot lock ref '[^']+': (?:is at [0-9a-f]+ but expected [0-9a-f]+|reference already exists)"
+    r"|incorrect old value provided"
+    r"|reference already exists"
+    r")\)"
+)
 
 
 PushStatus = StrEnum(
@@ -41,6 +53,7 @@ class PushResult:
     remote: str
     branch: str
     detail: str = ""
+    lost_race: bool = False
 
     @property
     def success(self) -> bool:
@@ -89,8 +102,6 @@ def _classify_failure(detail: str) -> PushStatus:
         )
     ):
         return PushStatus.AUTH_FAILED
-    if "non-fast-forward" in text or "fetch first" in text:
-        return PushStatus.NON_FAST_FORWARD
     if "hook declined" in text or "pre-receive hook declined" in text or "hook rejected" in text:
         return PushStatus.HOOK_REJECTED
     return PushStatus.UNREACHABLE
@@ -117,22 +128,26 @@ def _remote_ref_sha(repo_root: Path, remote: str, branch: str) -> str | None:
     return None
 
 
-def _publishable_locally(repo_root: Path, remote: str, branch: str) -> bool:
-    local_sha = branch_sha(repo_root, branch)
-    if local_sha is None:
-        return False
-    return local_sha == _remote_ref_sha(repo_root, remote, branch)
+def _ref_answer(porcelain: str, branch: str) -> tuple[str, str]:
+    refs = f"refs/heads/{branch}:refs/heads/{branch}"
+    for line in porcelain.splitlines():
+        flag, _tab, rest = line.partition("\t")
+        pushed, _tab, answer = rest.partition("\t")
+        if pushed == refs:
+            return flag, answer.strip()
+    return "", ""
 
 
 def _push_to_remote(
     repo_root: Path, remote: str, branch: str, *, timeout_seconds: float = PUSH_TIMEOUT_SECONDS
-) -> tuple[bool, str]:
+) -> PushResult:
     try:
         result = run_git(
             (
                 "-c",
                 "core.hooksPath=/dev/null",
                 "push",
+                "--porcelain",
                 "--",
                 remote,
                 f"refs/heads/{branch}:refs/heads/{branch}",
@@ -142,8 +157,29 @@ def _push_to_remote(
             options=GitRunOptions(timeout=timeout_seconds),
         )
     except (OSError, RuntimeError, ValueError, TypeError, AttributeError) as exc:
-        return False, f"{type(exc).__name__}: {exc}"
-    return result.returncode == 0, " ".join((result.stderr or result.stdout or "").splitlines())
+        detail = f"{type(exc).__name__}: {exc}"
+        return PushResult(_classify_failure(detail), remote, branch, detail)
+    flag, answer = _ref_answer(result.stdout or "", branch)
+    detail = " ".join([answer, *(result.stderr or "").split()]).strip()
+    if result.returncode == 0:
+        status = PushStatus.CREATED if flag == "*" else PushStatus.PUSHED
+        return PushResult(status, remote, branch, detail)
+    if answer in _BEHIND_REMOTE:
+        return PushResult(PushStatus.NON_FAST_FORWARD, remote, branch, detail, lost_race=True)
+    return PushResult(
+        _classify_failure(answer or detail),
+        remote,
+        branch,
+        detail or "push failed",
+        lost_race=_REF_MOVED_DURING_PUSH.fullmatch(answer) is not None,
+    )
+
+
+def _remote_moved(repo_root: Path, remote: str, branch: str, before: str | None) -> bool:
+    if before is None:
+        return False
+    now = _remote_ref_sha(repo_root, remote, branch)
+    return now is not None and now != before
 
 
 def push_branch_to_single_remote(
@@ -157,18 +193,23 @@ def push_branch_to_single_remote(
         return PushResult(
             PushStatus.MISSING_REMOTE, remote if isinstance(remote, str) else "", branch
         )
-    if _publishable_locally(repo_root, remote, branch):
+    remote_sha = _remote_ref_sha(repo_root, remote, branch)
+    if remote_sha is not None and remote_sha == branch_sha(repo_root, branch):
         logger.debug(
             "auto_integrate_push: '{}' already published to '{}'; push skipped", branch, remote
         )
         return PushResult(PushStatus.PUSHED, remote, branch, UP_TO_DATE_DETAIL)
-    ok, detail = _push_to_remote(repo_root, remote, branch, timeout_seconds=timeout_seconds)
-    if ok:
-        status = PushStatus.CREATED if "[new branch]" in detail.lower() else PushStatus.PUSHED
-        return PushResult(status, remote, branch, detail)
-    detail = detail or "push failed"
-    logger.warning("auto_integrate_push: push of '{}' to '{}' failed: {}", branch, remote, detail)
-    return PushResult(_classify_failure(detail), remote, branch, detail)
+    result = _push_to_remote(repo_root, remote, branch, timeout_seconds=timeout_seconds)
+    if result.success:
+        return result
+    logger.debug(
+        "auto_integrate_push: push of '{}' to '{}' failed: {}", branch, remote, result.detail
+    )
+    if result.detail.startswith(_REF_NOT_UPDATED) and _remote_moved(
+        repo_root, remote, branch, remote_sha
+    ):
+        return replace(result, lost_race=True)
+    return result
 
 
 __all__ = [

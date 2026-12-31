@@ -238,7 +238,10 @@ def test_publish_skips_the_push_when_local_equals_remote(
     monkeypatch.setattr(
         remote_push,
         "_push_to_remote",
-        lambda *_a, **_kw: issued.append("push") or (True, ""),
+        lambda *_a, **_kw: (
+            issued.append("push")
+            or remote_push.PushResult(remote_push.PushStatus.PUSHED, "origin", _TARGET)
+        ),
     )
 
     result = remote_push.push_branch_to_single_remote(
@@ -266,7 +269,10 @@ def test_publish_still_pushes_whenever_the_refs_differ(
     monkeypatch.setattr(
         remote_push,
         "_push_to_remote",
-        lambda *_a, **_kw: issued.append("push") or (True, ""),
+        lambda *_a, **_kw: (
+            issued.append("push")
+            or remote_push.PushResult(remote_push.PushStatus.PUSHED, "origin", _TARGET)
+        ),
     )
 
     result = remote_push.push_branch_to_single_remote(

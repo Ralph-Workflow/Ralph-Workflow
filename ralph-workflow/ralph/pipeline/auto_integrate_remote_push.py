@@ -70,6 +70,14 @@ _TRANSIENT_PUSH_STATUSES = frozenset(
 )
 
 
+def _say_main_moved(target: str, remote: str) -> None:
+    logger.info("{} moved on {} while pushing; trying again", target, remote)
+
+
+def _why_unpublished(target: str, detail: str, *, lost_race: bool) -> str:
+    return f"{target} kept moving: another run was faster" if lost_race else detail
+
+
 def _safe_target_sha(repo_root: Path, target: str) -> str | None:
     try:
         return branch_sha(repo_root, target)
@@ -207,18 +215,23 @@ def push_target_after_landing(
         record=push_record,
         remote_client=remote_client,
     )
+    said_main_moved = False
     for retry, delay in enumerate(PUSH_RETRY_DELAYS_SECONDS, start=1):
         if typed_result is None or typed_result.status not in _TRANSIENT_PUSH_STATUSES:
             break
-        logger.warning(
-            "auto_integrate: push of '{}' to '{}' failed ({}); retry {} of {} in {:.0f}s",
-            target,
-            chosen_remote,
-            typed_result.detail or typed_result.status.value,
-            retry,
-            len(PUSH_RETRY_DELAYS_SECONDS),
-            delay,
-        )
+        if not typed_result.lost_race:
+            logger.warning(
+                "auto_integrate: push of '{}' to '{}' failed ({}); retry {} of {} in {:.0f}s",
+                target,
+                chosen_remote,
+                typed_result.detail or typed_result.status.value,
+                retry,
+                len(PUSH_RETRY_DELAYS_SECONDS),
+                delay,
+            )
+        elif not said_main_moved:
+            _say_main_moved(target, chosen_remote)
+            said_main_moved = True
         current_clock().sleep(delay)
         typed_result, decision = push_fn(
             repo_root,
@@ -234,10 +247,19 @@ def push_target_after_landing(
             target,
             chosen_remote,
             len(PUSH_RETRY_DELAYS_SECONDS),
-            typed_result.detail or typed_result.status.value,
+            _why_unpublished(
+                target,
+                typed_result.detail or typed_result.status.value,
+                lost_race=typed_result.lost_race,
+            ),
         )
     if typed_result is None:
         return record.set_publication_decision(decision)
+    if not typed_result.success and typed_result.status not in _TRANSIENT_PUSH_STATUSES:
+        if not typed_result.lost_race:
+            logger.warning("auto_integrate: {}", typed_result.summary)
+        elif not said_main_moved:
+            _say_main_moved(target, chosen_remote)
     post_decision = _post_push_publication_decision(typed_result)
     outcome = (
         RebaseOutcomeKind.REMOTE_PUSHED if typed_result.success else RebaseOutcomeKind.REMOTE_FAILED
@@ -324,6 +346,7 @@ class _PushOutcome:
     pushed: bool
     status: _remote_push_module.PushStatus | None = None
     created_remote_branch: bool = False
+    lost_race: bool = False
 
 
 def reconcile_after_rejected_push(
@@ -349,7 +372,9 @@ def reconcile_after_rejected_push(
     chosen_remote = remote if isinstance(remote, str) and remote else remote_target_name(config)
 
     final_record = record
-    for _attempt in range(max_attempts):
+    causes: list[str] = []
+    attempts = 0
+    for attempts in range(1, max_attempts + 1):
         outcome = _attempt_reconcile_and_push(
             repo_root=repo_root,
             target=target,
@@ -402,8 +427,22 @@ def reconcile_after_rejected_push(
         ).set_publication_decision(post_decision)
         if outcome.success:
             return final_record
+        cause = _why_unpublished(target, outcome.summary, lost_race=outcome.lost_race)
+        if outcome.lost_race and attempts < max_attempts and cause not in causes:
+            _say_main_moved(target, chosen_remote)
+        if cause not in causes:
+            causes.append(cause)
         if not outcome.pushed:
             break
+    if causes:
+        logger.warning(
+            "auto_integrate: '{}' is still unpublished on '{}' after {} attempt(s) ({}); "
+            "every following seam pushes again until it lands",
+            target,
+            chosen_remote,
+            attempts,
+            "; ".join(causes),
+        )
     return final_record
 
 
@@ -681,4 +720,5 @@ def _attempt_reconcile_and_push(
         pushed=typed_result.status is not _remote_push_module.PushStatus.MISSING_REMOTE,
         status=typed_result.status,
         created_remote_branch=typed_result.status is _remote_push_module.PushStatus.CREATED,
+        lost_race=typed_result.lost_race,
     )
