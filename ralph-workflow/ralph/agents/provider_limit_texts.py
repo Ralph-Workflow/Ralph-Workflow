@@ -13,6 +13,7 @@ REQUEST_RATE_MARKERS: Final[tuple[str, ...]] = (
     "number of request tokens has exceeded your per-minute rate limit",
     "number of output tokens has exceeded your per-minute rate limit",
     "per-minute limit exceeded",
+    "token plan rate limit reached",
 )
 
 UNSPECIFIC_LIMIT_MARKERS: Final[tuple[str, ...]] = (
@@ -76,11 +77,18 @@ USED_UP_MARKERS: Final[tuple[str, ...]] = (
     "monthly limit exceeded",
     "usage limit has been reached",
     "token plan usage limit has been reached",
-    "token plan rate limit reached",
 )
 
 
+_REQUEST_RATE_CODES: Final[tuple[str, ...]] = ("(1002)", "(1039)", "(2062)")
+_USED_UP_CODES: Final[tuple[str, ...]] = ("(2056)", "(2067)")
+
+
 def only_the_request_rate_is_limited(text: str) -> bool:
+    if any(code in text for code in _USED_UP_CODES):
+        return False
+    if any(code in text for code in _REQUEST_RATE_CODES):
+        return True
     folded = text.casefold()
     return any(marker in folded for marker in REQUEST_RATE_MARKERS) and not any(
         marker.casefold() in folded for marker in USED_UP_MARKERS

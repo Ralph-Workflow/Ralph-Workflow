@@ -33,10 +33,14 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "a limit on the request rate now has the reason request_rate_limited of its own instead of "
         "provider_unavailable"
     ),
+    "_USED_UP": (
+        "MiniMax documents 2062 as a limit on the request rate; 2056 and 2067 are the used-up plan"
+    ),
 }
 
 _PHASE = "planning"
 _AGENT = "opencode/cliproxy/zai/glm-5.3"
+
 _COOLING = "AI_APICallError: All credentials for model zai/glm-5.3 are cooling down (last error: "
 _SHORT = "[1302][Rate limit reached for requests][202612310141592a5c44d160264b24]"
 _FIVE_HOURS = "[1308][Usage limit reached for 5 hour. Your limit will reset at 2026-12-30 18:22:23]"
@@ -52,6 +56,7 @@ _REQUEST_RATE = [
     f"{_COOLING}{_SHORT})",
     f"{_COOLING}[1313][Your request frequency has been limited.][2026123101...)",
     "AI_APICallError: rate limit exceeded(TPM) (1039)",
+    "AI_APICallError: Token Plan rate limit reached: Upgrade your Token Plan. (2062)",
 ]
 _USED_UP = [
     f"AI_APICallError: {_FIVE_HOURS}",
@@ -59,7 +64,6 @@ _USED_UP = [
     f"AI_APICallError: {_MONTH}",
     f"{_COOLING}{_MONTH})",
     f"AI_APICallError: {_MONTH_WITHOUT_NUMBER}",
-    "AI_APICallError: Token Plan rate limit reached: Upgrade your Token Plan. (2062)",
     "HTTP 429 Too Many Requests",
     "API Error: Request rejected (429)",
     "You have reached your specified workspace API usage limits.",

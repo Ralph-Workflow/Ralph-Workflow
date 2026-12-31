@@ -17,7 +17,7 @@ from tests.recovery.test_cooldown_real_invocation_main_phases import _MainPhaseH
 from tests.recovery.test_development_analysis_consecutive_limit import _run_step
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
 _PHASE = "development"
@@ -45,6 +45,12 @@ def _refused(detail: str) -> QuotaExhaustedError:
     return refusal
 
 
+_PLAN_RATE = (
+    "AI_APICallError: Token Plan rate limit reached: Upgrade your Token Plan or switch to "
+    "pay-as-you-go API usage. (2062)"
+)
+
+
 def _harness(
     root: Path,
     refusals: list[str | None],
@@ -52,6 +58,7 @@ def _harness(
     transport: str = "opencode",
     session: bool = True,
     attempt_seconds: float = 0.0,
+    before_the_end: Sequence[str] = (),
 ) -> tuple[_MainPhaseHarness, list[_Launch]]:
     harness = _MainPhaseHarness(_PHASE, root)
     launches: list[_Launch] = []
@@ -74,6 +81,7 @@ def _harness(
             if session:
                 part = {"type": "text", "messageID": "msg_1", "text": "Working."}
                 yield json.dumps({"type": "text", "sessionID": "ses_lead", "part": part})
+            yield from before_the_end
             refusal = refusals[number] if number < len(refusals) else None
             if refusal == _CRASH:
                 raise AgentInvocationError("opencode", 1, refusal)
@@ -106,7 +114,7 @@ def _own_opencode_store(
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path_factory.mktemp("data")))
 
 
-@pytest.mark.parametrize("refusal", [_TOKENS_PER_MINUTE, _REQUESTS_PER_MINUTE])
+@pytest.mark.parametrize("refusal", [_TOKENS_PER_MINUTE, _REQUESTS_PER_MINUTE, _PLAN_RATE])
 def test_the_lead_goes_on_in_its_session_once_the_cooldown_is_over(
     refusal: str, tmp_git_repo: Path
 ) -> None:
@@ -222,6 +230,31 @@ def test_every_other_refusal_hands_over_at_once(
     assert isinstance(harness.controller.agent_eligibility(_PHASE, harness.primary), Cooldown)
     _run_step(harness)
     assert launches[1][:2] == (harness.agents[1], None)
+
+
+@pytest.mark.parametrize("refusal", [_TOKENS_PER_MINUTE, _PLAN_RATE])
+def test_a_refused_subagent_alone_does_not_pause_the_lead(refusal: str, tmp_git_repo: Path) -> None:
+    failed = {
+        "type": "tool_use",
+        "sessionID": "ses_lead",
+        "part": {
+            "type": "tool",
+            "tool": "task",
+            "state": {
+                "status": "error",
+                "input": {"description": "Repair part 1"},
+                "error": f"Subagent failed (task_id: ses_child): {refusal}",
+            },
+        },
+    }
+    harness, launches = _harness(tmp_git_repo, [], before_the_end=[json.dumps(failed)])
+
+    _run_step(harness)
+
+    assert launches[0][3] == harness.clock.monotonic() == 0.0
+    assert [session for _agent, session, _note, _at in launches[1:]] in ([], ["ses_lead"])
+    status = harness.controller.agent_eligibility(_PHASE, harness.primary)
+    assert not isinstance(status, Cooldown) or status.reason != "request_rate_limited"
 
 
 def test_an_unrelated_failure_after_the_pause_is_not_blamed_on_the_rate_limit(

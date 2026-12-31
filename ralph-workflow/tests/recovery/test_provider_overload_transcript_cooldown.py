@@ -29,6 +29,11 @@ if TYPE_CHECKING:
 
     from ralph.pipeline.effects import InvokeAgentEffect
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_provider_quota_in_an_opencode_error_frame_starts_an_out_of_credits_cooldown": (
+        "MiniMax documents 2062 as a limit on the request rate; 2056 and 2067 are the used-up plan"
+    ),
+}
 _PHASE = "development_analysis"
 _OVERLOAD = (
     "unexpected status 503 Service Unavailable: Service temporarily unavailable due to "
@@ -222,9 +227,15 @@ _QUOTA_MESSAGES: tuple[str, ...] = (
 )
 
 
-@pytest.mark.parametrize("message", _QUOTA_MESSAGES)
-def test_a_provider_quota_in_an_opencode_error_frame_starts_an_out_of_credits_cooldown(
-    message: str,
+@pytest.mark.parametrize(
+    ("message", "reason"),
+    [
+        (_QUOTA_MESSAGES[0], UnavailabilityReason.OUT_OF_CREDITS),
+        (_QUOTA_MESSAGES[1], UnavailabilityReason.REQUEST_RATE_LIMITED),
+    ],
+)
+def test_a_provider_limit_in_an_opencode_error_frame_starts_a_cooldown_with_its_reason(
+    message: str, reason: UnavailabilityReason
 ) -> None:
     controller = RecoveryController(options=RecoveryControllerOptions(clock=FakeClock(start=0.0)))
     controller.register_phase_chain(_PHASE, ["minimax", _FALLBACK])
@@ -244,5 +255,5 @@ def test_a_provider_quota_in_an_opencode_error_frame_starts_an_out_of_credits_co
 
     status = controller.agent_eligibility(_PHASE, "minimax")
     assert isinstance(status, Cooldown)
-    assert status.reason == str(UnavailabilityReason.OUT_OF_CREDITS)
+    assert status.reason == str(reason)
     assert controller.preferred_agent_index(_PHASE, ["minimax", _FALLBACK]).agent == _FALLBACK
