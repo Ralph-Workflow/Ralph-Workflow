@@ -8,7 +8,7 @@ from ralph.agents.idle_watchdog._activity_methods import (
 )
 from ralph.agents.idle_watchdog._evidence_tier import ChannelName
 from ralph.agents.idle_watchdog._stop_limit import first_activity_only_limit, session_limit
-from ralph.agents.idle_watchdog._waiting_branch import report_working_children
+from ralph.agents.idle_watchdog._waiting_branch import show_working_children
 from ralph.agents.idle_watchdog.waiting_status_event import WaitingStatusEvent
 from ralph.agents.idle_watchdog.waiting_status_kind import WaitingStatusKind
 from ralph.agents.idle_watchdog.watchdog_fire_reason import WatchdogFireReason
@@ -106,12 +106,14 @@ def emit(
     ceiling_seconds: float | None = None,
     suspect_threshold_seconds: float | None = None,
     diagnostic: dict[str, str | int | float | bool | list[object]] | None = None,
+    may_resume: bool = False,
 ) -> None:
     main_listener = self._listener
     subagent_listener = self._default_subagent_activity_listener
     if main_listener is None and subagent_listener is None:
         return
     candidate_total = self._cumulative_waiting_on_child_seconds + current_run_seconds
+    shown = self._shown_wait
     _suspect = (
         suspect_threshold_seconds
         if suspect_threshold_seconds is not None
@@ -137,6 +139,8 @@ def emit(
         stall_active=self._stall_active,
         invocation_id=self._invocation_id,
         seconds_since_any_activity=_seconds_since_any_activity(self, idle_elapsed),
+        waited_seconds=None if shown is None else shown.seconds(self._clock.monotonic()),
+        may_resume=may_resume,
         report_interval_seconds=self._config.waiting_status_interval_seconds,
     )
     if main_listener is not None:
@@ -286,12 +290,13 @@ def _fire_verdict_for_reason(
 def _emit_session_stop(self: IdleWatchdog, now: float, idle_elapsed: float) -> None:
     waiting_since = self._waiting_on_child_started_at
     limit = session_limit(self, now)
-    if waiting_since is None or limit is None:
+    shown = self._shown_wait
+    if shown is None or shown.paused_at is not None or limit is None:
         return
     corroboration = self._safe_corroborate()
     self._emit(
         WaitingStatusKind.HARD_STOP,
-        current_run_seconds=now - waiting_since,
+        current_run_seconds=0.0 if waiting_since is None else now - waiting_since,
         idle_elapsed=idle_elapsed,
         ceiling_seconds=limit.limit_seconds,
         diagnostic={
@@ -327,9 +332,8 @@ def _settled_verdict(
             return no_progress_verdict
 
     if idle_elapsed < idle_timeout:
-        lead_is_silent = now - self._last_lead_activity >= idle_timeout
-        if not (lead_is_silent and report_working_children(self, now)):
-            self._accumulate_waiting_run(now)
+        if not show_working_children(self, now, idle_timeout):
+            self._accumulate_waiting_run(now, is_over=True)
         return WatchdogVerdict.CONTINUE
 
     return self._evaluate_final_verdict(now, idle_elapsed, classify_quiet)

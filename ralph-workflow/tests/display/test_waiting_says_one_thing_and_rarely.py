@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from io import StringIO
 from itertools import pairwise
 from queue import Queue
@@ -703,3 +704,101 @@ def test_a_silent_process_that_ralph_knows_is_still_no_sign_of_work(tmp_path: Pa
     wait.run(200)
 
     assert "no sign of work, quiet 3 min" in wait.status_bar()
+
+
+_AGY_REPORTS_AT = (57, 264, 270, 550, 780)
+_SUBAGENTS_OF_AN_IDLE_LEAD = replace(_working_subagents(2.0), lead_call_is_open=False)
+
+
+def _let_the_lead_answer_each_report(wait: _Wait) -> list[str]:
+    bars = []
+    now = 0
+    for report_at in _AGY_REPORTS_AT:
+        wait.run(report_at - now)
+        bars.append(wait.status_bar())
+        wait.watchdog.record_lifecycle_activity()
+        wait.watchdog.record_activity()
+        wait.collect()
+        now = report_at
+    return bars
+
+
+def test_a_lead_that_only_answers_its_subagents_is_shown_as_waiting(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, policy=_PRODUCTION)
+    wait.corroboration = _SUBAGENTS_OF_AN_IDLE_LEAD
+
+    bars = _let_the_lead_answer_each_report(wait)
+
+    assert "WAITING: subagents, active, 57 s so far" in bars[0]
+    assert "WAITING: subagents, active, 4 min so far" in bars[1]
+    assert "WAITING" not in bars[2]
+    assert "WAITING: subagents, active, 9 min so far" in bars[3]
+    assert "WAITING: subagents, active, 13 min so far" in bars[4]
+
+
+def test_the_answers_of_a_waiting_lead_add_no_lines(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, policy=_PRODUCTION)
+    wait.corroboration = _SUBAGENTS_OF_AN_IDLE_LEAD
+
+    _let_the_lead_answer_each_report(wait)
+
+    assert "is waiting for its background work" in wait.lines[0][1]
+    assert not any("no longer waiting" in line for _, line in wait.lines)
+    assert min(later - earlier for (earlier, _), (later, _) in pairwise(wait.lines)) >= 120
+
+
+def test_the_shown_wait_uses_up_no_limit(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, policy=_PRODUCTION)
+    wait.corroboration = _SUBAGENTS_OF_AN_IDLE_LEAD
+
+    _let_the_lead_answer_each_report(wait)
+
+    assert wait.verdict is WatchdogVerdict.CONTINUE
+    assert wait.watchdog.cumulative_waiting_on_child_seconds == 0.0
+
+
+def test_a_lead_that_works_itself_again_ends_the_wait_once(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, policy=_PRODUCTION)
+    wait.corroboration = _SUBAGENTS_OF_AN_IDLE_LEAD
+    wait.run(100)
+
+    for _ in range(20):
+        wait.watchdog.record_tool_use_activity()
+        wait.run(10)
+        assert "WAITING" not in wait.status_bar()
+
+    _started, ended = wait.lines
+    assert ended[1].endswith("is no longer waiting (it waited 100 s)")
+
+
+@pytest.mark.parametrize("lead_call_is_open", [True, None])
+def test_a_lead_that_may_run_a_tool_itself_is_not_called_waiting_early(
+    tmp_path: Path, lead_call_is_open: bool | None
+) -> None:
+    wait = _Wait(tmp_path, policy=_PRODUCTION)
+    wait.corroboration = replace(_working_subagents(2.0), lead_call_is_open=lead_call_is_open)
+
+    assert wait.run(290) == []
+    assert "WAITING" not in wait.status_bar()
+
+
+def test_a_silent_lead_without_a_working_subagent_is_not_called_waiting_early(
+    tmp_path: Path,
+) -> None:
+    wait = _Wait(tmp_path, policy=_PRODUCTION)
+
+    assert wait.run(290) == []
+    assert "WAITING" not in wait.status_bar()
+
+
+def test_a_run_that_ends_between_two_answers_leaves_no_wait_behind(tmp_path: Path) -> None:
+    wait = _Wait(tmp_path, policy=_PRODUCTION)
+    wait.corroboration = _SUBAGENTS_OF_AN_IDLE_LEAD
+    wait.run(180)
+    wait.watchdog.record_activity()
+
+    wait.watchdog.record_invocation_end()
+    wait.collect()
+
+    assert "is no longer waiting (it waited 3 min)" in wait.lines[-1][1]
+    assert "WAITING" not in wait.status_bar()

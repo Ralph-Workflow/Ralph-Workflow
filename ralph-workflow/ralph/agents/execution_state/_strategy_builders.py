@@ -62,6 +62,9 @@ def _make_agy_strategy(
         def working_child_count(self) -> int:
             return worker_runs.working_count()
 
+        def lead_call_is_open(self) -> bool:
+            return worker_runs.lead_call_is_open
+
         def seconds_since_child_progress(self) -> float | None:
             return worker_runs.seconds_since_progress()
 

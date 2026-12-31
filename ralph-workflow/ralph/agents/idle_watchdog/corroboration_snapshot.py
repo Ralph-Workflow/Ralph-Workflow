@@ -33,6 +33,7 @@ class CorroborationSnapshot:
     children_working: bool = False
     working_child_count: int = 0
     only_a_step_is_open: bool = False
+    lead_call_is_open: bool | None = None
     seconds_since_child_progress: float | None = None
     child_quiet_seconds: float | None = None
     mcp_tool_call_count: int | None = None

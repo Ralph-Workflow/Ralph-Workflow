@@ -592,7 +592,9 @@ live watchdog event re-synchronizes the host without a display-side latch.
 A wait is the exception: while there is evidence of work (fresh child
 progress, or a busy process of the agent) the sink receives `"waiting"`, even
 after the suspicion threshold set the flag. The Status Bar then shows for
-example `WAITING: subagents, active` or `WAITING: busy process, quiet 12 min`.
+example `WAITING: subagents, active, 9 min so far` or
+`WAITING: busy process, quiet 12 min`. The time after `so far` counts from the
+lead's last own output before the wait.
 `"stalled"` is shown only when that evidence is missing. The flag, the
 threshold and every verdict stay as they are.
 The sink call is wrapped defensively (a misbehaving host cannot break the
@@ -601,11 +603,23 @@ snapshot path).
 OpenCode reports a `task` call only when it has finished, so the lead is silent
 while its subagents work. The reader sees their writes in OpenCode's session
 store and passes each one to `record_child_activity()`. It restarts the idle
-clock, but not the clock of the lead's own silence. Once the lead itself has
-been silent for `idle_timeout_seconds` while a subagent still writes,
-`report_working_children()` reports the wait with the number of working
-subagents. This report never stops a run, and its time counts towards no waiting
-limit.
+clock, but not the clock of the lead's own silence.
+
+`show_working_children()` reports the wait of any lead with the number of
+working subagents once the lead has been silent for `idle_timeout_seconds` while
+a subagent works. It does so already after `waiting_status_interval_seconds` if
+`lead_call_is_open()` says that the lead has no tool call of its own open. Only
+AGY reports the start of a call and counts its subagents, so only its strategy
+answers; for every other agent the answer is `None`.
+This report never stops a run. Its time counts towards no waiting limit, and up
+to `idle_timeout_seconds` of silence no waiting run is measured at all.
+
+An AGY lead writes a short answer whenever a subagent reports. Output of the
+lead while subagents work therefore only pauses the shown wait: the `EXITED`
+event carries `may_resume`, the Status Bar drops the wait, and no line is
+logged. If the lead is silent again, the same wait goes on with its full
+`waited_seconds`. It ends, with one line, when it has been paused for two report
+intervals, when no subagent works any more, or when the run ends.
 
 `ralph/display/parallel_display.py` exposes a thread-safe
 `watchdog_attention: str | None` field with a `watchdog_attention`

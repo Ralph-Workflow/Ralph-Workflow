@@ -96,6 +96,9 @@ class BaseExecutionStrategy:
     def step_is_open(self) -> bool:
         return False
 
+    def lead_call_is_open(self) -> bool | None:
+        return None
+
     def seconds_since_child_progress(self) -> float | None:
         return None
 

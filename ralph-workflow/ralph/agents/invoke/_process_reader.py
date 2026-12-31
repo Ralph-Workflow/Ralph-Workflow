@@ -993,6 +993,7 @@ class ProcessLineReader:
             children_working=self._strategy.children_are_working(),
             working_child_count=self._strategy.working_child_count(),
             only_a_step_is_open=only_a_step_is_open,
+            lead_call_is_open=self._strategy.lead_call_is_open(),
             seconds_since_child_progress=self._strategy.seconds_since_child_progress(),
             child_quiet_seconds=self._strategy.child_quiet_seconds(),
         )

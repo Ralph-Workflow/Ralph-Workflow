@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, cast
 
 from ralph.agents.execution_state import AgentExecutionState
 from ralph.agents.idle_watchdog._sanitize import _sanitize_subagent_description
+from ralph.agents.idle_watchdog._shown_wait import ShownWait
 from ralph.agents.idle_watchdog._stop_limit import (
     StopLimit,
     first_waiting_limit,
@@ -94,7 +95,6 @@ def _enter_waiting_branch(
 ) -> None:
     self._entry_corroboration = corroboration
     self._waiting_on_child_started_at = now
-    self._last_waiting_status_at = now
     self._suspicion_announced_for_run = False
     self._log.debug(
         "idle watchdog: entering WAITING_ON_CHILD deferral idle_elapsed={}s cumulative={}s",
@@ -111,17 +111,52 @@ def _enter_waiting_branch(
         effective_ceiling=entry_ceiling,
         corroboration=self._entry_corroboration,
     )
+    _show_wait(self, now, corroboration, entry_ceiling, limit)
+
+
+def _show_wait(
+    self: IdleWatchdog,
+    now: float,
+    corroboration: CorroborationSnapshot,
+    ceiling: float,
+    limit: StopLimit,
+) -> None:
+    shown = self._shown_wait
+    if shown is not None and shown.paused_at is None:
+        return
+    since = self._last_lead_activity if shown is None else shown.since
+    self._shown_wait = ShownWait(since, corroboration.working_child_count > 0)
+    self._last_waiting_status_at = now
     self._emit(
         WaitingStatusKind.ENTERED,
         current_run_seconds=0.0,
-        idle_elapsed=idle_elapsed,
-        ceiling_seconds=entry_ceiling,
+        idle_elapsed=now - self._last_activity,
+        ceiling_seconds=ceiling,
         diagnostic={
-            **self._build_corroboration_diag(self._entry_corroboration),
-            "working_child_count": self._entry_corroboration.working_child_count,
+            **self._build_corroboration_diag(corroboration),
+            "working_child_count": corroboration.working_child_count,
             **limit.diagnostic(),
         },
     )
+
+
+def end_shown_wait(self: IdleWatchdog, now: float, *, is_over: bool) -> None:
+    shown = self._shown_wait
+    may_resume = shown is not None and shown.children_work and not is_over
+    if shown is None or (may_resume and shown.paused_at is not None):
+        return
+    if may_resume:
+        shown.paused_at = now
+    counted_since = self._waiting_on_child_started_at
+    self._emit(
+        WaitingStatusKind.EXITED,
+        current_run_seconds=0.0 if counted_since is None else max(0.0, now - counted_since),
+        idle_elapsed=max(0.0, now - self._last_activity),
+        may_resume=may_resume,
+    )
+    self._last_waiting_status_at = None
+    if not may_resume:
+        self._shown_wait = None
 
 
 def _classify_quiet_state(
@@ -139,7 +174,7 @@ def _handle_non_waiting_branch(
     now: float,
     idle_elapsed: float,
 ) -> WatchdogVerdict:
-    self._accumulate_waiting_run(now)
+    self._accumulate_waiting_run(now, is_over=True)
     if self._channel_evidence_active(now):
         return self._handle_evidence_deferral(now, idle_elapsed)
     return self._handle_active_branch(now)
@@ -363,6 +398,8 @@ def _emit_progress_status(
     ):
         return
     self._last_waiting_status_at = now
+    if self._shown_wait is not None:
+        self._shown_wait.children_work = current_corr.working_child_count > 0
     corr_diag = self._build_corroboration_diag(current_corr)
     corr_diag["effective_ceiling"] = effective_ceiling
     corr_diag["effective_ceiling_label"] = self._effective_ceiling_label(
@@ -457,11 +494,52 @@ def leave_reported_wait_uncharged(self: IdleWatchdog, now: float) -> None:
         self._waiting_measured_at = None
 
 
-def report_working_children(self: IdleWatchdog, now: float) -> bool:
+def show_working_children(self: IdleWatchdog, now: float, idle_timeout: float) -> bool:
     corroboration = self._safe_corroborate()
     if corroboration.working_child_count <= 0:
         return False
     working = replace(corroboration, alive_by=AliveBy.FRESH_PROGRESS)
+    lead_silence = now - self._last_lead_activity
+    interval = self._config.waiting_status_interval_seconds
+    if lead_silence >= idle_timeout:
+        _report_working_children(self, now, working)
+        return True
+    if lead_silence >= interval and corroboration.lead_call_is_open is False:
+        _report_wait_that_does_not_count_yet(self, now, working)
+        return True
+    shown = self._shown_wait
+    return shown is not None and shown.may_go_on(now, within_seconds=2 * interval)
+
+
+def _report_wait_that_does_not_count_yet(
+    self: IdleWatchdog, now: float, working: CorroborationSnapshot
+) -> None:
+    total_waiting = self._cumulative_waiting_on_child_seconds
+    charged_waiting = total_waiting - self._progress_backed_waiting_seconds
+    ceiling = self._effective_waiting_ceiling(working)
+    limit = first_waiting_limit(
+        self,
+        now=now,
+        charged_seconds=charged_waiting,
+        effective_ceiling=ceiling,
+        corroboration=working,
+    )
+    _show_wait(self, now, working, ceiling, limit)
+    _emit_progress_status(
+        self,
+        now=now,
+        idle_elapsed=now - self._last_activity,
+        current_run_elapsed=0.0,
+        total_waiting=total_waiting,
+        charged_waiting=charged_waiting,
+        effective_ceiling=ceiling,
+        current_corr=working,
+    )
+
+
+def _report_working_children(
+    self: IdleWatchdog, now: float, working: CorroborationSnapshot
+) -> None:
     idle_elapsed = now - self._last_activity
     waiting_started_at = self._waiting_on_child_started_at
     if waiting_started_at is None:
@@ -490,7 +568,6 @@ def report_working_children(self: IdleWatchdog, now: float) -> bool:
         effective_ceiling=effective_ceiling,
         working_child_count=working.working_child_count,
     )
-    return True
 
 
 def handle_waiting_branch(

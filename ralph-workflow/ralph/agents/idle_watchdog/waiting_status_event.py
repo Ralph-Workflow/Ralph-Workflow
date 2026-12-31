@@ -25,6 +25,8 @@ class WaitingStatusEvent:
     stall_active: bool = field(kw_only=True)
     invocation_id: int = field(default=0, kw_only=True)
     seconds_since_any_activity: float | None = field(default=None, kw_only=True)
+    waited_seconds: float | None = field(default=None, kw_only=True)
+    may_resume: bool = field(default=False, kw_only=True)
     report_interval_seconds: float = field(default=WAITING_STATUS_INTERVAL_SECONDS, kw_only=True)
 
 

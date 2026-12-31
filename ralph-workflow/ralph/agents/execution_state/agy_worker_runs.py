@@ -226,8 +226,14 @@ class AgyWorkerRuns:
         self._monotonic = monotonic
         self._silence_limit_seconds = silence_limit_seconds
         self._transcripts: deque[_Transcript] = deque(maxlen=64)
+        self.lead_call_is_open = False
 
     def observe_line(self, line: str) -> None:
+        step = _child(_object(line), "step_update")
+        if step:
+            self.lead_call_is_open = (
+                step.get("step_type") == "tool" and step.get("state") == "ACTIVE"
+            )
         for path, conversation in _dispatched_transcripts(line):
             if all(transcript.path != path for transcript in self._transcripts):
                 transcript = _Transcript(path, conversation)

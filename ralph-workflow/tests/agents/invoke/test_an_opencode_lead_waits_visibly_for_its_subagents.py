@@ -35,8 +35,8 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "a tool call is open instead of no sign of work; still no working subagent is claimed"
     ),
     "test_a_lead_whose_subagents_work_is_shown_as_waiting": (
-        "it expected the time since the wait was entered; the bar now shows the time since the "
-        "last activity of the lead or a subagent, and says active while the subagents write"
+        "it expected only that the subagents are active; the bar now also says how long the lead "
+        "has waited"
     ),
     "test_the_wait_adds_no_log_line_to_those_about_the_subagents": (
         "it expected the 30-second line with store counts at INFO, which told a user nothing; "
@@ -215,7 +215,7 @@ def test_a_lead_whose_subagents_work_is_shown_as_waiting(tmp_path: Path) -> None
 
     entered = run.first(WaitingStatusKind.ENTERED)
     assert entered.at == pytest.approx(IDLE_TIMEOUT_SECONDS, abs=2 * _POLL_SECONDS)
-    assert entered.status == "subagents, active"
+    assert entered.status == "subagents, active, 5 min so far"
     working = [event for event in run.shown if entered.at < event.at < 1500]
     assert {event.kind for event in working} == {
         WaitingStatusKind.PROGRESS,
@@ -226,7 +226,8 @@ def test_a_lead_whose_subagents_work_is_shown_as_waiting(tmp_path: Path) -> None
     assert all("3 subagents are working" in str(event.line) for event in told)
     gaps = [later.at - earlier.at for earlier, later in pairwise(told)]
     assert min(gaps) >= 120.0
-    assert {event.status for event in working} == {"subagents, active"}
+    assert all(str(event.status).startswith("subagents, active, ") for event in working)
+    assert working[-1].status == "subagents, active, 24 min so far"
 
 
 @pytest.mark.timeout_seconds(10)

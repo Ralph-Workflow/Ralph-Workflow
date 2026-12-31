@@ -13,8 +13,8 @@ from ralph.agents.idle_watchdog._evidence_tier import (
     EvidenceTier,
 )
 from ralph.agents.idle_watchdog._sanitize import _sanitize_subagent_description
+from ralph.agents.idle_watchdog._waiting_branch import end_shown_wait
 from ralph.agents.idle_watchdog._workspace_change_kind import WorkspaceChangeKind
-from ralph.agents.idle_watchdog.waiting_status_kind import WaitingStatusKind
 from ralph.process.child_liveness import AliveBy
 
 KNOWN_TOOL_CALL_VERBS: frozenset[str] = frozenset(
@@ -68,6 +68,7 @@ def record_invocation_start(self: IdleWatchdog) -> None:
     self._process_alive = True
     self._process_exit_observed_at = None
     self._waiting_on_child_started_at = None
+    self._shown_wait = None
     self._cumulative_waiting_on_child_seconds = 0.0
     self._progress_backed_waiting_seconds = 0.0
     self._waiting_measured_at = None
@@ -109,14 +110,8 @@ def record_invocation_start(self: IdleWatchdog) -> None:
 def record_invocation_end(self: IdleWatchdog) -> None:
     now = self._clock.monotonic()
     idle_elapsed = max(0.0, now - self._last_activity)
-    waiting_since = self._waiting_on_child_started_at
-    if waiting_since is not None:
-        self._emit(
-            WaitingStatusKind.EXITED,
-            current_run_seconds=now - waiting_since,
-            idle_elapsed=idle_elapsed,
-        )
-        self._waiting_on_child_started_at = None
+    end_shown_wait(self, now, is_over=True)
+    self._waiting_on_child_started_at = None
     self._set_stall(active=False, now=now, idle_elapsed=idle_elapsed)
 
 

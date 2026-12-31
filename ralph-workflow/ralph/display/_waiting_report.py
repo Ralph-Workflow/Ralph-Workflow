@@ -68,6 +68,8 @@ class WaitingReport:
     def __init__(self) -> None:
         self._waiting = False
         self._stopped = False
+        self._paused = False
+        self._waiting_since = 0.0
         self._works = False
         self._work: str | None = None
         self._quiet_since = 0.0
@@ -82,6 +84,9 @@ class WaitingReport:
         agent = agent_name or "The agent"
         line: str | None = None
         match event.kind:
+            case WaitingStatusKind.ENTERED if self._paused:
+                self._waiting = True
+                self._paused = False
             case WaitingStatusKind.ENTERED:
                 self._waiting = True
                 self._stopped = False
@@ -101,9 +106,13 @@ class WaitingReport:
                 self._waiting = False
                 self._stopped = True
                 line = f"{agent} {IS_STOPPED}: {_stop_reason(event)}"
+            case WaitingStatusKind.EXITED if event.may_resume:
+                self._waiting = False
+                self._paused = True
             case WaitingStatusKind.EXITED if not self._stopped:
                 self._waiting = False
-                waited = _duration(max(event.current_run_seconds, event.idle_elapsed_seconds))
+                self._paused = False
+                waited = _duration(max(_waited(event), event.idle_elapsed_seconds))
                 line = f"{agent} is no longer waiting (it waited {waited})"
             case WaitingStatusKind.STALLED if not self._waiting:
                 self._stall_told = True
@@ -117,7 +126,7 @@ class WaitingReport:
         return line
 
     def is_done_after(self, event: WaitingStatusEvent) -> bool:
-        return not self._waiting and event.kind in {
+        return not (self._waiting or self._paused) and event.kind in {
             WaitingStatusKind.EXITED,
             WaitingStatusKind.STALL_RESUMED,
         }
@@ -129,14 +138,18 @@ class WaitingReport:
     def status_detail(self, now: float) -> str | None:
         if self._work is None:
             return None
+        waited = _duration(now - self._waiting_since)
         if now < self._active_until:
-            return f"{self._work}, active"
-        return f"{self._work}, quiet {_duration(now - self._quiet_since)}"
+            return f"{self._work}, active, {waited} so far"
+        quiet = _duration(now - self._quiet_since)
+        so_far = "" if quiet == waited else f", {waited} so far"
+        return f"{self._work}, quiet {quiet}{so_far}"
 
     def attention(self, event: WaitingStatusEvent, now: float) -> str | None:
         if event.kind in _KINDS_WITH_EVIDENCE:
             self._works = _works(event)
             self._work = _work_in_brief(event)
+            self._waiting_since = now - _waited(event)
             quiet = _quiet_seconds(event)
             interval = event.report_interval_seconds
             self._quiet_since = now - quiet
@@ -160,10 +173,9 @@ class WaitingReport:
             or _limit(event) != self._told_limit
             or (self._told_evidence is not None and evidence != self._told_evidence)
         )
-        restarted = event.current_run_seconds < self._told_at
-        if not (changed or restarted) and event.current_run_seconds - self._told_at < self._gap(
-            near=near
-        ):
+        waited = _waited(event)
+        restarted = waited < self._told_at
+        if not (changed or restarted) and waited - self._told_at < self._gap(near=near):
             self._told_evidence = evidence
             return None
         line = f"{_stop_near_prefix(event, agent)}{agent} {_so_far(event)}"
@@ -186,10 +198,15 @@ class WaitingReport:
         return _EARLY_GAP_SECONDS if self._told_at < _LATE_AFTER_SECONDS else _LATE_GAP_SECONDS
 
     def _remember(self, event: WaitingStatusEvent, *, evidence: str | None) -> None:
-        self._told_at = event.current_run_seconds
+        self._told_at = _waited(event)
         self._told_evidence = evidence
         self._told_limit = _limit(event)
         self._told_near = _stop_is_near(event)
+
+
+def _waited(event: WaitingStatusEvent) -> float:
+    waited = event.waited_seconds
+    return event.current_run_seconds if waited is None else waited
 
 
 def _so_far(event: WaitingStatusEvent) -> str:

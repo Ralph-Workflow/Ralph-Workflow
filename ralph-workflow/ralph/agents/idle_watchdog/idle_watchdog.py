@@ -90,6 +90,7 @@ from ._waiting_branch import (
     compute_effective_suspect,
     effective_ceiling_label,
     effective_waiting_ceiling,
+    end_shown_wait,
     handle_waiting_branch,
     leave_reported_wait_uncharged,
 )
@@ -105,6 +106,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from ralph.agents.clock import Clock
+    from ralph.agents.idle_watchdog._shown_wait import ShownWait
     from ralph.agents.idle_watchdog._stuck_classifier import StuckKind
     from ralph.process.monitor import ProcessMonitor, SubagentOutputCapture
 
@@ -172,6 +174,7 @@ class IdleWatchdog:
     _invocation_id: int = field(default=0, init=False)
     _invocation_started_at: float | None = field(default=None, init=False)
     _waiting_on_child_started_at: float | None = field(default=None, init=False)
+    _shown_wait: ShownWait | None = field(default=None, init=False)
     _cumulative_waiting_on_child_seconds: float = field(default=0.0, init=False)
     _progress_backed_waiting_seconds: float = field(default=0.0, init=False)
     _waiting_measured_at: float | None = field(default=None, init=False)
@@ -824,20 +827,15 @@ class IdleWatchdog:
         fresh = summary.side_channel_fresh(ttl)
         return fresh is not None
 
-    def _accumulate_waiting_run(self, now: float) -> None:
+    def _accumulate_waiting_run(self, now: float, *, is_over: bool = False) -> None:
+        end_shown_wait(self, now, is_over=is_over)
         if self._waiting_on_child_started_at is not None:
             elapsed = now - self._waiting_on_child_started_at
             current_run_elapsed = max(0.0, elapsed)
             idle_elapsed = now - self._last_activity
-            self._emit(
-                WaitingStatusKind.EXITED,
-                current_run_seconds=current_run_elapsed,
-                idle_elapsed=idle_elapsed,
-            )
             self._cumulative_waiting_on_child_seconds += current_run_elapsed
             self._waiting_on_child_started_at = None
             leave_reported_wait_uncharged(self, now)
-            self._last_waiting_status_at = None
             self._suspicion_announced_for_run = False
             self._entry_corroboration = None
             self._set_stall(active=False, now=now, idle_elapsed=idle_elapsed)
@@ -954,6 +952,7 @@ class IdleWatchdog:
         ceiling_seconds: float | None = None,
         suspect_threshold_seconds: float | None = None,
         diagnostic: dict[str, str | int | float | bool | list[object]] | None = None,
+        may_resume: bool = False,
     ) -> None:
         emit(
             self,
@@ -963,6 +962,7 @@ class IdleWatchdog:
             ceiling_seconds=ceiling_seconds,
             suspect_threshold_seconds=suspect_threshold_seconds,
             diagnostic=diagnostic,
+            may_resume=may_resume,
         )
 
     def evaluate(self, classify_quiet: Callable[[], AgentExecutionState]) -> WatchdogVerdict:
