@@ -265,3 +265,15 @@ def test_decide_returns_block_for_recovery_when_rebase_state_unlanded() -> None:
         rebase_state=rebase_state,
     )
     assert decision is PhaseDecision.BLOCK_FOR_RECOVERY
+
+
+def test_an_escalated_ladder_goes_to_recovery_instead_of_asking_for_help() -> None:
+    decision = decide_phase_transition(
+        _state(),
+        integration_record=None,
+        rebase_state=RebaseState(
+            is_intervention_required=True, last_outcome=RebaseOutcomeKind.LADDER_ESCALATION
+        ),
+    )
+
+    assert decision is PhaseDecision.BLOCK_FOR_RECOVERY
