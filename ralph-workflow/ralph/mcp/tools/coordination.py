@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
@@ -21,7 +22,10 @@ from ralph.mcp.artifacts.policy_outcomes import is_policy_approved
 from ralph.mcp.artifacts.state_db import RunStateDB
 from ralph.mcp.multimodal import ImageContent
 from ralph.mcp.tools._shown_diagnostics import shown_diagnostics
-from ralph.mcp.tools._validation_retry_hints import validation_retry_hint_file
+from ralph.mcp.tools._validation_retry_hints import (
+    clear_validation_retry_hint,
+    validation_retry_hint_file,
+)
 from ralph.mcp.tools.client_tool_names import connected_client_prefix
 from ralph.mcp.tools.names import DECLARE_COMPLETE_TOOL, SUBMIT_MD_ARTIFACT_TOOL
 
@@ -215,17 +219,26 @@ def handle_declare_complete(
     retry_hint_path = (
         validation_retry_hint_file(session, workspace) if workspace is not None else None
     )
-    if retry_hint_path is not None and retry_hint_path.exists():
+    fallback = _valid_fallback(session, workspace)
+    if (
+        retry_hint_path is not None
+        and retry_hint_path.exists()
+        and not (fallback is not None and _is_newer(fallback.path, retry_hint_path))
+    ):
         retry_hint = retry_hint_path.read_text(encoding="utf-8")
+        next_step = _missing_artifact_message(session, workspace)
         return _refused_completion(
             session,
             f"{VALIDATION_FAILURE_BANNER}\n"
             f"{retry_hint}\n"
-            "The completion gate will re-validate the submitted artifact.",
+            "The completion gate will re-validate the submitted artifact."
+            + (f"\n{next_step}" if next_step else ""),
         )
     missing_artifact = _missing_artifact_message(session, workspace)
     if missing_artifact is not None:
         return _refused_completion(session, missing_artifact)
+    if fallback is not None:
+        _settle_with_fallback(session, workspace, fallback)
     message = (
         "Task declared complete: "
         f"session_id={session.session_id}, summary='{_quotable_summary(summary)}', "
@@ -262,9 +275,66 @@ def _refused_completion(session: CoordinationSessionLike, reason: str) -> ToolRe
     )
 
 
-def _fallback_fault(root: Path, artifact_type: str) -> str | None:
+@dataclass(frozen=True)
+class _ValidFallback:
+    artifact_type: str
+    path: Path
+    document: str
+
+
+def _valid_fallback(
+    session: CoordinationSessionLike, workspace: WorkspaceLike
+) -> _ValidFallback | None:
+    artifact_type: object = read_attr(session, "required_artifact_type", None)
+    root: object = read_attr(workspace, "root", None)
+    if not isinstance(artifact_type, str) or not isinstance(root, Path):
+        return None
+    path = fallback_artifact_path(root, artifact_type)
+    if not path.exists() or artifact_receipt_present(
+        root, session.run_id, artifact_type, receipt_secret=session.broker_secret
+    ):
+        return None
     try:
-        check_fallback_artifact(root, artifact_type)
+        document = _checked_fallback(session, workspace, root, artifact_type)
+    except (OSError, ValueError):
+        return None
+    return _ValidFallback(artifact_type, path, document)
+
+
+def _is_newer(path: Path, other: Path) -> bool:
+    try:
+        return path.stat().st_mtime_ns > other.stat().st_mtime_ns
+    except OSError:
+        return False
+
+
+def _settle_with_fallback(
+    session: CoordinationSessionLike, workspace: WorkspaceLike, fallback: _ValidFallback
+) -> None:
+    from ralph.mcp.tools.md_artifact import draft_file, replace_draft
+
+    clear_validation_retry_hint(session, workspace, None)
+    if _is_newer(fallback.path, draft_file(session, workspace, fallback.artifact_type)):
+        replace_draft(session, workspace, fallback.artifact_type, fallback.document)
+
+
+def _checked_fallback(
+    session: CoordinationSessionLike, workspace: WorkspaceLike, root: Path, artifact_type: str
+) -> str:
+    from ralph.mcp.tools.md_artifact import context_errors
+
+    document = check_fallback_artifact(root, artifact_type)
+    errors = context_errors(session, workspace, artifact_type, document)
+    if errors:
+        raise MarkdownArtifactError(errors)
+    return document
+
+
+def _fallback_fault(
+    session: CoordinationSessionLike, workspace: WorkspaceLike, root: Path, artifact_type: str
+) -> str | None:
+    try:
+        _checked_fallback(session, workspace, root, artifact_type)
     except MarkdownArtifactError as exc:
         return "\n".join(
             f"- {item.rule_id}, line {item.line}: {item.message}"
@@ -285,7 +355,7 @@ def _missing_artifact_message(
     fallback = fallback_artifact_path(root, artifact_type)
     shown_fallback = fallback.relative_to(root).as_posix()
     written = fallback.exists()
-    fault = _fallback_fault(root, artifact_type) if written else None
+    fault = _fallback_fault(session, workspace, root, artifact_type) if written else None
     if (written and fault is None) or artifact_receipt_present(
         root, session.run_id, artifact_type, receipt_secret=session.broker_secret
     ):

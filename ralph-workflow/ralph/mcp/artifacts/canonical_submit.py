@@ -472,9 +472,9 @@ def _read_fallback(
     return _FallbackDocument(markdown, dict(parsed_content), normalization_audit)
 
 
-def check_fallback_artifact(workspace_root: Path, artifact_type: str) -> None:
+def check_fallback_artifact(workspace_root: Path, artifact_type: str) -> str:
     fallback = fallback_artifact_path(workspace_root, artifact_type)
-    _read_fallback(DEFAULT_FILE_BACKEND, fallback, artifact_type, workspace_root)
+    return _read_fallback(DEFAULT_FILE_BACKEND, fallback, artifact_type, workspace_root).markdown
 
 
 def promote_fallback_artifact(

@@ -130,12 +130,13 @@ class ToolBridge:
             raise ToolDispatchError(self._unknown_tool_message(name)) from exc
 
     def _unknown_tool_message(self, name: str) -> str:
-        base = f"Tool '{name}' is not registered"
+        prefix = connected_client_prefix()
+        base = f"Tool '{prefix}{name}' is not registered"
         replacement = _retired_replacement(name)
         if replacement is not None:
             return (
                 f"{base}: it was removed in the markdown artifact migration. "
-                f"Call '{connected_client_prefix()}{replacement}' instead."
+                f"Call '{prefix}{replacement}' instead."
             )
         suggestion = self._suggest_registered_name(name)
         suggested = _name_shown_by_client(suggestion) if suggestion else None

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -7,8 +9,8 @@ import pytest
 from ralph.agents.completion_signals import completion_signals_terminal, evaluate_completion
 from ralph.mcp.protocol.session import AgentSession
 from ralph.mcp.tools.coordination import handle_declare_complete
-from ralph.mcp.tools.md_artifact import handle_submit_md_artifact
-from ralph.phases.required_artifacts import RequiredArtifact
+from ralph.mcp.tools.md_artifact import handle_stage_md_artifact, handle_submit_md_artifact
+from ralph.phases.required_artifacts import RequiredArtifact, retry_hint_path
 from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
@@ -30,6 +32,21 @@ type: product_spec
 - [U1] Agents
 ## Success Criteria
 - [C1] Submitted before the end
+"""
+_FINDING_WITHOUT_A_PLAN = """---
+type: planning_analysis_decision
+status: request_changes
+---
+## Summary
+- [SUM-1] The plan needs correction.
+## What Came Up Short
+- [PA-001] Step: [S-2] Criterion: verification is runnable. Expected observation: the command \
+resolves. Proposed revision: name the runnable command. Verdict: not met. Evidence: output. \
+Location: plan step. Cost: the same check fails on the next pass.
+## Criterion Verdicts
+- [PA-001] Step: [S-2] Criterion: verification is runnable. Expected observation: the command \
+resolves. Proposed revision: name the runnable command. Verdict: not met. Evidence: output. \
+Location: plan step. Cost: the same check fails on the next pass.
 """
 _FALLBACK = ".agent/tmp/product_spec.md"
 _INVALID = (b"garbage", b"---\ntype: product_spec\n---\n## Title\n- [T1] Title\n", b"\xff\xfe")
@@ -158,9 +175,126 @@ def test_an_agent_that_cannot_deliver_is_told_to_stop(
     assert [reply.is_error for reply in replies] == [True, True, True, False] * 2
     last = _text(replies[3])
     assert last.startswith(_text(replies[2]))
-    assert "`ralph_submit_md_artifact` with artifact_type 'product_spec'" in last or (
-        submission_was_rejected and "VALIDATION FAILURE" in last
-    )
+    assert "`ralph_submit_md_artifact` with artifact_type 'product_spec'" in last
+    assert ("VALIDATION FAILURE" in last) is submission_was_rejected
     assert "cannot do it, stop now and end your turn" in last
     assert "Task declared complete" not in last
     assert _is_terminal(tmp_path) is False
+
+
+def _reject_a_submission(session: AgentSession, root: Path) -> Path:
+    handle_submit_md_artifact(
+        session,
+        FsWorkspace(root),
+        {"artifact_type": session.required_artifact_type, "content": "garbage"},
+    )
+    return root / retry_hint_path(session.drain)
+
+
+def _written_after(path: Path, earlier: Path, seconds: int) -> None:
+    moment = earlier.stat().st_mtime_ns + seconds * 10**9
+    os.utime(path, ns=(moment, moment))
+
+
+def test_a_valid_fallback_file_written_after_a_rejection_completes_the_task(
+    tmp_path: Path,
+) -> None:
+    session = _session()
+    rejection = _reject_a_submission(session, tmp_path)
+    _write(tmp_path, _VALID.encode())
+    _written_after(tmp_path / _FALLBACK, rejection, 1)
+
+    declared = _declare(session, tmp_path)
+
+    assert declared.is_error is False
+    assert "Task declared complete" in _text(declared)
+    assert not rejection.exists()
+    assert _is_terminal(tmp_path) is True
+
+
+@pytest.mark.parametrize("seconds", [-1, 0])
+def test_a_fallback_file_from_before_the_rejection_does_not_answer_it(
+    tmp_path: Path, seconds: int
+) -> None:
+    session = _session()
+    rejection = _reject_a_submission(session, tmp_path)
+    _write(tmp_path, _VALID.encode())
+    _written_after(tmp_path / _FALLBACK, rejection, seconds)
+
+    assert _declare(session, tmp_path).is_error is True
+    assert rejection.exists()
+
+
+def test_a_fallback_file_replaces_an_older_draft(tmp_path: Path) -> None:
+    session = _session()
+    handle_stage_md_artifact(
+        session, FsWorkspace(tmp_path), {"artifact_type": "product_spec", "content": "half"}
+    )
+    _write(tmp_path, _VALID.encode())
+    _written_after(tmp_path / _FALLBACK, tmp_path / ".agent/artifacts/.product_spec.draft.md", 1)
+
+    assert _declare(session, tmp_path).is_error is False
+    assert _is_terminal(tmp_path) is True
+
+
+def test_a_fallback_file_leaves_a_newer_draft_alone(tmp_path: Path) -> None:
+    session = _session()
+    draft = tmp_path / ".agent/artifacts/.product_spec.draft.md"
+    handle_stage_md_artifact(
+        session, FsWorkspace(tmp_path), {"artifact_type": "product_spec", "content": "newer"}
+    )
+    _write(tmp_path, _VALID.encode())
+    _written_after(tmp_path / _FALLBACK, draft, -1)
+
+    _declare(session, tmp_path)
+
+    assert _is_terminal(tmp_path) is False
+    assert draft.read_text(encoding="utf-8") == "newer"
+
+
+def test_a_fallback_file_does_not_replace_a_submitted_artifact(tmp_path: Path) -> None:
+    session = _session()
+    handle_submit_md_artifact(
+        session, FsWorkspace(tmp_path), {"artifact_type": "product_spec", "content": _VALID}
+    )
+    rejection = _reject_a_submission(session, tmp_path)
+    _write(tmp_path, _VALID.encode())
+    _written_after(tmp_path / _FALLBACK, rejection, 1)
+
+    assert _declare(session, tmp_path).is_error is True
+    assert rejection.exists()
+
+
+def test_after_a_rejection_the_refusal_names_the_fault_of_the_fallback_file(
+    tmp_path: Path,
+) -> None:
+    session = _session()
+    rejection = _reject_a_submission(session, tmp_path)
+    without_file = _text(_declare(session, tmp_path))
+    _write(tmp_path, _INVALID[1])
+    _written_after(tmp_path / _FALLBACK, rejection, 1)
+
+    refused = _declare(session, tmp_path)
+
+    assert f"`{_FALLBACK}.part`" in without_file
+    assert refused.is_error is True
+    assert f"`{_FALLBACK}` is not a valid 'product_spec'" in _text(refused)
+    assert "Success Criteria" in _text(refused)
+    assert rejection.exists()
+
+
+@pytest.mark.parametrize("rejected_before", [False, True])
+def test_the_fallback_file_passes_no_check_that_a_submission_would_fail(
+    tmp_path: Path, rejected_before: bool
+) -> None:
+    session = replace(_session(), required_artifact_type="planning_analysis_decision")
+    fallback = tmp_path / ".agent/tmp/planning_analysis_decision.md"
+    fallback.parent.mkdir(parents=True)
+    fallback.write_text(_FINDING_WITHOUT_A_PLAN, encoding="utf-8")
+    if rejected_before:
+        _written_after(fallback, _reject_a_submission(session, tmp_path), 1)
+
+    refused = _declare(session, tmp_path)
+
+    assert refused.is_error is True
+    assert "no submitted plan is available" in _text(refused)

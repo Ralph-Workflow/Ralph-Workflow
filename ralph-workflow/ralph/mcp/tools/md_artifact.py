@@ -726,6 +726,29 @@ def _current_context_diagnostics(
     return []
 
 
+def context_errors(
+    session: CoordinationSessionLike, workspace: WorkspaceLike, artifact_type: str, content: str
+) -> list[Diagnostic]:
+    parsed_content, _ = _parse_artifact(artifact_type, content)
+    found = [
+        *_current_context_diagnostics(workspace, artifact_type, parsed_content, content),
+        *_planning_finding_target_diagnostics(session, workspace, artifact_type, content, None),
+    ]
+    return [diagnostic for diagnostic in found if diagnostic.severity == "error"]
+
+
+def draft_file(
+    session: CoordinationSessionLike, workspace: WorkspaceLike, artifact_type: str
+) -> Path:
+    return md_draft_path(_resolve_artifact_dir(session, workspace), artifact_type)
+
+
+def replace_draft(
+    session: CoordinationSessionLike, workspace: WorkspaceLike, artifact_type: str, document: str
+) -> None:
+    save_md_draft(_resolve_artifact_dir(session, workspace), artifact_type, document)
+
+
 def _policy_approval_diagnostics(
     workspace: WorkspaceLike, content: dict[str, object]
 ) -> list[Diagnostic]:
@@ -814,10 +837,13 @@ def _planning_finding_target_diagnostics(
 
 
 __all__ = [
+    "context_errors",
+    "draft_file",
     "handle_discard_md_draft",
     "handle_finalize_md_artifact",
     "handle_get_md_draft",
     "handle_stage_md_artifact",
     "handle_submit_md_artifact",
     "handle_verify_md_artifact",
+    "replace_draft",
 ]

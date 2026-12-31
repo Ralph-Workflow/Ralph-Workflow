@@ -32,6 +32,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_tool_that_does_not_exist": (
+        "the refused name is shown with the client's prefix, so it differs from the suggested one"
+    ),
+}
+
 _CLIENTS: Final = (
     AgentTransport.OPENCODE,
     AgentTransport.CODEX,
@@ -237,14 +243,16 @@ def test_the_media_resource_template(client: _Client) -> None:
     [
         ("ralph_submit_artifact", "Call '{}ralph_submit_md_artifact' instead"),
         ("ralph__exec", "Did you mean '{}exec'?"),
+        ("ralph_read_file", "Did you mean '{}read_file'?"),
         ("no_such_tool", "Available tools: {}append_file, {}coordinate"),
     ],
 )
 def test_a_tool_that_does_not_exist(client: _Client, called: str, advised: str) -> None:
     reply = client.call(called)
 
-    assert f"Tool '{called}' is not registered" in reply
+    assert f"Tool '{client.prefix}{called}' is not registered" in reply
     assert advised.replace("{}", client.prefix) in reply
+    assert f"Did you mean '{client.prefix}{called}'" not in reply
 
 
 @pytest.mark.parametrize(
