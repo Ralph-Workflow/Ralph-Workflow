@@ -14,10 +14,10 @@ from ralph.mcp.server.runtime_session import FileBackedSession
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_mcp_session_protocol_has_expected_member_count": (
-        "the session gained codex_client_version, which decides whether Codex gets images"
+        "the session gained required_artifact_type, which declare_complete asks for"
     ),
     "test_file_backed_session_returns_sensible_values_for_all_properties": (
-        "codex_client_version is None until a Codex client connects"
+        "required_artifact_type is None in a session whose phase requires no artifact"
     ),
 }
 
@@ -55,8 +55,8 @@ def _all_mcp_session_members() -> list[str]:
 
 def test_mcp_session_protocol_has_expected_member_count() -> None:
     members = _all_mcp_session_members()
-    assert len(members) == 31, (
-        f"McpSession expected to declare 31 members, found {len(members)}: {members}"
+    assert len(members) == 32, (
+        f"McpSession expected to declare 32 members, found {len(members)}: {members}"
     )
 
 
@@ -97,6 +97,7 @@ def test_file_backed_session_returns_sensible_values_for_all_properties(
         "delegated_model_identity",
         "delegated_capability_profile",
         "codex_client_version",
+        "required_artifact_type",
     }
     for name in _all_mcp_session_members():
         if name in nullable:

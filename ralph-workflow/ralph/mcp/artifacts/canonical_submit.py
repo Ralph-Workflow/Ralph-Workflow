@@ -404,7 +404,7 @@ def _registered_markdown_types() -> tuple[str, ...]:
     return tuple(spec.artifact_type for spec in registered_specs())
 
 
-def _fallback_path(workspace_root: Path, artifact_type: str) -> Path:
+def fallback_artifact_path(workspace_root: Path, artifact_type: str) -> Path:
     return workspace_root / ".agent" / "tmp" / f"{artifact_type}.md"
 
 
@@ -475,7 +475,7 @@ def promote_fallback_artifact(
     if receipt_secret is not None:
         resolved_deps = replace(resolved_deps, receipt_secret=receipt_secret)
     backend = resolved_deps.backend
-    fallback = fallback_path or _fallback_path(workspace_root, artifact_type)
+    fallback = fallback_path or fallback_artifact_path(workspace_root, artifact_type)
     if not backend.exists(fallback):
         return None
     try:
@@ -510,6 +510,7 @@ __all__ = [
     "SubmitResult",
     "_clear_fallback_artifacts",
     "_clear_worker_artifacts",
+    "fallback_artifact_path",
     "promote_fallback_artifact",
     "submit_artifact_canonical",
 ]

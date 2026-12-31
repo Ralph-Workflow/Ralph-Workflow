@@ -87,6 +87,7 @@ class _RecordingBridgeFactory:
         worker_namespace: Path | None = None,
         worker_artifact_dir: Path | None = None,
         allowed_roots: tuple[Path, ...] | None = None,
+        required_artifact_type: str | None = None,
     ) -> object:
         effective_capabilities = (
             capabilities
@@ -118,6 +119,7 @@ class _RecordingBridgeFactory:
                 "worker_namespace": worker_namespace,
                 "worker_artifact_dir": worker_artifact_dir,
                 "allowed_roots": allowed_roots,
+                "required_artifact_type": required_artifact_type,
             }
         )
         if self._bridge is not None:

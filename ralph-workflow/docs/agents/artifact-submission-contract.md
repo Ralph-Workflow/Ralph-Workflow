@@ -185,6 +185,14 @@ submission, the agent must call ``declare_complete``. That handler upserts
 If neither store succeeds, the tool returns an error and does not claim
 completion.
 
+When the phase requires an artifact and this run has neither its receipt nor a
+markdown fallback file, ``declare_complete`` answers with an error that names
+the next step: submit the artifact, or write the fallback file, then declare
+again. The session goes on. The sentinel is still written, so an agent that
+cannot do either ends its turn and the attempt fails for the missing receipt.
+Parallel workers, conflict resolution and sessions outside a pipeline phase are
+not told about a required artifact, so this check does not apply to them.
+
 For a required-artifact phase, terminal completion is the conjunction of:
 
 - a valid run-scoped receipt for the required artifact, and

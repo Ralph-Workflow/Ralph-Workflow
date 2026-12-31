@@ -12,12 +12,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ralph._typed_attrs import read_attr
+from ralph.mcp.artifacts.canonical_submit import fallback_artifact_path
+from ralph.mcp.artifacts.completion_receipts import artifact_receipt_present
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.mcp.artifacts.policy_outcomes import is_policy_approved
 from ralph.mcp.artifacts.state_db import RunStateDB
 from ralph.mcp.multimodal import ImageContent
 from ralph.mcp.tools._validation_retry_hints import validation_retry_hint_file
+from ralph.mcp.tools.client_tool_names import connected_client_prefix
+from ralph.mcp.tools.names import DECLARE_COMPLETE_TOOL, SUBMIT_MD_ARTIFACT_TOOL
 
 from .capability_denied_error import CapabilityDeniedError
 from .coordination_session_like import CoordinationSessionLike
@@ -219,6 +223,9 @@ def handle_declare_complete(
             ],
             is_error=True,
         )
+    missing_artifact = _missing_artifact_message(session, workspace)
+    if missing_artifact is not None:
+        return ToolResult(content=[ToolContent.text_content(missing_artifact)], is_error=True)
     message = (
         "Task declared complete: "
         f"session_id={session.session_id}, summary='{_quotable_summary(summary)}', "
@@ -227,6 +234,33 @@ def handle_declare_complete(
         "[Completion event emitted to pipeline]"
     )
     return ToolResult(content=[ToolContent.text_content(message)], is_error=False)
+
+
+def _missing_artifact_message(
+    session: CoordinationSessionLike, workspace: WorkspaceLike
+) -> str | None:
+    artifact_type: object = read_attr(session, "required_artifact_type", None)
+    root: object = read_attr(workspace, "root", None)
+    if not isinstance(artifact_type, str) or not isinstance(root, Path):
+        return None
+    fallback = fallback_artifact_path(root, artifact_type)
+    if fallback.exists() or artifact_receipt_present(
+        root, session.run_id, artifact_type, receipt_secret=session.broker_secret
+    ):
+        return None
+    prefix = connected_client_prefix()
+    return (
+        f"Task not complete: '{artifact_type}' has not been submitted. Checking or staging it "
+        "does not submit it.\n"
+        f"Next: call `{SUBMIT_MD_ARTIFACT_TOOL.with_prefix(tool_name_prefix=prefix)}` with "
+        f"artifact_type '{artifact_type}' and the whole document, then call "
+        f"`{DECLARE_COMPLETE_TOOL.with_prefix(tool_name_prefix=prefix)}` again.\n"
+        "If that tool is not available to you or keeps failing, write the whole document to "
+        f"`{fallback.relative_to(root).as_posix()}` and call "
+        f"`{DECLARE_COMPLETE_TOOL.with_prefix(tool_name_prefix=prefix)}` again.\n"
+        "If another agent started you for a part of the work, do neither: end with your answer "
+        "to that agent."
+    )
 
 
 def _quotable_summary(summary: str) -> str:

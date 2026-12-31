@@ -11,6 +11,7 @@ from ralph.mcp.tools.artifact import ArtifactHandlerDeps
 from ralph.mcp.tools.bridge import tool_specs
 from ralph.mcp.tools.invalid_params_error import InvalidParamsError
 from ralph.mcp.tools.md_artifact import (
+    REPAIR_HINT,
     handle_discard_md_draft,
     handle_finalize_md_artifact,
     handle_get_md_draft,
@@ -35,6 +36,17 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from ralph.mcp.tools.coordination import ToolResult, WorkspaceLike
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_finalize_submits_through_the_canonical_path_and_retains_the_draft": (
+        "a check neither submits nor stages the text, so its reply no longer carries the hint that "
+        "calls it a staged draft"
+    ),
+    "test_finalize_rejects_an_invalid_draft_and_keeps_it_for_repair": (
+        "a check neither submits nor stages the text, so its reply no longer carries the hint that "
+        "calls it a staged draft"
+    ),
+}
 
 
 class MockSession:
@@ -198,6 +210,12 @@ def test_discard_md_draft_drops_the_draft(tmp_path: Path) -> None:
     assert after["exists"] is False
 
 
+def _judgement(result: object) -> dict[str, object]:
+    payload = _payload(result)
+    del payload["submitted"], payload["repair_hint"]
+    return payload
+
+
 def test_finalize_submits_through_the_canonical_path_and_retains_the_draft(
     tmp_path: Path,
 ) -> None:
@@ -217,7 +235,8 @@ def test_finalize_submits_through_the_canonical_path_and_retains_the_draft(
         session, workspace, {"artifact_type": "product_spec", "content": _HEAD + _TAIL}
     )
     assert _payload(finalized) == {
-        **_payload(verified),
+        **_judgement(verified),
+        "repair_hint": REPAIR_HINT,
         "persisted_document": {
             "characters": len(_HEAD + _TAIL),
             "sections": ["Title", "Scope", "Goals", "Users", "Success Criteria"],
@@ -294,10 +313,9 @@ def test_finalize_rejects_an_invalid_draft_and_keeps_it_for_repair(tmp_path: Pat
         session, workspace, {"artifact_type": "product_spec", "content": _HEAD}
     )
     finalized_payload = _payload(finalized)
-    verified_payload = _payload(verified)
     assert finalized_payload["severity"] == "error"
     assert str(finalized_payload["message"]).startswith("VALIDATION FAILURE")
-    assert finalized_payload == verified_payload
+    assert finalized_payload == {**_judgement(verified), "repair_hint": REPAIR_HINT}
     assert not (tmp_path / ".agent" / "artifacts" / "product_spec.md").exists()
     kept = _payload(handle_get_md_draft(session, workspace, {"artifact_type": "product_spec"}))
     assert kept["exists"] is True

@@ -75,6 +75,7 @@ class BridgeFactory(Protocol):
         worker_namespace: Path | None = None,
         worker_artifact_dir: Path | None = None,
         allowed_roots: tuple[Path, ...] | None = None,
+        required_artifact_type: str | None = None,
         build_session_mcp_plan_fn: BuildSessionMcpPlanFn | None = None,
         start_mcp_server_fn: StartMcpServerFn | None = None,
         workspace_factory: WorkspaceFactoryFn | None = None,
@@ -125,6 +126,7 @@ def build_session_bridge(
     worker_namespace: Path | None = None,
     worker_artifact_dir: Path | None = None,
     allowed_roots: tuple[Path, ...] | None = None,
+    required_artifact_type: str | None = None,
     build_session_mcp_plan_fn: BuildSessionMcpPlanFn | None = None,
     start_mcp_server_fn: StartMcpServerFn | None = None,
     workspace_factory: WorkspaceFactoryFn | None = None,
@@ -165,6 +167,7 @@ def build_session_bridge(
         worker_namespace=worker_namespace,
         allowed_roots=allowed_roots or (),
         broker_secret=parent_broker_secret(),
+        required_artifact_type=required_artifact_type,
     )
     workspace = workspace_fn(workspace_root)
     materialize_all_format_docs(

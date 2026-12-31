@@ -217,6 +217,11 @@ class FileBackedSession:
         return value if isinstance(value, str) else "standalone"
 
     @property
+    def required_artifact_type(self) -> str | None:
+        value = self._load().get("required_artifact_type")
+        return value if isinstance(value, str) and value else None
+
+    @property
     def activity_only_supervision(self) -> bool:
         return bool(self._load().get("activity_only_supervision", False))
 
@@ -451,6 +456,7 @@ def session_from_env(
     worker_namespace: Path | None = (
         Path(worker_namespace_value) if isinstance(worker_namespace_value, str) else None
     )
+    required_artifact_value = payload.get("required_artifact_type")
     return AgentSession(
         session_id=session_id_value,
         run_id=run_id_value,
@@ -464,4 +470,7 @@ def session_from_env(
         model_identity=model_identity,
         stored_capability_profile=stored_profile,
         broker_secret=broker_secret_value,
+        required_artifact_type=(
+            required_artifact_value if isinstance(required_artifact_value, str) else None
+        ),
     )

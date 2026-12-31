@@ -67,6 +67,9 @@ class McpSession(Protocol):
     def drain(self) -> str: ...
 
     @property
+    def required_artifact_type(self) -> str | None: ...
+
+    @property
     def activity_only_supervision(self) -> bool: ...
 
     @property
@@ -162,6 +165,7 @@ class AgentSession:
     delegated_capability_profile: ResolvedCapabilityProfile | None = field(default=None)
     codex_client_version: str | None = field(default=None)
     broker_secret: str | None = field(default=None, repr=False)
+    required_artifact_type: str | None = None
     tool_output_sink_entry: ToolOutputSinkEntry | None = field(default=None, repr=False)
     explore_index: object | None = field(default=None, repr=False)
     exec_resource_resolver: ExecResourceResolverLike | None = field(default=None, repr=False)

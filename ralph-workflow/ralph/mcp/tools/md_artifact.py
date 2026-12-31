@@ -47,7 +47,10 @@ from ralph.mcp.tools.artifact import (
     _session_run_id,
     _workspace_root,
 )
-from ralph.mcp.tools.client_tool_names import connected_client_prefix
+from ralph.mcp.tools.client_tool_names import (
+    connected_client_prefix,
+    name_tools_for_connected_client,
+)
 from ralph.mcp.tools.commit_normalization import normalize_commit_submission
 from ralph.mcp.tools.coordination import (
     ARTIFACT_PLAN_WRITE_CAPABILITY,
@@ -63,6 +66,7 @@ from ralph.mcp.tools.names import (
     EDIT_MD_ARTIFACT_TOOL,
     FINALIZE_MD_ARTIFACT_TOOL,
     GET_MD_DRAFT_TOOL,
+    SUBMIT_MD_ARTIFACT_TOOL,
 )
 from ralph.mcp.tools.text_edits import (
     RejectedTextEdits,
@@ -86,6 +90,12 @@ REPAIR_HINT: str = (
     f"back with `{GET_MD_DRAFT_TOOL}` when you need to see its current text; if that reply "
     f"comes back cut, read the file at `draft_path` in parts."
 )
+CHECK_ONLY_HINT: str = (
+    f"This was only a check: nothing was submitted and this text was not saved as a draft. "
+    f"Submit it with `{SUBMIT_MD_ARTIFACT_TOOL}` and the whole document. If that call rejects it, "
+    f"the text is kept as a draft that `{EDIT_MD_ARTIFACT_TOOL}` repairs in place. If this text "
+    f"is already staged as the draft, `{FINALIZE_MD_ARTIFACT_TOOL}` submits it."
+)
 _REPLY_LIMIT = 3_600
 _SHORTEST_DIFF = 400
 
@@ -104,7 +114,12 @@ def handle_verify_md_artifact(
     diagnostics.extend(
         _planning_finding_target_diagnostics(session, workspace, artifact_type, content, None)
     )
-    return _validation_result(artifact_type, diagnostics)
+    payload = _validation_payload(artifact_type, diagnostics)
+    payload["submitted"] = False
+    payload["repair_hint"] = name_tools_for_connected_client(CHECK_ONLY_HINT)
+    return ToolResult(
+        content=[ToolContent.json_content(payload)], is_error=not bool(payload["valid"])
+    )
 
 
 def handle_submit_md_artifact(
@@ -645,10 +660,7 @@ def _submitted_validation_result(
     return ToolResult(content=[ToolContent.json_content(payload)], is_error=result.is_error)
 
 
-def _validation_result(
-    artifact_type: str,
-    diagnostics: list[Diagnostic],
-) -> ToolResult:
+def _validation_payload(artifact_type: str, diagnostics: list[Diagnostic]) -> dict[str, object]:
     invalid = any(item.severity == "error" for item in diagnostics)
     payload: dict[str, object] = {
         "artifact_type": artifact_type,
@@ -659,9 +671,17 @@ def _validation_result(
     }
     if invalid:
         _add_validation_failure_envelope(payload, artifact_type, diagnostics)
+    return payload
+
+
+def _validation_result(
+    artifact_type: str,
+    diagnostics: list[Diagnostic],
+) -> ToolResult:
+    payload = _validation_payload(artifact_type, diagnostics)
     return ToolResult(
         content=[ToolContent.json_content(_with_hint(payload))],
-        is_error=invalid,
+        is_error=not bool(payload["valid"]),
     )
 
 

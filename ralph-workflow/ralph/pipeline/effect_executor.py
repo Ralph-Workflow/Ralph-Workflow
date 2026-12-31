@@ -1267,13 +1267,14 @@ def _resolve_bridge_and_run_id(
     pipeline_deps: PipelineDeps,
     bridge: RestartAwareMcpBridge | None,
     run_id: str | None,
+    required_artifact: RequiredArtifact | None,
 ) -> tuple[RestartAwareMcpBridge, str, bool]:
     if fresh_bridge_requested() is True:
         bridge = None
     own_bridge = bridge is None
     effective_run_id = run_id or str(uuid.uuid4())
     if bridge is None:
-        bridge = _start_bridge(ctx, pipeline_deps, effective_run_id)
+        bridge = _start_bridge(ctx, pipeline_deps, effective_run_id, required_artifact)
     elif run_id is None:
         effective_run_id = cast("str", getattr(bridge, "run_id", effective_run_id))
     return bridge, effective_run_id, own_bridge
@@ -1317,19 +1318,19 @@ def _invoke_agent_with_recovery(
     workspace_probe: WorkspaceChangeProbe | None = None,
 ) -> PipelineEvent | AgentFailureEvent | AttemptEnded:
     ctx = _with_client_tool_names(ctx)
-    try:
-        bridge, effective_run_id, own_bridge = _resolve_bridge_and_run_id(
-            ctx, pipeline_deps, bridge, run_id
-        )
-    except McpServerError as exc:
-        if surfaces_supervision_error(ctx.effect, exc):
-            raise
-        return _bridge_start_failed(exc, agent_invocation_error_sink)
     resolved_required_artifact = _resolve_required_artifact(
         ctx,
         pipeline_deps,
         required_artifact,
     )
+    try:
+        bridge, effective_run_id, own_bridge = _resolve_bridge_and_run_id(
+            ctx, pipeline_deps, bridge, run_id, resolved_required_artifact
+        )
+    except McpServerError as exc:
+        if surfaces_supervision_error(ctx.effect, exc):
+            raise
+        return _bridge_start_failed(exc, agent_invocation_error_sink)
     _maybe_validate_artifact_contract(ctx, resolved_required_artifact)
     state = _AttemptState(
         prompt_file=ctx.effect.prompt_file,
@@ -1599,6 +1600,7 @@ def _start_bridge(
     ctx: _AgentInvocationCtx,
     pipeline_deps: PipelineDeps,
     run_id: str,
+    required_artifact: RequiredArtifact | None,
 ) -> RestartAwareMcpBridge:
     raw_fresh_start: object = fresh_bridge_requested()
     if raw_fresh_start is True:
@@ -1658,6 +1660,13 @@ def _start_bridge(
             worker_namespace=ctx.worker_namespace,
             worker_artifact_dir=ctx.worker_artifact_dir,
             allowed_roots=ctx.workspace_scope.allowed_roots,
+            required_artifact_type=(
+                required_artifact.artifact_type
+                if required_artifact is not None
+                and required_artifact.artifact_required
+                and not ctx.parallel_worker
+                else None
+            ),
         ),
     )
 

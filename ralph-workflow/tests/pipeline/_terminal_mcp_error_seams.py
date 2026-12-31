@@ -292,6 +292,7 @@ class _SequenceBridgeFactory:
         worker_namespace: Path | None = None,
         worker_artifact_dir: Path | None = None,
         allowed_roots: tuple[Path, ...] | None = None,
+        required_artifact_type: str | None = None,
     ) -> RestartAwareMcpBridge:
         self.calls.append(
             {

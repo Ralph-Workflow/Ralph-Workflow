@@ -2610,12 +2610,19 @@ def identity_is_serialisable(identity: MultimodalModelIdentity) -> bool:
     return identity.is_known() or identity.transport is not None
 
 
+def _required_artifact_payload(session: SessionLike) -> dict[str, object]:
+    artifact_type: object = getattr(session, "required_artifact_type", None)
+    named = isinstance(artifact_type, str) and bool(artifact_type)
+    return {"required_artifact_type": artifact_type} if named else {}
+
+
 def session_payload_json(session: SessionLike) -> str:
     session_payload: dict[str, object] = {
         "session_id": session.session_id,
         "run_id": session.run_id,
         "drain": session.drain,
         "capabilities": sorted(session.capabilities),
+        **_required_artifact_payload(session),
     }
     raw_activity_only_supervision: object = getattr(session, "activity_only_supervision", False)
     activity_only_supervision = (

@@ -8,6 +8,7 @@ from ralph.config.mcp_models import McpConfig
 from ralph.mcp.tools.artifact import ArtifactHandlerDeps
 from ralph.mcp.tools.bridge import tool_specs
 from ralph.mcp.tools.md_artifact import (
+    CHECK_ONLY_HINT,
     REPAIR_HINT,
     handle_edit_md_artifact,
     handle_finalize_md_artifact,
@@ -23,6 +24,13 @@ from tests._support.typed_accessors import (
 from tests._tool_artifact_2_helper_memorybackend import MemoryBackend
 from tests._tool_artifact_2_helper_mocksession import MockSession
 from tests._tool_artifact_2_helper_mockworkspace import MockWorkspace
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_markdown_artifact_handlers_verify_and_submit_through_the_same_gate": (
+        "a check neither submits nor stages the text, so its reply no longer carries the hint that "
+        "calls it a staged draft"
+    ),
+}
 
 
 def _product_spec() -> str:
@@ -68,11 +76,17 @@ def test_markdown_artifact_handlers_verify_and_submit_through_the_same_gate(tmp_
         "diagnostics": [],
         "counts": {"error": 0, "info": 0, "warning": 0},
         "overridden": [],
-        "repair_hint": REPAIR_HINT,
+        "submitted": False,
+        "repair_hint": CHECK_ONLY_HINT,
     }
     submitted_payload = _payload(submitted)
     assert submitted_payload == {
-        **_payload(verified),
+        "artifact_type": "product_spec",
+        "valid": True,
+        "diagnostics": [],
+        "counts": {"error": 0, "info": 0, "warning": 0},
+        "overridden": [],
+        "repair_hint": REPAIR_HINT,
         "persisted_document": {
             "characters": len(_product_spec()),
             "sections": ["Title", "Scope", "Goals", "Users", "Success Criteria"],

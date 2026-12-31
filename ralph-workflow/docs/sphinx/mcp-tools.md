@@ -54,7 +54,7 @@ The table below uses a few drain groupings:
 | `ralph_index_status` | `workspace.metadata_read` | all | Report the indexed exploration index health and freshness (lexical + Python/Markdown structure + graph) |
 | `ralph_reindex` | `workspace.read` | all | Run a bounded changed/full reindex of the indexed exploration index |
 | `report_progress` | `run.report_progress` | write drains, commit drains | Report progress to the pipeline |
-| `declare_complete` | `artifact.submit` | all | Declare that the agent has finished |
+| `declare_complete` | `artifact.submit` | all | Declare that the agent has finished; an error names the next step while the phase's required artifact is not submitted |
 | `coordinate` | `artifact.plan_write` | planning | Parallel worker coordination |
 | `read_env` | `env.read` | write drains | Read an environment variable |
 | `web_search` | `web.search` | non-commit drains (default-enabled) | Search the web via configured backends |
