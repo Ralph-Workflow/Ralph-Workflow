@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from contextlib import closing
 from functools import lru_cache
 from importlib import import_module
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
@@ -20,6 +22,7 @@ from ralph.config.models import AgentConfig, UnifiedConfig
 from ralph.display.context import make_display_context
 from ralph.git.commit_result import CommitCreationResult, CommitCreationStatus
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
+from ralph.mcp.tools.exec import apply_exec_policy
 from ralph.phases.required_artifacts import RequiredArtifact
 from ralph.pipeline.checkpoint import run_state_path, save
 from ralph.pipeline.commit_executor import execute_commit_effect
@@ -48,6 +51,13 @@ if TYPE_CHECKING:
 
     from ralph.mcp.artifacts.file_backend import FileBackend
     from ralph.policy.models import PolicyBundle
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_head_ralph_cannot_relate_to_the_stop_is_only_named": (
+        "renamed to test_a_head_git_cannot_relate_to_the_stop_is_not_called_lost; git failing with "
+        "an exit code now counts as no answer, and the prompt says so and names a command"
+    ),
+}
 
 _DEFAULTS_DIR = Path(__file__).resolve().parents[2] / "ralph" / "policy" / "defaults"
 _FIRST = "opencode/zai/glm"
@@ -463,13 +473,13 @@ def test_a_stop_is_not_reported_to_another_phase_or_a_new_run(tmp_path: Path) ->
     assert _HEADING not in _prompt_for(tmp_path, "planning", _FIRST, run="run-2")
 
 
-def test_a_head_ralph_cannot_relate_to_the_stop_is_only_named(
+def test_a_head_git_cannot_relate_to_the_stop_is_not_called_lost(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def refuse(*_args: object) -> bool:
-        raise OSError("git is not available")
-
-    monkeypatch.setattr("ralph.pipeline.previous_agents.is_ancestor", refuse)
+    monkeypatch.setattr(
+        "ralph.git.merge_obstructions.run_git",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=128),
+    )
     _stop_agent(tmp_path, "development", _FIRST)
 
     note = previous_agents_note(
@@ -482,8 +492,35 @@ def test_a_head_ralph_cannot_relate_to_the_stop_is_only_named(
         head=lambda _root: "b" * 40,
     )
 
-    assert "- HEAD was `aaaaaaaaaaaa` when the run was stopped and is `bbbbbbbbbbbb` now.\n" in note
-    assert "git log" not in note
+    assert "- HEAD was `aaaaaaaaaaaa` when the run was stopped and is `bbbbbbbbbbbb` now. " in note
+    assert "Git could not tell Ralph" in note
+    assert "does not contain it" not in note
+
+
+@pytest.mark.parametrize("git_answer", [0, 1, 128])
+def test_the_exec_tool_accepts_every_git_command_the_note_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, git_answer: int
+) -> None:
+    monkeypatch.setattr(
+        "ralph.git.merge_obstructions.run_git",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=git_answer),
+    )
+    _stop_agent(tmp_path, "development", _FIRST)
+
+    note = previous_agents_note(
+        tmp_path,
+        run=_RUN,
+        phase="development",
+        agent=_FIRST,
+        changed_paths=lambda _root: [],
+        running=lambda _session: {},
+        head=lambda _root: "b" * 40,
+    )
+
+    commands = re.findall(r"`git ([^`]+)`", note)
+    assert commands
+    for arguments in commands:
+        apply_exec_policy("git", arguments.split())
 
 
 def test_a_stop_stays_a_stop_when_its_facts_cannot_be_recorded(

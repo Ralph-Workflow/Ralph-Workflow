@@ -18,7 +18,7 @@ from ralph.checked_accessors import (
     optional_str,
 )
 from ralph.git.git_operation_error import GitOperationError
-from ralph.git.merge import is_ancestor
+from ralph.git.merge_obstructions import ancestry_state
 from ralph.git.operations import get_head_sha, list_changed_paths
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
@@ -211,10 +211,12 @@ def _moved_head_line(workspace_root: Path, agents: list[EndedAgent], head: str |
         return []
     before, now = stopped[:_SHOWN_SHA_CHARS], head[:_SHOWN_SHA_CHARS]
     moved = f"- HEAD was `{before}` when the run was stopped and is `{now}` now"
-    try:
-        only_added = is_ancestor(workspace_root, stopped, head)
-    except (OSError, RuntimeError, ValueError, GitOperationError):
-        return [f"{moved}."]
+    only_added = ancestry_state(workspace_root, stopped, head)
+    if only_added is None:
+        return [
+            f"{moved}. Git could not tell Ralph whether the old commit is still part of the "
+            "branch; `git log -g --oneline -10` shows how HEAD moved."
+        ]
     if only_added:
         return [
             f"{moved}, so what is recorded above is older than HEAD: `git log {before}..{now}`."
