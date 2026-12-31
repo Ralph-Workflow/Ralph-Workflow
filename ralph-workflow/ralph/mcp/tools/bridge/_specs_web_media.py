@@ -311,7 +311,10 @@ def web_media_specs(mcp_config: McpConfig) -> list[ToolSpec]:
                     "declared renderer and matrices, then returns server-minted "
                     "ralph://media/... handles with geometry and sha256. A missing "
                     "or invalid design-system policy fails closed; partial matrices "
-                    "are never returned."
+                    "are never returned. The tool does not wait for the page: if a "
+                    "picture shows a loading screen that its state does not ask for, "
+                    "correct the command that design_capture_command names and capture "
+                    "again."
                 ),
                 input_schema={
                     "type": "object",

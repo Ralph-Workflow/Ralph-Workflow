@@ -53,7 +53,7 @@ def _server(
     return server_runtime.McpServer(session, workspace, bridge)
 
 
-def _tool_names(server: server_runtime.McpServer) -> set[str]:
+def _tool_descriptions(server: server_runtime.McpServer) -> dict[str, str]:
     _, state = server.handle_request(
         server_runtime.JsonRpcRequest(
             jsonrpc="2.0",
@@ -69,7 +69,14 @@ def _tool_names(server: server_runtime.McpServer) -> set[str]:
     )
     assert response is not None
     tools_result = must_mapping(response.result)
-    return {must_str(tool["name"]) for tool in must_dict_list(tools_result["tools"])}
+    return {
+        must_str(tool["name"]): must_str(tool["description"])
+        for tool in must_dict_list(tools_result["tools"])
+    }
+
+
+def _tool_names(server: server_runtime.McpServer) -> set[str]:
+    return set(_tool_descriptions(server))
 
 
 def test_default_media_surface_is_visible_without_client_capability(tmp_path: Path) -> None:
@@ -99,6 +106,24 @@ def test_capture_is_visible_only_with_a_resolved_design_system_policy(tmp_path: 
     tool_names = _tool_names(_server(tmp_path, McpConfig()))
 
     assert "media_capture" in tool_names
+
+
+def test_the_capture_tool_says_who_waits_for_the_page(tmp_path: Path) -> None:
+    policy_path = tmp_path / "docs/ralph-workflow-policy/design-system-policy.md"
+    policy_path.parent.mkdir(parents=True)
+    policy_path.write_text(
+        "RALPH-FACT: design_capture_command: bin/capture --target={target}\n"
+        "RALPH-FACT: narrow_viewport: 375x812\n"
+        "RALPH-FACT: wide_viewport: 1440x900\n"
+        "RALPH-FACT: themes: light,dark\n"
+        "RALPH-FACT: states: default,empty,loading,error,overflow\n",
+        encoding="utf-8",
+    )
+
+    description = _tool_descriptions(_server(tmp_path, McpConfig()))["media_capture"]
+
+    assert "does not wait for the page" in description
+    assert "correct the command that design_capture_command names" in description
 
 
 def test_capture_requires_the_media_capture_capability(tmp_path: Path) -> None:

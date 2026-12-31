@@ -33,7 +33,9 @@ _REQUIRED_OUTCOME: Final[str] = (
     "RALPH_CAPTURE_TARGET, RALPH_CAPTURE_OUTPUT, RALPH_CAPTURE_VIEWPORT_WIDTH, "
     "RALPH_CAPTURE_VIEWPORT_HEIGHT, RALPH_CAPTURE_THEME and RALPH_CAPTURE_STATE; the command "
     "must accept that call and write the PNG to RALPH_CAPTURE_OUTPUT, so declare a wrapper "
-    "that maps them onto the repository's own capture task"
+    "that maps them onto the repository's own capture task. Ralph does not wait for the page: the "
+    "command must wait until the page shows the requested state, write the PNG within 30 seconds, "
+    "and exit non-zero without a PNG when that state does not appear"
 )
 
 

@@ -25,13 +25,20 @@ from ralph.mcp.tools.workspace._media_capture import (
     handle_media_capture,
     register_media_capture_result,
 )
+from ralph.project_policy.capture_failure_record import (
+    check_recorded_capture_failure,
+    record_capture_failure,
+)
+from ralph.project_policy.starters import read_starter
 from ralph.testing import audit_repo_structure
 from ralph.visual.capture_request import CaptureRequest
 from ralph.visual.policy_facts import (
     DEFAULT_THEMES,
+    DESIGN_SYSTEM_POLICY_RELPATH,
     REQUIRED_STATES,
     Viewport,
 )
+from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
     from ralph.executor._process_run_options import ProcessRunOptions
@@ -600,3 +607,22 @@ def test_a_target_with_prose_is_never_split_into_arguments(tmp_path: Path, comma
         argument for argument in calls[0] if "localhost" in argument
     ]
     assert len(calls[0]) == (4 if "{target}" in command else 3)
+
+
+def _contract_shown_after_a_failed_capture(root: Path) -> str:
+    policy = root / DESIGN_SYSTEM_POLICY_RELPATH
+    policy.parent.mkdir(parents=True)
+    policy.write_text("RALPH-FACT: design_capture_command: bin/capture\n", encoding="utf-8")
+    record_capture_failure(root, "bin/capture", "rejected")
+    (finding,) = check_recorded_capture_failure(FsWorkspace(root))
+    return finding.required_outcome
+
+
+def test_the_capture_contract_says_when_the_picture_may_be_taken(tmp_path: Path) -> None:
+    for contract in (
+        read_starter("design-system-policy.md"),
+        _contract_shown_after_a_failed_capture(tmp_path),
+    ):
+        assert "wait until the page shows the requested state" in contract
+        assert "exit non-zero without a PNG" in contract
+        assert f"within {DEFAULT_PER_CELL_TIMEOUT_SECONDS:.0f} seconds" in contract
