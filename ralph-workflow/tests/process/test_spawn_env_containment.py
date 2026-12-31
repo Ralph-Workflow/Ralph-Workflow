@@ -26,6 +26,9 @@ _GUARD_ALLOWLIST: dict[str, str] = {
     "ralph/contrib/cla.py": "urllib-only contributor helper",
     "ralph/git/hardening.py": "pragma-no-cover smoke runner",
     "ralph/install.py": "installer main sanitizes before dispatching to the runtime seam",
+    "ralph/testing/shard_weights.py": (
+        "main sanitizes before it runs the default suite through ralph.test_suites"
+    ),
     "ralph/mcp/explore/reindex_bench.py": (
         "in-process benchmark CLI; reindex runs inside the current "
         "process (no subprocess spawn), so the guard is safe to keep."

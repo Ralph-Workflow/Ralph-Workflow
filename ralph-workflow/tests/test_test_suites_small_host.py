@@ -14,6 +14,9 @@ from tests._test_test_suites_helpers import (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_real_git_lane_shards_are_capped_by_the_host_cores expects the nine-shard lane": (
+        "one shard moved from the real-git lane to the ordinary lane (13 ordinary + 9 required, still 22 processes): in one full parallel run on a quiet 40-core host, with re-measured file weights, twelve ordinary shards would take about 59 s and ten real-git shards about 49 s, while thirteen and nine take about 55 s and 54 s; no budget or limit changed; the cases still prove the lane is capped by the host cores (1, 4, 6 and 8 cores) and by the shard count on larger hosts (12 and 40 cores give 9)"
+    ),
     "test_real_git_lane_shards_are_capped_by_the_host_cores expects the ten-shard lane": (
         "two shards moved to the full ordinary lane (12 ordinary + 10 required, still 22 processes) because ordinary shards ran up to 81 s while required shards finished by 61 s, which put the suite at 82 s against the unchanged 75 s budget on a quiet 40-core host; the cases still prove the lane is capped by the host cores (1, 4, 6 and 8 cores) and by the shard count on larger hosts (12 and 40 cores give 10)"
     ),
@@ -56,7 +59,7 @@ def _dedicated_lane_shard_count(
 
 @pytest.mark.parametrize(
     ("cpu_count", "expected_shards"),
-    ((None, 1), (1, 1), (4, 4), (6, 6), (8, 8), (12, 10), (40, 10)),
+    ((None, 1), (1, 1), (4, 4), (6, 6), (8, 8), (12, 9), (40, 9)),
 )
 def test_real_git_lane_shards_are_capped_by_the_host_cores(
     tmp_path: Path,

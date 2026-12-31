@@ -5755,6 +5755,13 @@ ralph.testing.pytest_shard_report_plugin
    :members:
    :show-inheritance:
 
+ralph.testing.shard_weights
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.testing.shard_weights
+   :members:
+   :show-inheritance:
+
 ralph.testing.pytest_timeout_plugin
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

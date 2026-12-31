@@ -19,6 +19,12 @@ from tests._test_test_suites_helpers import (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_auto_worker_count_uses_the_verified_shard_cap expects thirteen": (
+        "one shard moved from the real-git lane to the ordinary lane (13 ordinary + 9 required, still 22 processes): in one full parallel run on a quiet 40-core host, with re-measured file weights, twelve ordinary shards would take about 59 s and ten real-git shards about 49 s, while thirteen and nine take about 55 s and 54 s; no budget or limit changed; the cases still pin the cap for every host size"
+    ),
+    "test_real_child_startup_and_catalog_fail_closed_files_are_selected expects nine required-lane shards": (
+        "one shard moved from the real-git lane to the ordinary lane (13 ordinary + 9 required, still 22 processes): in one full parallel run on a quiet 40-core host, with re-measured file weights, twelve ordinary shards would take about 59 s and ten real-git shards about 49 s, while thirteen and nine take about 55 s and 54 s; no budget or limit changed; the test still asserts the exact shard count and that the three fail-closed files are selected"
+    ),
     "test_subprocess_e2e_regression_general_failure_prevents_exclusive_pty_spawn": (
         "replaced by test_a_failed_e2e_shard_does_not_hide_the_others in "
         "tests/test_e2e_lane_reports_every_shard.py: a failure in the e2e lane no longer stops the "
@@ -82,9 +88,9 @@ def test_default_spawner_inherits_parent_streams_for_verifier_log_drain(
         (1, "1"),
         (2, "1"),
         (12, "10"),
-        (16, "12"),
-        (32, "12"),
-        (64, "12"),
+        (16, "13"),
+        (32, "13"),
+        (64, "13"),
     ),
 )
 def test_auto_worker_count_uses_the_verified_shard_cap(
@@ -421,7 +427,7 @@ def test_real_child_startup_and_catalog_fail_closed_files_are_selected(
         auto_integrate_e2e_only=False,
         subprocess_e2e_only=False,
     )
-    assert shard_count == 10
+    assert shard_count == 9
     for path in target_files:
         assert path in required_files
 

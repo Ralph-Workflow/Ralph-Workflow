@@ -33,6 +33,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "slowest shard ran 107 s against a median of 84 s, so 193 weights that were off by 15 or "
         "more were re-measured and the two pinned ones became 402 and 784"
     ),
+    "test_dynamic_test_file_weight_overrides_map_to_existing_test_files generated table": (
+        "ralph.testing.shard_weights now writes the table from the times of one full parallel "
+        "run on a quiet 40-core host; the three pinned weights became the measured 210, 400 and 270"
+    ),
     "test_required_auto_integrate_e2e_registry_matches_discovery_contract": (
         "tests/pipeline/test_planning_gate_refusal_advances.py drives a real-git planning "
         "pass past a gate-refused tree and joins the required real-git lane, and the five "
@@ -44,6 +48,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "tests/scenarios/test_run_soak_agent_commits.py drives whole real-git runs whose agents "
         "commit themselves and joins the required real-git lane; the pinned registry now names "
         "it, the assertion is unchanged"
+    ),
+    "test_required_e2e_lane_shard_count_is_pinned_to_nine": (
+        "renamed from test_required_e2e_lane_shard_count_is_pinned_to_ten; "
+        "one shard moved from the real-git lane to the ordinary lane (13 ordinary + 9 required, still 22 processes): in one full parallel run on a quiet 40-core host, with re-measured file weights, twelve ordinary shards would take about 59 s and ten real-git shards about 49 s, while thirteen and nine take about 55 s and 54 s; no budget or limit changed; "
+        "the pin asserts the new exact count"
     ),
     "test_required_e2e_lane_shard_count_is_pinned_to_ten": (
         "renamed from test_required_e2e_lane_shard_count_is_pinned_to_twelve; "
@@ -152,8 +161,8 @@ def test_fast_profile_registry_is_a_fixed_nonempty_routing_contract() -> None:
     assert not set(EXPECTED_FAST_TEST_FILES) & set(EXPECTED_REQUIRED_AUTO_INTEGRATE_E2E_FILES)
 
 
-def test_required_e2e_lane_shard_count_is_pinned_to_ten() -> None:
-    assert test_suites_module._REQUIRED_E2E_SHARD_COUNT == 10
+def test_required_e2e_lane_shard_count_is_pinned_to_nine() -> None:
+    assert test_suites_module._REQUIRED_E2E_SHARD_COUNT == 9
 
 
 def test_required_auto_integrate_e2e_registry_matches_discovery_contract() -> None:
@@ -402,9 +411,9 @@ def test_dynamic_test_file_weight_overrides_map_to_existing_test_files() -> None
         relative_path for relative_path in overrides if not (package_root / relative_path).is_file()
     )
     assert missing == []
-    assert overrides["tests/scenarios/test_run_soak_resume_recovery.py"] == 402
-    assert overrides["tests/recovery/test_no_agent_runs_four_times_without_a_cooldown.py"] == 784
-    assert overrides["tests/scenarios/test_lifecycle_concurrent_worktrees.py"] == 370
+    assert overrides["tests/scenarios/test_run_soak_resume_recovery.py"] == 210
+    assert overrides["tests/recovery/test_no_agent_runs_four_times_without_a_cooldown.py"] == 400
+    assert overrides["tests/scenarios/test_lifecycle_concurrent_worktrees.py"] == 270
 
 
 def test_static_discovery_populates_weight_cache_for_retained_files(
