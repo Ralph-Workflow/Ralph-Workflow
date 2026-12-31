@@ -12,13 +12,22 @@ from loguru import logger
 
 from ralph._typed_attrs import attr_or_none, is_callable_obj
 from ralph.checked_accessors import type_as_object_type
-from ralph.git.agent_state import is_in_head, names_in_head, project_tracks
+from ralph.git._diff_options import EVERY_STATUS_ARGS
+from ralph.git.agent_state import (
+    WITHOUT_AGENT_STATE,
+    is_agent_state,
+    is_in_head,
+    names_in_head,
+    project_tracks,
+)
 from ralph.git.exclude_file import exact_pattern, exclude_file_of
 from ralph.git.git_command_queue import route_git_method
 from ralph.git.operations import _atomic_append_text, stage_all
+from ralph.git.run_start_files import hidden_new_files
 from ralph.git.secret_content import (
     NEVER_COMMITTED_SECRET_NAMES,
     is_never_committed_secret_path,
+    is_recognized_secret_path,
 )
 from ralph.skills._agent_paths import _SKILL_ROOT_PREFIXES
 
@@ -28,6 +37,7 @@ if TYPE_CHECKING:
 
 MOST_SHARED_EXCLUDES: Final[int] = 200
 _NAMES_IN_ONE_CALL: Final[int] = 500
+_NAMES_IN_A_MESSAGE: Final[int] = 10
 
 
 class _RepoClass(Protocol):
@@ -269,6 +279,67 @@ def untrack_engine_internal_files(
     return untracked
 
 
-def stage_commit_changes_safely(repo_root: Path | str) -> None:
-    add_to_git_exclude(repo_root, list(NEVER_COMMITTED_SECRET_NAMES))
-    stage_all(repo_root)
+def _new_files(repo_root: Path | str) -> tuple[str, ...]:
+    if not (Path(repo_root) / ".git").exists():
+        return ()
+    created = hidden_new_files(Path(repo_root))
+    if created is None:
+        with Repo(repo_root) as repo:
+            call_git: Callable[[str, tuple[str, ...]], object] = partial(route_git_method, repo)
+            created = tuple(_listed(call_git, "--others", "--exclude-standard"))
+    return tuple(sorted(name for name in created if not is_agent_state(name)))
+
+
+def new_secret_files(repo_root: Path | str) -> tuple[str, ...]:
+    return tuple(name for name in _new_files(repo_root) if is_recognized_secret_path(name))
+
+
+def only_new_secrets_changed(repo_root: Path | str) -> bool:
+    created = _new_files(repo_root)
+    if not created or not all(is_recognized_secret_path(name) for name in created):
+        return False
+    with Repo(repo_root) as repo:
+        tracked = route_git_method(
+            repo,
+            "status",
+            ("--porcelain", "--untracked-files=no", *EVERY_STATUS_ARGS, *WITHOUT_AGENT_STATE),
+        )
+    return not str(tracked).strip()
+
+
+def left_out_secrets_message(names: tuple[str, ...]) -> str:
+    more = len(names) - _NAMES_IN_A_MESSAGE
+    shown = ", ".join(names[:_NAMES_IN_A_MESSAGE]) + (f" and {more} more" if more > 0 else "")
+    return (
+        f"Left out of the commit, because the name looks like a secret: {shown}. Add it to "
+        "`.gitignore`, or stage it yourself with `git add -f <file>` if it really belongs in the "
+        "repository."
+    )
+
+
+def leave_new_secrets_out(repo_root: Path) -> tuple[str, ...]:
+    names = new_secret_files(repo_root)
+    if names:
+        add_to_git_exclude(repo_root, [exact_pattern(name) for name in names if "\n" not in name])
+        logger.warning("{}", left_out_secrets_message(names))
+    return names
+
+
+def stage_commit_changes_safely(repo_root: Path | str) -> tuple[str, ...]:
+    left_out = new_secret_files(repo_root)
+    with Repo(repo_root) as repo:
+        call_git: Callable[[str, tuple[str, ...]], object] = partial(route_git_method, repo)
+        chosen = {
+            name
+            for name in _listed(call_git, "--cached") - names_in_head(call_git)
+            if is_never_committed_secret_path(name)
+        }
+        add_to_git_exclude(repo_root, list(NEVER_COMMITTED_SECRET_NAMES))
+        stage_all(repo_root)
+        staged = _listed(call_git, "--cached")
+        for name in sorted(staged & set(left_out)):
+            call_git("rm", ("--cached", "-f", "--quiet", "--", f":(top,literal){name}"))
+        for name in sorted(chosen - staged):
+            if (Path(repo_root) / name).is_file():
+                call_git("add", ("-f", "--", f":(top,literal){name}"))
+    return left_out

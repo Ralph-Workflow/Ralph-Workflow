@@ -14,7 +14,12 @@ from ralph.display.context import DisplayContext, make_display_context
 from ralph.display.parallel_display import phase_style_for_phase, resolve_active_display
 from ralph.display.status_bar import StatusBarModel
 from ralph.git.commit_result import CommitCreationResult, CommitCreationStatus
-from ralph.git.commit_review import stage_commit_changes_safely
+from ralph.git.commit_review import (
+    left_out_secrets_message,
+    new_secret_files,
+    only_new_secrets_changed,
+    stage_commit_changes_safely,
+)
 from ralph.git.errors import GitOperationError
 from ralph.git.git_call_policy import GIT_CALL_FAILURES
 from ralph.git.operations import (
@@ -239,7 +244,9 @@ def _apply_generated_commit(
             )
             return 1
         head_before_stage = get_head_sha(repo_root) if (repo_root / ".git").exists() else ""
-        stage_commit_changes_safely(repo_root)
+        left_out = stage_commit_changes_safely(repo_root)
+        if left_out:
+            display.emit_warning(left_out_secrets_message(left_out))
         commit_result: CommitCreationResult = create_commit(
             repo_root,
             persisted_message,
@@ -338,6 +345,10 @@ def _resolve_commit_generation_inputs(
     diff = working_tree_diff(repo_root)
     if not diff.strip():
         display.emit_warning("No changes to commit")
+        return None
+    if only_new_secrets_changed(repo_root):
+        left_out = left_out_secrets_message(new_secret_files(repo_root))
+        display.emit_warning(f"Nothing else to commit. {left_out}")
         return None
     registry = AgentRegistry.from_config(config)
     workspace_scope = resolve_workspace_scope(repo_root)

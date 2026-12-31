@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import suppress
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Protocol, TypeGuard, cast
 
 from git import GitError
 from loguru import logger
 
-from ralph.checked_accessors import as_mapping
+from ralph.checked_accessors import as_mapping, as_object_list
 from ralph.config import _env
 from ralph.config.enums import Verbosity
 from ralph.display.fault_log import LogDisplayFaults
@@ -19,7 +19,7 @@ from ralph.display.parallel_display import (
 )
 from ralph.git._lock_recovery import reap_stale_locks
 from ralph.git.commit_result import CommitCreationResult, CommitCreationStatus
-from ralph.git.commit_review import add_to_git_exclude
+from ralph.git.commit_review import add_to_git_exclude, leave_new_secrets_out
 from ralph.git.commit_tree_mismatch_error import CommitTreeMismatchError
 from ralph.git.git_call_policy import GIT_FAILURES
 from ralph.git.operations import (
@@ -530,6 +530,8 @@ def execute_commit_effect(
             set_last_commit_error(None)
             return PipelineEvent.COMMIT_SKIPPED
         _reattach_head_if_detached(repo_root, **opts)
+        if not (effect.expected_tree_sha or effect.require_approved_tree):
+            payload = _without_left_out_files(repo_root, payload, leave_new_secrets_out(repo_root))
         if not _has_commit_work_fn(repo_root):
             logger.info("Skipping commit because the worktree is empty")
             cleanup_commit_message_artifacts(repo_root)
@@ -623,6 +625,25 @@ def _commit_include_paths(repo_root: Path, payload: dict[str, object]) -> list[s
     return _commit_include_paths_from_changed(
         payload, _changed_commit_paths(repo_root), repo_root=repo_root
     )
+
+
+def _without_left_out_files(
+    repo_root: Path, payload: dict[str, object], left_out: tuple[str, ...]
+) -> dict[str, object]:
+    files = payload.get("files")
+    if not left_out or not isinstance(files, list):
+        return payload
+    dropped = {
+        place for name in left_out for place in (PurePosixPath(name), *PurePosixPath(name).parents)
+    } - {PurePosixPath(name) for name in _changed_commit_paths(repo_root)}
+    return {
+        **payload,
+        "files": [
+            path
+            for path in as_object_list(files)
+            if not (isinstance(path, str) and PurePosixPath(path.strip()) in dropped)
+        ],
+    }
 
 
 def _changed_commit_paths(repo_root: Path) -> list[str]:
