@@ -772,6 +772,7 @@ def _run_policy_declared_visual_capture(
     run_id: str | None,
     new_set_id: str | None,
     invoke_agent: Callable[[], Event | CommitReviewEvent],
+    display: ParallelDisplay | None = None,
     env_getter: EnvGetter | None = None,
 ) -> Event | CommitReviewEvent:
     from ralph.visual.policy_facts import declares_visual_capture
@@ -800,6 +801,7 @@ def _run_policy_declared_visual_capture(
         handle_media_capture,
         register_media_capture_result,
     )
+    from ralph.pipeline.capture_progress import capture_progress
 
     plan = _resolve_policy_capture_plan(workspace_root)
     if isinstance(plan, str):
@@ -809,17 +811,23 @@ def _run_policy_declared_visual_capture(
     facts, request, matrix_key = plan
 
     latest: MediaCaptureResult | None = None
+    agent_result: Event | CommitReviewEvent | None = None
 
     def capture() -> CaptureSet:
         nonlocal latest
         capture_run_id = str(uuid.uuid4())
-        result = handle_media_capture(
-            workspace_root,
-            run_id=capture_run_id,
-            capture_request=request,
-            design_capture_command=facts.design_capture_command,
-            secret=secret,
-        )
+        with capture_progress(
+            display,
+            when="before" if agent_result is None else "after",
+            total=len(request.matrix),
+        ):
+            result = handle_media_capture(
+                workspace_root,
+                run_id=capture_run_id,
+                capture_request=request,
+                design_capture_command=facts.design_capture_command,
+                secret=secret,
+            )
         if not wire_evidence_for(
             workspace_root,
             capture_run_id,
@@ -845,8 +853,6 @@ def _run_policy_declared_visual_capture(
             MediaManifest(), workspace=FsWorkspace(workspace_root), result=latest, before_set=True
         )
         return {cell.cell.cell_id: cell.uri for cell in latest.cells}
-
-    agent_result: Event | CommitReviewEvent | None = None
 
     def invoke_and_remember() -> Event | CommitReviewEvent:
         nonlocal agent_result
@@ -951,6 +957,7 @@ def _invoke_execute_effect_with_optional_display(
                     already_begun=_ran_in_this_cycle(state, effect),
                 ),
                 invoke_agent=invoke_with_before_pictures,
+                display=display,
             )
         return invoke_agent()
     finally:
