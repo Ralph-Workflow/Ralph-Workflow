@@ -251,7 +251,7 @@ def _abandoned_locks(root: Path) -> tuple[tuple[Path, LockIdentity], ...] | str:
     finally:
         _close_repo(repo)
     abandoned: list[tuple[Path, LockIdentity]] = []
-    for lock_path in git_lock_candidates(git_dir, common_dir):
+    for lock_path in git_lock_candidates(git_dir, common_dir, include_sibling_worktrees=False):
         identity = lock_identity(lock_path)
         if identity is None:
             continue

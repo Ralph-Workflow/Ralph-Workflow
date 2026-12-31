@@ -33,6 +33,19 @@ pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(20)]
 
 _AN_HOUR = 3600.0
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_catch_up_names_the_worktree_whose_lock_it_met": (
+        "the catch-up no longer looks at the locks of other worktrees, so it cannot be stopped by "
+        "one or name it; test_a_live_git_command_in_another_worktree_does_not_stop_the_catch_up "
+        "checks that instead, and test_a_shared_lock_still_stops_the_catch_up keeps the check that "
+        "the message names the lock"
+    ),
+    "test_the_catch_up_gets_past_an_orphaned_lock[worktrees/other/index.lock]": (
+        "the lock of another worktree is now ignored and left in place instead of removed; the "
+        "same new test checks that the catch-up goes through and the lock stays"
+    ),
+}
+
 
 class _SlowScan(Future[str]):
     def __init__(self, seconds: float, verdict: str) -> None:
@@ -112,9 +125,7 @@ def _behind_its_target(root: Path) -> UnifiedConfig:
     )
 
 
-@pytest.mark.parametrize(
-    "name", ["index.lock", "refs/heads/feature.lock", "worktrees/other/index.lock"]
-)
+@pytest.mark.parametrize("name", ["index.lock", "refs/heads/feature.lock"])
 def test_the_catch_up_gets_past_an_orphaned_lock(
     tmp_git_repo: Path, busy_host: _BusyHost, name: str
 ) -> None:
@@ -365,11 +376,38 @@ def test_a_commit_that_met_an_orphaned_lock_is_tried_again(
     assert not lock.exists()
 
 
-def test_the_catch_up_names_the_worktree_whose_lock_it_met(
+def test_a_live_git_command_in_another_worktree_does_not_stop_the_catch_up(
     tmp_git_repo: Path, busy_host: _BusyHost
 ) -> None:
-    busy_host.verdict = "unknown"
+    busy_host.verdict = "live"
     config = _behind_its_target(tmp_git_repo)
-    _index_lock(tmp_git_repo, _AN_HOUR, "worktrees/other/index.lock")
+    lock = _index_lock(tmp_git_repo, _AN_HOUR, "worktrees/other/index.lock")
 
-    assert "lock=worktrees/other/index.lock;" in _catch_up(tmp_git_repo, config)
+    assert _catch_up(tmp_git_repo, config) == catchup.CATCHUP_FAST_FORWARDED
+    assert lock.exists()
+
+
+@pytest.mark.parametrize("name", ["index.lock", "worktrees/other/index.lock"])
+def test_a_linked_worktree_ignores_the_locks_of_every_other_worktree(
+    tmp_git_repo: Path, tmp_path: Path, busy_host: _BusyHost, name: str
+) -> None:
+    busy_host.verdict = "live"
+    linked = tmp_path / "linked"
+    with Repo(tmp_git_repo) as repo:
+        repo.git.worktree("add", "-b", "linked", str(linked))
+    config = _behind_its_target(linked)
+    lock = _index_lock(tmp_git_repo, _AN_HOUR, name)
+
+    assert _catch_up(linked, config) == catchup.CATCHUP_FAST_FORWARDED
+    assert lock.exists()
+
+
+def test_a_shared_lock_still_stops_the_catch_up(tmp_git_repo: Path, busy_host: _BusyHost) -> None:
+    busy_host.verdict = "live"
+    config = _behind_its_target(tmp_git_repo)
+    lock = _index_lock(tmp_git_repo, _AN_HOUR, "refs/heads/unrelated.lock")
+
+    outcome = _catch_up(tmp_git_repo, config)
+
+    assert outcome == f"{catchup.CATCHUP_LOCK_HELD}; lock=refs/heads/unrelated.lock"
+    assert lock.exists()

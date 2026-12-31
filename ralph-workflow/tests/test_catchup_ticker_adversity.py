@@ -83,7 +83,7 @@ class _LockEnvironment:
     def __init__(self, state: SimulatedGitEnvironment) -> None:
         self._state = state
 
-    def candidates(self, _git_dir: Path, _common_dir: Path) -> list[Path]:
+    def candidates(self, *_dirs: Path, **_options: bool) -> list[Path]:
         return [Path(name) for name in self._state.locks]
 
     def check(self, lock_path: Path, _git_dir: Path, _common_dir: Path) -> LockHolderCheck:
