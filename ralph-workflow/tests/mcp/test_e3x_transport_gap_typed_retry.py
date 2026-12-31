@@ -90,7 +90,7 @@ def _build_production_bridge(
     workspace = FsWorkspace(tmp_path)
     real_spawn = lifecycle._default_lifecycle_deps().spawn_process
     deps = lifecycle._default_lifecycle_deps().__replace__(
-        preflight=lambda endpoint, required_tools, timeout: None,
+        preflight=lambda endpoint, required_tools, timeout, stop: None,
         spawn_process=real_spawn,
     )
     extras = lifecycle.McpServerExtras(
@@ -274,7 +274,7 @@ def test_e32_production_bridge_retry_through_real_handover_gap(
     real_spawn = lifecycle._default_lifecycle_deps().spawn_process
 
     deps = lifecycle._default_lifecycle_deps().__replace__(
-        preflight=lambda endpoint, required_tools, timeout: None,
+        preflight=lambda endpoint, required_tools, timeout, stop: None,
         spawn_process=real_spawn,
     )
     extras = lifecycle.McpServerExtras(
@@ -380,7 +380,9 @@ def test_e32_production_bridge_client_timeout_surfaces_typed_network_error(
 
     real_spawn = lifecycle._default_lifecycle_deps().spawn_process
 
-    def noop_preflight(endpoint: str, required_tools: list[str], timeout: timedelta) -> None:
+    def noop_preflight(
+        endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
+    ) -> None:
         del endpoint, required_tools, timeout
 
     deps = lifecycle._default_lifecycle_deps().__replace__(

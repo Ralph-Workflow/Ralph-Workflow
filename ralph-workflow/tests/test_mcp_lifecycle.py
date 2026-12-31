@@ -130,7 +130,9 @@ def test_start_mcp_server_uses_injected_dependencies(tmp_path: Path) -> None:
         seen["env"] = env
         return FakeProcess(pid=9999)
 
-    def fake_preflight(endpoint: str, required_tools: list[str], timeout: timedelta) -> None:
+    def fake_preflight(
+        endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
+    ) -> None:
         seen["endpoint"] = endpoint
         seen["required_tools"] = required_tools
         seen["timeout"] = timeout
@@ -189,7 +191,9 @@ def test_start_mcp_server_includes_extra_env_in_subprocess(tmp_path: Path) -> No
         seen["env"] = env
         return FakeProcess()
 
-    def fake_preflight(endpoint: str, required_tools: list[str], timeout: timedelta) -> None:
+    def fake_preflight(
+        endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
+    ) -> None:
         del endpoint, required_tools, timeout
 
     deps = lifecycle.LifecycleDeps(
@@ -247,7 +251,9 @@ def test_start_mcp_server_preflight_includes_upstream_tool_names(tmp_path: Path)
     ) -> FakeProcess:
         return FakeProcess()
 
-    def fake_preflight(endpoint: str, required_tools: list[str], timeout: timedelta) -> None:
+    def fake_preflight(
+        endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
+    ) -> None:
         seen["required_tools"] = list(required_tools)
 
     upstream = UpstreamMcpServer(name="remote", transport="http", url="http://unused")
@@ -525,7 +531,9 @@ def test_start_mcp_server_restart_fn_runs_preflight(tmp_path: Path) -> None:
         spawn_call_count[0] += 1
         return FakeProcess(poll_result=1 if spawn_call_count[0] == 1 else None)
 
-    def fake_preflight(endpoint: str, required_tools: list[str], timeout: object) -> None:
+    def fake_preflight(
+        endpoint: str, required_tools: list[str], timeout: object, stop: object
+    ) -> None:
         preflight_calls.append(endpoint)
 
     deps = lifecycle.LifecycleDeps(
@@ -737,7 +745,9 @@ def test_start_mcp_server_stable_endpoint_across_restarts(tmp_path: Path) -> Non
 
     endpoints_seen: list[str] = []
 
-    def fake_preflight(endpoint: str, required_tools: list[str], timeout: object) -> None:
+    def fake_preflight(
+        endpoint: str, required_tools: list[str], timeout: object, stop: object
+    ) -> None:
         endpoints_seen.append(endpoint)
 
     deps = lifecycle.LifecycleDeps(
@@ -799,7 +809,9 @@ def test_start_mcp_server_raises_clear_error_when_process_exits_before_preflight
         del command, cwd, env, phase
         return FakeProcess(poll_result=23)
 
-    def fake_preflight(endpoint: str, required_tools: list[str], timeout: timedelta) -> None:
+    def fake_preflight(
+        endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
+    ) -> None:
         del endpoint, required_tools, timeout
         raise RuntimeError("connection refused")
 
@@ -991,7 +1003,9 @@ def test_listening_socket_closed_on_first_spawn_preflight_failure(tmp_path: Path
         del command, cwd, env, phase, pass_fds
         return FakeProcess(poll_result=None)
 
-    def failing_preflight(endpoint: str, required_tools: list[str], timeout: timedelta) -> None:
+    def failing_preflight(
+        endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
+    ) -> None:
         del endpoint, required_tools, timeout
         msg = "endpoint never became ready"
         raise RuntimeError(msg)
@@ -1045,7 +1059,9 @@ def _lifecycle_deps_capturing_env(
         captured_env.update(env)
         return FakeProcess(pid=9999)
 
-    def fake_preflight(endpoint: str, required_tools: list[str], timeout: timedelta) -> None:
+    def fake_preflight(
+        endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
+    ) -> None:
         del endpoint, required_tools, timeout
 
     return lifecycle.LifecycleDeps(

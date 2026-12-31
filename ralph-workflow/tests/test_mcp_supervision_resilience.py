@@ -158,7 +158,9 @@ def test_preflight_failure_on_a_live_process_surfaces_as_mcp_server_error(
     tmp_path: Path,
 ) -> None:
 
-    def failing_preflight(endpoint: str, required_tools: list[str], timeout: timedelta) -> None:
+    def failing_preflight(
+        endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
+    ) -> None:
         msg = "HTTP MCP request failed with status '503': transport_loop_detected"
         raise RuntimeError(msg)
 

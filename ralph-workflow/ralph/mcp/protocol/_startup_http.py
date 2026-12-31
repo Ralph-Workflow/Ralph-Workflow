@@ -13,6 +13,7 @@ from ralph.mcp.protocol._retryable_preflight_error import RetryablePreflightErro
 from ralph.mcp.server._mcp_outcome_unknown_error import McpOutcomeUnknownError
 
 if TYPE_CHECKING:
+    import threading
     from datetime import timedelta
     from typing import Protocol
 
@@ -238,6 +239,7 @@ def preflight_http_attempt(
     remaining: timedelta,
     *,
     post_with_session_fn: HttpJsonRpcWithSessionFn | None = None,
+    stop: threading.Event | None = None,
 ) -> None:
     if looks_like_legacy_sse_endpoint(endpoint):
         responses = legacy_sse_jsonrpc_exchange(
@@ -261,6 +263,8 @@ def preflight_http_attempt(
         headers: dict[str, str],
         timeout: float,
     ) -> httpx.Response:
+        if stop is not None and stop.is_set():
+            raise PermanentPreflightError(f"MCP preflight stopped for endpoint {endpoint}")
         return _default_http_post(
             url, json=json, headers=headers, timeout=min(timeout, post_timeout_s)
         )

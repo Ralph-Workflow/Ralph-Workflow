@@ -69,7 +69,7 @@ def test_spawn_mcp_process_assigns_fresh_stage_id_per_spawn(tmp_path: Path) -> N
         create_session_file=lambda _r, _s: session_file,
         subprocess_env=lambda _f: {MCP_STAGE_ID_ENV: stale_stage_id},
         spawn_process=fake_spawn,
-        preflight=lambda _ep, _up, _to: None,
+        preflight=lambda _ep, _up, _to, _stop: None,
         preflight_timeout=lambda: lifecycle.timedelta(seconds=5),
     )
 

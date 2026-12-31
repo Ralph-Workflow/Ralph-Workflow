@@ -100,7 +100,7 @@ def test_candidate_spawn_uses_same_interpreter_as_parent(tmp_path: Path) -> None
         create_session_file=lambda _r, _s: session_file,
         subprocess_env=lifecycle._subprocess_env,
         spawn_process=capture_spawn,
-        preflight=lambda _ep, _up, _to: None,
+        preflight=lambda _ep, _up, _to, _stop: None,
         preflight_timeout=lambda: lifecycle.timedelta(seconds=5),
     )
 

@@ -65,7 +65,7 @@ def _deps(
         create_session_file=lambda _root, _session: session_file,
         subprocess_env=lambda _file: {},
         spawn_process=fake_spawn,
-        preflight=lambda _endpoint, _upstream, _timeout: None,
+        preflight=lambda _endpoint, _upstream, _timeout, _stop: None,
         preflight_timeout=lambda: timedelta(seconds=5),
     )
 

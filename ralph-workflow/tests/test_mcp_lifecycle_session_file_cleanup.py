@@ -37,7 +37,7 @@ def test_spawn_failure_removes_created_session_file(tmp_path: Path) -> None:
         create_session_file=lifecycle._create_session_file,
         subprocess_env=lambda _session_file: {},
         spawn_process=fail_spawn,
-        preflight=lambda _endpoint, _tools, _timeout: None,
+        preflight=lambda _endpoint, _tools, _timeout, _stop: None,
         preflight_timeout=lambda: timedelta(seconds=1),
     )
     session = AgentSession(session_id="session", run_id="run", drain="planning", capabilities=set())

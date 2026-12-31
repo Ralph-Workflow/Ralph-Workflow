@@ -88,6 +88,7 @@ __all__ = [
 
 if TYPE_CHECKING:
     import io
+    import threading
     from collections.abc import Callable, Iterable, Mapping
 
     from ralph.mcp.upstream.registry import UpstreamRegistry
@@ -141,13 +142,19 @@ def preflight_mcp_server_tools(
 
 
 def preflight_http_mcp_server_tools(
-    endpoint: str, required_tools: Iterable[str], timeout: timedelta
+    endpoint: str,
+    required_tools: Iterable[str],
+    timeout: timedelta,
+    stop: threading.Event | None = None,
 ) -> None:
     target = parse_http_endpoint(endpoint)
     return run_preflight_loop(
         endpoint,
         timeout,
-        lambda remaining: preflight_http_attempt(endpoint, target, required_tools, remaining),
+        lambda remaining: preflight_http_attempt(
+            endpoint, target, required_tools, remaining, stop=stop
+        ),
+        sleep_fn=time.sleep if stop is None else stop.wait,
     )
 
 
@@ -157,7 +164,7 @@ def run_preflight_loop(
     attempt: Callable[[timedelta], None],
     *,
     monotonic_fn: Callable[[], float] = time.monotonic,
-    sleep_fn: Callable[[float], None] = time.sleep,
+    sleep_fn: Callable[[float], object] = time.sleep,
 ) -> None:
 
     start = monotonic_fn()

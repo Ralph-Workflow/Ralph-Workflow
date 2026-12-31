@@ -97,7 +97,7 @@ workspace = FsWorkspace(work)
 real_deps = lifecycle._default_lifecycle_deps()
 
 
-def noop_preflight(endpoint, required_tools, timeout):
+def noop_preflight(endpoint, required_tools, timeout, stop):
     del endpoint, required_tools, timeout
 
 

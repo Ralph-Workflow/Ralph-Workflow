@@ -237,6 +237,8 @@ if not (
 _CANDIDATE_DEADLINE_S: Final[float] = _CANDIDATE_BOOT_ALLOWANCE_S + _PRIVATE_READINESS_TIMEOUT_S
 _CANDIDATE_STARTUP_DEADLINE_S: Final[float] = mcp_whole_startup_budget_from_env()
 _PREFLIGHT_DEADLINE_S: Final[float] = mcp_preflight_timeout_from_env().total_seconds()
+_PREFLIGHT_POLL_S: Final[float] = 0.02
+_PREFLIGHT_STOP_WAIT_S: Final[float] = 0.1
 
 _FAILED_ATTEMPT_CLEANUP_S: Final[float] = (
     SHUTDOWN_TERMINATE_GRACE_S + ProcessManagerPolicy.kill_followup_timeout_s + SHUTDOWN_REAP_WAIT_S
@@ -2094,11 +2096,11 @@ def _await_mcp_startup_or_failure(
     preflight_budget_td = preflight_timeout_td + timedelta(seconds=max(0.0, boot_allowance_s))
 
     preflight_error: list[Exception] = []
-    preflight_done = threading.Event()
+    stop = threading.Event()
 
     def _run_preflight() -> None:
         try:
-            deps.preflight(endpoint, visible_tools, preflight_budget_td)
+            deps.preflight(endpoint, visible_tools, preflight_budget_td, stop)
         except (
             PreflightError,
             McpServerError,
@@ -2110,9 +2112,8 @@ def _await_mcp_startup_or_failure(
             TimeoutError,
             urllib.error.URLError,
         ) as exc:
-            preflight_error.append(exc)
-        finally:
-            preflight_done.set()
+            if not stop.is_set():
+                preflight_error.append(exc)
 
     preflight_thread = threading.Thread(
         target=_run_preflight,
@@ -2123,35 +2124,39 @@ def _await_mcp_startup_or_failure(
 
     early_exit_rc: int | None = None
     verdict = StartupVerdict.WAITING
-    poll_interval = 0.02
 
-    while True:
-        if preflight_done.wait(timeout=poll_interval):
-            break
-        rc = bridge.process.poll()
-        if rc is not None:
-            early_exit_rc = rc
-            break
-        verdict = watch.check()
-        if verdict is not StartupVerdict.WAITING:
-            break
+    try:
+        while True:
+            preflight_thread.join(timeout=_PREFLIGHT_POLL_S)
+            if not preflight_thread.is_alive():
+                break
+            early_exit_rc = bridge.process.poll()
+            if early_exit_rc is not None:
+                break
+            verdict = watch.check()
+            if verdict is not StartupVerdict.WAITING:
+                break
 
-    if early_exit_rc is None and verdict is StartupVerdict.WAITING and not preflight_error:
-        return
+        if early_exit_rc is None and verdict is StartupVerdict.WAITING and not preflight_error:
+            return
 
-    _raise_startup_failure(
-        bridge,
-        endpoint=endpoint,
-        root=root,
-        log_offset=log_offset,
-        stage_id=stage_id,
-        elapsed_s=clock() - spawn_start,
-        early_exit_rc=early_exit_rc,
-        verdict=verdict,
-        preflight_error=preflight_error,
-        startup_deadline_s=startup_deadline_s,
-        boot_allowance_s=boot_allowance_s,
-    )
+        stop.set()
+        _raise_startup_failure(
+            bridge,
+            endpoint=endpoint,
+            root=root,
+            log_offset=log_offset,
+            stage_id=stage_id,
+            elapsed_s=clock() - spawn_start,
+            early_exit_rc=early_exit_rc,
+            verdict=verdict,
+            preflight_error=preflight_error,
+            startup_deadline_s=startup_deadline_s,
+            boot_allowance_s=boot_allowance_s,
+        )
+    finally:
+        stop.set()
+        preflight_thread.join(timeout=_PREFLIGHT_STOP_WAIT_S)
 
 
 def _raise_startup_failure(

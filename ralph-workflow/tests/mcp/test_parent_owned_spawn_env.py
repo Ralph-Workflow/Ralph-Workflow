@@ -103,7 +103,7 @@ def _deps(
         create_session_file=lambda _root, _session: session_file,
         subprocess_env=lambda _file: {MCP_SESSION_FILE_ENV: str(session_file)},
         spawn_process=fake_spawn,
-        preflight=lambda _endpoint, _upstream, _timeout: None,
+        preflight=lambda _endpoint, _upstream, _timeout, _stop: None,
         preflight_timeout=lambda: timedelta(seconds=5),
     )
 
@@ -387,7 +387,7 @@ def _injection_deps(
         create_session_file=create_session_file,
         subprocess_env=subprocess_env,
         spawn_process=spawn_process,
-        preflight=lambda _endpoint, _upstream, _timeout: None,
+        preflight=lambda _endpoint, _upstream, _timeout, _stop: None,
         preflight_timeout=lambda: timedelta(seconds=5),
     )
 

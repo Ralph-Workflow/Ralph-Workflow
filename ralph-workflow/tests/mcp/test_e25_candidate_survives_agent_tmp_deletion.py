@@ -205,7 +205,7 @@ def test_candidate_survives_agent_tmp_and_workspace_cleanup(
             MCP_SNAPSHOT_DIR_ENV: str(snap_dir),
         },
         spawn_process=real_spawn,
-        preflight=lambda _ep, _up, _to: None,
+        preflight=lambda _ep, _up, _to, _stop: None,
         preflight_timeout=lambda: lifecycle.timedelta(seconds=5),
     )
 
@@ -283,7 +283,7 @@ def test_missing_candidate_input_is_typed_counted_failure(tmp_path: Path) -> Non
         create_session_file=lambda _r, _s: tmp_path / "session.json",
         subprocess_env=lambda _f: {},
         spawn_process=lambda _c, _cw, _e, **_k: _DummyProcess(),
-        preflight=lambda _ep, _up, _to: None,
+        preflight=lambda _ep, _up, _to, _stop: None,
         preflight_timeout=lambda: lifecycle.timedelta(seconds=5),
     )
 

@@ -6,13 +6,14 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    import threading
     from pathlib import Path
     from socket import socket
 
     from ralph.mcp.protocol.startup import SessionLike
     from ralph.mcp.server._spawn_process import SpawnProcess
 
-type PreflightFn = Callable[[str, list[str], timedelta], None]
+type PreflightFn = Callable[[str, list[str], timedelta, threading.Event], None]
 
 
 @dataclass(frozen=True)

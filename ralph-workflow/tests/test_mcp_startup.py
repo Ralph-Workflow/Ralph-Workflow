@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime
 import errno
+import threading
 from typing import TYPE_CHECKING
 
 import httpx
@@ -228,6 +229,25 @@ def test_run_preflight_loop_accepts_injected_clock_and_sleep() -> None:
 
     assert len(calls) == EXPECTED_PREFLIGHT_ATTEMPTS
     assert sleeps == [0.1]
+
+
+def test_a_stopped_preflight_sends_no_further_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    stop = threading.Event()
+    posted: list[str] = []
+
+    def refuse(url: str, **_options: object) -> httpx.Response:
+        posted.append(url)
+        stop.set()
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(httpx, "post", refuse)
+
+    with pytest.raises(startup.PreflightError, match="stopped"):
+        startup.preflight_http_mcp_server_tools(
+            "http://127.0.0.1:1/mcp", (), datetime.timedelta(seconds=5), stop
+        )
+
+    assert posted == ["http://127.0.0.1:1/mcp"]
 
 
 def test_connect_to_endpoint_accepts_injected_connector() -> None:

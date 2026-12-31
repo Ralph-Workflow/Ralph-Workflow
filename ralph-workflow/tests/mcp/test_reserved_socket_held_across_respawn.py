@@ -95,7 +95,7 @@ def test_parent_holds_listening_socket_from_start_until_shutdown(
         create_session_file=lambda root, s: session_file,
         subprocess_env=lambda *args, **kwargs: {},
         spawn_process=fake_spawn,
-        preflight=lambda ep, tools, to: None,
+        preflight=lambda ep, tools, to, stop: None,
         preflight_timeout=lambda: timedelta(seconds=5),
         probe=lambda ep, to: None,
         probe_timeout=lambda: timedelta(seconds=5),

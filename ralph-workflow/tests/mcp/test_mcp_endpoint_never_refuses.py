@@ -36,7 +36,9 @@ def _make_deps(
     real_spawn_process: lifecycle.SpawnProcess,
 ) -> LifecycleDeps:
 
-    def noop_preflight(endpoint: str, required_tools: list[str], timeout: timedelta) -> None:
+    def noop_preflight(
+        endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
+    ) -> None:
         del endpoint, required_tools, timeout
 
     default_deps = lifecycle._default_lifecycle_deps()

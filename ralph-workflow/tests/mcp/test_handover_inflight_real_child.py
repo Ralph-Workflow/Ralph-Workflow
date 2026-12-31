@@ -373,7 +373,9 @@ def test_e14_duplicate_submission_across_swap_applied_once(tmp_path: Path) -> No
     workspace = FsWorkspace(tmp_path)
     real_spawn = lifecycle._default_lifecycle_deps().spawn_process
 
-    def noop_preflight(endpoint: str, required_tools: list[str], timeout: timedelta) -> None:
+    def noop_preflight(
+        endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
+    ) -> None:
         del endpoint, required_tools, timeout
 
     deps_bridge = lifecycle._default_lifecycle_deps().__replace__(

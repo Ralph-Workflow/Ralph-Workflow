@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import socket
+import threading
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import TYPE_CHECKING
@@ -9,7 +10,7 @@ import pytest
 
 from ralph.mcp.protocol.env import MCP_SESSION_FILE_ENV
 from ralph.mcp.protocol.session import AgentSession
-from ralph.mcp.protocol.startup import PreflightError
+from ralph.mcp.protocol.startup import PreflightError, preflight_http_mcp_server_tools
 from ralph.mcp.server import lifecycle
 from ralph.mcp.server.lifecycle import (
     McpServerError,
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _CHILD_DIAGNOSTIC = "UpstreamValidationError: custom MCP server 'docs-mcp' is unreachable"
+_PREFLIGHT_BUDGET = timedelta(seconds=5)
 
 
 _created_sockets: list[socket.socket] = []
@@ -53,7 +55,9 @@ def _deps(tmp_path: Path, spawn: SpawnProcess) -> lifecycle.LifecycleDeps:
         path.write_text("{}", encoding="utf-8")
         return path
 
-    def fake_preflight(endpoint: str, required_tools: list[str], timeout: timedelta) -> None:
+    def fake_preflight(
+        endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
+    ) -> None:
         del required_tools, timeout
         raise PreflightError(f"failed to connect to MCP endpoint {endpoint}: [Errno 61] refused")
 
@@ -71,7 +75,7 @@ def _deps(tmp_path: Path, spawn: SpawnProcess) -> lifecycle.LifecycleDeps:
         subprocess_env=lambda session_file: {str(MCP_SESSION_FILE_ENV): str(session_file)},
         spawn_process=spawn,
         preflight=fake_preflight,
-        preflight_timeout=lambda: timedelta(seconds=5),
+        preflight_timeout=lambda: _PREFLIGHT_BUDGET,
     )
 
 
@@ -158,3 +162,50 @@ def test_startup_failure_without_child_output_still_reports_the_endpoint(tmp_pat
         lifecycle.start_mcp_server(_session(), FsWorkspace(tmp_path), deps=_deps(tmp_path, spawn))
 
     assert "did not become ready" in str(excinfo.value)
+
+
+class _ExitedProcess(_LiveProcess):
+    def poll(self) -> int | None:
+        return 1
+
+
+class _InterruptedProcess(_LiveProcess):
+    def __init__(self) -> None:
+        super().__init__()
+        self._interrupted = False
+
+    def poll(self) -> int | None:
+        if not self._interrupted:
+            self._interrupted = True
+            raise KeyboardInterrupt
+        return 1
+
+
+@pytest.mark.parametrize(
+    ("process", "failure"),
+    [(_ExitedProcess, McpServerError), (_InterruptedProcess, KeyboardInterrupt)],
+)
+def test_a_failed_start_leaves_no_preflight_behind(
+    tmp_path: Path, process: type[_LiveProcess], failure: type[BaseException]
+) -> None:
+    def spawn(
+        command: list[str],
+        cwd: Path,
+        env: dict[str, str],
+        *,
+        phase: str | None = None,
+        pass_fds: tuple[int, ...] = (),
+    ) -> ProcessLike:
+        del command, cwd, env, phase, pass_fds
+        return process()
+
+    deps = _deps(tmp_path, spawn).__replace__(preflight=preflight_http_mcp_server_tools)
+    before = threading.enumerate()
+
+    with pytest.raises(failure):
+        lifecycle.start_mcp_server(_session(), FsWorkspace(tmp_path), deps=deps)
+
+    left_behind = [thread for thread in threading.enumerate() if thread not in before]
+    for thread in left_behind:
+        thread.join(timeout=_PREFLIGHT_BUDGET.total_seconds() / 2)
+    assert [thread.name for thread in left_behind if thread.is_alive()] == []

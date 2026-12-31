@@ -409,7 +409,9 @@ def test_c2_failed_candidate_survival_and_single_failure_not_terminal(
 
     real_spawn = lifecycle._default_lifecycle_deps().spawn_process
 
-    def noop_preflight(endpoint: str, required_tools: list[str], timeout: timedelta) -> None:
+    def noop_preflight(
+        endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
+    ) -> None:
         del endpoint, required_tools, timeout
 
     deps = lifecycle._default_lifecycle_deps().__replace__(
@@ -477,7 +479,9 @@ def test_c2_live_old_child_serves_tools_list_during_failed_candidate(
 
     real_spawn = lifecycle._default_lifecycle_deps().spawn_process
 
-    def noop_preflight(endpoint: str, required_tools: list[str], timeout: timedelta) -> None:
+    def noop_preflight(
+        endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
+    ) -> None:
         del endpoint, required_tools, timeout
 
     deps = lifecycle._default_lifecycle_deps().__replace__(

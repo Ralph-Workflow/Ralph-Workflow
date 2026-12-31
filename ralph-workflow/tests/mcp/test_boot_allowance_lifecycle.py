@@ -71,10 +71,14 @@ def _deps(
     preflight_release: threading.Event,
     seen_budgets: list[timedelta],
 ) -> lifecycle.LifecycleDeps:
-    def preflight(endpoint: str, tools: list[str], timeout: timedelta) -> None:
+    def preflight(
+        endpoint: str, tools: list[str], timeout: timedelta, stop: threading.Event
+    ) -> None:
         del endpoint, tools
         seen_budgets.append(timeout)
-        preflight_release.wait(timeout=5)
+        while not preflight_release.wait(timeout=0.01):
+            if stop.is_set():
+                return
 
     return lifecycle.LifecycleDeps(
         create_session_file=lambda root, session: root,

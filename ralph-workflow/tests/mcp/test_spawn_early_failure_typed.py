@@ -63,7 +63,7 @@ def test_create_session_file_failure_raises_typed_error_with_no_unboundlocal(
         create_session_file=failing_create_session_file,
         subprocess_env=lambda _f: {"PATH": os.environ.get("PATH", "")},
         spawn_process=lambda *_a, **_k: _DummyProcess(),
-        preflight=lambda _ep, _up, _to: None,
+        preflight=lambda _ep, _up, _to, _stop: None,
         preflight_timeout=lambda: lifecycle.timedelta(seconds=5),
     )
 
@@ -104,7 +104,7 @@ def test_subprocess_env_failure_raises_typed_error_with_no_unboundlocal(
         create_session_file=lambda _r, _s: session_file,
         subprocess_env=failing_subprocess_env,
         spawn_process=lambda *_a, **_k: _DummyProcess(),
-        preflight=lambda _ep, _up, _to: None,
+        preflight=lambda _ep, _up, _to, _stop: None,
         preflight_timeout=lambda: lifecycle.timedelta(seconds=5),
     )
 
@@ -168,7 +168,7 @@ def test_post_socketpair_in_helper_failure_closes_both_socket_ends(
         create_session_file=lambda _r, _s: session_file,
         subprocess_env=lambda _f: {"PATH": os.environ.get("PATH", "")},
         spawn_process=lambda *_a, **_k: _DummyProcess(),
-        preflight=lambda _ep, _up, _to: None,
+        preflight=lambda _ep, _up, _to, _stop: None,
         preflight_timeout=lambda: lifecycle.timedelta(seconds=5),
     )
 
