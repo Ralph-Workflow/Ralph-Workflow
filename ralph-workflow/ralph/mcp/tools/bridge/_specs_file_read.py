@@ -238,7 +238,9 @@ def file_read_specs() -> list[ToolSpec]:
                 description=(
                     "Read multiple text files in one call. "
                     "Required param: paths (list of strings). "
-                    "Returns per-file success/failure rather than failing the entire batch. "
+                    "Returns per-file success/failure rather than failing the entire batch; "
+                    "not_read at the top names the files that could not be read, and "
+                    "not_tried those left out because the call stopped early. "
                     'Example: {"paths": ["file1.txt", "file2.txt"]} returns JSON with files array.'
                 ),
                 input_schema={
@@ -281,11 +283,10 @@ def file_read_specs() -> list[ToolSpec]:
                         "fail_fast": {
                             "type": "boolean",
                             "description": (
-                                "When true, a stale indexed item fails the entire "
-                                "call. When false, partial results are returned "
-                                "with per-item error metadata."
+                                "Leave it out to read every path and stop only at an "
+                                "indexed item that fails. true stops at an unreadable path "
+                                "too; false never stops. not_tried names what was left out."
                             ),
-                            "default": True,
                         },
                     },
                     "oneOf": [

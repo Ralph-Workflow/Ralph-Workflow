@@ -541,7 +541,7 @@ per metric per workload.
 │       ├── __init__.py
 │       ├── _read_handlers.py
 │       ├── _content_search.py  # grep_files engines: ripgrep, or the same rules in a worker
-│       ├── _content_query.py, _found_line.py, _unsearched.py, _search_timed_out_error.py  # what a search asks for and answers
+│       ├── _content_query.py, _found_line.py, _unsearched.py, _missing_paths.py, _search_timed_out_error.py  # what a search asks for and answers
 │       ├── _line_search_worker.py  # stdlib-only child process that matches lines without rg
 │       ├── _search_output.py  # reads matches from a grep_files engine in bounded parts
 │       ├── _grep_handlers.py

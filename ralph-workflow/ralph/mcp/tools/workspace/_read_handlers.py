@@ -812,8 +812,10 @@ def handle_read_multiple_files(
     per_item_max_bytes = _int_param(params, "per_item_max_bytes", 0)
     return_metadata = bool(params.get("return_metadata", False))
     fail_fast = bool(params.get("fail_fast", True))
+    stops_at_missing_file = bool(params.get("fail_fast", False))
 
     results: list[dict[str, object]] = []
+    not_read: list[object] = []
     has_fatal_error = False
     for item in items_param:
         if not isinstance(item, dict):
@@ -830,11 +832,24 @@ def handle_read_multiple_files(
             return_metadata=return_metadata,
         )
         results.append(result)
-        if result.get("is_error") and fail_fast:
-            has_fatal_error = True
-            break
+        if result.get("is_error"):
+            if "path" in item:
+                not_read.append(item["path"])
+            if stops_at_missing_file or (fail_fast and "path" not in item):
+                has_fatal_error = True
+                break
 
-    payload = {
+    not_tried: list[object] = []
+    for item in items_param[len(results) :]:
+        if isinstance(item, dict) and "path" in item:
+            not_tried.append(item["path"])
+        else:
+            not_tried.append(item)
+    if results and len(not_read) == len(results):
+        has_fatal_error = True
+    payload: dict[str, object] = {
+        **({"not_read": not_read} if not_read else {}),
+        **({"not_tried": not_tried} if not_tried else {}),
         "files": results,
         "truncated": False,
     }

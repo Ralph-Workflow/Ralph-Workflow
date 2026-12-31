@@ -25,6 +25,7 @@ from ralph.mcp.tools.workspace._content_search import (
     find_rg,
     search_content,
 )
+from ralph.mcp.tools.workspace._missing_paths import name_missing_paths
 from ralph.mcp.tools.workspace._path_patterns import match_glob, path_patterns_param
 from ralph.mcp.tools.workspace._search_timed_out_error import SearchTimedOutError
 from ralph.mcp.tools.workspace._unsearched import Unsearched
@@ -85,7 +86,9 @@ def handle_grep_files(
     query = _query_from_params(params)
     limit = _bounded_int_param(params, "limit", _GREP_DEFAULT_LIMIT, minimum=1)
     root = _workspace_root(workspace)
-    targets = [_resolve_target(workspace, root, path) for path in _paths_param(params)]
+    allowed = [root, *map(Path, workspace.allowed_roots())]
+    named = {path: _resolve_target(allowed, path) for path in _paths_param(params)}
+    targets, missing = _existing_and_missing(workspace, root, named)
     enough = threading.Event()
     outcome = _collect(
         _search_targets(query, root, targets, find_rg=find_rg, timeout_s=timeout_s, enough=enough),
@@ -95,8 +98,11 @@ def handle_grep_files(
         include=path_patterns_param(params, "include"),
         exclude=path_patterns_param(params, "exclude"),
     )
+    text = _render(outcome, query, limit, timeout_s, searched_all=not missing)
+    if missing:
+        text = f"NOT SEARCHED, these paths do not exist: {missing}\n{text}"
     return ToolResult(
-        content=[ToolContent.text_content(_render(outcome, query, limit, timeout_s))],
+        content=[ToolContent.text_content(text)],
         is_error=False,
     )
 
@@ -154,33 +160,37 @@ def _workspace_root(workspace: Workspace) -> Path:
     return root.resolve()
 
 
-def _resolve_target(workspace: Workspace, root: Path, path: str) -> Path:
+def _resolve_target(allowed_roots: list[Path], path: str) -> Path:
     try:
-        target = (root / path).resolve()
+        target = (allowed_roots[0] / path).resolve()
     except (OSError, RuntimeError, ValueError) as exc:
         raise InvalidParamsError(f"Path {path!r} is not usable: {exc}") from exc
-    base = next(
-        (
-            allowed
-            for allowed in (root, *map(Path, workspace.allowed_roots()))
-            if target.is_relative_to(allowed)
-        ),
-        None,
-    )
+    base = next((allowed for allowed in allowed_roots if target.is_relative_to(allowed)), None)
     if base is None:
         raise InvalidParamsError(f"Path {path!r} is outside the workspace. {allowed_roots_hint()}")
     if not VCS_METADATA_NAMES.isdisjoint(target.relative_to(base).parts):
         raise InvalidParamsError(
             f"Path {path!r} is version-control metadata, which is not searched"
         )
-    if not target.exists():
+    return target
+
+
+def _existing_and_missing(
+    workspace: Workspace, root: Path, named: dict[str, Path]
+) -> tuple[list[Path], str]:
+    missing = {path: target for path, target in named.items() if not target.exists()}
+    existing = {path: target for path, target in named.items() if path not in missing}
+    for path, target in existing.items():
+        if not target.is_dir() and not target.is_file():
+            raise InvalidParamsError(f"Path {path!r} is neither a file nor a directory")
+    names = name_missing_paths(workspace, root, missing)
+    if not existing:
+        subject = f"Path {names} does" if len(missing) == 1 else f"Paths {names} do"
         raise InvalidParamsError(
-            f"Path {path!r} does not exist. Pass one existing file or directory, or a list "
+            f"{subject} not exist. Pass one existing file or directory, or a list "
             "of them; use include to select files by glob."
         )
-    if not target.is_dir() and not target.is_file():
-        raise InvalidParamsError(f"Path {path!r} is neither a file nor a directory")
-    return target
+    return list(existing.values()), names
 
 
 def _search_targets(
@@ -259,8 +269,11 @@ def _collect(
     return _Outcome(lines, match_count, unsearched, truncated=truncated, timed_out=timed_out)
 
 
-def _render(outcome: _Outcome, query: ContentQuery, limit: int, timeout_s: float) -> str:
-    output = [_summary(outcome, query, limit, timeout_s), *_unsearched_notes(outcome.unsearched)]
+def _render(
+    outcome: _Outcome, query: ContentQuery, limit: int, timeout_s: float, *, searched_all: bool
+) -> str:
+    summary = _summary(outcome, query, limit, timeout_s, searched_all=searched_all)
+    output = [summary, *_unsearched_notes(outcome.unsearched)]
     current_path: str | None = None
     for found in outcome.lines:
         if found.path != current_path:
@@ -271,7 +284,9 @@ def _render(outcome: _Outcome, query: ContentQuery, limit: int, timeout_s: float
     return "\n".join(output)
 
 
-def _summary(outcome: _Outcome, query: ContentQuery, limit: int, timeout_s: float) -> str:
+def _summary(
+    outcome: _Outcome, query: ContentQuery, limit: int, timeout_s: float, *, searched_all: bool
+) -> str:
     if outcome.timed_out:
         return (
             f"TRUNCATED: the search stopped after {timeout_s:g} s with "
@@ -287,6 +302,10 @@ def _summary(outcome: _Outcome, query: ContentQuery, limit: int, timeout_s: floa
         if not query.include_ignored:
             unsearched = f"files excluded by .gitignore (set include_ignored=true), {unsearched}"
         found_nothing = "No matches in the rest" if outcome.unsearched else "No matches"
+        if not searched_all:
+            found_nothing += (
+                " of the paths that exist" if outcome.unsearched else " in the paths that exist"
+            )
         return f"{found_nothing}. Not searched: {unsearched}."
     file_count = len({found.path for found in outcome.lines})
     return f"{outcome.match_count} matches in {file_count} files"

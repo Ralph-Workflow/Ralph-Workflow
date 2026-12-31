@@ -209,6 +209,8 @@ def file_list_specs() -> list[ToolSpec]:
                     "are left out; set include_ignored=true to search ignored files too. So are "
                     "files larger than max_file_bytes (5 MB) unless path names the file. "
                     "A summary that starts with TRUNCATED says how to narrow the search. "
+                    "If some of the listed paths do not exist, the others are searched and a "
+                    "first line that starts with NOT SEARCHED names the missing ones. "
                     'Example: {"pattern": "def main", "path": "src", "include": ["*.py"]}.'
                 ),
                 input_schema={
