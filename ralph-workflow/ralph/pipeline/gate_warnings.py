@@ -28,7 +28,7 @@ def warn_time_only(result: PublicationGateResult) -> None:
     )
 
 
-def warn_gate_failed(result: PublicationGateResult, *, most_rounds: int) -> None:
+def warn_gate_failed(result: PublicationGateResult) -> None:
     logger.warning(
         "Publication gate `{}` {} on tree {} (exit {}, {:.0f}s, timed out: {}{}); the gate is "
         "advisory, so the commits land and {}",
@@ -41,11 +41,11 @@ def warn_gate_failed(result: PublicationGateResult, *, most_rounds: int) -> None
         f", slowest steps: {result.slowest_steps}" if result.slowest_steps else "",
         "its declaration must be repaired"
         if result.invocation_error
-        else _what_happens_next(result, most_rounds),
+        else _what_happens_next(result),
     )
 
 
-def _what_happens_next(result: PublicationGateResult, most_rounds: int) -> str:
+def _what_happens_next(result: PublicationGateResult) -> str:
     if result.never_passed:
         return (
             "its failure is not sent back to development: this command has not passed in this checkout "
@@ -55,11 +55,17 @@ def _what_happens_next(result: PublicationGateResult, most_rounds: int) -> str:
     if result.routes_back_to_development:
         return (
             "its failure uses up a round only if it is handed to development "
-            f"(round {result.route_backs + 1} of {most_rounds} since the last pass{earlier})"
+            f"(round {result.route_backs + 1} of {result.most_rounds} since the last pass{earlier})"
+        )
+    if not result.passed_here:
+        return (
+            "its failure is not sent back to development again: this command has not passed in "
+            "this checkout yet, only on an earlier commit in another worktree, and one round was "
+            "used; planning is told"
         )
     told = "is too slow" if result.only_time_failed else "is red"
     return (
-        f"the run moves on: all {most_rounds} rounds since the last pass are used up{earlier}, and "
+        f"the run moves on: all {result.most_rounds} rounds since the last pass are used up{earlier}, and "
         f"planning is told that the gate {told}"
     )
 

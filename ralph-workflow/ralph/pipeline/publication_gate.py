@@ -34,7 +34,9 @@ from ralph.pipeline.gate_failure_lines import (
     failed_steps,
     shows_correctness_failure,
 )
+from ralph.pipeline.gate_loop_phase import publication_gate_loop_phase
 from ralph.pipeline.gate_output import keep_gate_output, readable_gate_output
+from ralph.pipeline.gate_passes import note_gate_pass, passed_on_an_ancestor
 from ralph.pipeline.gate_time_facts import hang_hint, points_to_a_hang, time_facts
 from ralph.pipeline.gate_time_limit import (
     failed_on_time_only,
@@ -64,6 +66,7 @@ PUBLICATION_GATE_TIMEOUT_SECONDS: Final[float] = 1800.0
 MIN_PUBLICATION_GATE_TIMEOUT_SECONDS: Final[float] = 300.0
 PASS_TIME_TIMEOUT_MULTIPLIER: Final[float] = 10.0
 MAX_PUBLICATION_GATE_FAILURES: Final[int] = 5
+MAX_FAILURES_SENT_BACK_WITHOUT_OWN_PASS: Final[int] = 1
 MAX_INCONCLUSIVE_GATE_RUNS: Final[int] = 3
 _RECORD_PATH: Final[str] = ".agent/publication_gate.json"
 _OUTPUT_TAIL_CHARS: Final[int] = 6000
@@ -99,6 +102,7 @@ class PublicationGateResult:
     output_file: str = ""
     pass_seconds: float = 0.0
     pass_command: str = ""
+    passed_on_ancestor: bool = False
     elapsed_seconds: float = 0.0
     limit_seconds: float = 0.0
     only_time_failed: bool = False
@@ -154,13 +158,22 @@ class PublicationGateResult:
             self.block is not None
             and not self.inconclusive
             and not self.invocation_error
-            and not self.never_passed
-            and self.route_backs < MAX_PUBLICATION_GATE_FAILURES
+            and self.route_backs < self.most_rounds
         )
 
     @property
+    def passed_here(self) -> bool:
+        return self.pass_command == self.command
+
+    @property
     def never_passed(self) -> bool:
-        return self.pass_command != self.command
+        return not self.passed_here and not self.passed_on_ancestor
+
+    @property
+    def most_rounds(self) -> int:
+        if self.passed_here:
+            return MAX_PUBLICATION_GATE_FAILURES
+        return MAX_FAILURES_SENT_BACK_WITHOUT_OWN_PASS if self.passed_on_ancestor else 0
 
     def sent_back(self) -> PublicationGateResult:
         return replace(self, route_backs=self.route_backs + 1)
@@ -192,8 +205,19 @@ class PublicationGateResult:
         )
         return (
             f"Publication gate `{self.command}` {self._verdict} on tree {self.tree_sha}; the "
-            f"run's commits already landed. {task}{named}{self._hang_hint}\n"
+            f"run's commits already landed. {task}{self._newer_than_a_pass}{named}"
+            f"{self._hang_hint}\n"
             f"{summary}{excerpt}{self._output_location}\n\nOutput tail:\n{self.output_tail}"
+        )
+
+    @property
+    def _newer_than_a_pass(self) -> str:
+        if self.passed_here or not self.passed_on_ancestor:
+            return ""
+        return (
+            " The command has not passed in this checkout yet, but it passed on an earlier commit "
+            "in another worktree, so either the commits since then broke it or this checkout "
+            "lacks something, such as an installed package."
         )
 
     def planning_notice(self) -> GateNotice:
@@ -201,7 +225,8 @@ class PublicationGateResult:
 
     @property
     def _only_informs(self) -> bool:
-        return self.never_passed and not self.invocation_error
+        waits_for_a_first_pass = not self.passed_here and self.route_backs >= self.most_rounds
+        return waits_for_a_first_pass and not self.invocation_error
 
     @property
     def _how_to_review(self) -> str:
@@ -226,9 +251,8 @@ class PublicationGateResult:
             )
             return (
                 "## THE VERIFY COMMAND HAS NOT PASSED HERE YET\n\n"
-                f"`{self.command}` {verdict} {self._checked_tree}. It has never passed in "
-                "this checkout, so Ralph cannot tell new failures from old ones and sends none "
-                "of them back to development, new ones included. The commits already landed and "
+                f"`{self.command}` {verdict} {self._checked_tree}. {self._why_only_told} "
+                "The commits already landed and "
                 f"nothing is blocked. {_NO_MASS_CLEAN_UP}\n{why}{self._slow_steps}"
                 f"{self._output_location}{self._failures_before}"
             )
@@ -248,6 +272,19 @@ class PublicationGateResult:
             "already landed and nothing is blocked. Plan the repair as an early unit unless "
             f"another unit already covers it.\n{why}{self._output_location}"
             f"{before}"
+        )
+
+    @property
+    def _why_only_told(self) -> str:
+        if self.never_passed:
+            return (
+                "It has never passed in this checkout, so Ralph cannot tell new failures from old "
+                "ones and sends none of them back to development, new ones included."
+            )
+        return (
+            "It passed on an earlier commit in another worktree but never in this checkout. Its "
+            "failure already went back to development once; until it passes here, none is sent "
+            "back again, because this checkout itself may lack something."
         )
 
     @property
@@ -285,9 +322,9 @@ class PublicationGateResult:
 
     @property
     def _round(self) -> str:
-        left = MAX_PUBLICATION_GATE_FAILURES - self.route_backs - 1
+        left = self.most_rounds - self.route_backs - 1
         return (
-            f"This is round {self.route_backs + 1} of {MAX_PUBLICATION_GATE_FAILURES} since the "
+            f"This is round {self.route_backs + 1} of {self.most_rounds} since the "
             f"gate last passed, whatever failed in them; {left} more can follow before the run "
             "moves on with the gate still too slow."
         )
@@ -444,6 +481,9 @@ def _load_record(root: Path) -> PublicationGateResult | None:
             output_file=output_file,
             pass_seconds=pass_seconds,
             pass_command=pass_command,
+            passed_on_ancestor=as_bool(
+                fields.get("passed_on_ancestor", False), field="passed_on_ancestor"
+            ),
             elapsed_seconds=_as_seconds(fields.get("elapsed_seconds", 0.0)),
             limit_seconds=_as_seconds(fields.get("limit_seconds", 0.0)),
             only_time_failed=as_bool(
@@ -491,6 +531,7 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "time_only": result.time_only,
         "pass_seconds": result.pass_seconds,
         "pass_command": result.pass_command,
+        "passed_on_ancestor": result.passed_on_ancestor,
         "elapsed_seconds": result.elapsed_seconds,
         "limit_seconds": result.limit_seconds,
         "only_time_failed": result.only_time_failed,
@@ -676,6 +717,12 @@ def check_publication_gate(
             else ""
         ),
     )
+    if result.passed:
+        note_gate_pass(root, feature_sha, command)
+    elif not result.passed_here:
+        result = replace(
+            result, passed_on_ancestor=passed_on_an_ancestor(root, feature_sha, command)
+        )
     if result.inconclusive:
         return _record_inconclusive_run(root, result, previous)
     cleared = result.passed or result.time_only
@@ -704,7 +751,7 @@ def check_publication_gate(
     if result.time_only:
         warn_time_only(result)
     elif not result.passed:
-        warn_gate_failed(result, most_rounds=MAX_PUBLICATION_GATE_FAILURES)
+        warn_gate_failed(result)
     _save_record(root, result)
     return result
 
@@ -914,48 +961,6 @@ def leave_publication_gate_feedback(root: Path, policy: PipelinePolicy) -> bool:
         result.tree_sha,
     )
     return True
-
-
-def _upstream_phases(policy: PipelinePolicy, phase: str) -> list[str]:
-    return [
-        name
-        for name, definition in policy.phases.items()
-        if definition.transitions.on_success == phase
-    ]
-
-
-def _is_loop_analysis(policy: PipelinePolicy, phase: str) -> bool:
-    definition = policy.phases.get(phase)
-    return (
-        definition is not None
-        and definition.role == "analysis"
-        and definition.loop_policy is not None
-        and bool(definition.transitions.on_loopback)
-    )
-
-
-def publication_gate_loop_phase(policy: PipelinePolicy, commit_phase: str) -> str | None:
-    definition = policy.phases.get(commit_phase)
-    if definition is None or definition.role != "commit":
-        return None
-    downstream = definition.transitions.on_success
-    if downstream is not None and _is_loop_analysis(policy, downstream):
-        return downstream
-    frontier = [commit_phase]
-    visited = {commit_phase}
-    while frontier:
-        upstream = [
-            name
-            for phase in frontier
-            for name in _upstream_phases(policy, phase)
-            if name not in visited
-        ]
-        for name in upstream:
-            if _is_loop_analysis(policy, name):
-                return name
-        visited.update(upstream)
-        frontier = upstream
-    return None
 
 
 __all__ = [

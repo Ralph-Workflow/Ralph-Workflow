@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 
 def _known_pass_seconds(result: PublicationGateResult) -> float:
-    return 0.0 if result.never_passed else result.pass_seconds
+    return result.pass_seconds if result.passed_here else 0.0
 
 
 def points_to_a_hang(result: PublicationGateResult, *, passes_long: float) -> bool:

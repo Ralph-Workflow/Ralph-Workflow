@@ -485,7 +485,14 @@ made while the worktree has uncommitted changes does not run the gate. A red gat
 the development loop with the gate output as its retry feedback, through the
 analysis loopback the policy already declares, at most five times until the gate
 passes again, whatever fails in between.
-A verify command that has not passed in this checkout yet sends nothing back,
+When the verify command passes, Ralph Workflow notes the commit in the shared Git
+directory, so the repository's other worktrees know of it. In a worktree where
+the command has not passed yet, a red gate goes back to development once if the
+command passed on an ancestor of the landed commit: the failures are newer than
+that pass. It goes back only once, because the cause may also be the worktree
+itself, such as a missing package. It does not go back if the command passed
+elsewhere on the same commit.
+A verify command without such a pass sends nothing back,
 because new failures cannot be told from old ones. The warning at the landing
 says so, and every planning prompt then names the failed steps and the output
 file, whatever the tree, and asks for the repair of what the run's own work

@@ -1900,6 +1900,20 @@ ralph.pipeline.design_review_notice
    :members:
    :show-inheritance:
 
+ralph.pipeline.gate_loop_phase
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_loop_phase
+   :members:
+   :show-inheritance:
+
+ralph.pipeline.gate_passes
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_passes
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_time_facts
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
