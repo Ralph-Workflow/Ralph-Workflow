@@ -14,6 +14,7 @@ class CapabilityEntry(RalphBaseModel):
     last_check_fail_iso: str = ""
     update_available: bool = False
     ralph_version: str = ""
+    installation: str = ""
 
 
 __all__ = ["CapabilityEntry"]

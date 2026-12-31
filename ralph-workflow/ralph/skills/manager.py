@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import importlib.metadata
-import importlib.util
+import sys
 from datetime import UTC, datetime
 from importlib import import_module
 from typing import TYPE_CHECKING
@@ -11,8 +11,11 @@ from loguru import logger as _logger
 from ralph.config.mcp_loader import McpConfigError, load_mcp_config
 from ralph.git.operations import create_commit
 from ralph.git.scoped_auto_commit import ScopedCommitStatus
+from ralph.program_name import started_program_name
 from ralph.skills._auto_commit import commit_skill_writes
+from ralph.skills._baseline_problem import BaselineProblem, reinstall_command
 from ralph.skills._capability_entry import CapabilityEntry
+from ralph.skills._capability_state import CapabilityState
 from ralph.skills._capability_status import CapabilityStatus
 from ralph.skills._docs_mcp_probe import is_supported_docs_mcp_url, probe_docs_mcp
 from ralph.skills._installer import (
@@ -21,15 +24,17 @@ from ralph.skills._installer import (
     install_project_baseline_skills_with_diff,
 )
 from ralph.skills._recheck_policy import DEFAULT_POLICY, RecheckPolicy, needs_recheck
-from ralph.skills._state_store import load_capability_state, save_capability_state
+from ralph.skills._state_store import (
+    load_capability_state,
+    read_capability_state,
+    update_capability_state,
+)
 from ralph.workspace.scope import resolve_workspace_scope
 
-_DDGS_AVAILABLE = importlib.util.find_spec("ralph.mcp.websearch.backends.ddgs") is not None
-
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
-
-    from ralph.skills._capability_state import CapabilityState
+    from types import TracebackType
 
 
 def _now_iso() -> str:
@@ -57,16 +62,75 @@ def _find_configured_docs_mcp_url(workspace_root: Path | None = None) -> str | N
     return None
 
 
+class _ImportAttempt:
+    def __init__(self) -> None:
+        self.failure = ""
+
+    def __enter__(self) -> _ImportAttempt:
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        fault: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool:
+        del traceback
+        if kind is None or not issubclass(kind, Exception):
+            return False
+        printable = "".join(char if char.isprintable() else " " for char in str(fault))
+        said = " ".join(printable.split())
+        clear = said and issubclass(kind, ImportError)
+        self.failure = said if clear else f"{kind.__name__}: {said}".rstrip(": ")
+        return True
+
+
+def _import_failure(module: str, attribute: str) -> str:
+    with _ImportAttempt() as attempt:
+        getattr(import_module(module), attribute)
+    return attempt.failure
+
+
+def _web_search_failure() -> str:
+    return _import_failure("ddgs", "DDGS")
+
+
+def _visit_url_failure() -> str:
+    return _import_failure("ralph.mcp.webvisit.extractor", "HTMLParser")
+
+
 def _web_search_is_available() -> bool:
-    return _DDGS_AVAILABLE
+    return not _web_search_failure()
 
 
 def _visit_url_is_available() -> bool:
-    try:
-        import_module("ralph.mcp.webvisit.extractor")
-    except ImportError:
-        return False
-    return True
+    return not _visit_url_failure()
+
+
+def _checked_entry(*, works: bool, failed: CapabilityStatus, version: str) -> CapabilityEntry:
+    return CapabilityEntry(
+        status=CapabilityStatus.INSTALLED_HEALTHY if works else failed,
+        last_check_ok_iso=_now_iso() if works else "",
+        last_check_fail_iso="" if works else _now_iso(),
+        ralph_version=version,
+        installation=sys.prefix,
+    )
+
+
+def _skills_problem(entry: CapabilityEntry) -> BaselineProblem | None:
+    if entry.status == CapabilityStatus.INSTALLED_HEALTHY:
+        return None
+    if entry.status == CapabilityStatus.NEEDS_REPAIR:
+        reason = "their last installation failed"
+    elif entry.status == CapabilityStatus.NOT_INSTALLED:
+        reason = "they are not installed"
+    else:
+        reason = f"they are recorded as {entry.status.value}"
+    return BaselineProblem(
+        capability="skills",
+        fault=f"Skills do not work: {reason}",
+        repair=f"{started_program_name()} --force-init-skills",
+    )
 
 
 class SkillManager:
@@ -81,13 +145,16 @@ class SkillManager:
     def _load_state(self) -> CapabilityState:
         return load_capability_state(self._state_path)
 
-    def _save_state(self, state: CapabilityState) -> None:
-        save_capability_state(state, self._state_path)
+    def _update_state(
+        self, updates: Mapping[str, object], *, replace_unreadable: bool = False
+    ) -> CapabilityState:
+        return update_capability_state(
+            updates, self._state_path, replace_unreadable=replace_unreadable
+        )
 
     def ensure_baseline_capabilities(
         self, *, workspace_root: Path
     ) -> tuple[CapabilityState, list[str]]:
-        state = self._load_state()
         current_version = _get_ralph_version()
 
         skills_entry, failures = install_baseline_skills()
@@ -112,72 +179,73 @@ class SkillManager:
         else:
             docs_mcp_entry = CapabilityEntry(status=CapabilityStatus.NOT_INSTALLED)
 
-        web_search_ok = _web_search_is_available()
-        web_search_entry = CapabilityEntry(
-            status=(
-                CapabilityStatus.INSTALLED_HEALTHY
-                if web_search_ok
-                else CapabilityStatus.INSTALLED_DEGRADED
-            ),
-            last_check_ok_iso=_now_iso() if web_search_ok else "",
-            last_check_fail_iso="" if web_search_ok else _now_iso(),
-            ralph_version=current_version,
+        web_search_entry = _checked_entry(
+            works=_web_search_is_available(),
+            failed=CapabilityStatus.INSTALLED_DEGRADED,
+            version=current_version,
         )
-        visit_url_ok = _visit_url_is_available()
-        visit_url_entry = CapabilityEntry(
-            status=(
-                CapabilityStatus.INSTALLED_HEALTHY
-                if visit_url_ok
-                else CapabilityStatus.NEEDS_REPAIR
-            ),
-            last_check_ok_iso=_now_iso() if visit_url_ok else "",
-            last_check_fail_iso="" if visit_url_ok else _now_iso(),
-            ralph_version=current_version,
+        visit_url_entry = _checked_entry(
+            works=_visit_url_is_available(),
+            failed=CapabilityStatus.NEEDS_REPAIR,
+            version=current_version,
         )
 
-        updated = state.model_copy(
-            update={
+        updated = self._update_state(
+            {
                 "web_search": web_search_entry,
                 "visit_url": visit_url_entry,
                 "docs_mcp": docs_mcp_entry,
                 "skills": skills_entry,
-            }
+            },
+            replace_unreadable=True,
         )
-        self._save_state(updated)
         return updated, failures
 
-    def check_baseline_health(self) -> dict[str, bool]:
-        state = self._load_state()
-        current_version = _get_ralph_version()
+    def check_baseline_health(self) -> list[BaselineProblem]:
+        recorded = read_capability_state(self._state_path)
+        state = recorded or CapabilityState()
+        version = _get_ralph_version()
+        problems: list[BaselineProblem] = []
         updates: dict[str, object] = {}
-        for field_name in ("web_search", "visit_url"):
-            entry: CapabilityEntry = getattr(state, field_name)
+        for field, entry, failure_of, failed, capability, fault, packages in (
+            (
+                "web_search",
+                state.web_search,
+                _web_search_failure,
+                CapabilityStatus.INSTALLED_DEGRADED,
+                "web search",
+                "Web search does not work",
+                ("ddgs",),
+            ),
+            (
+                "visit_url",
+                state.visit_url,
+                _visit_url_failure,
+                CapabilityStatus.NEEDS_REPAIR,
+                "page retrieval",
+                "Page retrieval (visit_url) does not work",
+                ("selectolax", "readability-lxml"),
+            ),
+        ):
             if (
                 entry.status == CapabilityStatus.INSTALLED_HEALTHY
-                and entry.ralph_version
-                and entry.ralph_version != current_version
+                and entry.ralph_version == version
+                and entry.installation == sys.prefix
             ):
-                updates[field_name] = entry.model_copy(
-                    update={
-                        "status": CapabilityStatus.INSTALLED_OUTDATED,
-                        "update_available": True,
-                    }
+                continue
+            failure = failure_of()
+            updates[field] = _checked_entry(works=not failure, failed=failed, version=version)
+            if failure:
+                problems.append(
+                    BaselineProblem(capability, f"{fault}: {failure}", reinstall_command(packages))
                 )
-
         if updates:
-            updated_state = state.model_copy(update=updates)
-            self._save_state(updated_state)
-            state_to_report = updated_state
-        else:
-            state_to_report = state
-
-        healthy = CapabilityStatus.INSTALLED_HEALTHY
-        return {
-            "web_search": state_to_report.web_search.status == healthy,
-            "visit_url": state_to_report.visit_url.status == healthy,
-            "docs_mcp": state_to_report.docs_mcp.status == healthy,
-            "skills": state_to_report.skills.status == healthy,
-        }
+            try:
+                self._update_state(updates)
+            except OSError as exc:
+                _logger.debug("The capability check could not be saved: {}", exc)
+        skills_problem = _skills_problem(state.skills) if recorded is not None else None
+        return [*problems, skills_problem] if skills_problem else problems
 
     def reinstall_baseline_skills(self, workspace_root: Path) -> tuple[CapabilityState, list[str]]:
         try:
@@ -237,9 +305,7 @@ class SkillManager:
                 last_check_ok_iso=now_iso,
             )
 
-        state = self._load_state()
-        updated = state.model_copy(update={"skills": merged_entry})
-        self._save_state(updated)
+        updated = self._update_state({"skills": merged_entry}, replace_unreadable=True)
         return updated, merged_failures
 
     def check_skills_for_updates(self) -> bool:
@@ -266,8 +332,7 @@ class SkillManager:
                     "last_check_fail_iso": "",
                 }
             )
-        updated_state = state.model_copy(update={"skills": updated_entry})
-        self._save_state(updated_state)
+        self._update_state({"skills": updated_entry})
         return update_available
 
     def get_docs_mcp_available(self, *, workspace_root: Path) -> bool:
@@ -279,8 +344,7 @@ class SkillManager:
         docs_mcp_url = _find_configured_docs_mcp_url(workspace_root)
         if not docs_mcp_url:
             updated_entry = CapabilityEntry(status=CapabilityStatus.NOT_INSTALLED)
-            updated_state = state.model_copy(update={"docs_mcp": updated_entry})
-            self._save_state(updated_state)
+            self._update_state({"docs_mcp": updated_entry})
             return False
 
         reachable = probe_docs_mcp(docs_mcp_url)
@@ -293,8 +357,7 @@ class SkillManager:
             last_check_ok_iso=_now_iso() if reachable else "",
             last_check_fail_iso="" if reachable else _now_iso(),
         )
-        updated_state = state.model_copy(update={"docs_mcp": updated_entry})
-        self._save_state(updated_state)
+        self._update_state({"docs_mcp": updated_entry})
         return reachable
 
 

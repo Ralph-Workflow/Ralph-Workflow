@@ -8,12 +8,30 @@ from ralph.skills._capability_state import CapabilityState
 from ralph.skills._capability_status import CapabilityStatus
 from ralph.skills._state_store import save_capability_state
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_capability_state_regression_first_save_writes_serialized_state": (
+        "the state is written to a file beside it and then replaces it, never in place"
+    ),
+    "test_capability_state_regression_identical_save_skips_physical_write": (
+        "the state is written to a file beside it and then replaces it, never in place"
+    ),
+    "test_capability_state_regression_changed_save_writes_updated_state": (
+        "the state is written to a file beside it and then replaces it, never in place"
+    ),
+}
+
 
 class _CountingBackend(FileBackend):
     def __init__(self) -> None:
         self.files: dict[Path, str] = {}
         self.write_text_calls: list[tuple[Path, str]] = []
         self.mkdir_calls: list[Path] = []
+
+    def written_contents(self) -> list[str]:
+        return [content for _path, content in self.write_text_calls]
+
+    def written_paths(self) -> list[Path]:
+        return [path for path, _content in self.write_text_calls]
 
     def exists(self, path: Path) -> bool:
         return path in self.files
@@ -53,7 +71,8 @@ def test_capability_state_regression_first_save_writes_serialized_state() -> Non
     save_capability_state(state, path, backend=backend)
 
     assert backend.mkdir_calls == [path.parent]
-    assert backend.write_text_calls == [(path, state.model_dump_json(indent=2))]
+    assert backend.written_contents() == [state.model_dump_json(indent=2)]
+    assert path not in backend.written_paths()
     assert backend.files[path] == state.model_dump_json(indent=2)
 
 
@@ -65,7 +84,8 @@ def test_capability_state_regression_identical_save_skips_physical_write() -> No
     save_capability_state(state, path, backend=backend)
     save_capability_state(state, path, backend=backend)
 
-    assert backend.write_text_calls == [(path, state.model_dump_json(indent=2))]
+    assert backend.written_contents() == [state.model_dump_json(indent=2)]
+    assert path not in backend.written_paths()
     assert backend.files[path] == state.model_dump_json(indent=2)
 
 
@@ -78,8 +98,10 @@ def test_capability_state_regression_changed_save_writes_updated_state() -> None
     save_capability_state(initial, path, backend=backend)
     save_capability_state(changed, path, backend=backend)
 
-    assert backend.write_text_calls == [
-        (path, initial.model_dump_json(indent=2)),
-        (path, changed.model_dump_json(indent=2)),
+    assert backend.written_contents() == [
+        initial.model_dump_json(indent=2),
+        changed.model_dump_json(indent=2),
     ]
+    assert path not in backend.written_paths()
+    assert list(backend.files) == [path]
     assert backend.files[path] == changed.model_dump_json(indent=2)

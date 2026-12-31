@@ -12,6 +12,12 @@ from ralph import install
 
 pytestmark = [pytest.mark.timeout_seconds(5)]
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_launcher_entry_hides_the_runtime_virtualenv_from_the_run": (
+        "the dev build starts under its own name, so its hints name the program that is installed"
+    ),
+}
+
 
 def _run_launcher_entry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, str]:
     seen: dict[str, str] = {}
@@ -46,7 +52,7 @@ def test_launcher_entry_hides_the_runtime_virtualenv_from_the_run(
 
     assert "VIRTUAL_ENV" not in seen
     assert seen["PATH"] == os.pathsep.join(("/usr/local/bin", "/usr/bin"))
-    assert seen["argv0"] == "ralph"
+    assert seen["argv0"] == "rdev"
 
 
 def test_launcher_entry_keeps_a_virtualenv_that_is_not_the_runtime(

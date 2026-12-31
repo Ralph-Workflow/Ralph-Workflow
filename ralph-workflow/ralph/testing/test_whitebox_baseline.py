@@ -402,7 +402,6 @@ tests/test_claude_interactive_session_resume.py|0,2,0
 tests/test_claude_interactive_timeout_reason.py|0,5,3
 tests/test_cli_commands_2.py|2,1,4
 tests/test_cli_commands_init.py|4,4,3
-tests/test_cli_commands_run_capability_warning.py|0,3,5
 tests/test_cli_commands_run_mcp_preflight.py|2,2,2
 tests/test_cli_commands_run_skill_sync.py|22,6,20
 tests/test_cli_commit_command.py|0,1,10

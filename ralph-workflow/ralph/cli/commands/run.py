@@ -567,17 +567,19 @@ def _warn_if_capabilities_degraded(display_context: DisplayContext, workspace_ro
     state_path = default_state_path()
     if not state_path.exists():
         return
-    health = SkillManager().check_baseline_health()
-    mandatory_keys = ("web_search", "visit_url", "skills")
-    if any(not health.get(k) for k in mandatory_keys):
+    problems = SkillManager(state_path=state_path).check_baseline_health()
+    if problems:
         display = resolve_active_display(None, display_context)
         display.emit_info_panel(
             title="Baseline Capability Warning",
-            content=(
-                "One or more baseline capabilities may need attention.\n"
-                "Run `ralph --init` to repair or update."
-            ),
+            content="\n".join(problem.fault for problem in problems),
+            commands=[
+                (f"To repair {problem.capability}, run:", problem.repair) for problem in problems
+            ],
         )
+
+
+warn_if_capabilities_degraded = _warn_if_capabilities_degraded
 
 
 def _print_project_skill_conflict_hint(failures: list[str]) -> None:

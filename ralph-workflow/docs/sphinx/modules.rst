@@ -324,6 +324,13 @@ ralph.instance_status
    :members:
    :show-inheritance:
 
+ralph.program_name
+~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.program_name
+   :members:
+   :show-inheritance:
+
 ralph.project_urls
 ~~~~~~~~~~~~~~~~~~
 

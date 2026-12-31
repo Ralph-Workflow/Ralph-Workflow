@@ -3772,7 +3772,9 @@ class ParallelDisplay:
         with LogDisplayFaults():
             self._console.print()
 
-    def emit_info_panel(self, *, title: str, content: str) -> None:
+    def emit_info_panel(
+        self, *, title: str, content: str, commands: Sequence[tuple[str, str]] = ()
+    ) -> None:
         if self._is_quiet:
             return
         with LogDisplayFaults():
@@ -3800,6 +3802,11 @@ class ParallelDisplay:
                     width=self._ctx.body_measure(),
                 )
                 self._console.print(panel)
+            for label, command in commands:
+                self._console.print(Text(label, style="theme.text.muted"))
+                self._console.print(
+                    strip_terminal_control(command), markup=False, highlight=False, soft_wrap=True
+                )
 
     def emit_metrics_table(self, metrics: dict[str, int]) -> None:
         if self._is_quiet:

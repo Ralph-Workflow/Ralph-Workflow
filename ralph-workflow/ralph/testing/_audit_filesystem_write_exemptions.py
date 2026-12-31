@@ -270,6 +270,7 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
         ("ralph/skills/_installer.py", "_mirror_skill_to_sibling_root", "raw_rmtree"),
         ("ralph/skills/_prune.py", "_prune_managed_directories", "raw_rmtree"),
         ("ralph/skills/_process_view.py", "SkillsProcessView.__enter__", "raw_mkdir"),
+        ("ralph/skills/_state_store.py", "_state_lock", "raw_open_write"),
         ("ralph/skills/_upstream_install.py", "_link_skill", "raw_copytree"),
         ("ralph/skills/_upstream_install.py", "discard_tree", "raw_rmtree"),
         ("ralph/skills/_upstream_install.py", "restore_backup", "raw_copytree"),

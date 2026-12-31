@@ -3,13 +3,15 @@ from __future__ import annotations
 from shlex import quote
 from typing import TYPE_CHECKING
 
+from ralph.program_name import DEV_PROGRAM_NAME
+
 if TYPE_CHECKING:
     from pathlib import Path
 
     from ralph._existing_install import ExistingInstall
     from ralph._install_copy_tree import SnapshotIdentity
 
-DEV_LAUNCHER_NAME = "rdev"
+DEV_LAUNCHER_NAME = DEV_PROGRAM_NAME
 _SHORT_COMMIT_LENGTH = 8
 
 
