@@ -28,7 +28,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_sigterm_shutdown_kills_worker_and_descendant": (
         "the child signalled readiness before registering its cause-report hook, so a "
         "SIGTERM landing in that window (host load) killed the job with nothing printed; "
-        "the hook is now registered before the sentinel and a slow-after-ready case pins it"
+        "the hook is now registered before the sentinel and a slow-after-ready case pins it; "
+        "the signal handler no longer runs the hooks itself, so the child waits inside "
+        "shutdown_hooks_on_exit like the real server; without it the process manager's own exit "
+        "function ran first and could end the job before the session end was recorded"
     ),
 }
 
@@ -91,6 +94,7 @@ def _spawn_tree_script(pause_after_ready_s: float = 0.0) -> str:
         "from ralph.mcp.server.runtime import (\n"
         "    install_shutdown_signal_handlers,\n"
         "    register_shutdown_hook,\n"
+        "    shutdown_hooks_on_exit,\n"
         ")\n"
         "from ralph.mcp.tools._exec_jobs import ExecJobRegistry, JobResult\n"
         "\n"
@@ -114,10 +118,11 @@ def _spawn_tree_script(pause_after_ready_s: float = 0.0) -> str:
         "        print(f'CAUSE {res.kill_cause}', flush=True)\n"
         "\n"
         "register_shutdown_hook(_report_final_cause)\n"
-        "open(worker_file, 'w').write(str(worker_pid))\n"
-        f"time.sleep({pause_after_ready_s})\n"
-        "while True:\n"
-        "    time.sleep(0.1)\n"
+        "with shutdown_hooks_on_exit():\n"
+        "    open(worker_file, 'w').write(str(worker_pid))\n"
+        f"    time.sleep({pause_after_ready_s})\n"
+        "    while True:\n"
+        "        time.sleep(0.1)\n"
     )
 
 

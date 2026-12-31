@@ -104,7 +104,8 @@ from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
     import socket
-    from collections.abc import Callable, Mapping, MutableMapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
+    from types import FrameType
 
     from ralph.config.mcp_models import McpConfig
 
@@ -120,6 +121,8 @@ class McpServerExtras:
 FallbackStandaloneServer = _FallbackStandaloneServer
 
 _clock = time.monotonic
+
+_STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 
 _REGISTRY_BUILD_GATE_HARD_DEADLINE_S: float = 0.05
 
@@ -572,7 +575,7 @@ def run_standalone_server(
         _stage("ready_to_serve")
 
     install_shutdown_signal_handlers()
-    try:
+    with shutdown_hooks_on_exit():
         if stop_event is not None:
             server.run(
                 transport=DEFAULT_TRANSPORT,
@@ -586,8 +589,6 @@ def run_standalone_server(
                 ready_event=ready_event,
                 on_ready=_record_ready_to_serve,
             )
-    finally:
-        _run_shutdown_hooks()
 
 
 def _agent_transport_choices() -> list[str]:
@@ -618,10 +619,38 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(list(argv) if argv is not None else None)
 
 
+def _keep_stopping(signum: int, frame: object) -> None:
+    del signum, frame
+
+
+@contextlib.contextmanager
+def _undisturbed_by_stop_signals() -> Iterator[None]:
+    replaced: list[tuple[signal.Signals, Callable[[int, FrameType | None], object] | int]] = []
+    for signum in _STOP_SIGNALS:
+        with contextlib.suppress(ValueError, OSError):
+            previous = signal.signal(signum, _keep_stopping)
+            if previous is not None:
+                replaced.append((signum, previous))
+    try:
+        yield
+    finally:
+        for signum, previous in replaced:
+            signal.signal(signum, previous)
+
+
 def _run_shutdown_hooks() -> None:
-    for hook in _SHUTDOWN_HOOKS:
-        with contextlib.suppress(Exception):
-            hook()
+    with _undisturbed_by_stop_signals():
+        for hook in _SHUTDOWN_HOOKS:
+            with contextlib.suppress(Exception):
+                hook()
+
+
+@contextlib.contextmanager
+def shutdown_hooks_on_exit() -> Iterator[None]:
+    try:
+        yield
+    finally:
+        _run_shutdown_hooks()
 
 
 def _run_owner_loss_hooks(timeout_s: float = EXEC_OWNER_LOSS_HOOK_BUDGET_S) -> None:
@@ -640,17 +669,28 @@ def install_shutdown_signal_handlers(
     *, stack_dump_delay_s: float = SHUTDOWN_STACK_DUMP_DELAY_S
 ) -> None:
 
-    def _sigterm_handler(signum: int, frame: object) -> None:
+    def _leave_the_main_thread(signum: int, frame: object) -> None:
+        for later in _STOP_SIGNALS:
+            signal.signal(later, _keep_stopping)
         with contextlib.suppress(AttributeError, OSError, RuntimeError, ValueError):
             faulthandler.dump_traceback_later(stack_dump_delay_s, exit=False)
-        _run_shutdown_hooks()
-        sys.exit(128 + signal.SIGTERM)
+        sys.exit(128 + signum)
 
-    with contextlib.suppress(ValueError, OSError):
-        signal.signal(signal.SIGTERM, _sigterm_handler)
+    for signum in _STOP_SIGNALS:
+        with contextlib.suppress(ValueError, OSError):
+            if signal.getsignal(signum) is not signal.SIG_IGN:
+                signal.signal(signum, _leave_the_main_thread)
 
 
-atexit.register(_run_shutdown_hooks)
+def _finish_at_exit() -> None:
+    _run_shutdown_hooks()
+    for signum in _STOP_SIGNALS:
+        with contextlib.suppress(ValueError, OSError):
+            if signal.getsignal(signum) is _keep_stopping:
+                signal.signal(signum, signal.SIG_IGN)
+
+
+atexit.register(_finish_at_exit)
 
 
 def exit_when_owner_exits(
@@ -683,15 +723,16 @@ def exit_when_owner_exits(
 def main(argv: Sequence[str] | None = None) -> None:
     sanitize_process_environment()
     install_shutdown_signal_handlers()
-    exit_when_owner_exits(os.environ)
-    args = parse_args(argv)
-    run_standalone_server(
-        cast("Path", args.workspace),
-        transport=DEFAULT_TRANSPORT,
-        host=cast("str", args.host),
-        port=cast("int", args.port),
-        agent_transport=cast("str | None", args.agent_transport),
-    )
+    with shutdown_hooks_on_exit():
+        exit_when_owner_exits(os.environ)
+        args = parse_args(argv)
+        run_standalone_server(
+            cast("Path", args.workspace),
+            transport=DEFAULT_TRANSPORT,
+            host=cast("str", args.host),
+            port=cast("int", args.port),
+            agent_transport=cast("str | None", args.agent_transport),
+        )
 
 
 __all__ = [
@@ -717,5 +758,6 @@ __all__ = [
     "register_shutdown_hook",
     "run_standalone_server",
     "session_from_env",
+    "shutdown_hooks_on_exit",
     "standalone_session_identity",
 ]

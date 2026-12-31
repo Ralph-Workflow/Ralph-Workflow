@@ -19,7 +19,7 @@ from ralph.mcp.server._wire_ledger import (
     verify_chain,
     wire_evidence_for,
 )
-from ralph.mcp.server.runtime import install_shutdown_signal_handlers
+from ralph.mcp.server.runtime import install_shutdown_signal_handlers, shutdown_hooks_on_exit
 from ralph.mcp.tools.bridge._registry import build_ralph_tool_registry
 from ralph.workspace.fs import FsWorkspace
 
@@ -33,6 +33,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_contended_lock_drops_the_frame_without_raising_or_breaking_the_chain": (
         "a record that met a busy lock was lost; it is now written when the lock is free, so the "
         "replacement asserts every record arrives, on an intact chain, with a warning for each"
+    ),
+    "test_a_server_that_is_told_to_stop_writes_the_waiting_records": (
+        "the signal handler ran the shutdown hooks itself and could wait for a lock of the thread "
+        "it interrupted; the hooks now run when the main thread leaves shutdown_hooks_on_exit"
     ),
 }
 
@@ -216,16 +220,18 @@ def test_a_late_record_that_cannot_be_encoded_does_not_stop_the_next_one(tmp_pat
 
 def test_a_server_that_is_told_to_stop_writes_the_waiting_records(tmp_path: Path) -> None:
     assert _append(tmp_path) is not None
-    previous = signal.getsignal(signal.SIGTERM)
+    stop_signals = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+    previous = {signum: signal.getsignal(signum) for signum in stop_signals}
     install_shutdown_signal_handlers()
     try:
         with _captured_warnings() as warnings:
             with _held_lock(tmp_path):
                 assert _append_as(tmp_path, "waiting") is None
-            with pytest.raises(SystemExit):
+            with pytest.raises(SystemExit), shutdown_hooks_on_exit():
                 signal.raise_signal(signal.SIGTERM)
     finally:
-        signal.signal(signal.SIGTERM, previous)
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
 
     assert wire_evidence_for(tmp_path, "run-1", tool_name="waiting", secret=_SECRET)
     assert not any("lost" in warning for warning in warnings)

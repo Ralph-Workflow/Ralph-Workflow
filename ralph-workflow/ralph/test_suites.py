@@ -393,6 +393,7 @@ _DYNAMIC_TEST_FILE_WEIGHT_OVERRIDES: Mapping[str, int] = {
     "tests/test_agents_invoke.py": 206,
     "tests/test_agy_pty_invocation.py": 46,
     "tests/test_an_index_rebuild_never_breaks_an_open_reader.py": 44,
+    "tests/test_an_mcp_server_stops_cleanly_on_any_signal_subprocess_e2e.py": 230,
     "tests/test_analysis_prompt_payload_contract_retry_hint_guard_in_templates.py": 12,
     "tests/test_audit_agent_attempt_path.py": 119,
     "tests/test_audit_cooldown_only.py": 39,
