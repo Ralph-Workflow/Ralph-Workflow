@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 SUBAGENT_LAUNCHED_KEY = "subagent_launched"
+CALLED_TOOL_KEY = "called_tool"
 
 
 def only_launched_a_subagent(metadata: dict[str, object]) -> bool:

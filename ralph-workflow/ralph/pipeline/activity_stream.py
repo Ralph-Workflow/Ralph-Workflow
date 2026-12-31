@@ -14,7 +14,7 @@ from ralph.agents.invoke import extract_transport_session_id
 from ralph.agents.parsers import AgentOutputLine, AgentParser, get_parser, resolve_parser_key
 from ralph.agents.parsers.content_channel import ContentChannel
 from ralph.config.enums import AgentTransport
-from ralph.display._tool_correlation import tool_call_id
+from ralph.display._tool_correlation import CALLED_TOOL_KEY, tool_call_id
 from ralph.display.activity_router import map_parser_type_to_kind
 from ralph.display.parallel_display import (
     ParallelDisplay,
@@ -146,9 +146,12 @@ def stream_parsed_agent_activity(
     parallel_display_cls = _parallel_display_cls()
     subscriber = subscriber_for_display(display)
     tool_targets: dict[str, dict[str, object]] = {}
+    called_tools: dict[str, str] = {}
     last_shown_at = monotonic()
     for parsed_line in parser.parse(_iter_lines()):
-        retained_line = _retain_tool_result_target(parsed_line, tool_targets)
+        retained_line = _retain_tool_result_target(
+            _name_the_called_tool(parsed_line, called_tools), tool_targets
+        )
         rendered = _render_agent_activity_line(retained_line, agent_name)
         if rendered is not None and rendered_output_sink is not None:
             rendered_output_sink.append(rendered.plain)
@@ -184,6 +187,21 @@ def stream_parsed_agent_activity(
 
 def _tool_correlation_key(metadata: dict[str, object], tool_name: str) -> str:
     return tool_call_id(metadata) or tool_name
+
+
+def _name_the_called_tool(line: AgentOutputLine, called_tools: dict[str, str]) -> AgentOutputLine:
+    metadata = line.metadata
+    call_id = tool_call_id(metadata)
+    if line.type == "tool_use":
+        call_id = call_id or _format_metadata_value(metadata.get("id"))
+        name = metadata.get("name") or metadata.get("tool")
+        if call_id and isinstance(name, str):
+            if len(called_tools) >= _MAX_RETAINED_TOOL_TARGETS:
+                called_tools.pop(next(iter(called_tools)))
+            called_tools[call_id] = name
+        return line
+    name = called_tools.get(call_id) if call_id and line.type == "tool_result" else None
+    return replace(line, metadata={**metadata, CALLED_TOOL_KEY: name}) if name else line
 
 
 def _retain_tool_result_target(

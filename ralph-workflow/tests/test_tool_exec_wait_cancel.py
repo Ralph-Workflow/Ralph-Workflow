@@ -5,6 +5,11 @@ from pathlib import Path
 
 import pytest
 
+from ralph.display.activity_event_kind import ActivityEventKind
+from ralph.display.activity_model import make_event
+from ralph.display.activity_provider import ActivityProvider
+from ralph.display.agent_event_renderer import render_event
+from ralph.display.event_options import EventOptions
 from ralph.mcp.tools._exec_job_tools import (
     EXEC_CANCEL_TOOL,
     EXEC_WAIT_TOOL,
@@ -134,6 +139,12 @@ class TestExecWaitAndCancelHandlers:
         assert isinstance(data, dict)
         assert data["job_id"] == "job_active_123"
         assert data["running"] is True
+        shown = make_event(
+            provider=ActivityProvider.UNKNOWN,
+            kind=ActivityEventKind.TOOL_RESULT,
+            options=EventOptions(content=content.text, metadata={"tool": "exec_wait"}),
+        )
+        assert "still running after 12 s (job_active_123)" in render_event(shown).plain
         assert data["instruction"] == "call exec_wait; do not re-run"
         assert data["elapsed_s"] == 12.5
         verdict_data = data["verdict"]

@@ -17,6 +17,7 @@ from ralph.display._channel_prefix_stripper import (
     strip_parser_channel_prefix,
 )
 from ralph.display._edit_preview_render import highlight_code_spans
+from ralph.display._running_job import still_running_job
 from ralph.display._tool_correlation import only_launched_a_subagent, tool_call_id
 from ralph.display._tool_result_dedup import strip_duplicate_tool_prefix
 from ralph.display.activity_event_kind import ActivityEventKind
@@ -302,7 +303,10 @@ def _render_tool_result_event(
     is_error = outcome_is_failure(event.metadata)
     raw_body = _normalized_event_content(event)
     is_neutral = only_launched_a_subagent(event.metadata) or _FOUND_NOTHING.match(raw_body)
-    state = "error" if is_error else "info" if is_neutral else "success"
+    still_running = None if is_error else still_running_job(event.metadata, raw_body)
+    state = (
+        "error" if is_error else "running" if still_running else "info" if is_neutral else "success"
+    )
     style, icon, label = _state_payload_for_context(
         state,
         terminal_bg_is_light=ctx.terminal_background_is_light if ctx is not None else None,
@@ -338,6 +342,8 @@ def _render_tool_result_event(
     if target:
         text.append(escape(target) if escape_body else target, style="theme.text.muted")
         text.append(" ", style=style)
+    if still_running:
+        text.append(f"{still_running} ", style=style)
     body_style = "theme.display.agent_text" if not is_error else style
     _append_tool_result_body(
         text, body, unit_id, body_style, tool_ref, ctx, escape_body=escape_body
