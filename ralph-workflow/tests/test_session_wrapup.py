@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.mcp.protocol.cycle_deadline_env import minutes_left_command
 from ralph.mcp.protocol.env import DEV_WARN_EPOCH_ENV
 from ralph.mcp.protocol.session import AgentSession
 from ralph.mcp.server._json_rpc_request import JsonRpcRequest
@@ -18,6 +19,12 @@ from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
     import pytest
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_development_wrapup_notice_states_remaining_minutes_when_epochs_published": (
+        "an agent misread `date` against the stated clock time and ended its session about 70 minutes too early, so the text now gives one command that prints the minutes left instead of clock times; the test asserts that command"
+    ),
+}
 
 
 class _ReadHandler:
@@ -137,9 +144,9 @@ def test_development_wrapup_notice_states_remaining_minutes_when_epochs_publishe
     assert "only if it can finish and be integrated before the cut" in flat
     assert "tell workers still running to stop and report what they have" in flat
     assert "rather than trimming scope" not in flat
-    cut = time.strftime("%Y-%m-%d %H:%M", time.localtime(now + 1200.0))
-    assert re.search(rf"Sent at \d{{4}}-\d\d-\d\d \d\d:\d\d, cut at {cut} \(local time\)", flat)
-    assert "If the cut has passed, this is an old warning from a log" in flat
+    assert f"run `{minutes_left_command(now + 1200.0)}`" in flat
+    assert re.search(r"\d\d:\d\d", flat) is None
+    assert "If it prints 0 or less, this is an old warning from a log" in flat
 
 
 def test_development_wrapup_notice_keeps_static_text_without_epochs(

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 from ralph._typed_attrs import attr_or_none
 from ralph.mcp.protocol.capability_mapping import Capability as RalphCapability
 from ralph.mcp.protocol.capability_mapping import SessionDrain
+from ralph.mcp.protocol.cycle_deadline_env import minutes_left_command
 from ralph.mcp.tool_contract import visible_tool_names_for_capabilities
 from ralph.mcp.tools.names import (
     RalphToolName,
@@ -167,7 +168,7 @@ def timebox_template_variables(
     return {
         "DEV_WARN_REMAINING_MINUTES": str(warn_remaining_minutes),
         "DEV_REMAINING_MINUTES": str(deadline_remaining_minutes),
-        "DEV_HARD_CUT_CLOCK": _time.strftime("%Y-%m-%d %H:%M %Z", _time.localtime(deadline_epoch)),
+        "DEV_MINUTES_LEFT_COMMAND": minutes_left_command(deadline_epoch),
         "DEV_WORKER_LIMIT_MS": str(int(deadline_remaining_seconds) * 1000),
         "DEV_FORCE_CUT": "true",
     }

@@ -746,15 +746,16 @@ remaining convention (integer seconds `// 60`, clamped to `≥ 0`):
   it cannot finish.
 - The development wrapup notice
   (`ralph.mcp.server._session_wrapup.development_wrapup_notice`) renders
-  the same remaining minutes, the local time it was sent and the local time
-  of the cut (so a copy in an old log is recognisable), suggests dispatching an independent ready
+  the same remaining minutes, suggests dispatching an independent ready
   group when ready steps remain, and instructs the agent to submit the
   development result before the cut rather than after it. The static text
   is byte-identical to the pre-timebox wording when no `DEV_DEADLINE_EPOCH`
   is published.
 
 The shared minutes convention means the wrapup notice and the developer
-prompt cannot diverge at the warning boundary.
+prompt cannot diverge at the warning boundary. Both also give one command
+that prints the minutes left when it is run, so the agent never has to
+compare clock times; in a copy from an old log it prints 0 or less.
 
 ## Work Units execution
 

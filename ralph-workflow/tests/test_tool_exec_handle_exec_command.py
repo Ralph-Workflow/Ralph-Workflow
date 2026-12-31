@@ -3,12 +3,14 @@ from __future__ import annotations
 import json
 import subprocess
 import threading
+import time
 from typing import TYPE_CHECKING
 
 import pytest
 
 import ralph.mcp.tools._exec_completed_process as exec_completed_process
 import ralph.mcp.tools.exec as exec_tool
+from ralph.mcp.protocol.cycle_deadline_env import minutes_left_command
 from ralph.mcp.protocol.session import AgentSession
 from ralph.mcp.tools._exec_jobs import ExecJobRegistry, JobResult, JobSnapshot
 from ralph.mcp.tools.coordination import (
@@ -91,6 +93,19 @@ class TestHandleExecCommand:
                 session, workspace, params, deps=ExecRunDeps(runner=_recording_runner)
             )
         assert invoked == []
+
+    def test_exec_runs_the_command_that_prints_the_minutes_left(self, tmp_path: Path) -> None:
+        deadline = time.time() + 70 * 60 + 30
+        params: dict[str, object] = {"command": minutes_left_command(deadline)}
+
+        result = handle_exec_command(
+            MockSession({"ProcessExecBounded"}), MockWorkspaceRoot(tmp_path), params
+        )
+
+        assert result.is_error is False
+        content = result.content[0]
+        assert isinstance(content, ToolContent)
+        assert "70 minutes left" in content.text
 
     def test_exec_blocks_git_inside_sh_c_string(self, tmp_path: Path) -> None:
         session = MockSession({"ProcessExecBounded"})

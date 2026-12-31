@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 __all__ = [
     "cycle_warning_is_active",
     "development_warning_is_active",
+    "minutes_left_command",
     "read_published_epoch",
 ]
 
@@ -25,6 +26,10 @@ def read_published_epoch(name: str, env_getter: EnvGetter = os.environ.get) -> f
     except ValueError:
         return None
     return value if math.isfinite(value) else None
+
+
+def minutes_left_command(deadline_epoch: float) -> str:
+    return f'now=$(date +%s); echo "$(( ({int(deadline_epoch)} - now) / 60 )) minutes left"'
 
 
 def development_warning_is_active(

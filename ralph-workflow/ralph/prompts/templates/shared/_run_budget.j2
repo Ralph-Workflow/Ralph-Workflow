@@ -9,9 +9,9 @@ You have approximately **{{ DEV_REMAINING_MINUTES }} minutes remaining**
 before this development session is force-cut. An unsubmitted artifact is lost
 at the hard cut: reserve time for integration, verification, and submission,
 and submit before the deadline.
-The hard cut is at **{{ DEV_HARD_CUT_CLOCK }}**. Before any decision that depends
-on the time left, run `date` and compare; never estimate elapsed time from how
-much work you have done.
+Before any decision that depends on the time left, run
+`{{ DEV_MINUTES_LEFT_COMMAND }}`;
+never estimate elapsed time from how much work you have done.
 Give every worker a time limit of **{{ DEV_WORKER_LIMIT_MS }} ms**, whenever you
 dispatch it. It is deliberately the whole session, so there is nothing to work
 out: a shorter limit only kills workers that were still making progress. When

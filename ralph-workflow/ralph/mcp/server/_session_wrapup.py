@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
-from ralph.mcp.protocol.cycle_deadline_env import read_published_epoch
+from ralph.mcp.protocol.cycle_deadline_env import minutes_left_command, read_published_epoch
 from ralph.mcp.protocol.env import DEV_DEADLINE_EPOCH_ENV
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 
@@ -46,17 +46,12 @@ def development_wrapup_notice() -> str:
     return name_tools_for_connected_client(_development_wrapup_text())
 
 
-def _clock(epoch: float) -> str:
-    return _time.strftime("%Y-%m-%d %H:%M", _time.localtime(epoch))
-
-
 def _development_wrapup_text() -> str:
     deadline_epoch = read_published_epoch(DEV_DEADLINE_EPOCH_ENV, _os.environ.get)
     if deadline_epoch is None:
         return _STATIC_DEVELOPMENT_WRAPUP_NOTICE
 
-    now = _time.time()
-    remaining_minutes = max(0, int((deadline_epoch - now) // 60))
+    remaining_minutes = max(0, int((deadline_epoch - _time.time()) // 60))
     action = (
         "dispatch another **independent ready group** (steps with no `Depends on:` path "
         "between any pair and pairwise disjoint `Files:` lists) only if it can finish and be "
@@ -66,8 +61,9 @@ def _development_wrapup_text() -> str:
     return (
         "⚠️ DEVELOPMENT-TIMEBOX WARNING — The uninterrupted development phase has passed "
         f"its configured warning point. Approximately **{remaining_minutes} minutes remaining** "
-        f"before the session is force-cut. Sent at {_clock(now)}, cut at {_clock(deadline_epoch)} "
-        "(local time). If the cut has passed, this is an old warning from a log: ignore it. "
+        "before the session is force-cut. To see the time left at any moment, run "
+        f"`{minutes_left_command(deadline_epoch)}`. If it prints 0 or less, this is an old "
+        "warning from a log: ignore it. "
         "Do everything reasonably possible to complete the "
         f"assigned task before submitting any artifact: {action}"
         "**submit the development result before the cut** rather than after it. Use partial only "

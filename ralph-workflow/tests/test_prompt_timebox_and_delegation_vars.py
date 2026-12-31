@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.mcp.protocol.cycle_deadline_env import minutes_left_command
 from ralph.policy.loader import load_policy
 from ralph.prompts.materialize import (
     PromptPhaseContext,
@@ -17,6 +18,12 @@ from ralph.workspace.memory import MemoryWorkspace
 
 if TYPE_CHECKING:
     import pytest
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_developer_prompt_gives_a_command_that_prints_the_minutes_left": (
+        "an agent misread `date` against the stated clock time and ended its session about 70 minutes too early, so the text now gives one command that prints the minutes left instead of clock times; the test asserts that command"
+    ),
+}
 
 
 def _materialized_development_prompt(
@@ -82,6 +89,7 @@ def test_developer_prompt_no_minutes_when_no_epochs_published(
     rendered = _materialized_development_prompt(tmp_path)
     flat = " ".join(rendered.split())
 
+    assert "date +%s" not in flat
     assert "minutes remaining" not in flat, (
         "without a published deadline, no remaining-minutes figure should appear"
     )
@@ -118,7 +126,7 @@ def test_timebox_template_variables_renders_warning_countdown() -> None:
     )
 
 
-def test_developer_prompt_states_the_cut_as_a_clock_time_to_check_against(
+def test_developer_prompt_gives_a_command_that_prints_the_minutes_left(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -129,9 +137,9 @@ def test_developer_prompt_states_the_cut_as_a_clock_time_to_check_against(
 
     flat = " ".join(_materialized_development_prompt(tmp_path).split())
 
-    cut = time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(int(f"{deadline_epoch:.0f}")))
-    assert f"The hard cut is at **{cut}**" in flat
-    assert "run `date`" in flat
+    assert f"run `{minutes_left_command(float(f'{deadline_epoch:.0f}'))}`" in flat
+    assert "run `date`" not in flat
+    assert "The hard cut is at" not in flat
     assert "never estimate elapsed time" in flat
 
 
