@@ -48,6 +48,8 @@ _PNG_SIGNATURE: bytes = b"\x89PNG\r\n\x1a\n"
 
 _PNG_HEADER_SIZE: int = 24
 
+_NAMED_PICTURES: int = 20
+
 _TARGET_PLACEHOLDER: str = "{target}"
 
 _CAPTURE_OUTPUT_ENV: str = "RALPH_CAPTURE_OUTPUT"
@@ -294,6 +296,7 @@ def register_media_capture_result(
     workspace: Workspace,
     result: MediaCaptureResult,
     before_set: bool = False,
+    missing: Sequence[CaptureCell] = (),
 ) -> None:
     pictures = [_captured_bytes(workspace, result.target, cell) for cell in result.cells]
     rows: list[dict[str, str]] = []
@@ -327,6 +330,7 @@ def register_media_capture_result(
                 "cache_path": cache_path,
                 "identity_key": identity_key,
                 "kept_for": BEFORE_SET if before_set else "",
+                "missing_pictures": _picture_names(missing),
             }
         )
     persist_media_registry_rows(workspace, rows)
@@ -388,6 +392,7 @@ def handle_media_capture_tool(
         states=facts.states,
     )
     incomplete: dict[str, object] = {}
+    missing: tuple[CaptureCell, ...] = ()
     try:
         result = handle_media_capture(
             workspace_root,
@@ -401,13 +406,14 @@ def handle_media_capture_tool(
         if failed is None or exc.finished is None:
             raise
         result = exc.finished
+        missing = tuple(request.matrix[len(result.cells) :])
         incomplete = _incomplete_set(failed, exc.reason, len(result.cells), len(request.matrix))
     manifest = _get_media_manifest(session)
     if manifest is None:
         raise InvalidParamsError(
             "media_capture requires an active session manifest for replayable captures"
         )
-    register_media_capture_result(manifest, workspace=workspace, result=result)
+    register_media_capture_result(manifest, workspace=workspace, result=result, missing=missing)
     payload: dict[str, object] = {
         **incomplete,
         "target": result.target,
@@ -426,6 +432,15 @@ def _picture(cell: CaptureCell) -> dict[str, object]:
         "theme": cell.theme,
         "state": cell.state,
     }
+
+
+def _picture_names(cells: Sequence[CaptureCell]) -> str:
+    names = [
+        f"{cell.viewport.width}x{cell.viewport.height} {cell.theme} {cell.state}"
+        for cell in cells[:_NAMED_PICTURES]
+    ]
+    rest = len(cells) - len(names)
+    return ", ".join([*names, *([f"and {rest} more"] if rest else [])])
 
 
 def _capture_row(cell: MediaCaptureCellResult, *, named: bool) -> dict[str, object]:

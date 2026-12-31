@@ -10,12 +10,12 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from ralph._typed_attrs import read_attr
-from ralph.checked_accessors import as_object_dict
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.mcp.artifacts.idempotent_write import (
     atomic_write_text_if_changed,
     write_bytes_if_changed,
 )
+from ralph.mcp.multimodal._media_registry import registry_payload, registry_rows
 from ralph.mcp.multimodal._resource_link import (
     expired_handle_message,
     is_capture,
@@ -120,26 +120,6 @@ def _drop_evicted_cache_entries(
     return [artifact for artifact in artifacts if _entry_has_available_cache(workspace, artifact)]
 
 
-def _registry_payload(workspace: Workspace) -> dict[str, object]:
-    with contextlib.suppress(
-        TypeError, OSError, RuntimeError, ValueError, KeyError, AttributeError
-    ):
-        payload: object = json.loads(workspace.read(media_registry_path()))
-        return as_object_dict(payload)
-    return {}
-
-
-def _registry_rows(payload: dict[str, object]) -> list[dict[str, str]]:
-    rows = payload.get("artifacts")
-    if not isinstance(rows, list):
-        return []
-    return [
-        {str(key): str(value) for key, value in row.items()}
-        for row in rows
-        if isinstance(row, dict)
-    ]
-
-
 def _expired_ids(payload: dict[str, object]) -> list[str]:
     expired = payload.get("expired")
     return [str(artifact_id) for artifact_id in expired] if isinstance(expired, list) else []
@@ -160,7 +140,7 @@ def _before_set_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
 
 
 def _before_set_copies(workspace: Workspace) -> Iterator[Path]:
-    rows = _before_set_rows(_registry_rows(_registry_payload(workspace)))
+    rows = _before_set_rows(registry_rows(registry_payload(workspace)))
     copies = [
         Path(workspace.absolute_path(cache_path))
         for row in rows
@@ -183,8 +163,8 @@ def persist_media_registry_rows(workspace: Workspace, new_rows: list[dict[str, s
         contextlib.suppress(TypeError, OSError, RuntimeError, ValueError, KeyError, AttributeError),
         _REGISTRY_LOCK,
     ):
-        payload = _registry_payload(workspace)
-        old_rows = _registry_rows(payload)
+        payload = registry_payload(workspace)
+        old_rows = registry_rows(payload)
         new_ids = {row["artifact_id"] for row in new_rows}
         if any(row.get("kept_for") == BEFORE_SET for row in new_rows):
             old_rows = [{**row, "kept_for": ""} for row in old_rows]
@@ -223,7 +203,7 @@ def _remove_copy(workspace: Workspace, cache_path: str) -> None:
 
 
 def missing_handle_message(workspace: Workspace, uri: str, artifact_id: str) -> str:
-    if artifact_id in _expired_ids(_registry_payload(workspace)):
+    if artifact_id in _expired_ids(registry_payload(workspace)):
         return expired_handle_message(uri, kept=MEDIA_REGISTRY_MAX_ENTRIES)
     return unknown_handle_message(uri)
 
@@ -232,7 +212,7 @@ def _load_persisted_registry_entry(
     workspace: Workspace,
     artifact_id: str,
 ) -> dict[str, str] | None:
-    for row in _registry_rows(_registry_payload(workspace)):
+    for row in registry_rows(registry_payload(workspace)):
         if row.get("artifact_id") == artifact_id:
             return row
     return None

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+from ralph._typed_attrs import read_attr
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.mcp.tools._shown_diagnostics import shown_diagnostics
 from ralph.mcp.tools.artifact import (
@@ -85,6 +86,9 @@ def persist_validation_retry_hint(
         validation_retry_fingerprint,
     )
 
+    required: object = read_attr(session, "required_artifact_type", None)
+    if isinstance(required, str) and required != artifact_type:
+        return
     backend = (deps or DEFAULT_ARTIFACT_HANDLER_DEPS).backend
     path = validation_retry_hint_file(session, workspace)
     if path is None:

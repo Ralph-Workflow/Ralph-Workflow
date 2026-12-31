@@ -8,12 +8,8 @@ from loguru import logger
 from ralph.mcp.artifacts.design_verdict import DESIGN_VERDICT_ARTIFACT_TYPE
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
-from ralph.mcp.artifacts.markdown import parse_and_validate
-from ralph.mcp.artifacts.markdown.specs.design_verdict import (
-    DESIGN_VERDICT_SPEC,
-    active_run_diagnostics,
-)
 from ralph.mcp.artifacts.md_draft_io import load_md_draft, md_draft_workspace_path
+from ralph.mcp.artifacts.submission_checks import check_submission
 
 if TYPE_CHECKING:
     from ralph.policy.models import PipelinePolicy
@@ -30,10 +26,11 @@ def _text_of(path: Path) -> str | None:
     return path.read_text(encoding="utf-8") if path.exists() else None
 
 
-def _open_errors(draft: str) -> str:
-    _, diagnostics = parse_and_validate(draft, DESIGN_VERDICT_SPEC)
+def _open_errors(root: Path, draft: str) -> str:
+    _, diagnostics = check_submission(
+        root, DESIGN_VERDICT_ARTIFACT_TYPE, draft, artifact_dir=root / _ARTIFACTS
+    )
     errors = [item for item in diagnostics if item.severity == "error"]
-    errors += active_run_diagnostics(draft)
     shown = [
         f"{item.rule_id} {' '.join(item.message.split())[:_ERROR_CHARS]}"
         for item in errors[:_SHOWN_ERRORS]
@@ -49,7 +46,7 @@ def _unsubmitted_design_review(root: Path) -> str:
         submitted = _text_of(root / _ARTIFACTS / f"{DESIGN_VERDICT_ARTIFACT_TYPE}.md")
         if draft is None or draft in (submitted, _text_of(root / _EARLIER_DRAFT)):
             return ""
-        errors = _open_errors(draft)
+        errors = _open_errors(root, draft)
     except (OSError, ValueError) as exc:
         logger.debug("The design review draft could not be checked: {}", exc)
         return ""

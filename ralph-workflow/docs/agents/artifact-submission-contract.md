@@ -206,6 +206,17 @@ it is valid: write it in one step, or under another name and then rename it.
 Parallel workers, conflict resolution and sessions outside a pipeline phase are
 not told about a required artifact, so this check does not apply to them.
 
+A rejected submission stops ``declare_complete`` only if it was the artifact
+that the phase requires; a rejected optional one, such as a ``design_verdict``
+beside a ``development_result``, does not. A session that is not told about a
+required artifact cannot make that distinction, so there every rejected
+submission stops it. The limit of three refusals above also ends that case.
+
+A ``design_verdict`` with ``pass`` is refused when one of its handles belongs to
+a set of pictures that Ralph recorded as incomplete (``DV013``). Two cases are
+not caught: a set whose entry Ralph no longer keeps, and incomplete pictures
+that the verdict does not name.
+
 For a required-artifact phase, terminal completion is the conjunction of:
 
 - a valid run-scoped receipt for the required artifact, and

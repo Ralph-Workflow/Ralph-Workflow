@@ -85,6 +85,8 @@ failing step.
    (``DV003``). The submission is additionally rejected when the
    ``judgement_tier`` is absent (``DV010``), the ``verdict_id`` is
    empty (``DV011``), or either handle list is empty (``DV012``).
+   A ``pass`` is refused when a handle belongs to a capture set that
+   is marked as incomplete (``DV013``); ``fail`` stays possible.
    Nothing checks whether ``run_id`` is the active run or whether a
    handle was really captured in it, so copy both from the capture
    results and never invent them.

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
+from ralph.mcp.artifacts._incomplete_capture_sets import incomplete_set_diagnostics
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.mcp.artifacts.markdown import Diagnostic, parse_and_validate, parse_markdown_document
 from ralph.mcp.artifacts.markdown.registry import get_spec
@@ -27,6 +28,7 @@ def check_submission(
     parsed_content, diagnostics = parse_and_validate(content, get_spec(artifact_type))
     if artifact_type == "design_verdict":
         diagnostics.extend(active_run_diagnostics(content))
+        diagnostics.extend(incomplete_set_diagnostics(workspace_root, parsed_content, content))
     if artifact_type == "policy_remediation_analysis_decision":
         diagnostics.extend(_policy_approval_diagnostics(workspace_root, parsed_content))
     if artifact_type == "planning_analysis_decision":
