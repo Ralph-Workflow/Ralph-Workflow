@@ -119,6 +119,7 @@ _BRANCH_VALUES: dict[str, tuple[str, ...]] = {
     ),
     "follow_up_review": ("true",),
     "review_may_send_back": ("true",),
+    "points_unknown": ("true",),
     "open_points_block": ("- [OP-1] (sent back) Criterion: `make lint` rejects a bypass.",),
     "round_commits_block": ("- `0123456789abcdef`",),
     "round_uncommitted_block": ("- `tools/audit.sh`",),

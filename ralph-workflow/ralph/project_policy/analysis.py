@@ -127,6 +127,7 @@ def _scope_variables(workspace: Workspace, review: ReviewScope | None) -> dict[s
         "follow_up_review": "true" if asked.follow_up else "",
         "review_may_send_back": "true" if review.may_send_back else "",
         "open_points_block": "\n".join(open_points.review_lines(asked)),
+        "points_unknown": "true" if asked.record_lost else "",
         "round_start_commit": f"{asked.commits[0]}^" if asked.commits else "",
         "round_commits_block": "\n".join(f"- `{sha}`" for sha in asked.commits),
         "round_uncommitted_block": "\n".join(f"- `{path}`" for path in uncommitted),

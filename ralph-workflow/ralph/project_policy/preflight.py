@@ -53,8 +53,8 @@ def run_policy_readiness_preflight(
         )
 
     keep_unrecorded_points(workspace)
-    points = len(open_points.load(workspace).points)
-    if not points and cache.read_cached_ready(workspace, stack):
+    record = open_points.load(workspace)
+    if not record.needs_review and cache.read_cached_ready(workspace, stack):
         cached_assessment, cached_outcomes = cache.read_cached_assessment(workspace, stack)
         unrunnable = check_workspace_verify_command(workspace)
         if unrunnable:
@@ -82,16 +82,14 @@ def run_policy_readiness_preflight(
     migrated_sources = _collect_migrated_sources(workspace, findings)
 
     blocking = [f for f in findings if f.blocking]
-    if not blocking and points:
+    if not blocking and record.needs_review:
         return ReadinessResult(
             status=ReadinessStatus.OPEN_POINTS,
             findings=findings,
             changed_files=changed_files,
             migrated_sources=migrated_sources,
-            open_points=points,
-            report_lines=[
-                f"project-policy-readiness: not approved, {open_points.count_text(points)}"
-            ],
+            review_due=record.needs_review,
+            report_lines=[f"project-policy-readiness: not approved, {record.summary}"],
         )
     if not blocking:
         return ReadinessResult(
@@ -111,7 +109,7 @@ def run_policy_readiness_preflight(
         findings=findings,
         changed_files=changed_files,
         migrated_sources=migrated_sources,
-        open_points=points,
+        review_due=record.needs_review,
         report_lines=_render_findings_report(findings),
     )
 

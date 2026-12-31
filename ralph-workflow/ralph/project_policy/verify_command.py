@@ -151,7 +151,7 @@ def defer_verify_command_repair(
     )
     return replace(
         result,
-        status=ReadinessStatus.OPEN_POINTS if result.open_points else ReadinessStatus.READY,
+        status=ReadinessStatus.OPEN_POINTS if result.review_due else ReadinessStatus.READY,
     )
 
 

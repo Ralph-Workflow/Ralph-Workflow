@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 from ralph.phases.required_artifacts import clear_validation_retry_hint
@@ -16,8 +17,10 @@ from ralph.project_policy._readiness_assessment import ReadinessAssessment
 from ralph.project_policy._review_scope import ReviewScope
 from ralph.project_policy._wiring import wiring_problem, wiring_report
 from ralph.project_policy.models import PolicyFinding, ReadinessResult, ReadinessStatus
-from ralph.project_policy.open_points import count_text as _points
 from ralph.project_policy.pipeline_graph import (
+    DECISION_COMPLETED,
+    DECISION_OPEN_POINTS,
+    DECISION_REQUEST_CHANGES,
     DEFAULT_ANALYSIS_CAP,
     PHASE_ANALYSIS,
     PHASE_REMEDIATION,
@@ -39,6 +42,9 @@ EmitFn = Callable[[str], None]
 
 
 MAX_MISSING_ANALYSIS_ARTIFACTS: Final[int] = 2
+_COMPLETE_REVIEWS: Final = frozenset(
+    {DECISION_COMPLETED, DECISION_OPEN_POINTS, DECISION_REQUEST_CHANGES}
+)
 
 
 def _noop_emit(message: str) -> None:
@@ -106,11 +112,17 @@ def _review(
             "project-policy-readiness: 'completed' is no approval while an earlier point is not "
             f"'caught'; treated as '{decision.status}'"
         )
-    left = open_points.record_review(
-        workspace, decision, tree=tree, decision_text=analysis.decision_text(workspace)
-    ).points
-    if left:
-        emit(f"project-policy-readiness: the review leaves {_points(len(left))}")
+    after = open_points.record_review(
+        workspace,
+        decision,
+        tree=tree,
+        decision_text=analysis.decision_text(workspace),
+        begun=replace(
+            asked, record_lost=asked.record_lost and decision.status not in _COMPLETE_REVIEWS
+        ),
+    )
+    if after.points:
+        emit(f"project-policy-readiness: the review leaves {after.summary}")
     return open_points.with_points_sent_back(decision, asked)
 
 
@@ -120,7 +132,8 @@ def _opening_phase(
     if not only_points:
         open_points.begin_rounds(workspace)
         return entry_phase
-    if not tree or open_points.load(workspace).reviewed_tree != tree:
+    record = open_points.load(workspace)
+    if not tree or record.record_lost or record.reviewed_tree != tree:
         return PHASE_ANALYSIS
     emit("project-policy-readiness: nothing changed since the last review of the open points")
     return TERMINAL_DONE
@@ -256,6 +269,7 @@ def run_policy_pipeline(
         current,
         blessed=blessed,
         finished=finished and not refusals,
+        no_result=missing_artifacts >= MAX_MISSING_ANALYSIS_ARTIFACTS,
         emit=emit,
         stalled_attempts=stalled_attempts,
         landing_refusals=refusals,
@@ -358,6 +372,7 @@ def _finish(
     *,
     blessed: bool,
     finished: bool,
+    no_result: bool,
     emit: EmitFn,
     stalled_attempts: int,
     landing_refusals: Sequence[str],
@@ -372,24 +387,25 @@ def _finish(
     unconfirmed = wiring_report(workspace, command_outcomes)
     if unconfirmed:
         emit(unconfirmed)
-    points = len(open_points.load(workspace).points)
+    record = open_points.load(workspace)
+    outcome = "the review gave no result; still" if no_result else "finished with"
     if finished and not blessed:
         return ReadinessResult(
             status=ReadinessStatus.OPEN_POINTS,
             findings=current,
             command_outcomes=command_outcomes,
             assessment=ReadinessAssessment(structure_complete=not any(f.blocking for f in current)),
-            open_points=points,
+            review_due=record.needs_review,
             report_lines=[
-                f"project-policy-readiness: finished with {_points(points)}, not approved"
-                + ("; planning is told about them" if points else "")
+                f"project-policy-readiness: {outcome} {record.summary}, not approved"
+                + ("; planning is told about them" if record.points else "")
             ],
         )
     if not blessed:
         emit(
             "project-policy-readiness: could not reach a ready policy; "
             "continuing to the development run anyway"
-            + (f"; planning gets {_points(points)} from the review" if points else "")
+            + (f"; planning gets {record.summary} from the review" if record.points else "")
         )
         return _not_ready(
             current,

@@ -32,6 +32,13 @@ if TYPE_CHECKING:
     from ralph.project_policy.analysis import InvokePolicyAgent
     from ralph.workspace.protocol import Workspace
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_deferred_project_check_does_not_approve_open_points": (
+        "a review is now also due without a counted point when the record of the points was lost, so "
+        "the result carries that instead of a number; both assertions are unchanged"
+    ),
+}
+
 _ITEM = (
     "- [PR-001] Criterion: {criterion}. Expected observation: the seed fails. "
     "Verdict: not met. Evidence: exit 0. Location: tools/audit.py:1."
@@ -162,16 +169,16 @@ def test_a_policy_run_the_user_asked_for_repairs_open_points() -> None:
 
 
 @pytest.mark.parametrize(
-    ("open_count", "status"), [(1, ReadinessStatus.OPEN_POINTS), (0, ReadinessStatus.READY)]
+    ("review_due", "status"), [(True, ReadinessStatus.OPEN_POINTS), (False, ReadinessStatus.READY)]
 )
 def test_a_deferred_project_check_does_not_approve_open_points(
-    open_count: int, status: ReadinessStatus
+    review_due: bool, status: ReadinessStatus
 ) -> None:
     finding = PolicyFinding(
         UNRUNNABLE_VERIFY_COMMAND_ID, "AGENTS.md", "no such file", "name a command that runs"
     )
     blocked = ReadinessResult(
-        status=ReadinessStatus.REMEDIATION_REQUIRED, findings=[finding], open_points=open_count
+        status=ReadinessStatus.REMEDIATION_REQUIRED, findings=[finding], review_due=review_due
     )
     resumed = PipelineState(phase="development", policy_entry_phase="planning")
 

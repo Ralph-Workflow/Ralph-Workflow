@@ -35,6 +35,8 @@ if TYPE_CHECKING:
 
 POINTS_DOCUMENT_REL_PATH: Final = ".agent/tmp/policy_open_points.md"
 _MAX_COMMITS: Final = 20
+_COPY_REL_PATH: Final = f"{POLICY_OPEN_POINTS_REL_PATH}.copy"
+_DAMAGED: Final = (FileNotFoundError, IsADirectoryError, ValueError, TypeError, KeyError)
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,19 @@ class OpenPoints:
     commits: tuple[str, ...] = ()
     reviewed_tree: str = ""
     decision_digest: str = ""
+    record_lost: bool = False
+
+    @property
+    def needs_review(self) -> bool:
+        return bool(self.points) or self.record_lost
+
+    @property
+    def summary(self) -> str:
+        counted = _count_text(len(self.points))
+        if not self.record_lost:
+            return counted
+        lost = "earlier points unknown because their record was damaged"
+        return f"{counted}, {lost}" if self.points else lost
 
 
 def _point_of(value: object) -> OpenPoint:
@@ -65,53 +80,94 @@ def _set_unreadable_aside(workspace: Workspace, cause: Exception) -> None:
     except (OSError, ValueError) as exc:
         logger.warning("The unreadable open points could not be set aside: {}", exc)
     logger.warning(
-        "The open points of the policy review cannot be read, so planning does not hear of them; "
-        "the file is kept as {}: {}",
+        "The open points of the policy review cannot be read; the file is kept as {}: {}",
         aside,
         cause,
     )
 
 
+def _read(workspace: Workspace, path: str) -> OpenPoints:
+    fields: dict[str, object] = as_object_dict(loads_json(workspace.read(path)))
+    return OpenPoints(
+        points=tuple(_point_of(value) for value in as_object_list(fields["points"])),
+        last_number=as_int(fields["last_number"]),
+        reviews=as_int(fields["reviews"]),
+        follow_up=as_bool(fields["follow_up"]),
+        commits=tuple(as_str_list(fields["commits"])),
+        reviewed_tree=optional_str(fields["reviewed_tree"]) or "",
+        decision_digest=optional_str(fields["decision_digest"]) or "",
+        record_lost=as_bool(fields.get("record_lost", False)),
+    )
+
+
+def _load_unless_a_read_fails(workspace: Workspace) -> OpenPoints | None:
+    recorded = workspace.exists(POLICY_OPEN_POINTS_REL_PATH)
+    if not recorded and not workspace.exists(_COPY_REL_PATH):
+        return OpenPoints()
+    damage: Exception | None = None
+    try:
+        if recorded:
+            return _read(workspace, POLICY_OPEN_POINTS_REL_PATH)
+    except _DAMAGED as exc:
+        damage = exc
+    except OSError as exc:
+        logger.warning("The open points of the policy review cannot be read now: {}", exc)
+        return _copy_as_it_is(workspace)
+    try:
+        record = _read(workspace, _COPY_REL_PATH)
+    except _DAMAGED as exc:
+        logger.warning(
+            "No valid copy of the open points is left, so the next policy review checks every "
+            "guard rail afresh: {}",
+            exc,
+        )
+        record = OpenPoints(record_lost=True)
+    except OSError as exc:
+        logger.warning("The copy of the open points cannot be read now: {}", exc)
+        return None
+    else:
+        logger.warning("The open points were restored from their copy {}", _COPY_REL_PATH)
+    _save(workspace, record, damage=damage)
+    return record
+
+
+def _copy_as_it_is(workspace: Workspace) -> OpenPoints | None:
+    try:
+        return _read(workspace, _COPY_REL_PATH)
+    except (OSError, *_DAMAGED) as exc:
+        logger.warning("The copy of the open points cannot be read either: {}", exc)
+        return None
+
+
 def load(workspace: Workspace) -> OpenPoints:
-    if not workspace.exists(POLICY_OPEN_POINTS_REL_PATH):
-        return OpenPoints()
-    try:
-        fields: dict[str, object] = as_object_dict(
-            loads_json(workspace.read(POLICY_OPEN_POINTS_REL_PATH))
-        )
-        return OpenPoints(
-            points=tuple(_point_of(value) for value in as_object_list(fields["points"])),
-            last_number=as_int(fields["last_number"]),
-            reviews=as_int(fields["reviews"]),
-            follow_up=as_bool(fields["follow_up"]),
-            commits=tuple(as_str_list(fields["commits"])),
-            reviewed_tree=optional_str(fields["reviewed_tree"]) or "",
-            decision_digest=optional_str(fields["decision_digest"]) or "",
-        )
-    except (OSError, ValueError, TypeError, KeyError) as exc:
-        _set_unreadable_aside(workspace, exc)
-        return OpenPoints()
+    return _load_unless_a_read_fails(workspace) or OpenPoints(record_lost=True)
 
 
-def _save(workspace: Workspace, record: OpenPoints) -> None:
-    staged = f"{POLICY_OPEN_POINTS_REL_PATH}.tmp"
+def _save(workspace: Workspace, record: OpenPoints, *, damage: Exception | None = None) -> None:
     fields: dict[str, object] = asdict(record)
+    content = json.dumps(fields, indent=1)
+    paths = (_COPY_REL_PATH, POLICY_OPEN_POINTS_REL_PATH)
     try:
-        workspace.write(staged, json.dumps(fields, indent=1))
-        workspace.move(staged, POLICY_OPEN_POINTS_REL_PATH, overwrite=True)
+        for path in paths:
+            workspace.write(f"{path}.tmp", content)
+        for path in paths:
+            if damage is not None and path == POLICY_OPEN_POINTS_REL_PATH:
+                _set_unreadable_aside(workspace, damage)
+            workspace.move(f"{path}.tmp", path, overwrite=True)
     except (OSError, ValueError) as exc:
         logger.warning("The open points of the policy review could not be kept: {}", exc)
 
 
 def begin_rounds(workspace: Workspace) -> None:
-    record = load(workspace)
-    if record.commits:
+    record = _load_unless_a_read_fails(workspace)
+    if record is not None and record.commits:
         _save(workspace, replace(record, commits=()))
 
 
 def record_round_commit(workspace: Workspace, sha: str) -> None:
-    record = load(workspace)
-    _save(workspace, replace(record, commits=(*record.commits, sha)[-_MAX_COMMITS:]))
+    record = _load_unless_a_read_fails(workspace)
+    if record is not None:
+        _save(workspace, replace(record, commits=(*record.commits, sha)[-_MAX_COMMITS:]))
 
 
 def begin_review(workspace: Workspace, *, follow_up: bool, may_send_back: bool) -> OpenPoints:
@@ -121,7 +177,11 @@ def begin_review(workspace: Workspace, *, follow_up: bool, may_send_back: bool) 
         if may_send_back
         else tuple(replace(point, sent_back=False) for point in record.points)
     )
-    begun = replace(record, follow_up=follow_up, points=points)
+    begun = replace(
+        record,
+        follow_up=follow_up and not record.record_lost,
+        points=points,
+    )
     if begun != record:
         _save(workspace, begun)
     return begun
@@ -150,9 +210,16 @@ def _left_open(record: OpenPoints, judged: Sequence[JudgedPoint]) -> list[OpenPo
 
 
 def record_review(
-    workspace: Workspace, decision: AnalysisDecision, *, tree: str, decision_text: str
+    workspace: Workspace,
+    decision: AnalysisDecision,
+    *,
+    tree: str,
+    decision_text: str,
+    begun: OpenPoints | None = None,
 ) -> OpenPoints:
-    record = load(workspace)
+    record = _load_unless_a_read_fails(workspace) if begun is None else begun
+    if record is None:
+        return OpenPoints(record_lost=True)
     review = record.reviews + 1
     evidence = {point.identifier: point.evidence for point in decision.earlier_points}
     kept = [
@@ -209,6 +276,8 @@ def scope_refusals(
     workspace: Workspace, status: str, judged: Sequence[JudgedPoint]
 ) -> tuple[str, ...]:
     record = load(workspace)
+    if record.record_lost:
+        return ()
     refused: list[str] = []
     if status == DECISION_OPEN_POINTS and not record.follow_up:
         refused.append(
@@ -245,14 +314,14 @@ def review_waits(
     if state is None or state.phase == state.policy_entry_phase:
         return False
     emit(
-        f"project-policy-readiness: not approved, {count_text(len(load(workspace).points))}. The "
-        f"run resumes in {state.phase}, so their review waits for the next start in "
+        f"project-policy-readiness: not approved, {load(workspace).summary}. The "
+        f"run resumes in {state.phase}, so the review waits for the next start in "
         "planning, or a fresh start."
     )
     return True
 
 
-def count_text(number: int) -> str:
+def _count_text(number: int) -> str:
     return f"{number} open point{'' if number == 1 else 's'}"
 
 
@@ -300,7 +369,7 @@ def planning_notice(workspace: Workspace) -> str:
         (
             "## OPEN POINTS IN THE POLICY'S GUARD RAILS",
             "",
-            f"The policy review left {count_text(len(record.points))}; the policy is not "
+            f"The policy review left {_count_text(len(record.points))}; the policy is not "
             f"approved.{source}",
             "",
             *listed,
@@ -330,7 +399,6 @@ __all__ = [
     "already_recorded",
     "begin_review",
     "begin_rounds",
-    "count_text",
     "load",
     "plan_review_notice",
     "planning_notice",

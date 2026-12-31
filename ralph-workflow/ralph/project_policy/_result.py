@@ -21,7 +21,7 @@ class ReadinessResult:
     report_lines: list[str] = field(default_factory=list)
     command_outcomes: tuple[CommandOutcome, ...] = field(default_factory=tuple)
     assessment: ReadinessAssessment | None = None
-    open_points: int = 0
+    review_due: bool = False
 
     def is_ready(self) -> bool:
         return self.status is ReadinessStatus.READY
