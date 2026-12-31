@@ -9,7 +9,8 @@ from ralph.mcp.protocol.session import AgentSession
 from ralph.mcp.server._json_rpc_request import JsonRpcRequest
 from ralph.mcp.server._mcp_server import McpServer
 from ralph.mcp.server._server_state import ServerState
-from ralph.mcp.tools.bridge._registry import build_ralph_tool_registry
+from ralph.mcp.server._wire_ledger import finish_late_records
+from ralph.mcp.tools.bridge import build_ralph_tool_registry
 from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
@@ -63,6 +64,8 @@ def test_stringified_argv_executes_as_argv_while_the_ledger_lock_is_held(
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         result = _exec(server, '["cat", "a.txt"]', 2)
         fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    finish_late_records(timeout_s=5)
 
+    assert "tools/call" in lock_file.with_suffix("").read_text(encoding="utf-8")
     assert result["isError"] is False
     assert "hello-argv" in str(result["content"])
