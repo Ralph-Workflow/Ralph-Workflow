@@ -25,6 +25,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "the seed was the example key from the AWS documentation, which is no longer a finding; "
         "the test now uses a key that is not a documented example"
     ),
+    "test_a_small_staged_deletion_does_not_trip_the_mass_deletion_fraction": (
+        "the preflight no longer hands out a separate diff base, because the sealed proposal "
+        "carries its own; the expected findings are unchanged"
+    ),
 }
 
 _DEFAULTS_DIR = Path(__file__).resolve().parents[1] / "ralph" / "policy" / "defaults"
@@ -267,7 +271,7 @@ def test_a_small_staged_deletion_does_not_trip_the_mass_deletion_fraction(
 
     assert not isinstance(outcome, (CommitReviewRejected, CommitReviewGateFailed)), outcome
     assert isinstance(outcome, tuple)
-    _seal, _diff_entries, report, _base = outcome
+    _seal, _diff_entries, report = outcome
     assert not [f for f in report.hard if f.category == "mass_deletion"]
 
 

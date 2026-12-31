@@ -94,6 +94,7 @@ _BRANCH_VALUES: dict[str, tuple[str, ...]] = {
     "PRIOR_RESULT_ORIGIN": ("It was written on top of commit 0123456789ab.",),
     "PRIOR_RESULT_STATUS": ("partial",),
     "PRIOR_SESSION_ID": ("worker-session-7",),
+    "PROPOSAL_REF": ("", "refs/ralph/proposals/run-42/7"),
     "ROLLBACK_REF": ("refs/ralph/proposals/run-42/7", "refs/ralph/proposals/run-01/2"),
     "SKILL_INSTALLED_ANTISLOP": ("true",),
     "SKILL_INSTALLED_SYSTEMATIC_DEBUGGING": ("true",),

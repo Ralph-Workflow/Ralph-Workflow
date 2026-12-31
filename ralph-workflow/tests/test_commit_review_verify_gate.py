@@ -57,6 +57,17 @@ _VERIFY_GATE_FILE = "tests/test_commit_review_verify_gate.py"
 _PIPELINE_COMMIT_E2E_FILE = "tests/integration/test_pipeline_commit_review_to_commit_e2e.py"
 _DEFAULT_POLICY_DIR = Path(__file__).resolve().parents[1] / "ralph" / "policy" / "defaults"
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_staged_secret_is_offered_to_the_edit_step_instead_of_being_rejected": (
+        "the preflight no longer hands out a separate diff base, because the sealed proposal "
+        "carries its own; the expected findings are unchanged"
+    ),
+    "test_oversized_binary_is_evidence_and_a_survivor_is_rejected": (
+        "the preflight no longer hands out a separate diff base, because the sealed proposal "
+        "carries its own; the expected findings are unchanged"
+    ),
+}
+
 pytestmark = [pytest.mark.timeout_seconds(5), pytest.mark.required_auto_integrate_e2e]
 
 _REPO_CACHE: dict[Path, Repo] = {}
@@ -197,7 +208,7 @@ def _stage1_soft_finding_categories(
     assert not isinstance(outcome, (CommitReviewRejected, CommitReviewGateFailed)), (
         f"Stage 1 must not reject this diff, got: {outcome!r}"
     )
-    _seal, _diff_entries, report, _base = outcome
+    _seal, _diff_entries, report = outcome
     return tuple(finding.category for finding in report.soft)
 
 

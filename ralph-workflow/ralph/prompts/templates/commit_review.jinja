@@ -54,7 +54,12 @@ Rejection is safe and recoverable:
 - **Possibly partial edits**: the authoring agent's child sessions {{ PARTIAL_CHILD_EDITS }} were still working when the attempt was torn down after its declared completion, so their edits may be unfinished. Check those changes for half-applied work before approving.
 {% endif %}
 
-The diff contains tracked changes plus untracked filenames against HEAD. Runtime files are pre-emptively untracked before this prompt; if one still appears, classify it as `delete_file`.
+{% if (PROPOSAL_REF|default('')) -%}
+The diff below is what this proposal changes: `git diff {{ PROPOSAL_REF }}^ {{ PROPOSAL_REF }}`. Commits by others can land in this checkout while you review, so a diff against `HEAD` may also show work that is not in this proposal; never judge that work here.
+{% else -%}
+The diff contains tracked changes plus untracked filenames against HEAD.
+{% endif -%}
+Runtime files are pre-emptively untracked before this prompt; if one still appears, classify it as `delete_file`.
 
 Delegate independent groups of pending paths to concurrent read-only
 subagents. Brief each with the assigned paths, classification rules below,
@@ -113,7 +118,7 @@ tree_sha: 0123456789abcdef0123456789abcdef01234567
 
 ## Reason
 
-- [RS-1] Safe diff against HEAD: no accidental damage, excluded machine-local environment file.
+- [RS-1] Safe diff: no accidental damage, excluded machine-local environment file.
 {% endset %}
 {{ render_artifact_submission('commit_review', SUBMIT_MD_ARTIFACT_TOOL_REFERENCE, commit_review_example, write_file_tool_reference=WRITE_FILE_TOOL_REFERENCE) }}
 

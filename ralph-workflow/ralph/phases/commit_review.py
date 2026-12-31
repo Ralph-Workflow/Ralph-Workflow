@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 
-from git import GitError, Repo
 from loguru import logger
 
 from ralph._typed_attrs import read_attr
@@ -113,8 +112,6 @@ from ralph.policy.models._pipeline_policy import PipelinePolicy
 from ralph.recovery.classifier import FailureCategory
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from ralph.mcp.artifacts.markdown._document import ParsedDocument
     from ralph.mcp.artifacts.markdown._parsed_section import ParsedSection
     from ralph.phases import PhaseContext
@@ -141,18 +138,6 @@ _UNSAFE_SURVIVAL_CATEGORIES: Final[frozenset[str]] = frozenset(_UNSAFE_CONTENT_W
 _TREE_SHA_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-fA-F]{40}$")
 
 _MAX_IDENTITY_FINGERPRINTS: Final[int] = 32
-
-
-def _close_repo(repo: Repo | None) -> None:
-    if repo is None:
-        return
-    from typing import cast
-
-    from ralph._typed_attrs import attr_or_none, is_callable_obj
-
-    close = attr_or_none(repo, "close")
-    if is_callable_obj(close):
-        cast("Callable[[], object]", close)()
 
 
 def _is_generated_text_artifact(
@@ -251,19 +236,6 @@ def _resolve_run_id_and_iteration(
         iteration_val = "1"
 
     return run_id_val.strip(), str(iteration_val)
-
-
-def _resolve_diff_base(repo_root: Path) -> str:
-    repo: Repo | None = None
-    try:
-        repo = Repo(repo_root, search_parent_directories=False)
-        repo.git.rev_parse("--verify", "HEAD")
-    except (GitError, OSError, RuntimeError, ValueError, KeyError):
-        return "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-    else:
-        return "HEAD"
-    finally:
-        _close_repo(repo)
 
 
 def _resolve_policy_thresholds(
@@ -537,11 +509,7 @@ def run_commit_review_stage1_preflight(
     phase_name: str,
     *,
     artifacts_policy: object | None = None,
-) -> (
-    tuple[Seal, list[DiffEntry], TripwireReport, str]
-    | CommitReviewRejected
-    | CommitReviewGateFailed
-):
+) -> tuple[Seal, list[DiffEntry], TripwireReport] | CommitReviewRejected | CommitReviewGateFailed:
     try:
         ensure_git_initialized(str(repo_root))
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
@@ -580,9 +548,8 @@ def run_commit_review_stage1_preflight(
         logger.error("{}: failed to seal proposal tree: {}", phase_name, exc)
         return CommitReviewGateFailed(detail=f"Failed to seal proposal tree: {exc}")
 
-    base = _resolve_diff_base(repo_root)
     try:
-        diff_entries = diff_tree(repo_root, seal.ref, base=base)
+        diff_entries = diff_tree(repo_root, seal.ref, base=seal.diff_base)
     except GIT_FAILURES as exc:
         logger.error("{}: failed to compute diff-tree: {}", phase_name, exc)
         return CommitReviewGateFailed(detail=f"Failed to compute diff-tree: {exc}")
@@ -629,7 +596,7 @@ def run_commit_review_stage1_preflight(
         logger.warning("{}: Stage 1 hard tripwires triggered: {}", phase_name, reason)
         return CommitReviewRejected(reason=reason, ref=seal.ref, hard=True)
 
-    return seal, diff_entries, tripwire_report, base
+    return seal, diff_entries, tripwire_report
 
 
 def _run_stage1(
@@ -638,7 +605,7 @@ def _run_stage1(
     iteration: str,
     ctx: PhaseContext,
     phase_name: str,
-) -> tuple[Seal, list[DiffEntry], TripwireReport, str] | list[Event | CommitReviewEvent]:
+) -> tuple[Seal, list[DiffEntry], TripwireReport] | list[Event | CommitReviewEvent]:
     res = run_commit_review_stage1_preflight(
         repo_root,
         run_id,
@@ -659,7 +626,6 @@ def _handle_actions_and_reseal(
     diff_entries: list[DiffEntry],
     run_id: str,
     iteration: str,
-    base: str,
     phase_name: str,
     ctx: PhaseContext,
 ) -> tuple[Seal, list[DiffEntry], CommitReviewApplyReport] | list[Event | CommitReviewEvent]:
@@ -682,7 +648,7 @@ def _handle_actions_and_reseal(
     if report.applied_count > 0:
         try:
             seal = seal_pending(repo_root, run_id, iteration)
-            diff_entries = diff_tree(repo_root, seal.ref, base=base)
+            diff_entries = diff_tree(repo_root, seal.ref, base=seal.diff_base)
         except GIT_FAILURES as exc:
             _consume_commit_review_artifact(ctx)
             return [CommitReviewGateFailed(detail=f"Failed to reseal proposal tree: {exc}")]
@@ -826,7 +792,6 @@ def _stage2_process_artifact(
     diff_entries: list[DiffEntry],
     run_id: str,
     iteration: str,
-    base: str,
     phase_name: str,
     ctx: PhaseContext,
 ) -> list[Event | CommitReviewEvent]:
@@ -840,7 +805,7 @@ def _stage2_process_artifact(
         return _tree_binding_events(ctx, phase_name, binding_fault, artifact, seal)
 
     action_res = _handle_actions_and_reseal(
-        repo_root, artifact, seal, diff_entries, run_id, iteration, base, phase_name, ctx
+        repo_root, artifact, seal, diff_entries, run_id, iteration, phase_name, ctx
     )
     if isinstance(action_res, list):
         return action_res
@@ -848,10 +813,10 @@ def _stage2_process_artifact(
 
     _consume_commit_review_artifact(ctx)
     rebound = _rebind_verdict_to_sealed_tree(artifact, seal)
-    bypasses = proposal_lint_bypasses(repo_root, base, seal)
-    churn = proposal_policy_churn(repo_root, base, seal.tree_sha)
+    bypasses = proposal_lint_bypasses(repo_root, seal.diff_base, seal)
+    churn = proposal_policy_churn(repo_root, seal.diff_base, seal.tree_sha)
     reverts = proposal_reverted_landings(
-        repo_root, base, seal.tree_sha, [entry.path for entry in diff_entries]
+        repo_root, seal.diff_base, seal.tree_sha, [entry.path for entry in diff_entries]
     )
     events = _evaluate_verdict(
         rebound,
@@ -923,14 +888,14 @@ def handle_commit_review_phase(
     resolved = _resolve_run_id_and_iteration(ctx, effect)
     if isinstance(resolved, CommitReviewGateFailed):
         stage1_res: (
-            tuple[Seal, list[DiffEntry], TripwireReport, str] | list[Event | CommitReviewEvent]
+            tuple[Seal, list[DiffEntry], TripwireReport] | list[Event | CommitReviewEvent]
         ) = [resolved]
     else:
         run_id, iteration = resolved
         stage1_res = _run_stage1(repo_root, run_id, iteration, ctx, phase_name)
     if isinstance(stage1_res, list):
         return stage1_res
-    seal, diff_entries, tripwire_report, base = stage1_res
+    seal, diff_entries, tripwire_report = stage1_res
 
     _persist_commit_review_context(ctx, seal, tripwire_report.soft, diff_entries)
 
@@ -953,7 +918,7 @@ def handle_commit_review_phase(
         )
 
     return _stage2_process_artifact(
-        repo_root, artifact, seal, diff_entries, run_id, iteration, base, phase_name, ctx
+        repo_root, artifact, seal, diff_entries, run_id, iteration, phase_name, ctx
     )
 
 

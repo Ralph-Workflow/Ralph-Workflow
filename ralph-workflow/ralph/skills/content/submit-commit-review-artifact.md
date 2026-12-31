@@ -49,7 +49,7 @@ The runtime enforces a path boundary on top of validation; actions that cross it
 
 ## Core Flow
 
-1. Inspect Stage 1 evidence (proposal ref, sealed tree SHA, soft tripwire findings) and the pending diff against HEAD.
+1. Inspect Stage 1 evidence (proposal ref, sealed tree SHA, soft tripwire findings) and the proposal's diff, `git diff <proposal-ref>^ <proposal-ref>`. A diff against `HEAD` may also show commits by others that landed since.
 2. If the diff shows accidental damage (mass deletions, protected files removed, unhandled secrets), set `verdict: reject` with specific citable reasons in `## Reason`.
 3. If safe, set `verdict: approve` with the sealed proposal `tree_sha`, and list any necessary housekeeping actions in `## Actions`. If no housekeeping is needed, leave `## Actions` empty.
 4. Submit with `ralph_submit_md_artifact({"artifact_type": "commit_review", "content": ...})`.

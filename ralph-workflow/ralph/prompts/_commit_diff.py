@@ -168,39 +168,32 @@ def commit_generation_diff(workspace_root: Path) -> str:
     return _with_secret_signal(diff, secret_work_present=secret_work_present)
 
 
+def _proposal_diff(workspace_root: Path, proposal_ref: str) -> str:
+    base = f"{proposal_ref}^"
+    if not _git_output_or_empty(workspace_root, "rev-parse", "--verify", "--quiet", base):
+        return ""
+    tracked_paths_raw = _git_output_or_empty(workspace_root, "ls-files", "--cached", "-z")
+    return _git_output_or_empty(
+        workspace_root,
+        "diff",
+        *EVERY_CHANGE_PATCH_ARGS,
+        base,
+        proposal_ref,
+        "--",
+        ".",
+        *(
+            f":(exclude,literal){path}"
+            for path in tracked_paths_raw.split("\0")
+            if path and is_recognized_secret_path(path)
+        ),
+    )
+
+
 def commit_review_diff(workspace_root: Path, proposal_ref: str | None = None) -> str:
     if proposal_ref and _is_inside_git_repo(workspace_root):
-        ref_check = run_process(
-            "git",
-            ("rev-parse", "--verify", proposal_ref),
-            options=ProcessRunOptions(cwd=workspace_root),
-        )
-        if ref_check.returncode == 0:
-            head_check = run_process(
-                "git",
-                ("rev-parse", "--verify", "HEAD"),
-                options=ProcessRunOptions(cwd=workspace_root),
-            )
-            tracked_paths_raw = _git_output_or_empty(workspace_root, "ls-files", "--cached", "-z")
-            tracked_secret_paths = [
-                path
-                for path in tracked_paths_raw.split("\0")
-                if path and is_recognized_secret_path(path)
-            ]
-            diff_base: tuple[str, ...] = (
-                ("diff", *EVERY_CHANGE_PATCH_ARGS, "HEAD", proposal_ref)
-                if head_check.returncode == 0
-                else ("diff", *EVERY_CHANGE_PATCH_ARGS, proposal_ref)
-            )
-            diff_args: tuple[str, ...] = (
-                *diff_base,
-                "--",
-                ".",
-                *(f":(exclude,literal){path}" for path in tracked_secret_paths),
-            )
-            tracked = _git_output_or_empty(workspace_root, *diff_args)
-            if tracked:
-                return tracked
+        proposed = _proposal_diff(workspace_root, proposal_ref)
+        if proposed:
+            return proposed
     diff, secret_work_present = _secret_filtered_pending_diff(workspace_root)
     return _with_secret_signal(diff, secret_work_present=secret_work_present) or _NO_DIFF_SENTINEL
 

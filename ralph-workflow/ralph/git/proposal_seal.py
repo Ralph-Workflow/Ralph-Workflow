@@ -35,6 +35,7 @@ _REF_PARTITION_COUNT: int = 2
 _MAX_CONTENT_SCAN_BYTES: int = 1_000_000
 _BINARY_SNIFF_BYTES: int = 8000
 
+_EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 _PROPOSAL_ADDED_STATUSES: frozenset[str] = frozenset({"A", "R", "C"})
 _BASELINE_REF_PREFIX = "refs/ralph/baselines/"
 _BASELINE_INDEX_REF_PREFIX = "refs/ralph/baseline-index/"
@@ -48,6 +49,10 @@ class Seal:
     commit_sha: str
     tree_sha: str
     base_sha: str | None = None
+
+    @property
+    def diff_base(self) -> str:
+        return self.base_sha or _EMPTY_TREE
 
 
 def _open_repo(repo_root: Path | str) -> Repo:

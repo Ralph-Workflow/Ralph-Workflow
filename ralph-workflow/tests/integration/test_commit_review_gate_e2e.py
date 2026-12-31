@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -15,6 +16,7 @@ from ralph.config.models import UnifiedConfig
 from ralph.git.operations import list_changed_paths
 from ralph.git.proposal_seal import (
     ProposalPreflightError,
+    Seal,
     diff_tree,
     is_the_approved_change,
     preflight,
@@ -191,6 +193,37 @@ def _write(root: Path, files: dict[str, str]) -> None:
         (root / name).write_text(text, encoding="utf-8")
 
 
+def _checkout_beside_main(
+    tmp_path: Path, init_repo: Callable[[Path], Repo]
+) -> tuple[Path, Path, Repo]:
+    main_root = tmp_path / "main"
+    main_root.mkdir()
+    main = init_repo(main_root)
+    auto_seed_default_gitignore(main_root)
+    checkout = tmp_path / "wt-feature"
+    main.git.worktree("add", "-q", "-b", "feature", str(checkout))
+    return checkout, main_root, main
+
+
+def _land(main_root: Path, main: Repo, files: dict[str, str]) -> None:
+    _write(main_root, files)
+    main.git.add("-A")
+    main.git.commit("-q", "-m", "feat: another run lands")
+
+
+def _catch_up(checkout: Path, main: Repo) -> None:
+    config = UnifiedConfig.model_validate(
+        {
+            "general": {
+                "auto_integrate_enabled": True,
+                "auto_integrate_remote_enabled": False,
+                "auto_integrate_target": main.active_branch.name,
+            }
+        }
+    )
+    assert attempt_catchup_fast_forward(config, checkout) == CATCHUP_FAST_FORWARDED
+
+
 def _approve_then_land(
     tmp_path: Path,
     init_repo: Callable[[Path], Repo],
@@ -198,11 +231,7 @@ def _approve_then_land(
     reviewed: dict[str, str],
     landed: dict[str, str],
 ) -> tuple[Path, CommitEffect, Repo]:
-    main_root = tmp_path / "main"
-    main_root.mkdir()
-    main = init_repo(main_root)
-    checkout = tmp_path / "wt-feature"
-    main.git.worktree("add", "-q", "-b", "feature", str(checkout))
+    checkout, main_root, main = _checkout_beside_main(tmp_path, init_repo)
     _write(checkout, reviewed)
     seal = seal_pending(checkout, run_id="run-300", iteration="0")
     state, _ = reduce(
@@ -218,9 +247,7 @@ def _approve_then_land(
     )
     assert isinstance(effect, CommitEffect)
 
-    _write(main_root, landed)
-    main.git.add("-A")
-    main.git.commit("-q", "-m", "feat: another run lands")
+    _land(main_root, main, landed)
     return checkout, effect, main
 
 
@@ -230,16 +257,7 @@ def _approve_then_catch_up(
     checkout, effect, main = _approve_then_land(
         tmp_path, init_repo, reviewed=reviewed, landed={"landed.py": "landed = True\n"}
     )
-    config = UnifiedConfig.model_validate(
-        {
-            "general": {
-                "auto_integrate_enabled": True,
-                "auto_integrate_remote_enabled": False,
-                "auto_integrate_target": main.active_branch.name,
-            }
-        }
-    )
-    assert attempt_catchup_fast_forward(config, checkout) == CATCHUP_FAST_FORWARDED
+    _catch_up(checkout, main)
     return checkout, effect, main.head.commit.hexsha
 
 
@@ -256,6 +274,80 @@ def test_an_approved_change_is_committed_after_a_catchup_moved_its_base(
     assert [parent.hexsha for parent in head.parents] == [landed]
     changed = head.repo.git.diff("--name-only", landed, head.hexsha).splitlines()
     assert changed == ["app.py", "new.py"]
+
+
+def _review_prompt(root: Path) -> str:
+    return render_commit_review_prompt(
+        workspace_root=root,
+        phase="development_commit_review",
+        worker_namespace=None,
+        prompt_content=None,
+        product_criteria_path=str(root / ".agent" / "PRODUCT_CRITERIA.md"),
+        template_name="commit_review.jinja",
+        tmpl_ctx=TemplateContext.default(root),
+        session_caps=SessionCapabilities.defaults_for_drain(
+            SessionDrain.COMMIT, tool_name_prefix="ralph"
+        ),
+        pipeline_policy=_policy(),
+    )
+
+
+def _start_a_review(checkout: Path) -> InvokeAgentEffect:
+    effect = determine_effect_from_policy(
+        PipelineState(phase="development_commit_review"), _bundle(), WorkspaceScope(checkout)
+    )
+    assert isinstance(effect, InvokeAgentEffect)
+    return effect
+
+
+def test_the_reviewer_is_shown_only_the_proposal_after_a_catchup_moved_the_base(
+    tmp_path: Path, init_repo: Callable[[Path], Repo]
+) -> None:
+    checkout, main_root, main = _checkout_beside_main(tmp_path, init_repo)
+    _write(checkout, {"app.py": "print('reviewed')", "new.py": "new = True\n"})
+    _start_a_review(checkout)
+    _land(main_root, main, {"landed.py": "landed = True\n"})
+    _catch_up(checkout, main)
+
+    prompt = _review_prompt(checkout)
+
+    shown = {
+        line.split(" b/")[-1] for line in prompt.splitlines() if line.startswith("diff --git a/")
+    }
+    assert shown - {".gitignore"} == {"app.py", "new.py"}
+    assert "landed.py" not in prompt
+    named = re.search(r"`git diff (\S+) (\S+)`", prompt)
+    assert named is not None
+    session = MockSession({GIT_DIFF_READ_CAPABILITY})
+    by_hand = handle_git_diff(
+        session, MockWorkspaceRoot(checkout), {"args": [named.group(1), named.group(2)]}
+    )
+    text = "".join(str(block) for block in by_hand.content)
+    assert "new.py" in text
+    assert "landed.py" not in text
+
+
+def test_the_gate_judges_only_the_proposal_when_a_commit_lands_right_after_the_seal(
+    tmp_path: Path, init_repo: Callable[[Path], Repo], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkout, main_root, main = _checkout_beside_main(tmp_path, init_repo)
+    _write(checkout, {"app.py": "print('reviewed')"})
+
+    def _seal_then_land(root: Path, run_id: str, iteration: str) -> Seal:
+        seal = seal_pending(root, run_id, iteration)
+        _land(main_root, main, {"landed.py": "landed = True\n"})
+        _catch_up(checkout, main)
+        return seal
+
+    monkeypatch.setattr("ralph.phases.commit_review.seal_pending", _seal_then_land)
+    _start_a_review(checkout)
+
+    context = json.loads(
+        (checkout / ".agent" / "tmp" / "commit_review_context.json").read_text(encoding="utf-8")
+    )
+    judged = [entry["path"] for entry in context["diff_entries"]]
+    assert "app.py" in judged
+    assert "landed.py" not in judged
 
 
 @pytest.mark.parametrize(
@@ -822,20 +914,7 @@ def test_prompt_materialization_first_pass_carries_stage1_evidence(tmp_path: Pat
     assert isinstance(tree_sha, str)
     assert len(tree_sha) == 40
 
-    tmpl_ctx = TemplateContext.default(repo_root)
-    prompt = render_commit_review_prompt(
-        workspace_root=repo_root,
-        phase="development_commit_review",
-        worker_namespace=None,
-        prompt_content=None,
-        product_criteria_path=str(repo_root / ".agent" / "PRODUCT_CRITERIA.md"),
-        template_name="commit_review.jinja",
-        tmpl_ctx=tmpl_ctx,
-        session_caps=SessionCapabilities.defaults_for_drain(
-            SessionDrain.COMMIT, tool_name_prefix="ralph"
-        ),
-        pipeline_policy=policy_bundle.pipeline,
-    )
+    prompt = _review_prompt(repo_root)
 
     assert proposal_ref in prompt
     assert tree_sha in prompt
