@@ -8,6 +8,7 @@ from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 
+import psutil
 from loguru import logger
 
 from ralph.agents.invoke.agent_scratch import (
@@ -21,6 +22,7 @@ from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
 from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
+    import os
     from collections.abc import Iterable
 
 QUIET_SECONDS: Final[float] = 2 * 3600.0
@@ -74,27 +76,60 @@ def record_scratch_claims(workspace_root: Path, claims: Iterable[Path]) -> None:
     )
 
 
-def _written_since(path: Path, cutoff: float) -> bool:
+def _changed_since(status: os.stat_result, cutoff: float) -> bool:
+    return max(status.st_mtime, status.st_ctime) >= cutoff
+
+
+def _idle_tree(path: Path, cutoff: float) -> list[Path] | None:
+    found: list[Path] = []
     pending = [path]
-    while pending:
-        current = pending.pop()
-        try:
-            status = current.lstat()
-        except OSError:
-            continue
-        if status.st_mtime >= cutoff:
-            return True
-        if stat.S_ISDIR(status.st_mode):
-            try:
-                pending.extend(current.iterdir())
-            except OSError:
-                continue
-    return False
-
-
-def _remove(path: Path, confinement: FsWorkspace) -> bool:
     try:
-        confinement.delete(str(path), recursive=True)
+        device = path.lstat().st_dev
+        while pending:
+            current = pending.pop()
+            status = current.lstat()
+            if status.st_dev != device or _changed_since(status, cutoff):
+                return None
+            found.append(current)
+            if stat.S_ISDIR(status.st_mode):
+                pending.extend(current.iterdir())
+    except OSError:
+        return None
+    return found
+
+
+def _has_a_mount(path: Path) -> bool:
+    try:
+        mounts = [Path(mount.mountpoint) for mount in psutil.disk_partitions(all=True)]
+        resolved = path.resolve()
+    except (psutil.Error, OSError):
+        return True
+    return any(mount.is_relative_to(resolved) for mount in mounts)
+
+
+def _delete_idle(tree: list[Path], cutoff: float, confinement: FsWorkspace) -> None:
+    unlinked: set[tuple[int, int]] = set()
+    for entry in reversed(tree):
+        status = entry.lstat()
+        if stat.S_ISDIR(status.st_mode):
+            entry.rmdir()
+            continue
+        inode = (status.st_dev, status.st_ino)
+        changed = status.st_mtime >= cutoff if inode in unlinked else _changed_since(status, cutoff)
+        if changed:
+            return
+        confinement.delete(str(entry))
+        unlinked.add(inode)
+
+
+def _remove(path: Path, cutoff: float, confinement: FsWorkspace) -> bool:
+    if _idle_tree(path, cutoff) is None or _has_a_mount(path):
+        return False
+    tree = _idle_tree(path, cutoff)
+    if tree is None:
+        return False
+    try:
+        _delete_idle(tree, cutoff, confinement)
     except (OSError, ValueError) as error:
         logger.debug("agent scratch {} was not reclaimed: {}", path, error)
     return not DEFAULT_FILE_BACKEND.exists(path) and not path.is_symlink()
@@ -127,9 +162,7 @@ def reclaim_unused_scratch(
         if candidate in claims and not reclaimable_location(candidate, workspace_root, temp_roots):
             settled.add(candidate)
             continue
-        if _written_since(candidate, cutoff):
-            continue
-        if _remove(candidate, confinement):
+        if _remove(candidate, cutoff, confinement):
             settled.add(candidate)
             removed += 1
     if settled.intersection(claims):

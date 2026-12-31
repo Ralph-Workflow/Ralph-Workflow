@@ -15,9 +15,10 @@ their process ID; never use `pkill`, `killall` or any kill that matches
 processes by name or pattern.
 Put temporary files, probes, logs and any extra build output (such as a
 separate cargo `--target-dir`) under `$RALPH_SCRATCH_DIR`, not under `/tmp`,
-not in your home directory, and not as new folders in the project's build
-output. Ralph Workflow deletes scratch nothing has written to for two hours,
-including `/tmp` folders you create.
+not in your home directory, not in the project's own `tmp/`, even if its rules
+name that folder for temporary files, and not as new folders in the project's
+build output. Ralph Workflow deletes scratch nothing has written to for two
+hours, including `/tmp` folders you create.
 {% if GREP_FILES_TOOL_REFERENCE|default('') -%}
 Search file contents with {{ GREP_FILES_TOOL_REFERENCE }}: it leaves out
 ignored files and says when its results are cut off.

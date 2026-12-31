@@ -42,6 +42,7 @@ _TEST_HOME_ENV: Final = "OPENCODE_TEST_HOME"
 _TEST_MANAGED_CONFIG_DIR_ENV: Final = "OPENCODE_TEST_MANAGED_CONFIG_DIR"
 _PROGRAM_DATA_ENV: Final = "ProgramData"
 _GIT_MARKER: Final = ".git"
+_SNAPSHOT_KEY: Final = "snapshot"
 
 _GATE_REPORT_MEMO: list[tuple[str, tuple[str, ...]] | None] = [None]
 
@@ -111,6 +112,9 @@ def build_opencode_provider_config(
         **cast("dict[str, object]", existing_tools),
         **orchestration_overrides,
     }
+
+    if _SNAPSHOT_KEY not in config_obj and not _user_config_sets(_SNAPSHOT_KEY, workspace_path):
+        config_obj[_SNAPSHOT_KEY] = False
 
     config_obj.setdefault("$schema", "https://opencode.ai/config.json")
     return json.dumps(config_obj, sort_keys=True), upstreams
@@ -256,6 +260,21 @@ def _is_worktree_root(directory: Path) -> bool:
 
 def _is_truthy(raw_value: str | None) -> bool:
     return raw_value is not None and raw_value.lower() in {"true", "1"}
+
+
+def _user_config_sets(key: str, workspace_path: Path | None) -> bool:
+    return any(
+        key in _decoded_config(config_path)
+        for config_path in _opencode_config_paths(workspace_path)
+    )
+
+
+def _decoded_config(config_path: Path) -> dict[str, object]:
+    try:
+        decoded: object = json.loads(_strip_jsonc(config_path.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return {}
+    return as_object_dict(decoded) or {}
 
 
 def _read_config_object(config_path: Path) -> dict[str, object] | None:

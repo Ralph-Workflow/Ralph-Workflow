@@ -974,3 +974,10 @@ planning; active runs are always protected. The value must be greater than `0`
 and at most `3650`; invalid values are rejected at config load. The same key
 applies to the project-level override in `.agent/ralph-workflow.toml`, where it
 governs the retention for that project only.
+
+Agents put temporary files under `.agent/scratch`, also when the project's
+rules name its own `tmp/` folder. When an attempt ends, Ralph Workflow removes
+a top-level entry of that directory once nothing in it was written, copied in
+or changed for two hours. One recently written file keeps the whole entry, and
+so does something mounted inside it or a part that cannot be read. A project's
+own `tmp/` folder is never cleaned.

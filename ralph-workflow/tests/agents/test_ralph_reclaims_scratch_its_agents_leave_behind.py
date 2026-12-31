@@ -17,6 +17,13 @@ from ralph.agents.invoke.agent_scratch_reclaim import (
 
 _THREE_HOURS = 3 * 3600.0
 
+RALPH_TEST_CHANGE_REASONS = {
+    "test_the_scratch_dir_agents_are_given_is_reclaimed_once_unused": (
+        "the age now also counts the change time, which os.utime cannot set back, so the test "
+        "moves the clock forward instead; the expected result is unchanged"
+    ),
+}
+
 
 def _age(path: Path, seconds: float) -> None:
     moment = time.time() - seconds
@@ -85,10 +92,12 @@ def test_unused_claimed_scratch_is_reclaimed_and_live_scratch_is_kept(tmp_path: 
     sibling_still_building = temp_root / "wtb-cargo-test"
     sibling_still_building.mkdir()
     _age(sibling_still_building, _THREE_HOURS)
+    later = time.time() + _THREE_HOURS
     (sibling_still_building / "fresh.o").write_text("x", encoding="utf-8")
+    os.utime(sibling_still_building / "fresh.o", (later, later))
     record_scratch_claims(workspace, (abandoned, sibling_still_building))
 
-    removed = reclaim_unused_scratch(workspace, roots=(temp_root,))
+    removed = reclaim_unused_scratch(workspace, roots=(temp_root,), now=later)
 
     assert removed == 1
     assert not abandoned.exists()
@@ -121,8 +130,10 @@ def test_the_scratch_dir_agents_are_given_is_reclaimed_once_unused(tmp_path: Pat
     _age(old_probe, _THREE_HOURS)
     current_log = scratch / "cargo.log"
     current_log.write_text("x", encoding="utf-8")
+    later = time.time() + _THREE_HOURS
+    os.utime(current_log, (later, later))
 
-    assert reclaim_unused_scratch(workspace, roots=(temp_root,)) == 1
+    assert reclaim_unused_scratch(workspace, roots=(temp_root,), now=later) == 1
     assert not old_probe.exists()
     assert current_log.exists()
 

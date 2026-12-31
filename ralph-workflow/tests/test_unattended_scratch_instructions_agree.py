@@ -22,3 +22,8 @@ def test_the_scratch_dir_is_named_as_an_allowed_place_under_dot_agent() -> None:
 
 def test_scratch_is_kept_out_of_the_home_directory() -> None:
     assert "home directory" in _text()
+
+
+def test_the_scratch_dir_wins_over_a_projects_own_tmp_rule() -> None:
+    text = _text()
+    assert "not in the project's own `tmp/`, even if its rules name that folder" in text

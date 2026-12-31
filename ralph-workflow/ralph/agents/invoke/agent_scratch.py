@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 SCRATCH_DIR_ENV: Final[str] = "RALPH_SCRATCH_DIR"
 SCRATCH_RELPATH: Final[Path] = Path(".agent") / "scratch"
+_NEVER_RECLAIMED: Final[frozenset[str]] = frozenset({".git", "tmp"})
 _POSIX_TEMP_ROOT: Final[Path] = Path("/") / "tmp"
 _RALPH_PRIVATE_PREFIX: Final[str] = "ra"
 _RALPH_PRIVATE_NAME_LENGTH: Final[int] = len(_RALPH_PRIVATE_PREFIX) + 8
@@ -50,7 +51,7 @@ def reclaimable_location(path: Path, workspace_root: Path, roots: Iterable[Path]
     if resolved == workspace or resolved in workspace.parents:
         return False
     if resolved.is_relative_to(workspace):
-        return resolved.relative_to(workspace).parts[0] != ".git"
+        return resolved.relative_to(workspace).parts[0] not in _NEVER_RECLAIMED
     return any(resolved != root and resolved.is_relative_to(root) for root in roots)
 
 

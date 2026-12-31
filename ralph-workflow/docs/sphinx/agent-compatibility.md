@@ -55,6 +55,10 @@ availability remains the CLI provider's responsibility.
 - **Transport**: `opencode`
 - **Flags**: `--format json` and `--session {}`
 - **Constraint**: Dynamic aliases emit `-m <model>`.
+- **Snapshots**: Ralph Workflow passes `"snapshot": false`, so OpenCode does
+  not store the diff of every changed file in its database with each message
+  update. OpenCode's own undo is not available for these sessions. A
+  `snapshot` value in your own OpenCode config is kept.
 
 ### Nanocoder
 
