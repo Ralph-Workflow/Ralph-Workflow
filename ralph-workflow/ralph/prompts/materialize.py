@@ -47,6 +47,7 @@ from ralph.policy.models import ROLE_REVIEW
 from ralph.pro_support.env import PROMPT_PATH as _PROMPT_PATH_ENV
 from ralph.pro_support.prompt import resolve_effective_prompt_path
 from ralph.project_policy.open_points import plan_review_notice, planning_notice
+from ralph.project_policy.put_back_facts import put_back_for_analysis, put_back_for_development
 from ralph.project_policy.restored_work import (
     resolved_work_for_analysis,
     resolved_work_for_development,
@@ -705,6 +706,7 @@ def _render_developer_prompt(
     rendered = _append_notice(
         rendered, resolved_work_for_development(workspace_root, session_caps.tool_name_prefix)
     )
+    rendered = _append_notice(rendered, put_back_for_development(workspace_root))
     return _append_retry_footer(rendered, last_retry_error)
 
 
@@ -805,6 +807,7 @@ def _render_template_based_prompt(
         rendered = _append_notice(
             rendered, resolved_work_for_analysis(workspace_root, session_caps.tool_name_prefix)
         )
+        rendered = _append_notice(rendered, put_back_for_analysis(workspace_root))
     if template_name.endswith("planning_analysis.jinja"):
         rendered = _append_notice(rendered, notice_given_to_planner(workspace_root))
         rendered = _append_notice(rendered, plan_review_notice(workspace))

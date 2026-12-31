@@ -228,6 +228,7 @@ from ralph.project_policy.capture_failure_record import (
     forget_capture_failure,
     report_capture_failure,
 )
+from ralph.project_policy.put_back_facts import forget_put_back_facts
 from ralph.project_policy.restored_work import (
     analysis_accepted_the_work,
     forget_resolved_work,
@@ -1347,6 +1348,7 @@ def _with_comparison_finished(
 ) -> PipelineState:
     if analysis_accepted_the_work(policy.phases.get(before.phase), event):
         forget_resolved_work(root)
+        forget_put_back_facts(root)
     return after
 
 

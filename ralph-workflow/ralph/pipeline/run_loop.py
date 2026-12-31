@@ -129,6 +129,7 @@ from ralph.pipeline.status_bar_authority import (
 )
 from ralph.process.manager import get_process_manager
 from ralph.program_name import check_config_hint
+from ralph.project_policy.put_back_facts import forget_put_back_facts
 from ralph.prompts.partial_development_result import discard_partial_development_result
 from ralph.recovery.connectivity import ConnectivityEvent, ConnectivityMonitor, ConnectivityState
 from ralph.recovery.controller import RecoveryController
@@ -1423,6 +1424,7 @@ def _resolve_initial_state(
     if workspace_root is not None:
         with suppress(OSError):
             discard_partial_development_result(FsWorkspace(workspace_root))
+        forget_put_back_facts(workspace_root)
         restore_untracked_agent_files(workspace_root)
         start_run_baseline(workspace_root)
     fresh_state = _create_initial_state(
