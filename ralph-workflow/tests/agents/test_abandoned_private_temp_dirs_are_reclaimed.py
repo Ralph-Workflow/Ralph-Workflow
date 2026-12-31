@@ -5,6 +5,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 from ralph.agents.invoke.agent_temp_dir import (
     create_private_tmpdir,
     remove_private_tmpdir,
@@ -31,6 +33,7 @@ def _created_by_a_process_that_has_exited(root: Path) -> Path:
     return Path(result.stdout.strip())
 
 
+@pytest.mark.timeout_seconds(30)
 def test_a_temp_dir_whose_owner_died_is_reclaimed(tmp_path: Path) -> None:
     abandoned = _created_by_a_process_that_has_exited(tmp_path)
     assert abandoned.exists()

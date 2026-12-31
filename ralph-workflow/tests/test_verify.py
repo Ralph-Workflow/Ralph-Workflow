@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -290,16 +289,17 @@ class _NoOpOrphanTracker:
 def test_run_verify_single_step_within_budget(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runner = StubRunner(_all_steps_success_responses())
 
     times = [0.0] * (2 * len(verify_module._VERIFY_STEPS))
     times[5:] = [1.0] * (len(times) - 5)
-    monkeypatch.setattr(time, "monotonic", lambda: times.pop(0) if times else 1.0)
 
     exit_code = verify_module.run_verify(
-        cwd=tmp_path, runner=runner, orphan_tracker=_NoOpOrphanTracker
+        cwd=tmp_path,
+        runner=runner,
+        orphan_tracker=_NoOpOrphanTracker,
+        clock=lambda: times.pop(0) if times else 1.0,
     )
 
     captured = capsys.readouterr()
@@ -310,7 +310,6 @@ def test_run_verify_single_step_within_budget(
 def test_run_verify_single_step_exceeds_budget(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runner = StubRunner(
         {
@@ -334,10 +333,12 @@ def test_run_verify_single_step_exceeds_budget(
     )
 
     times = [0.0, 0.0, 0.0, 0.0, 0.0, 80.0]
-    monkeypatch.setattr(time, "monotonic", lambda: times.pop(0) if times else 1.0)
 
     exit_code = verify_module.run_verify(
-        cwd=tmp_path, runner=runner, orphan_tracker=_NoOpOrphanTracker
+        cwd=tmp_path,
+        runner=runner,
+        orphan_tracker=_NoOpOrphanTracker,
+        clock=lambda: times.pop(0) if times else 1.0,
     )
 
     captured = capsys.readouterr()
@@ -375,10 +376,12 @@ def test_run_verify_multiple_steps_combined_exceeds(
     )
 
     times = [0.0, 55.0, 55.0, 80.0]
-    monkeypatch.setattr(time, "monotonic", lambda: times.pop(0) if times else 1.0)
 
     exit_code = verify_module.run_verify(
-        cwd=tmp_path, runner=runner, orphan_tracker=_NoOpOrphanTracker
+        cwd=tmp_path,
+        runner=runner,
+        orphan_tracker=_NoOpOrphanTracker,
+        clock=lambda: times.pop(0) if times else 1.0,
     )
 
     captured = capsys.readouterr()
@@ -417,10 +420,12 @@ def test_run_verify_multiple_steps_combined_within(
     )
 
     times = [0.0, 10.0, 10.0, 20.0]
-    monkeypatch.setattr(time, "monotonic", lambda: times.pop(0) if times else 1.0)
 
     exit_code = verify_module.run_verify(
-        cwd=tmp_path, runner=runner, orphan_tracker=_NoOpOrphanTracker
+        cwd=tmp_path,
+        runner=runner,
+        orphan_tracker=_NoOpOrphanTracker,
+        clock=lambda: times.pop(0) if times else 1.0,
     )
 
     captured = capsys.readouterr()
@@ -440,10 +445,12 @@ def test_run_verify_non_test_steps_not_counted(
     runner = StubRunner(_all_steps_success_responses())
 
     times = [100.0 * (index // 2) for index in range(2 * len(verify_module._VERIFY_STEPS))]
-    monkeypatch.setattr(time, "monotonic", lambda: times.pop(0) if times else 1.0)
 
     exit_code = verify_module.run_verify(
-        cwd=tmp_path, runner=runner, orphan_tracker=_NoOpOrphanTracker
+        cwd=tmp_path,
+        runner=runner,
+        orphan_tracker=_NoOpOrphanTracker,
+        clock=lambda: times.pop(0) if times else 1.0,
     )
 
     captured = capsys.readouterr()
@@ -454,7 +461,6 @@ def test_run_verify_non_test_steps_not_counted(
 def test_run_verify_cumulative_equals_budget_boundary(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runner = StubRunner(
         {
@@ -478,10 +484,12 @@ def test_run_verify_cumulative_equals_budget_boundary(
     )
 
     times = [0.0, 0.0, 0.0, 0.0, 0.0, 75.0]
-    monkeypatch.setattr(time, "monotonic", lambda: times.pop(0) if times else 75.0)
 
     exit_code = verify_module.run_verify(
-        cwd=tmp_path, runner=runner, orphan_tracker=_NoOpOrphanTracker
+        cwd=tmp_path,
+        runner=runner,
+        orphan_tracker=_NoOpOrphanTracker,
+        clock=lambda: times.pop(0) if times else 75.0,
     )
 
     captured = capsys.readouterr()
@@ -492,7 +500,6 @@ def test_run_verify_cumulative_equals_budget_boundary(
 def test_run_verify_policy_message_correctness(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runner = StubRunner(
         {
@@ -516,10 +523,12 @@ def test_run_verify_policy_message_correctness(
     )
 
     times = [0.0, 0.0, 0.0, 0.0, 0.0, 85.0]
-    monkeypatch.setattr(time, "monotonic", lambda: times.pop(0) if times else 85.0)
 
     exit_code = verify_module.run_verify(
-        cwd=tmp_path, runner=runner, orphan_tracker=_NoOpOrphanTracker
+        cwd=tmp_path,
+        runner=runner,
+        orphan_tracker=_NoOpOrphanTracker,
+        clock=lambda: times.pop(0) if times else 85.0,
     )
 
     captured = capsys.readouterr()

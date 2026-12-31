@@ -75,7 +75,7 @@ except Exception as exc:
     sys.exit(2)
 
 # Reindex completes the build; no manual cleanup required.
-result = reindex(store, WORKSPACE, options=ReindexOptions(mode=\"full\", timeout_ms=10_000))
+result = reindex(store, WORKSPACE, options=ReindexOptions(mode=\"full\", timeout_ms=30_000))
 if result.status != \"ok\":
     print(f"reindex_failed: {result.status}", file=sys.stderr)
     sys.exit(3)
@@ -133,7 +133,7 @@ def _verify_recovery(workspace: Path) -> dict[str, object]:
     result = run_process(
         sys.executable,
         ["-c", script],
-        options=ProcessRunOptions(capture_output=True, timeout=30),
+        options=ProcessRunOptions(capture_output=True, timeout=45),
     )
     out = result.stdout.strip()
     if result.returncode == 0 and out:

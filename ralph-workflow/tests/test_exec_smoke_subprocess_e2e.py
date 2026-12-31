@@ -19,11 +19,19 @@ pytestmark = [
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_smoke_silent_python_cpu_loop_runs_past_stall_window": (
+        "the loop may be observed for up to 10 s instead of 3.2 s before R4 must have dominated: "
+        "at host load 42 the starved loop got too little CPU in the first 3.2 s; the assertions "
+        "are unchanged and an idle host still leaves after 2 s"
+    ),
     "test_smoke_silent_python_file_writer_runs_past_stall_window_then_completes": (
         "the wait for the unkilled file-writer to finish grows from 5 s to 10 s, like the "
         "sleeper's 8 s kill wait: on a loaded host the 3.2 s script took over 7 s end to end, "
         "still running and never killed, so only the completion wait ran out; the 15 s "
-        "per-test budget is unchanged"
+        "per-test budget is unchanged. The stall window grows from 1.5 s to 3 s and the observed "
+        "time with it from 2 s to 3.5 s: at host load 42 the writer showed no disk activity for "
+        "1.5 s although it was working. The writer stops after 4.5 s instead of after a number "
+        "of writes, so a slow disk no longer makes it outlast the completion wait"
     ),
 }
 
@@ -75,7 +83,7 @@ def test_smoke_silent_python_cpu_loop_runs_past_stall_window() -> None:
         auto_register_runtime_hooks=False,
     )
 
-    script = "import time\nend = time.time() + 4.0\nwhile time.time() < end:\n    x = 1 + 1\n"
+    script = "import time\nend = time.time() + 12.0\nwhile time.time() < end:\n    x = 1 + 1\n"
     cmd = [sys.executable, "-c", script]
     job_id = reg.start(cmd, timeout_ms=1500, capability="ProcessExecBounded")
 
@@ -83,7 +91,7 @@ def test_smoke_silent_python_cpu_loop_runs_past_stall_window() -> None:
         saw_r4 = False
         saw_cpu_ratio = False
         min_deadline = time.monotonic() + 2.0
-        max_deadline = time.monotonic() + 3.2
+        max_deadline = time.monotonic() + 10.0
         while time.monotonic() < max_deadline:
             snapshot = reg.wait(job_id, wait_ms=0, capability="ProcessExecBounded")
             assert isinstance(snapshot, JobSnapshot)
@@ -127,16 +135,17 @@ def test_smoke_silent_python_file_writer_runs_past_stall_window_then_completes()
     with tempfile.NamedTemporaryFile() as tf:
         script = (
             f"import time\n"
+            f"end = time.time() + 4.5\n"
             f"with open({tf.name!r}, 'wb') as f:\n"
-            f"    for i in range(80):\n"
+            f"    while time.time() < end:\n"
             f"        f.write(b'x' * (256 * 1024))\n"
             f"        f.flush()\n"
             f"        time.sleep(0.04)\n"
         )
         cmd = [sys.executable, "-c", script]
-        job_id = reg.start(cmd, timeout_ms=1500, capability="ProcessExecBounded")
+        job_id = reg.start(cmd, timeout_ms=3000, capability="ProcessExecBounded")
 
-        observe_until = time.monotonic() + 2.0
+        observe_until = time.monotonic() + 3.5
         while True:
             mid = reg.wait(job_id, wait_ms=0, capability="ProcessExecBounded")
             if isinstance(mid, JobResult):

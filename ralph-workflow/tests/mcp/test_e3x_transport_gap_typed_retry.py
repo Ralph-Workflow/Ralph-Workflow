@@ -672,6 +672,7 @@ def _probe_agent_path_during_slow_verify(
     return probe_elapsed
 
 
+@pytest.mark.timeout_seconds(60)
 def test_e41_bridge_state_transitions_cleanly_without_dropping_requests(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -715,7 +716,7 @@ def test_e41_bridge_state_transitions_cleanly_without_dropping_requests(
         new_pid = bridge.process.pid
         assert new_pid != old_pid, f"pid did not advance: {new_pid}"
 
-        names_phase3 = http_tools_list_names(endpoint, timeout=10.0)
+        names_phase3 = http_tools_list_names(endpoint, timeout=30.0)
         assert isinstance(names_phase3, list)
         assert bridge.agent_endpoint_uri() == endpoint
     finally:

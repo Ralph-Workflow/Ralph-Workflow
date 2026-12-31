@@ -337,10 +337,12 @@ def run_verify(
     cwd: Path,
     runner: VerifyRunner = _default_runner,
     orphan_tracker: Callable[[], AbstractContextManager[OrphanCpuReading]] = orphaned_cpu_tracker,
+    clock: Callable[[], float] | None = None,
 ) -> int:
     sys.stdout.write("Running full verification...\n")
     sys.stdout.flush()
 
+    now = clock or time.monotonic
     cumulative_test_elapsed = 0.0
     cumulative_suite_cpu = 0.0
     cumulative_host_busy = 0.0
@@ -376,7 +378,7 @@ def run_verify(
 
         suite_cpu_start, host_busy_start = sample_suite_resources()
         orphans = orphan_tracker() if is_tracked else nullcontext()
-        step_start = time.monotonic()
+        step_start = now()
         test_processes = run_processes() if is_tracked else nullcontext()
         step_was_killed = True
         try:
@@ -399,7 +401,7 @@ def run_verify(
         finally:
             if step_was_killed:
                 remove_shard_roots_of_dead_runs()
-        step_elapsed = time.monotonic() - step_start
+        step_elapsed = now() - step_start
         suite_cpu_end, host_busy_end = sample_suite_resources()
 
         if is_tracked:
