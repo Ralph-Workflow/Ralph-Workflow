@@ -560,3 +560,20 @@ def test_a_worker_limit_is_a_backstop_rather_than_an_estimate_of_the_work(
     assert "give it all the time until you must start integrating" in flat
     assert "never your estimate of how long the unit takes" in flat
     assert "size it to the unit" not in flat
+
+
+@pytest.mark.parametrize("template_name", _COORDINATOR_TEMPLATES)
+def test_opencode_leads_are_told_that_ending_the_turn_aborts_background_tasks(
+    tmp_path: Path, template_name: str
+) -> None:
+    rendered = _render_with_feedback(
+        template_name,
+        tmp_path,
+        analysis_feedback_status="request_changes",
+        analysis_feedback_content="Split the remaining work into independent units.",
+    )
+
+    flat = " ".join(rendered.split())
+    assert "In OpenCode, launch a wave as several `task` calls in one turn" in flat
+    assert "In OpenCode, ending your turn aborts every `background` task" in flat
+    assert flat.count("ending your turn aborts") == 1

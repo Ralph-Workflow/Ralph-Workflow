@@ -349,6 +349,15 @@ def test_the_note_says_the_call_never_ran_and_names_the_aborted_subagents() -> N
     assert lead_resume_note([_text("All done.")], ()) == ""
 
 
+def test_the_note_says_how_to_wait_only_when_subagents_were_aborted() -> None:
+    way_to_wait = "Ending your turn aborts every `background` task"
+
+    note = lead_resume_note([_text("Waiting.")], ("U-1 labels",))
+    assert way_to_wait in note
+    assert "Check what they left behind before you redo their work." in note
+    assert way_to_wait not in lead_resume_note([_text(_CALL)], ())
+
+
 def test_the_note_opens_only_a_resumed_opencode_prompt(tmp_path: Path) -> None:
     prompt_file = tmp_path / "PROMPT.md"
     prompt_file.write_text("Do the task.", encoding="utf-8")
