@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import ctypes
 import os
+import sys
 
 import pytest
 
@@ -43,6 +45,19 @@ def test_a_broker_secret_that_stays_held_is_reported_without_its_value() -> None
         pass
 
     assert "confidential" not in str(failure.value)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="prctl exists only on Linux")
+def test_a_test_that_makes_the_process_unreadable_is_reported_and_undone() -> None:
+    libc = ctypes.CDLL(None)
+
+    with (
+        pytest.raises(pytest.fail.Exception, match="makes this process unreadable"),
+        no_ralph_state_left_behind(),
+    ):
+        libc.prctl(4, 0, 0, 0, 0)
+
+    assert libc.prctl(3, 0, 0, 0, 0) == 1
 
 
 def test_a_variable_that_is_put_back_is_no_leak() -> None:

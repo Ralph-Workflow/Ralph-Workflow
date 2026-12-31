@@ -41,6 +41,7 @@ from ralph.pipeline.effects import InvokeAgentEffect
 from ralph.pipeline.events import PipelineEvent
 from ralph.policy.loader import load_policy
 from ralph.workspace.fs import FsWorkspace
+from tests._ralph_state_leak_guard import no_ralph_state_left_behind
 from tests._support.typed_accessors import (
     must_dict_list,
     must_mapping,
@@ -203,6 +204,11 @@ def test_mint_and_protect_replaces_inherited_secret_before_protection(
     assert secret == "fresh-run-secret"
     assert protected == ["fresh-run-secret"]
     assert parent_broker_secret() == "ancestor-known"
+
+
+def test_minting_the_secret_in_a_test_keeps_the_process_readable() -> None:
+    with no_ralph_state_left_behind(), broker_secret_scope():
+        mint_and_protect_broker_secret()
 
 
 def test_direct_standalone_server_protects_secret_before_session_read(

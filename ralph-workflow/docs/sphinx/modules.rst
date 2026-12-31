@@ -3444,6 +3444,13 @@ ralph.mcp.server.lifecycle
    :members:
    :show-inheritance:
 
+ralph.mcp.server.process_protection
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.server.process_protection
+   :members:
+   :show-inheritance:
+
 ralph.mcp.server.runtime
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
