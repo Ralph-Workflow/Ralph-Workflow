@@ -108,6 +108,7 @@ class FileBackedSession:
         self._cached_payload: dict[str, object] | None = None
         self.tool_output_sink_entry: ToolOutputSinkEntry | None = None
         self.codex_client_version: str | None = None
+        self.refused_completions = 0
         self.explore_index: object | None = self._lazy_build_explore_index()
         self._exec_resource_resolver: ExecResourceResolverLike | None = exec_resource_resolver
         if exec_spill_roots is not None:

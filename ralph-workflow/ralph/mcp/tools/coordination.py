@@ -9,16 +9,18 @@ import re
 import sqlite3
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
 from ralph._typed_attrs import read_attr
-from ralph.mcp.artifacts.canonical_submit import fallback_artifact_path
+from ralph.mcp.artifacts.canonical_submit import check_fallback_artifact, fallback_artifact_path
 from ralph.mcp.artifacts.completion_receipts import artifact_receipt_present
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.mcp.artifacts.markdown import MarkdownArtifactError
 from ralph.mcp.artifacts.policy_outcomes import is_policy_approved
 from ralph.mcp.artifacts.state_db import RunStateDB
 from ralph.mcp.multimodal import ImageContent
+from ralph.mcp.tools._shown_diagnostics import shown_diagnostics
 from ralph.mcp.tools._validation_retry_hints import validation_retry_hint_file
 from ralph.mcp.tools.client_tool_names import connected_client_prefix
 from ralph.mcp.tools.names import DECLARE_COMPLETE_TOOL, SUBMIT_MD_ARTIFACT_TOOL
@@ -47,6 +49,8 @@ _BROKER_SECRET_ENV_NAMES: frozenset[str] = frozenset(
         "RALPH_MCP_ACTIVITY_RELAY_CREDENTIAL",
     }
 )
+
+_REFUSALS_BEFORE_STOP: Final[int] = 3
 
 _BROKER_SECRET_DENIED_TEXT = "[redacted: broker-owned secret]"
 
@@ -213,19 +217,15 @@ def handle_declare_complete(
     )
     if retry_hint_path is not None and retry_hint_path.exists():
         retry_hint = retry_hint_path.read_text(encoding="utf-8")
-        return ToolResult(
-            content=[
-                ToolContent.text_content(
-                    f"{VALIDATION_FAILURE_BANNER}\n"
-                    f"{retry_hint}\n"
-                    "The completion gate will re-validate the submitted artifact."
-                )
-            ],
-            is_error=True,
+        return _refused_completion(
+            session,
+            f"{VALIDATION_FAILURE_BANNER}\n"
+            f"{retry_hint}\n"
+            "The completion gate will re-validate the submitted artifact.",
         )
     missing_artifact = _missing_artifact_message(session, workspace)
     if missing_artifact is not None:
-        return ToolResult(content=[ToolContent.text_content(missing_artifact)], is_error=True)
+        return _refused_completion(session, missing_artifact)
     message = (
         "Task declared complete: "
         f"session_id={session.session_id}, summary='{_quotable_summary(summary)}', "
@@ -236,6 +236,45 @@ def handle_declare_complete(
     return ToolResult(content=[ToolContent.text_content(message)], is_error=False)
 
 
+@runtime_checkable
+class _CountsRefusals(Protocol):
+    refused_completions: int
+
+
+def _refused_completion(session: CoordinationSessionLike, reason: str) -> ToolResult:
+    if not isinstance(session, _CountsRefusals):
+        return ToolResult(content=[ToolContent.text_content(reason)], is_error=True)
+    if session.refused_completions < _REFUSALS_BEFORE_STOP:
+        session.refused_completions += 1
+        return ToolResult(content=[ToolContent.text_content(reason)], is_error=True)
+    session.refused_completions = 0
+    return ToolResult(
+        content=[
+            ToolContent.text_content(
+                f"{reason}\n"
+                f"{_REFUSALS_BEFORE_STOP} earlier declarations in this session were refused too. If "
+                "you have already tried this and cannot do it, stop now and end your turn without "
+                "further tool calls. Ralph Workflow then checks this attempt and decides whether "
+                "to start another one."
+            )
+        ],
+        is_error=False,
+    )
+
+
+def _fallback_fault(root: Path, artifact_type: str) -> str | None:
+    try:
+        check_fallback_artifact(root, artifact_type)
+    except MarkdownArtifactError as exc:
+        return "\n".join(
+            f"- {item.rule_id}, line {item.line}: {item.message}"
+            for item in shown_diagnostics(exc.diagnostics)
+        )
+    except (OSError, ValueError) as exc:
+        return f"- {exc.strerror if isinstance(exc, OSError) else exc}"
+    return None
+
+
 def _missing_artifact_message(
     session: CoordinationSessionLike, workspace: WorkspaceLike
 ) -> str | None:
@@ -244,19 +283,27 @@ def _missing_artifact_message(
     if not isinstance(artifact_type, str) or not isinstance(root, Path):
         return None
     fallback = fallback_artifact_path(root, artifact_type)
-    if fallback.exists() or artifact_receipt_present(
+    shown_fallback = fallback.relative_to(root).as_posix()
+    written = fallback.exists()
+    fault = _fallback_fault(root, artifact_type) if written else None
+    if (written and fault is None) or artifact_receipt_present(
         root, session.run_id, artifact_type, receipt_secret=session.broker_secret
     ):
         return None
+    state = (
+        f"'{artifact_type}' has not been submitted. Checking or staging it does not submit it."
+        if fault is None
+        else f"`{shown_fallback}` is not a valid '{artifact_type}':\n{fault}"
+    )
     prefix = connected_client_prefix()
     return (
-        f"Task not complete: '{artifact_type}' has not been submitted. Checking or staging it "
-        "does not submit it.\n"
+        f"Task not complete: {state}\n"
         f"Next: call `{SUBMIT_MD_ARTIFACT_TOOL.with_prefix(tool_name_prefix=prefix)}` with "
         f"artifact_type '{artifact_type}' and the whole document, then call "
         f"`{DECLARE_COMPLETE_TOOL.with_prefix(tool_name_prefix=prefix)}` again.\n"
-        "If that tool is not available to you or keeps failing, write the whole document to "
-        f"`{fallback.relative_to(root).as_posix()}` and call "
+        "If that tool is not available to you or keeps failing, write the whole document in one "
+        f"step to `{shown_fallback}`, because it can be accepted as soon as it is valid. If you can rename "
+        f"files, write it to `{shown_fallback}.part` first and then rename it. Then call "
         f"`{DECLARE_COMPLETE_TOOL.with_prefix(tool_name_prefix=prefix)}` again.\n"
         "If another agent started you for a part of the work, do neither: end with your answer "
         "to that agent."

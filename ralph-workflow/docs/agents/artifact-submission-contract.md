@@ -186,10 +186,16 @@ If neither store succeeds, the tool returns an error and does not claim
 completion.
 
 When the phase requires an artifact and this run has neither its receipt nor a
-markdown fallback file, ``declare_complete`` answers with an error that names
-the next step: submit the artifact, or write the fallback file, then declare
-again. The session goes on. The sentinel is still written, so an agent that
-cannot do either ends its turn and the attempt fails for the missing receipt.
+valid markdown fallback file, ``declare_complete`` answers with an error that
+names the next step: submit the artifact, or write the fallback file, then
+declare again. The fallback file is checked by the validator that promotes it,
+and the error carries its messages. The session goes on. After three refused
+declarations the next one gets a reply that is no error. It repeats the next step
+and tells an agent that cannot do it to end its turn, so repeated invalid files cannot keep a session busy
+forever; the attempt then fails for the missing receipt. The same limit holds
+for declarations refused because of a rejected submission. The sentinel is
+written at the first declaration, so a fallback file can be promoted as soon as
+it is valid: write it in one step, or under another name and then rename it.
 Parallel workers, conflict resolution and sessions outside a pipeline phase are
 not told about a required artifact, so this check does not apply to them.
 

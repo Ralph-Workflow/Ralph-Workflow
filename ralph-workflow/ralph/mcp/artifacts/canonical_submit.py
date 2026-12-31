@@ -448,6 +448,35 @@ def _clear_worker_artifacts(
             )
 
 
+@dataclass(frozen=True)
+class _FallbackDocument:
+    markdown: str
+    parsed_content: dict[str, object]
+    normalization_audit: dict[str, object] | None
+
+
+def _read_fallback(
+    backend: FileBackend, fallback: Path, artifact_type: str, workspace_root: Path
+) -> _FallbackDocument:
+    from ralph.mcp.artifacts.markdown import specs as _markdown_specs
+
+    _ = _markdown_specs
+    spec = get_spec(artifact_type)
+    markdown, normalization_audit = _normalize_commit_submission(
+        artifact_type, backend.read_text(fallback, encoding="utf-8"), workspace_root
+    )
+    parsed_content, diagnostics = parse_and_validate(markdown, spec)
+    errors = [diagnostic for diagnostic in diagnostics if diagnostic.severity == "error"]
+    if errors:
+        raise MarkdownArtifactError(errors)
+    return _FallbackDocument(markdown, dict(parsed_content), normalization_audit)
+
+
+def check_fallback_artifact(workspace_root: Path, artifact_type: str) -> None:
+    fallback = fallback_artifact_path(workspace_root, artifact_type)
+    _read_fallback(DEFAULT_FILE_BACKEND, fallback, artifact_type, workspace_root)
+
+
 def promote_fallback_artifact(
     workspace_root: Path,
     artifact_type: str,
@@ -459,13 +488,6 @@ def promote_fallback_artifact(
     artifact_dir: Path | None = None,
     handoff_dir: Path | None = None,
 ) -> SubmitResult | None:
-    from ralph.mcp.artifacts.markdown import specs as _markdown_specs
-
-    _ = _markdown_specs
-    try:
-        spec = get_spec(artifact_type)
-    except ValueError:
-        return None
     resolved_deps = deps
     if resolved_deps is None:
         resolved_deps = cast(
@@ -479,28 +501,19 @@ def promote_fallback_artifact(
     if not backend.exists(fallback):
         return None
     try:
-        markdown = backend.read_text(fallback, encoding="utf-8")
-        markdown, normalization_audit = _normalize_commit_submission(
-            artifact_type, markdown, workspace_root
-        )
+        document = _read_fallback(backend, fallback, artifact_type, workspace_root)
     except (OSError, ValueError):
-        return None
-    try:
-        parsed_content, diagnostics = parse_and_validate(markdown, spec)
-    except (ValueError, MarkdownArtifactError):
-        return None
-    if any(diagnostic.severity == "error" for diagnostic in diagnostics):
         return None
     result = submit_artifact_canonical(
         workspace_root=workspace_root,
         artifact_type=artifact_type,
-        parsed_content=dict(parsed_content),
-        markdown=markdown,
+        parsed_content=document.parsed_content,
+        markdown=document.markdown,
         deps=resolved_deps,
         run_id=run_id,
         artifact_dir=artifact_dir,
         handoff_dir=handoff_dir,
-        normalization_audit=normalization_audit,
+        normalization_audit=document.normalization_audit,
     )
     backend.unlink(fallback, missing_ok=True)
     return result
@@ -510,6 +523,7 @@ __all__ = [
     "SubmitResult",
     "_clear_fallback_artifacts",
     "_clear_worker_artifacts",
+    "check_fallback_artifact",
     "fallback_artifact_path",
     "promote_fallback_artifact",
     "submit_artifact_canonical",
