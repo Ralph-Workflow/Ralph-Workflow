@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from ralph.config.enums import AgentTransport
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
@@ -40,6 +40,13 @@ def _write_master_prompt_file(
         encoding="utf-8",
         prepare_write=lambda: backend.mkdir(master_prompt_path.parent, parents=True, exist_ok=True),
     )
+
+
+_EMPTY_SUBAGENT_RESULT: Final = (
+    "SUBAGENT RESULTS: An empty result from a subagent usually means that it was cut off. If its "
+    "state is `completed`, it is no longer running: check its files, then continue it with a "
+    "smaller remainder; do not just ask it for a report."
+)
 
 
 def materialize_master_prompt(
@@ -207,6 +214,7 @@ def build_master_prompt(
         if transport is AgentTransport.AGY
         else ""
     )
+    subagent_hint = f"\n\n{_EMPTY_SUBAGENT_RESULT}" if transport is AgentTransport.OPENCODE else ""
     if planning_style:
         return (
             f"{preamble}\n"
@@ -217,6 +225,7 @@ def build_master_prompt(
             "Do not ask the user to restate it.\n"
             f"{exec_guidance}"
             f"{dispatcher_hint}"
+            f"{subagent_hint}"
         )
 
     plan_guidance = ""
@@ -239,6 +248,7 @@ def build_master_prompt(
         "Do not ask the user to restate it.\n"
         f"{exec_guidance}"
         f"{dispatcher_hint}"
+        f"{subagent_hint}"
     )
 
 

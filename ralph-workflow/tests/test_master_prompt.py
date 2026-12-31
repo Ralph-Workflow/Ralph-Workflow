@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+
+import pytest
 
 import ralph.prompts.master_prompt as master_prompt_module
+from ralph.config.enums import AgentTransport
 from ralph.prompts.master_prompt import materialize_master_prompt
-
-if TYPE_CHECKING:
-    import pytest
 
 
 def test_materialize_master_prompt_creates_prompt_history_snapshot(
@@ -188,7 +187,6 @@ def test_materialize_master_prompt_in_worker_mode_does_not_write_shared_prompt_h
 
 
 def test_build_master_prompt_includes_dispatcher_hint_for_agy_transport() -> None:
-    from ralph.config.enums import AgentTransport
     from ralph.prompts.master_prompt import build_master_prompt
 
     agy_prompt = build_master_prompt(
@@ -204,7 +202,6 @@ def test_build_master_prompt_includes_dispatcher_hint_for_agy_transport() -> Non
 
 
 def test_build_master_prompt_does_not_include_dispatcher_hint_for_claude_transport() -> None:
-    from ralph.config.enums import AgentTransport
     from ralph.prompts.master_prompt import build_master_prompt
 
     claude_prompt = build_master_prompt(
@@ -223,6 +220,22 @@ def test_build_master_prompt_does_not_include_dispatcher_hint_for_claude_transpo
         current_plan_path=None,
     )
     assert "call_mcp_tool" not in default_prompt
+
+
+@pytest.mark.parametrize("planning_style", [True, False])
+@pytest.mark.parametrize("transport", [None, *AgentTransport])
+def test_only_opencode_leads_are_told_what_an_empty_subagent_result_means(
+    transport: AgentTransport | None, planning_style: bool
+) -> None:
+    prompt = master_prompt_module.build_master_prompt(
+        planning_style=planning_style,
+        master_prompt_path="/tmp/master.md",
+        product_criteria_path="/tmp/PRODUCT_CRITERIA.md",
+        transport=transport,
+    )
+
+    told = "An empty result from a subagent usually means that it was cut off" in prompt
+    assert told is (transport is AgentTransport.OPENCODE)
 
 
 def test_the_master_prompt_carries_no_template_syntax() -> None:
