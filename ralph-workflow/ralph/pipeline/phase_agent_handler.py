@@ -124,6 +124,7 @@ def _phase_event_after_agent_run(
         config=config,
         console=get_display_context(display, display_context).console,
         workspace_probe=workspace_probe,
+        run_id=state.run_id if state is not None else "",
     )
     try:
         _hp = handle_phase_fn or handle_phase

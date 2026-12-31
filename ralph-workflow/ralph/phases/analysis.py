@@ -5,6 +5,9 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from ralph.git.git_operation_error import GitOperationError
+from ralph.git.operations import get_head_sha
+from ralph.mcp.artifacts.development_result import DEVELOPMENT_RESULT_ARTIFACT_TYPE
 from ralph.mcp.artifacts.plan._section_registry import PLAN_ARTIFACT_PATH
 from ralph.mcp.artifacts.plan._validation import is_noop_plan
 from ralph.phases.artifact_freshness import (
@@ -23,11 +26,13 @@ from ralph.phases.required_artifacts import (
     build_required_artifacts,
     build_retry_hint,
     clear_validation_retry_hint,
+    resolve_phase_required_artifact,
     resolve_required_artifact,
     retry_hint_path,
 )
 from ralph.pipeline.effects import Effect, InvokeAgentEffect, PreparePromptEffect
 from ralph.pipeline.events import AnalysisDecisionEvent, Event, PipelineEvent
+from ralph.prompts.last_cycle import record_analysis_verdict
 
 if TYPE_CHECKING:
     from ralph.phases import PhaseContext
@@ -142,6 +147,34 @@ def _write_analysis_retry_hint(
         ctx.workspace.write(hint_path, hint)
 
 
+def _remember_development_verdict(
+    ctx: PhaseContext, phase_name: str, drain_name: str, artifact_path: str, status: str
+) -> None:
+    phase_def = ctx.pipeline_policy.phases.get(phase_name)
+    checked_phase = phase_def.transitions.on_loopback if phase_def is not None else None
+    if phase_def is None or checked_phase is None:
+        return
+    checked = resolve_phase_required_artifact(
+        ctx.pipeline_policy, ctx.artifacts_policy, phase=checked_phase
+    )
+    if checked is None or checked.artifact_type != DEVELOPMENT_RESULT_ARTIFACT_TYPE:
+        return
+    try:
+        commit = get_head_sha(ctx.workspace.absolute_path("."))
+    except (GitOperationError, OSError, ValueError):
+        commit = None
+    route = phase_def.decisions.get(status)
+    record_analysis_verdict(
+        ctx.workspace,
+        run=ctx.run_id,
+        artifact_type=f"{drain_name}_decision",
+        artifact_path=artifact_path,
+        status=status,
+        passed=route is not None and route.target != checked_phase,
+        commit=commit,
+    )
+
+
 def handle_generic_analysis_phase(effect: Effect, ctx: PhaseContext) -> list[Event]:
     if isinstance(effect, PreparePromptEffect):
         return [PipelineEvent.PROMPT_PREPARED]
@@ -183,6 +216,7 @@ def handle_generic_analysis_phase(effect: Effect, ctx: PhaseContext) -> list[Eve
             phase_name,
             pipeline_policy=ctx.pipeline_policy,
         )
+        _remember_development_verdict(ctx, phase_name, drain_name, artifact_path, status)
         return [AnalysisDecisionEvent(phase=phase_name, decision=status)]
 
     return []

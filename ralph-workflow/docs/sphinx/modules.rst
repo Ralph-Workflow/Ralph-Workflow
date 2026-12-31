@@ -5586,6 +5586,13 @@ ralph.prompts.materialize_support
    :members:
    :show-inheritance:
 
+ralph.prompts.last_cycle
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.prompts.last_cycle
+   :members:
+   :show-inheritance:
+
 ralph.prompts.partial_development_result
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

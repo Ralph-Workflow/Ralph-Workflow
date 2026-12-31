@@ -44,6 +44,7 @@ from ralph.pipeline.events import (
     PhaseFailureEvent,
     PipelineEvent,
 )
+from ralph.prompts.last_cycle import record_development_result
 from ralph.prompts.partial_development_result import remember_development_result
 
 if TYPE_CHECKING:
@@ -229,11 +230,19 @@ def handle_execution_phase(
                 )
             ]
             if output_artifact_path is None:
+                base_commit = _head_commit(ctx.workspace)
                 remember_development_result(
                     ctx.workspace,
                     artifact_path=ra.artifact_path,
                     partial=development_result.status == "partial",
-                    base_commit=_head_commit(ctx.workspace),
+                    base_commit=base_commit,
+                )
+                record_development_result(
+                    ctx.workspace,
+                    run=ctx.run_id,
+                    artifact_path=ra.artifact_path,
+                    status=development_result.status,
+                    base_commit=base_commit,
                 )
 
     if events is None:

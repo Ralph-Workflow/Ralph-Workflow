@@ -120,6 +120,7 @@ def test_generic_analysis_accepted_loopback_decision_clears_retry_hint() -> None
     )
     ctx = MagicMock()
     ctx.workspace = workspace
+    ctx.run_id = "run-1"
     ctx.pipeline_policy = policy.pipeline
     ctx.artifacts_policy = policy.artifacts
     effect = InvokeAgentEffect(agent_name="reviewer", phase=phase, prompt_file="analysis.txt")

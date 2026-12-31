@@ -26,6 +26,7 @@ from ralph.pipeline.effect_router import agents_for_phase
 from ralph.pipeline.effects import InvokeAgentEffect, PreparePromptEffect
 from ralph.pipeline.handoffs import resolve_phase_drain
 from ralph.pipeline.previous_agents import previous_agents_note
+from ralph.prompts.last_cycle import last_cycle_note
 from ralph.prompts.materialize import (
     collect_media_entries_for_phase,
     materialize_prompt_for_phase,
@@ -316,6 +317,26 @@ def _publish_cycle_deadline_env(
         os.environ[DEV_DEADLINE_EPOCH_ENV] = repr(deadline_epoch)
 
 
+def _handover_notes(
+    effect: InvokeAgentEffect,
+    state: PipelineState,
+    workspace: FsWorkspace,
+    policy_bundle: PolicyBundle,
+) -> str:
+    phase = str(effect.phase)
+    required = resolve_phase_required_artifact(
+        policy_bundle.pipeline, policy_bundle.artifacts, phase=phase, drain=effect.drain
+    )
+    plans = required is not None and required.artifact_type == "plan"
+    notes = (
+        last_cycle_note(workspace, run=state.run_id) if plans else "",
+        previous_agents_note(
+            workspace.root, run=state.run_id, phase=phase, agent=effect.agent_name
+        ),
+    )
+    return "\n\n".join(note for note in notes if note)
+
+
 def _materialize_agent_prompt_if_needed(
     effect: Effect,
     state: PipelineState,
@@ -403,12 +424,7 @@ def _materialize_agent_prompt_if_needed(
         ),
         multimodal_entries=media_entries,
         agent=effect.agent_name,
-        previous_agents_note=previous_agents_note(
-            workspace.root,
-            run=state.run_id,
-            phase=str(effect.phase),
-            agent=effect.agent_name,
-        ),
+        handover_notes=_handover_notes(effect, state, workspace, policy_bundle),
     )
 
 

@@ -177,7 +177,7 @@ class PromptPhaseOptions:
     last_review_rejection_reason: str | None = None
     rollback_ref: str | None = None
     last_proposal_ref: str | None = None
-    previous_agents_note: str = ""
+    handover_notes: str = ""
 
 
 def __getattr__(name: str) -> object:
@@ -236,7 +236,7 @@ def materialize_prompt_for_phase(
             last_review_rejection_reason=optional_str(kwargs.get("last_review_rejection_reason")),
             rollback_ref=optional_str(kwargs.get("rollback_ref")),
             last_proposal_ref=optional_str(kwargs.get("last_proposal_ref")),
-            previous_agents_note=optional_str(kwargs.get("previous_agents_note")) or "",
+            handover_notes=optional_str(kwargs.get("handover_notes")) or "",
         )
     else:
         opts = PromptPhaseOptions(
@@ -256,15 +256,15 @@ def materialize_prompt_for_phase(
             rollback_ref=options.rollback_ref or optional_str(kwargs.get("rollback_ref")),
             last_proposal_ref=options.last_proposal_ref
             or optional_str(kwargs.get("last_proposal_ref")),
-            previous_agents_note=options.previous_agents_note,
+            handover_notes=options.handover_notes,
         )
     if opts.work_unit is not None or opts.worker_namespace is not None:
         raise ValueError(
             "worker and work-unit execution is deprecated; use the developer execution path"
         )
     prompt = _render_prompt_for_phase(context, opts)
-    if opts.previous_agents_note:
-        prompt = f"{prompt.rstrip()}\n\n{opts.previous_agents_note}\n"
+    if opts.handover_notes:
+        prompt = f"{prompt.rstrip()}\n\n{opts.handover_notes}\n"
     path = dump_rendered_prompt(
         context.workspace,
         context.phase,

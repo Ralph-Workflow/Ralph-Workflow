@@ -36,7 +36,7 @@ class PartialDevelopmentResult:
         return f"{base}. {after}" if base else after
 
 
-def _submitted(workspace: Workspace, artifact_type: str, artifact_path: str) -> str:
+def submitted_markdown(workspace: Workspace, artifact_type: str, artifact_path: str) -> str:
     handoff = handoff_path_for_artifact(artifact_type)
     for path in (handoff, artifact_path):
         if path is not None and workspace.exists(path):
@@ -47,7 +47,7 @@ def _submitted(workspace: Workspace, artifact_type: str, artifact_path: str) -> 
 
 
 def _current_plan(workspace: Workspace) -> str:
-    plan = _submitted(workspace, "plan", PLAN_ARTIFACT_PATH).strip()
+    plan = submitted_markdown(workspace, "plan", PLAN_ARTIFACT_PATH).strip()
     return hashlib.sha256(plan.encode("utf-8", "surrogatepass")).hexdigest()
 
 
@@ -84,7 +84,7 @@ def _load(workspace: Workspace) -> PartialDevelopmentResult | None:
 def remember_development_result(
     workspace: Workspace, *, artifact_path: str, partial: bool, base_commit: str | None
 ) -> None:
-    markdown = _submitted(workspace, DEVELOPMENT_RESULT_ARTIFACT_TYPE, artifact_path)
+    markdown = submitted_markdown(workspace, DEVELOPMENT_RESULT_ARTIFACT_TYPE, artifact_path)
     if partial and markdown:
         plan = _current_plan(workspace)
         _save(workspace, PartialDevelopmentResult(markdown, plan, base_commit))
@@ -96,7 +96,7 @@ def development_result_of_the_current_plan(
     workspace: Workspace, *, artifact_path: str
 ) -> PartialDevelopmentResult | None:
     remembered = _load(workspace)
-    submitted = _submitted(workspace, DEVELOPMENT_RESULT_ARTIFACT_TYPE, artifact_path)
+    submitted = submitted_markdown(workspace, DEVELOPMENT_RESULT_ARTIFACT_TYPE, artifact_path)
     plan = _current_plan(workspace)
     if submitted and (remembered is None or remembered.markdown != submitted):
         return PartialDevelopmentResult(submitted, plan)
@@ -120,4 +120,5 @@ __all__ = [
     "discard_partial_development_result",
     "record_partial_development_commit",
     "remember_development_result",
+    "submitted_markdown",
 ]

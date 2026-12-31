@@ -125,6 +125,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "the new git/held_back_files.py calls add reviewed labels whose failures are real errors, "
         "so the reviewed label-site digest is refreshed"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.last_cycle": (
+        "planning now lists the commits since the last analysis; the new label's rc=128 is git's "
+        "answer that the analysed commit no longer exists, so its row and the reviewed label-site "
+        "digest are added"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.dirty_landing": (
         "user requirement: committed commits land while the worktree is dirty; the new "
         "pipeline/_dirty_landing.py probes reuse the reviewed git-transition-status and "
@@ -231,7 +236,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "461789e783be5e89b00250a0758359721d3bee6c73f4217b607363d794043da7"
+    "de9cda0b50c7b8a990d5c20ef01cce75f6be187cf3ec8a4bbcc48e0a47604e55"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "
@@ -287,7 +292,8 @@ _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "git's answer for a detached HEAD). held-back:{args[0]} and held-back:saved-files keep "
     "changed agent files on disk while an integration runs (diff, config --default, hash-object, "
     "mktree, update-ref, reset, ls-files, update-index, and ls-tree of the saved copy); a failure "
-    "of any of them is a real error. Real recovery and conflict-resolution operations "
+    "of any of them is a real error. last-cycle:commits-since-analysis lists the commits since the "
+    "analysed one (rc=128 is git's answer that this commit no longer exists). Real recovery and conflict-resolution operations "
     "whose nonzero exits are not answers keep the loud default. git-split-commit covers "
     "required Git commands during split recovery, so nonzero exits stay loud."
 )

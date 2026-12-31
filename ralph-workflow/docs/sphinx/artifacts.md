@@ -277,6 +277,12 @@ Each entry is a drain name. On genuine fresh phase entry Ralph Workflow deletes 
 
 **Default pipeline behavior:** Fresh planning entry clears `planning`, `planning_analysis`, and `development_analysis` drain artifacts. Fresh development entry clears `planning_analysis`, `development`, and `development_analysis` drain artifacts. Fresh `development_commit` and `development_final_commit` entries both clear `development` and `development_analysis` drain artifacts so each commit phase sees only current-cycle evidence.
 
+### What the next planning still learns
+
+Clearing means an old verdict can never pass as the current one. So that a new cycle does not start blind, Ralph Workflow also keeps a separate, labelled hand-over in `.agent/tmp/last_cycle.md`, replaced for each planning. It holds the last analysis verdict with its findings, the last development result (also a partial one), the commit each belongs to, and the commits this run made after that analysis.
+
+The planning prompt gets only the path, the reviewed commit and the number of this run's later commits, and says that these are hints to check against the current tree. Commits that arrived from elsewhere, for example when another run landed on the same main, are counted separately and named as not from this run's commit phase. A rebase does not make a reviewed commit count as new. If the last analysis passed and this run's commit phase made no commit after it, both say only that. A hand-over belongs to one run and one request: another run, or a changed `PROMPT.md`, gets none. Without a readable record, nothing is claimed.
+
 ## Audit adapter
 
 `ralph.mcp.artifacts.audit_adapter` wraps the store and records every artifact submission to the pipeline transcript so operators can trace exactly what each agent produced.

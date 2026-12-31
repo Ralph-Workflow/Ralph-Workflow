@@ -29,6 +29,7 @@ if TYPE_CHECKING:
         config: NotRequired[UnifiedConfig | None]
         console: NotRequired[Console | None]
         workspace_probe: NotRequired[WorkspaceChangeProbe | None]
+        run_id: NotRequired[str]
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class PhaseContext:
     config: UnifiedConfig | None = None
     console: Console | None = None
     workspace_probe: WorkspaceChangeProbe | None = None
+    run_id: str = ""
 
     @classmethod
     def construct(cls, **kwargs: Unpack[_PhaseContextArgs]) -> PhaseContext:

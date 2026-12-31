@@ -59,6 +59,7 @@ from ralph.pipeline.effects import CommitEffect
 from ralph.pipeline.events import CommitResidualEvent, Event, PipelineEvent
 from ralph.pipeline.previous_agents import forget_ended_agents
 from ralph.policy.models import PolicyBundle
+from ralph.prompts.last_cycle import record_development_commit
 from ralph.prompts.partial_development_result import record_partial_development_commit
 from ralph.workspace import FsWorkspace
 from ralph.workspace.scope import CONFIG_DIR_NAME
@@ -561,6 +562,7 @@ def execute_commit_effect(
         logger.info("Created commit: {}", sha[:8])
         with suppress(OSError):
             record_partial_development_commit(FsWorkspace(repo_root), sha)
+        record_development_commit(FsWorkspace(repo_root), sha, message)
         forget_ended_agents(repo_root)
     except GIT_FAILURES as exc:
         err_msg = f"{type(exc).__name__}: {exc}"
