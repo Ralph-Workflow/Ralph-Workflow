@@ -227,6 +227,52 @@ def test_the_pipeline_resumes_once_then_starts_afresh_until_the_cooldown(
     assert launches[-1][0] != harness.primary
 
 
+@pytest.mark.parametrize("writes", [True, False])
+def test_a_lead_whose_attempts_changed_the_project_is_resumed_instead_of_cooled_down(
+    writes: bool,
+    tmp_git_repo: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path_factory.mktemp("data")))
+    harness = _MainPhaseHarness("development", tmp_git_repo)
+    launches: list[tuple[str, str | None, str]] = []
+
+    def invoke_agent(
+        _config: AgentConfig, _prompt_file: str, *, options: InvokeOptions
+    ) -> Iterator[str]:
+        launches.append((str(options.agent_name), options.session_id, options.resume_note))
+        if writes:
+            (tmp_git_repo / f"work_{len(launches)}.txt").write_text("done\n", encoding="utf-8")
+        yield _text(_CALL, session_id=options.session_id or f"ses_{len(launches)}")
+
+    opencode = AgentConfig(
+        cmd="opencode run",
+        transport="opencode",
+        json_parser="opencode",
+        output_flag="--format json",
+        session_flag="--session {}",
+    )
+    harness.config = UnifiedConfig(agents=dict.fromkeys(harness.agents, opencode))
+    harness.registry = AgentRegistry.from_config(harness.config)
+    harness.deps = replace(
+        harness.deps,
+        invoke_agent=invoke_agent,
+        artifact_requirements_resolver=resolve_phase_required_artifact,
+    )
+
+    for _step in range(harness.controller.ledger.consecutive_limit + 1):
+        _run_step(harness)
+
+    agent, session, note = launches[-1]
+    if writes:
+        assert (agent, session) == (harness.primary, "ses_3")
+        assert "`bash`" in note
+    else:
+        assert agent != harness.primary
+        assert session is None
+
+
 @pytest.mark.parametrize(
     "message",
     [

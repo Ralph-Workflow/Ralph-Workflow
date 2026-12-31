@@ -31,7 +31,7 @@ from ralph.pipeline.attempt_runner_deps import (
     raw_attempt_invoke,
 )
 from ralph.pipeline.effects import InvokeAgentEffect
-from ralph.pipeline.events import PipelineEvent
+from ralph.pipeline.events import AgentFailureEvent, PipelineEvent
 from ralph.pipeline.factory import PipelineDeps
 from ralph.recovery.agent_config_fingerprint import agent_config_fingerprint
 from ralph.recovery.attempt_facts import AttemptFacts, TerminationIssuer, TerminationRecord
@@ -735,3 +735,40 @@ def test_a_raised_attempt_ended_failure_reads_the_typed_facts(cooldown_lines: li
     assert error.facts.termination is not None
     assert error.facts.termination.issuer is TerminationIssuer.AGENT_EXIT
     _assert_exactly_one_ledger_charge(cooldown_lines)
+
+
+@pytest.mark.parametrize(
+    ("changes", "cools_down"),
+    [
+        ((True, True, True), False),
+        ((True, False, True), False),
+        ((False, False, True), False),
+        ((True,) * 8, False),
+        ((True,) * 9, True),
+        ((False, False, False), True),
+        ((None, None, None), True),
+    ],
+)
+def test_attempts_that_end_without_a_result_count_by_whether_they_changed_the_workspace(
+    changes: tuple[bool | None, ...], cools_down: bool
+) -> None:
+    endings = iter(changes)
+
+    def invoke(_target: object, **_kwargs: object) -> object:
+        return AgentFailureEvent(phase=_PHASE, agent=_AGENT, workspace_changed=next(endings))
+
+    deps = _deps(invoke)
+    controller = build_entry_point_recovery_controller(
+        AgentEntryPoint.MAIN_PHASE_LOOP, config=_config(), policy_bundle=None, deps=deps
+    )
+    for _change in changes:
+        assert controller.agent_eligibility(_PHASE, _AGENT).is_eligible
+        run_agent_attempt(
+            AgentEntryPoint.MAIN_PHASE_LOOP,
+            effect=_effect(),
+            config=_config(),
+            controller=controller,
+            deps=deps,
+        )
+
+    assert controller.agent_eligibility(_PHASE, _AGENT).is_cooldown is cools_down

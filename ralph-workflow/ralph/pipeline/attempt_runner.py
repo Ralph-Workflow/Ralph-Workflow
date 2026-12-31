@@ -19,7 +19,7 @@ from ralph.pipeline.agent_entry_point import (
 from ralph.pipeline.attempt_finalizer import AttemptFinalization
 from ralph.pipeline.attempt_result import AttemptResult
 from ralph.pipeline.effects import InvokeAgentEffect
-from ralph.pipeline.events import PipelineEvent
+from ralph.pipeline.events import AgentFailureEvent, PipelineEvent
 from ralph.recovery import dead_agent_probe
 from ralph.recovery.agent_config_fingerprint import agent_config_fingerprint
 from ralph.recovery.agent_failure_ledger import DEFAULT_CONSECUTIVE_LIMIT, AgentFailureLedger
@@ -294,7 +294,10 @@ def run_agent_attempt(
         attempt_failed = True
     recorded = finalized.get(ordinal)
     if recorded is None:
-        finalize(AttemptFinalization(ordinal, attempt_failed, None, None, None, None))
+        changed = (
+            event.resolved_workspace_changed() if isinstance(event, AgentFailureEvent) else None
+        )
+        finalize(AttemptFinalization(ordinal, attempt_failed, None, changed, None, None))
         facts, outcome = finalized[ordinal]
     else:
         facts, outcome = recorded
