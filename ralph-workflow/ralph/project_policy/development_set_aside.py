@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import stat
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -26,8 +27,11 @@ __all__ = [
 
 _MESSAGE: Final = "ralph: development work set aside while a policy round lands"
 _LINK_MODE: Final = "120000"
+_EXECUTABLE_MODE: Final = "100755"
 _LIST_CHANGES: Final = ("diff", "--name-only", "--no-renames", "--no-relative", "-z")
+_PLAIN_NAME: Final = re.compile(r'[^"\r\n][^\r\n]*')
 _SHOWN_PATHS: Final = 5
+_DROP_ATTEMPTS: Final = 3
 _ERRORS: Final = (OSError, RuntimeError, ValueError)
 
 RestoreConflictResolver = Callable[[Path], bool]
@@ -71,18 +75,37 @@ def _how_to_get_it(root: Path, sha: str) -> str:
     )
 
 
-def _drop(root: Path, sha: str) -> None:
+def _how_to_remove_it(root: Path, sha: str) -> str:
+    where = shlex.join(("git", "-C", str(root), "stash"))
+    return (
+        f"Once you have everything, find the line with {sha} in "
+        f"`{where} list --format='%gd %H %gs'` and run `{where} drop` with the name at its start"
+    )
+
+
+def _dropped(root: Path, sha: str) -> bool:
     listed = _output(root, "list", "stash", "list", "--format=%H").split()
     if sha not in listed:
-        return
+        return True
     dropped = _output(root, "drop-restored", "stash", "drop", f"stash@{{{listed.index(sha)}}}")
     named = re.search(r"\(([0-9a-f]{40,64})\)", dropped)
     other = sha if named is None else str(named.group(1))
     if other == sha:
-        return
+        return True
     subject = _output(root, "read-dropped", "log", "-1", "--format=%s", other).strip()
     _output(root, "return-dropped", "stash", "store", "-m", subject, other)
-    logger.warning("another worktree used the stash at the same moment; {} is kept", sha)
+    return False
+
+
+def _drop(root: Path, sha: str) -> None:
+    if not any(_dropped(root, sha) for _attempt in range(_DROP_ATTEMPTS)):
+        logger.warning(
+            "all work is back in {}, but other worktrees kept using the stash, so {} is still in "
+            "the list. {}",
+            root,
+            sha,
+            _how_to_remove_it(root, sha),
+        )
 
 
 def _resolve_conflicted_restore(root: Path, resolver: RestoreConflictResolver | None) -> bool:
@@ -100,9 +123,13 @@ def _resolve_conflicted_restore(root: Path, resolver: RestoreConflictResolver | 
     return True
 
 
-def _tracked_not_back(root: Path, sha: str) -> frozenset[str]:
+def _merged_with_landed(root: Path, sha: str) -> GitRunResult:
     merge = ("merge-tree", "--write-tree", "--no-messages", "--name-only", "-z")
-    merged = _git(root, "merge-check", *merge, f"--merge-base={sha}^1", "HEAD", sha)
+    return _git(root, "merge-check", *merge, f"--merge-base={sha}^1", "HEAD", sha)
+
+
+def _tracked_not_back(root: Path, sha: str) -> frozenset[str]:
+    merged = _merged_with_landed(root, sha)
     if merged.returncode > 1:
         return frozenset()
     tree, _, conflicted = merged.stdout.partition("\0")
@@ -122,31 +149,64 @@ def _only_staged_not_back(root: Path, sha: str) -> frozenset[str]:
     return only_staged & _names(listed)
 
 
-def _blob_on_disk(root: Path, path: str, mode: str) -> str:
-    place = root / path
-    if place.is_symlink() != (mode == _LINK_MODE):
-        return ""
-    if not place.is_symlink():
-        return _git(root, "hash-restored", "hash-object", "--", path).stdout.strip()
-    options = GitRunOptions(input_data=os.fsencode(place.readlink()))
+def _file_blobs(root: Path, paths: list[str]) -> dict[str, str]:
+    if not paths:
+        return {}
+    options = GitRunOptions(input_data=os.fsencode("\n".join(paths) + "\n"))
+    label = "policy-round:hash-restored"
+    hashed = run_git(("hash-object", "--stdin-paths"), cwd=root, label=label, options=options)
+    if hashed.returncode != 0:
+        raise RuntimeError(hashed.stderr.strip()[:200])
+    return dict(zip(paths, hashed.stdout.split(), strict=True))
+
+
+def _link_blob(root: Path, path: str) -> str:
+    options = GitRunOptions(input_data=os.fsencode((root / path).readlink()))
     label = "policy-round:hash-restored-link"
     return run_git(
         ("hash-object", "--stdin"), cwd=root, label=label, options=options
     ).stdout.strip()
 
 
+def _keeps_modes(root: Path) -> bool:
+    answer = _git(root, "file-modes", "config", "--type=bool", "--default=true", "core.fileMode")
+    return answer.stdout.strip() != "false"
+
+
+def _is_executable(path: Path) -> bool:
+    return bool(path.stat().st_mode & stat.S_IXUSR)
+
+
 def _untracked_not_back(root: Path, sha: str) -> frozenset[str]:
     parents = _output(root, "saved-parents", "rev-list", "--parents", "--max-count=1", sha).split()
     if len(parents) <= len(("commit", "base", "index")):
         return frozenset()
-    missing: set[str] = set()
+    saved: dict[str, str] = {}
+    links: set[str] = set()
+    executable: set[str] = set()
     for row in _output(root, "saved-untracked", "ls-tree", "-r", "-z", parents[-1]).split("\0"):
         details, separator, path = row.partition("\t")
         if not separator:
             continue
         mode, _kind, blob = details.split()
-        if _blob_on_disk(root, path, mode) != blob:
-            missing.add(path)
+        saved[path] = blob
+        if mode == _LINK_MODE:
+            links.add(path)
+        if mode == _EXECUTABLE_MODE:
+            executable.add(path)
+    files = [
+        path
+        for path in saved
+        if path not in links and (root / path).is_file() and not (root / path).is_symlink()
+    ]
+    found = _file_blobs(root, [path for path in files if _PLAIN_NAME.fullmatch(path)])
+    for path in files:
+        if path not in found:
+            found[path] = _git(root, "hash-restored-one", "hash-object", "--", path).stdout.strip()
+    found.update((path, _link_blob(root, path)) for path in links if (root / path).is_symlink())
+    missing = {path for path, blob in saved.items() if found.get(path) != blob}
+    if _keeps_modes(root):
+        missing.update(p for p in files if _is_executable(root / p) != (p in executable))
     return frozenset(missing)
 
 
@@ -158,12 +218,31 @@ def _not_back(root: Path, sha: str) -> list[str]:
     )
 
 
+def _reason(result: GitRunResult) -> str:
+    return (result.stderr or result.stdout).strip()[:200]
+
+
+def _failure_to_apply(root: Path, sha: str, resolver: RestoreConflictResolver | None) -> str:
+    exact = _git(root, "restore", "stash", "apply", "--index", sha)
+    if exact.returncode == 0:
+        return ""
+    loose = _git(root, "restore", "stash", "apply", sha)
+    if loose.returncode == 0 or _resolve_conflicted_restore(root, resolver):
+        return ""
+    if _merged_with_landed(root, sha).returncode == 0 and not (
+        unmerged_paths(root) or _not_back(root, sha)
+    ):
+        return ""
+    first, second = _reason(exact), _reason(loose)
+    if first and second and first != second:
+        return f"{first}; then: {second}"
+    return first or second or "git gave no reason"
+
+
 def _put_back(root: Path, sha: str, resolver: RestoreConflictResolver | None) -> str:
-    applied = _git(root, "restore", "stash", "apply", "--index", sha)
-    if applied.returncode != 0:
-        applied = _git(root, "restore", "stash", "apply", sha)
-    if applied.returncode != 0 and not _resolve_conflicted_restore(root, resolver):
-        return (applied.stderr or applied.stdout).strip()[:200] or "git gave no reason"
+    failure = _failure_to_apply(root, sha, resolver)
+    if failure:
+        return failure
     missing = _not_back(root, sha)
     if missing:
         more = f" and {len(missing) - _SHOWN_PATHS} more" if len(missing) > _SHOWN_PATHS else ""
@@ -181,11 +260,12 @@ def _restored(root: Path, sha: str, resolver: RestoreConflictResolver | None) ->
     if reason:
         logger.error(
             "development work could not be put back completely in {} ({}). All of it stays in the "
-            "stash {}. {}",
+            "stash {}. {}\n{}",
             root,
             reason,
             sha,
             _how_to_get_it(root, sha),
+            _how_to_remove_it(root, sha),
         )
     return not reason
 
@@ -239,9 +319,10 @@ def warn_of_work_left_in_a_stash(root: Path) -> None:
             continue
         logger.warning(
             "uncommitted development work {} is still in the stash {} ('{}'), probably because a "
-            "run was stopped while a policy round landed. {}",
+            "run was stopped while a policy round landed. {}\n{}",
             whose,
             sha,
             subject,
             _how_to_get_it(root, sha),
+            _how_to_remove_it(root, sha),
         )

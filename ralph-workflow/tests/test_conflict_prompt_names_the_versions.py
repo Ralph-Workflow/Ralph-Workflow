@@ -268,6 +268,26 @@ def test_restored_work_is_not_called_the_feature_branch_or_main(tmp_path: Path) 
     assert warnings == []
 
 
+@pytest.mark.parametrize("operation", ["revert", "cherry-pick"])
+def test_a_revert_or_cherry_pick_is_not_called_this_runs_work(
+    tmp_path: Path, operation: str
+) -> None:
+    root, _feature = _diverged(tmp_path, "main changes everything")
+    repo = Repo(root)
+    _commit(repo, root, {"edited.txt": "changed\n"}, "a change")
+    applied = repo.head.commit.hexsha
+    _commit(repo, root, {"edited.txt": "changed again\n"}, "another change")
+    commit = applied if operation == "revert" else "main~1"
+    with contextlib.suppress(GitCommandError):
+        route_git_method(repo, operation, (commit,))
+
+    prompt = _prompt(root, None)
+
+    assert "this run's own uncommitted work" not in prompt
+    assert "the change being applied to it" in prompt
+    assert "the work being put back" not in prompt
+
+
 def test_a_long_history_is_cut_and_names_the_call_for_the_rest(tmp_path: Path) -> None:
     root, feature = _diverged(tmp_path, *(f"main step {index}" for index in range(22)))
     _stop_on_conflict(root, "rebase")

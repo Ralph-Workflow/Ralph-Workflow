@@ -127,6 +127,7 @@ EXPECTED_EXIT_CODES: Final[Mapping[str, frozenset[int]]] = {
     "planning-residue:ref-exists": frozenset({1}),
     "planning-residue:tracked-diff": frozenset({128}),
     "recovery-git-dir": frozenset({128}),
+    "policy-round:restore": frozenset({1}),
     "recovery:branch-tip": frozenset({128}),
     "recovery:branch-verify": frozenset({128}),
     "recovery:completed-rebase-branch": frozenset({1}),
@@ -147,6 +148,8 @@ BENIGN_COMMAND_CLASSES: Final[Mapping[str, frozenset[int]]] = {
     "git merge-base --is-ancestor": frozenset({1}),
     "git rev-parse --verify --quiet MERGE_HEAD": frozenset({1}),
 }
+
+_OPERATION_HEADS: Final = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
 
 _GIT_OPTIONS_WITH_VALUE: Final[frozenset[str]] = frozenset(
     {
@@ -203,7 +206,7 @@ def _git_probe_class(command: Sequence[str]) -> str | None:
         subcommand == "rev-parse"
         and "--verify" in flags
         and "--quiet" in flags
-        and any(token.startswith("MERGE_HEAD") for token in args)
+        and any(token.startswith(_OPERATION_HEADS) for token in args)
     ):
         return "git rev-parse --verify --quiet MERGE_HEAD"
     return None

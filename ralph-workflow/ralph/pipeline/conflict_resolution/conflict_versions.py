@@ -56,20 +56,27 @@ def _text_blobs(root: Path, blobs: Sequence[str]) -> frozenset[str]:
     return frozenset(found)
 
 
-def _merge_head(root: Path) -> GitRunResult:
-    lookup = ("rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+def _head_lookup(root: Path, name: str) -> GitRunResult:
+    lookup = ("rev-parse", "--verify", "--quiet", name)
     return _run(root, "git-conflict-merge-head", *lookup)
 
 
 def _merge_in_progress(root: Path) -> bool:
-    return _merge_head(root).returncode == 0
+    return _head_lookup(root, "MERGE_HEAD").returncode == 0
 
 
 def work_is_being_put_back(root: Path) -> bool:
+    heads = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
     try:
-        return _merge_head(root).returncode == 1
+        return all(_head_lookup(root, name).returncode == 1 for name in heads)
     except _GIT_FAILURES:
         return False
+
+
+def _put_back_or_applied(root: Path) -> str:
+    if work_is_being_put_back(root):
+        return "the work being put back on top of it"
+    return "the change being applied to it"
 
 
 def _version_names(root: Path, target: str, *, rebasing: bool) -> dict[int, str]:
@@ -83,7 +90,7 @@ def _version_names(root: Path, target: str, *, rebasing: bool) -> dict[int, str]
         return {
             1: "common base",
             2: "the branch as it is now",
-            3: "the work being put back on top of it",
+            3: _put_back_or_applied(root),
         }
     return {
         1: "common base",
