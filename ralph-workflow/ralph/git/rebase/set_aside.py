@@ -11,6 +11,7 @@ from ralph.git._diff_options import APPLICABLE_PATCH_ARGS, APPLY_PATCH_ARGS
 from ralph.git._held_back_state import worktree_git_dir
 from ralph.git.rebase._rebase_continuation_error import RebaseContinuationError
 from ralph.git.subprocess_runner import run_git
+from ralph.git.worktree_snapshot import WorktreeSnapshotError, snapshot_of_changes
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 
 if TYPE_CHECKING:
@@ -98,11 +99,16 @@ def _paths_in(patch: Path) -> tuple[str, str]:
 
 
 def _changed_since(root: Path, saved: str) -> frozenset[str]:
-    return _names(_git(root, "compare", "-c", "diff.autoRefreshIndex=true", *_LIST_CHANGES, saved))
+    return _names(_git(root, "compare", *_LIST_CHANGES, saved))
 
 
 def _save(root: Path, patch: Path) -> str:
-    saved = _git(root, "save", "stash", "create").strip()
+    try:
+        saved = snapshot_of_changes(
+            root, "ralph set-aside changes", label="git-rebase:set-aside-save"
+        )
+    except WorktreeSnapshotError as exc:
+        raise RebaseContinuationError(str(exc)) from exc
     if not saved:
         raise RebaseContinuationError("git saved no uncommitted changes")
     left_out = _changed_since(root, saved)

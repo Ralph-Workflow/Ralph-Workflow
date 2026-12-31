@@ -139,6 +139,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "the status bar now names the review of the policy (phase_label and outer_label), which "
         "the label search also finds; they name no process, so only the pinned digest changes"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.worktree_snapshot": (
+        "every snapshot of the worktree now refreshes the index first (worktree-snapshot:refresh) "
+        "and the set-aside step names its label in full (git-rebase:set-aside-save); both are real "
+        "errors on any nonzero exit, so the pinned digest of emitted labels changes"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.last_cycle": (
         "planning now lists the commits since the last analysis; the new label's rc=128 is git's "
         "answer that the analysed commit no longer exists, so its row and the reviewed label-site "
@@ -277,7 +282,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "72e75ab1ec12821ce0b3265c5f938824456c9c50a9099d0b366443d0e196a185"
+    "a5fbc9313198bf22afd2458ad21a163592535d1694482ee41a55e4b93f126c92"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops the two report labels of the explore index profiler, which "
@@ -309,6 +314,8 @@ _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "(rev-parse --verify --quiet and merge-base while listing the paths both sides of a "
     "replayed rebase commit changed; rc=1 is git's answer that the revision or common "
     "ancestor does not exist), git-auto-merged-diff-tree (a failure is a real error), "
+    "worktree-snapshot:refresh (update-index -q --refresh before a snapshot; with -q a changed file is no "
+    "failure, so a nonzero exit is a real error, and the snapshot after it decides), "
     "git-hooks-path (rev-parse --git-path hooks after a "
     "failed commit, to tell a commit hook rejection from a git error; rc=128 is git's "
     "answer outside a repository), publication-gate-output-tracked (ls-files --error-unmatch of the "

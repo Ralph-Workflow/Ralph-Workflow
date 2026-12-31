@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from loguru import logger
 
+from ralph.git import worktree_snapshot
 from ralph.git.rebase import set_aside
 from ralph.git.rebase.rebase_continuation import (
     RebaseContinuationError,
@@ -24,6 +25,14 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.subprocess_e2e
 
 _STEP = "git-rebase:set-aside-"
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_failed_step_leaves_every_change_where_it_was": (
+        "the changes are now saved by ralph.git.worktree_snapshot, which every snapshot of the "
+        "worktree shares, so the stand-in for a failing git also covers that module; the "
+        "expectations are unchanged"
+    ),
+}
 
 
 def _git(root: Path, *args: str) -> str:
@@ -82,6 +91,7 @@ def _fail(monkeypatch: pytest.MonkeyPatch, *steps: str, after: tuple[str, ...] =
         return GitRunResult(args=("git", *args), returncode=124, stdout="", stderr="timed out")
 
     monkeypatch.setattr(set_aside, "run_git", failing)
+    monkeypatch.setattr(worktree_snapshot, "run_git", failing)
 
 
 _SETTINGS = {

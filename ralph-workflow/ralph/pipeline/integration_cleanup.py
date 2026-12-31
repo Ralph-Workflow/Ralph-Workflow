@@ -16,6 +16,7 @@ from ralph.git.hardening import (
 )
 from ralph.git.merge import UnmergedPathsObservation
 from ralph.git.subprocess_runner import GitRunOptions, run_git
+from ralph.git.worktree_snapshot import snapshot_of_changes
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.pipeline._integration_status import build_integration_status
@@ -1069,15 +1070,11 @@ class RunGitCleanupPort:
         self, root: Path, *, head_sha: str, paths: Sequence[str]
     ) -> str | None:
         del paths
-        created = run_git(
-            ("stash", "create", "ralph planning-residue preservation"),
-            cwd=root,
+        stash_sha = snapshot_of_changes(
+            root,
+            "ralph planning-residue preservation",
             label="planning-residue:preserve-stash-create",
         )
-        if created.returncode != 0:
-            stderr = (created.stderr or created.stdout).strip()[:200]
-            raise RuntimeError(f"planning-residue preservation read failed: {stderr}")
-        stash_sha = created.stdout.strip()
         if not stash_sha:
             return None
         tree = run_git(

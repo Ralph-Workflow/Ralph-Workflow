@@ -10,6 +10,7 @@ from loguru import logger
 
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
 from ralph.git.subprocess_runner import GitRunOptions, run_git
+from ralph.git.worktree_snapshot import snapshot_of_changes
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -203,15 +204,11 @@ def _snapshot_worktree_entries(
     root: Path,
     head_tree: str,
 ) -> list[tuple[str, str, str, str]]:
-    created = run_git(
-        ("stash", "create", "ralph stale-resolution work snapshot"),
-        cwd=root,
+    stash_sha = snapshot_of_changes(
+        root,
+        "ralph stale-resolution work snapshot",
         label="auto-integrate:stale-snapshot-stash-create",
     )
-    if created.returncode != 0:
-        stderr = (created.stderr or created.stdout).strip()[:200]
-        raise RuntimeError(f"auto_integrate: snapshot worktree state is unreadable: {stderr}")
-    stash_sha = created.stdout.strip()
     if not stash_sha:
         return _snapshot_tree_entries(root, head_tree)
     tree = _snapshot_head_tree(root, stash_sha)

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from loguru import logger
+
 from ralph.git.agent_state import drop_agent_state_of_neither_side
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
 from ralph.git.merge import is_ancestor
@@ -246,7 +248,8 @@ def _land_interrupted_continuation(root: Path, record: IntegrationRecord) -> str
     branch = _git_value(root, "symbolic-ref", "--quiet", "--short", "HEAD")
     try:
         create_stale_resolution_snapshot(root, branch, anchor, record.owning_worktree)
-    except RuntimeError:
+    except RuntimeError as exc:
+        logger.warning("pending rebase: not continued, the worktree was not saved: {}", exc)
         return None
     moved = run_git(
         (

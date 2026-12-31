@@ -2201,6 +2201,13 @@ ralph.git.held_back_files
    :members:
    :show-inheritance:
 
+ralph.git.worktree_snapshot
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.worktree_snapshot
+   :members:
+   :show-inheritance:
+
 ralph.git.write_leftovers
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 

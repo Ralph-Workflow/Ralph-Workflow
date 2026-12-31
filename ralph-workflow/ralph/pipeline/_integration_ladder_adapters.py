@@ -9,6 +9,8 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from loguru import logger
+
 from ralph.pipeline.integration_observation import InProgressKind
 
 if TYPE_CHECKING:
@@ -193,7 +195,8 @@ class _ProductionGitPlumbing:
 
         try:
             return preserve_dirt_commit(root, head_sha, owning_worktree)
-        except RuntimeError:
+        except RuntimeError as exc:
+            logger.warning("integration ladder: uncommitted work was not saved: {}", exc)
             return None
 
     def ref_is_readable(self, root: Path, ref: str) -> bool:

@@ -134,6 +134,7 @@ def _terminate_spawned_proc(
 
 
 _HOOK_DISABLE_CONFIG: tuple[str, str] = ("-c", f"core.hooksPath={os.devnull}")
+_ONLY_REAL_CHANGES_CONFIG: tuple[str, str] = ("-c", "diff.autoRefreshIndex=true")
 _ALLOWED_HOOKS_PATH_VALUES: frozenset[str] = frozenset({os.devnull, "/dev/null"})
 _FORBIDDEN_GIT_SUBCOMMANDS: frozenset[str] = frozenset({"hook"})
 
@@ -190,7 +191,7 @@ def _validate_and_disable_git_hooks(args: Sequence[str]) -> tuple[str, ...]:
         break
     if subcommand in {"config", "rev-parse"}:
         return ("git", *args)
-    return ("git", *_HOOK_DISABLE_CONFIG, *args)
+    return ("git", *_HOOK_DISABLE_CONFIG, *_ONLY_REAL_CHANGES_CONFIG, *args)
 
 
 def _spawn_git(
