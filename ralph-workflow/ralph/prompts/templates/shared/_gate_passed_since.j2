@@ -1,0 +1,5 @@
+{% if GATE_PASSED_SINCE|default('') %}
+## PROJECT CHECK
+
+{{ GATE_PASSED_SINCE }}
+{% endif %}

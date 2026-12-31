@@ -25,6 +25,7 @@ from ralph.pipeline.resolution_outcome import (
     WaitingOutcome,
 )
 from ralph.pipeline.state import PipelineState
+from ralph.policy.loader import cached_default_policy_bundle
 from ralph.workspace.scope import WorkspaceScope
 from tests.test_run_loop_failed_ladder_terminal import run_recovery_scenario
 
@@ -360,6 +361,7 @@ def _loop_ctx(tmp_path: Path, display: object) -> object:
         workspace_scope=WorkspaceScope(tmp_path),
         config=_config(),
         active_display=display,
+        policy_bundle=cached_default_policy_bundle(),
     )
 
 

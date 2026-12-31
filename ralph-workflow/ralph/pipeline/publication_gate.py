@@ -34,7 +34,13 @@ from ralph.pipeline.gate_failure_lines import (
     shows_correctness_failure,
     why_it_never_started,
 )
-from ralph.pipeline.gate_loop_phase import publication_gate_loop_phase, write_loop_feedback
+from ralph.pipeline.gate_loop_phase import (
+    GATE_FEEDBACK_START,
+    publication_gate_loop_phase,
+    replace_gate_feedback,
+    take_back_gate_feedback,
+    write_loop_feedback,
+)
 from ralph.pipeline.gate_output import keep_gate_output, readable_gate_output
 from ralph.pipeline.gate_passes import note_gate_pass, passed_on_an_ancestor
 from ralph.pipeline.gate_time_facts import (
@@ -207,7 +213,7 @@ class PublicationGateResult:
             else "Find out from the output why the gate did not finish in time, and fix that."
         )
         return (
-            f"Publication gate `{self.command}` {self._verdict} on tree {self.tree_sha}; the "
+            f"{GATE_FEEDBACK_START}{self.command}` {self._verdict} on tree {self.tree_sha}; the "
             f"run's commits already landed. {task}{self._newer_than_a_pass}{named}"
             f"{self._hang_hint}\n"
             f"{summary}{excerpt}{self._output_location}\n\nOutput tail:\n{self.output_tail}"
@@ -739,6 +745,8 @@ def check_publication_gate(
     if not result.passed:
         warn_gate_failed(result)
     _save_record(root, result)
+    if result.passed:
+        take_back_gate_feedback(root)
     return result
 
 
@@ -927,6 +935,15 @@ def publication_gate_feedback(
     )
 
 
+def renew_publication_gate_feedback(root: Path) -> None:
+    result = red_publication_gate(root)
+    if result is None or result.told_development or result.invocation_error:
+        return
+    same_round = replace(result, route_backs=max(0, result.route_backs - 1))
+    if replace_gate_feedback(root, same_round.feedback()):
+        _save_record(root, replace(result, told_development=True))
+
+
 def leave_publication_gate_feedback(root: Path, policy: PipelinePolicy) -> bool:
     result = _load_record(root)
     if result is None or not result.routes_back_to_development:
@@ -975,6 +992,7 @@ __all__ = [
     "publication_gate_loop_phase",
     "publication_gate_record_path",
     "red_publication_gate",
+    "renew_publication_gate_feedback",
     "resolve_publication_gate",
     "run_advisory_publication_gate",
 ]

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.pipeline.gate_passed_since import gate_passed_since_notice
 from ralph.project_policy.capture_failure_record import capture_block_notice
 from ralph.prompts import template_engine
 from ralph.prompts.developer.developer_prompt_inputs import DeveloperPromptInputs
@@ -71,6 +72,9 @@ def prompt_developer_iteration_xml_with_context(
         **skill_vars,
         "HIDE_ARTIFACT_SUBMISSION_GUIDANCE": "true",
         "LAST_RETRY_ERROR": inputs.last_retry_error,
+        "GATE_PASSED_SINCE": gate_passed_since_notice(
+            Path(workspace.absolute_path(".")), inputs.prompt_name_prefix
+        ),
         "PRIOR_RESULT_STATUS": inputs.prior_result_status,
         "PRIOR_RESULT_MARKDOWN": inputs.prior_result_markdown,
         "PRIOR_SESSION_ID": inputs.prior_session_id,

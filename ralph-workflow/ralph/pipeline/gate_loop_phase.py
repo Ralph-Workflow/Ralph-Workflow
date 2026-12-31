@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
+
+from loguru import logger
 
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
@@ -11,7 +13,16 @@ if TYPE_CHECKING:
 
     from ralph.policy.models import PipelinePolicy
 
-__all__ = ["publication_gate_loop_phase", "write_loop_feedback"]
+__all__ = [
+    "GATE_FEEDBACK_START",
+    "gate_feedback_waits_for",
+    "publication_gate_loop_phase",
+    "replace_gate_feedback",
+    "take_back_gate_feedback",
+    "write_loop_feedback",
+]
+
+GATE_FEEDBACK_START: Final[str] = "Publication gate `"
 
 
 def _upstream_phases(policy: PipelinePolicy, phase: str) -> list[str]:
@@ -67,3 +78,43 @@ def write_loop_feedback(root: Path, policy: PipelinePolicy, loop_phase: str, fee
     return atomic_write_text_if_changed(
         DEFAULT_FILE_BACKEND, hint, sanitize_surrogates(feedback), tmp_path=hint.with_suffix(".tmp")
     )
+
+
+def _feedback_left_by_the_gate(root: Path) -> list[Path]:
+    from ralph.phases.required_artifacts import retry_hint_path
+
+    pattern = root / retry_hint_path("*")
+    return [hint for hint in sorted(pattern.parent.glob(pattern.name)) if _is_from_the_gate(hint)]
+
+
+def _is_from_the_gate(hint: Path) -> bool:
+    return hint.is_file() and hint.read_text(encoding="utf-8", errors="replace").startswith(
+        GATE_FEEDBACK_START
+    )
+
+
+def gate_feedback_waits_for(root: Path, policy: PipelinePolicy, phase: str) -> bool:
+    from ralph.phases.required_artifacts import retry_hint_path
+
+    return _is_from_the_gate(root / retry_hint_path(phase, pipeline_policy=policy))
+
+
+def take_back_gate_feedback(root: Path) -> None:
+    try:
+        for hint in _feedback_left_by_the_gate(root):
+            hint.unlink(missing_ok=True)
+            logger.info("The publication gate passes, so its old failure in {} is removed", hint)
+    except OSError as exc:
+        logger.warning("The old failure of the publication gate could not be removed: {}", exc)
+
+
+def replace_gate_feedback(root: Path, feedback: str) -> bool:
+    left = _feedback_left_by_the_gate(root)
+    for hint in left:
+        atomic_write_text_if_changed(
+            DEFAULT_FILE_BACKEND,
+            hint,
+            sanitize_surrogates(feedback),
+            tmp_path=hint.with_suffix(".tmp"),
+        )
+    return bool(left)

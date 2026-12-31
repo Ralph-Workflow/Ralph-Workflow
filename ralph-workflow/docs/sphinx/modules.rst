@@ -1963,6 +1963,13 @@ ralph.pipeline.gate_loop_phase
    :members:
    :show-inheritance:
 
+ralph.pipeline.gate_passed_since
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_passed_since
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_passes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 

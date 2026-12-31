@@ -93,6 +93,10 @@ from ralph.pipeline.cycle_timing import (
     initialize_legacy_cycle_on_resume,
     initialize_legacy_development_timebox_on_resume,
 )
+from ralph.pipeline.gate_passed_since import (
+    forget_the_pass_outside_its_phase,
+    gate_feedback_follows_the_start,
+)
 from ralph.pipeline.integration_decision import CLEANUP_LADDER_ORDER
 from ralph.pipeline.integration_owner import (
     RecordFactOutcome,
@@ -1703,7 +1707,10 @@ def _apply_startup_rebase_outcomes(
         if recovery_retained_record(state.rebase):
             _announce_deferred_startup_integration(ctx, recovered_rebase)
             return state
-    startup_rebase = _run_startup_integration(ctx, state.rebase)
+    with gate_feedback_follows_the_start(
+        Path(ctx.workspace_scope.root), ctx.policy_bundle.pipeline, str(state.phase)
+    ):
+        startup_rebase = _run_startup_integration(ctx, state.rebase)
     if startup_rebase is not None and startup_rebase != state.rebase:
         state = state.copy_with(rebase=startup_rebase)
         if not startup_rebase.is_skipped():
@@ -3999,6 +4006,7 @@ def _settle_step_result(
     )
     _publish_state_snapshot(ctx, after)
     state = _handle_cooldown_delay(after, ctx)
+    forget_the_pass_outside_its_phase(Path(ctx.workspace_scope.root), str(state.phase))
     if (
         str(state.phase) != (entered_phase or str(before.phase))
         and state.phase not in pipeline_policy.terminal_states()

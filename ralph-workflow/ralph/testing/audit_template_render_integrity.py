@@ -79,6 +79,9 @@ _BRANCH_VALUES: dict[str, tuple[str, ...]] = {
     "DOCS_LOOKUP_PHASE": ("development",),
     "DOCS_LOOKUP_VARIANT": ("", "long", "short", "short_block"),
     "DOCS_MCP_PORT": ("localhost:6280",),
+    "GATE_PASSED_SINCE": (
+        "The project check `make verify` that sent this phase back has passed since.",
+    ),
     "HAS_DOCS_MCP": ("true",),
     "HIDE_ARTIFACT_SUBMISSION_GUIDANCE": ("true",),
     "ISSUES": ("Issue I-1 remains unresolved.",),
