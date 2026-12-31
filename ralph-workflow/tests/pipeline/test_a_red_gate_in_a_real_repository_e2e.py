@@ -127,6 +127,7 @@ def test_the_planning_prompt_of_the_next_cycle_carries_the_notice(tmp_git_repo: 
         head_tree = repo.head.commit.tree.hexsha
     assert "VERIFY COMMAND IS RED" not in _planning_prompt(tmp_git_repo)
 
+    _check(tmp_git_repo, "3 passed\n", exit_code=0, tree="c" * 40)
     _check(tmp_git_repo, _FAILED, tree=head_tree)
 
     prompt = _planning_prompt(tmp_git_repo)

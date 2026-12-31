@@ -15,6 +15,7 @@ from ralph.pipeline.publication_gate import (
     publication_gate_feedback,
 )
 from ralph.policy.loader import cached_default_policy_bundle
+from tests._gate_passed_before import gate_passed_before
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -130,6 +131,7 @@ def test_a_gate_that_never_started_its_command_is_an_invocation_error(
 
 def test_a_real_red_result_with_exit_two_still_routes_back(tmp_path: Path) -> None:
     _declare(tmp_path, "RALPH-FACT: authoritative_verify_command: `make verify`")
+    gate_passed_before(tmp_path)
 
     def runner(_command: str, _cwd: Path, _timeout: float) -> PublicationGateRun:
         return PublicationGateRun(exit_code=2, output="make: *** [test] Error 1\n")

@@ -23,11 +23,21 @@ from ralph.pipeline.publication_gate import (
 from ralph.pipeline.reducer import reduce
 from ralph.pipeline.state import PipelineState
 from ralph.policy.loader import cached_default_policy_bundle
+from tests._gate_passed_before import gate_passed_before
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_new_gate_failure_gets_its_own_route_back_budget": (
+        "replaced by test_another_failure_gets_no_rounds_of_its_own_before_the_gate_passes: a "
+        "shrinking or alternating failure looked new on every landing, so the bound was never "
+        "reached; after a pass there are five rounds in total, whatever fails"
+    ),
+    "test_a_legacy_record_without_a_signature_still_loads_with_its_counters": (
+        "the route-backs of an old record now count until the next pass instead of starting "
+        "again, because the failure signature that reset them is gone"
+    ),
     "test_the_blocked_tree_is_reported_without_running_or_counting_the_gate.red_publication_gate": (
         "user requirement: the publication gate is advisory, so blocked_publication is renamed "
         "red_publication_gate (it now only feeds the development route-back); the same "
@@ -210,6 +220,7 @@ def test_repeated_gate_failures_stop_routing_back_once_the_budget_is_spent(
     tmp_path: Path,
 ) -> None:
     _declare_gate(tmp_path)
+    gate_passed_before(tmp_path)
     trees = [f"{index:040x}" for index in range(1, MAX_PUBLICATION_GATE_FAILURES + 2)]
     results = [
         check_publication_gate(tmp_path, "HEAD", runner=_ScriptedGate(2), tree_of=_trees(tree))
@@ -239,6 +250,7 @@ def test_a_blocked_publication_hands_the_gate_output_to_the_development_prompt(
 ) -> None:
     policy = cached_default_policy_bundle().pipeline
     _declare_gate(tmp_path)
+    gate_passed_before(tmp_path)
     check_publication_gate(
         tmp_path, "HEAD", runner=_ScriptedGate(2, "mypy: 3 errors\n"), tree_of=_trees(_TREE_A)
     )
@@ -256,6 +268,7 @@ def test_red_evaluations_from_non_commit_landings_never_starve_the_commit_feedba
 ) -> None:
     policy = cached_default_policy_bundle().pipeline
     _declare_gate(tmp_path)
+    gate_passed_before(tmp_path)
     for index in range(MAX_PUBLICATION_GATE_FAILURES * 2 + 2):
         check_publication_gate(
             tmp_path,
@@ -277,6 +290,7 @@ def test_a_planning_entry_refusal_leaves_the_gate_failure_for_development(
 ) -> None:
     policy = cached_default_policy_bundle().pipeline
     _declare_gate(tmp_path)
+    gate_passed_before(tmp_path)
     check_publication_gate(
         tmp_path,
         "HEAD",
@@ -302,6 +316,7 @@ def test_no_feedback_without_a_recorded_gate_failure(tmp_path: Path) -> None:
 def test_route_backs_on_an_unchanged_tree_are_bounded(tmp_path: Path) -> None:
     policy = cached_default_policy_bundle().pipeline
     _declare_gate(tmp_path)
+    gate_passed_before(tmp_path)
     check_publication_gate(tmp_path, "HEAD", runner=_ScriptedGate(2), tree_of=_trees(_TREE_A))
 
     routed = [
@@ -349,9 +364,10 @@ def _red(tmp_path: Path, index: int, output: str) -> None:
     )
 
 
-def test_a_new_gate_failure_gets_its_own_route_back_budget(tmp_path: Path) -> None:
+def test_another_failure_gets_no_rounds_of_its_own_before_the_gate_passes(tmp_path: Path) -> None:
     policy = cached_default_policy_bundle().pipeline
     _declare_gate(tmp_path)
+    gate_passed_before(tmp_path)
     for index in range(1, MAX_PUBLICATION_GATE_FAILURES + 1):
         _red(tmp_path, index, f"took {index}.{index}s\n{_SIGNATURE_A}")
         assert publication_gate_feedback(tmp_path, policy, "development_commit") is not None
@@ -359,18 +375,22 @@ def test_a_new_gate_failure_gets_its_own_route_back_budget(tmp_path: Path) -> No
     assert publication_gate_feedback(tmp_path, policy, "development_commit") is None
 
     _red(tmp_path, 101, _SIGNATURE_B)
+    assert publication_gate_feedback(tmp_path, policy, "development_commit") is None
+
+    check_publication_gate(tmp_path, "HEAD", runner=_ScriptedGate(0), tree_of=_trees(_TREE_A))
+    _red(tmp_path, 102, _SIGNATURE_B)
     event = publication_gate_feedback(tmp_path, policy, "development_commit")
 
     assert event is not None
     assert "RSpec shard 4/4" in event.detail
     record = json.loads(publication_gate_record_path(tmp_path).read_text(encoding="utf-8"))
     assert record["route_backs"] == 1
-    assert record["failure_signature"]
 
 
 def test_an_unchanged_gate_failure_stops_routing_back_after_its_budget(tmp_path: Path) -> None:
     policy = cached_default_policy_bundle().pipeline
     _declare_gate(tmp_path)
+    gate_passed_before(tmp_path)
     routed = []
     for index in range(1, MAX_PUBLICATION_GATE_FAILURES + 3):
         _red(tmp_path, index, f"[verify] step took {index * 7} s\n{_SIGNATURE_B}")
@@ -383,6 +403,7 @@ def test_an_unchanged_gate_failure_stops_routing_back_after_its_budget(tmp_path:
 def test_unstructured_output_keeps_its_signature_across_timing_noise(tmp_path: Path) -> None:
     policy = cached_default_policy_bundle().pipeline
     _declare_gate(tmp_path)
+    gate_passed_before(tmp_path)
     routed = []
     for index in range(1, MAX_PUBLICATION_GATE_FAILURES + 3):
         _red(tmp_path, index, f"lint error in app.py\nfinished in {index * 3}.{index}s\n")
@@ -429,6 +450,7 @@ def test_a_gate_killed_after_a_correctness_failure_is_red_and_routes_back(
 ) -> None:
     policy = cached_default_policy_bundle().pipeline
     _declare_gate(tmp_path)
+    gate_passed_before(tmp_path)
 
     result = check_publication_gate(
         tmp_path,
@@ -466,6 +488,7 @@ def test_an_inconclusive_run_neither_charges_nor_resets_the_failure_budget(
 ) -> None:
     policy = cached_default_policy_bundle().pipeline
     _declare_gate(tmp_path)
+    gate_passed_before(tmp_path)
     _red(tmp_path, 1, _SIGNATURE_B)
     assert publication_gate_feedback(tmp_path, policy, "development_commit") is not None
     assert publication_gate_feedback(tmp_path, policy, "development_commit") is not None
@@ -509,7 +532,8 @@ def test_a_legacy_record_without_a_signature_still_loads_with_its_counters(
     assert gate.calls == [gate.calls[0]]
     assert fresh is not None
     assert fresh.consecutive_failures == 17
-    assert fresh.route_backs == 0
+    assert fresh.route_backs == 5
+    assert fresh.routes_back_to_development is False
 
 
 def test_a_passed_gate_record_is_reused_for_the_same_tree(tmp_path: Path) -> None:

@@ -15,6 +15,7 @@ from ralph.pipeline.publication_gate import (
     red_publication_gate,
 )
 from ralph.policy.loader import cached_default_policy_bundle
+from tests._gate_passed_before import gate_passed_before
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_a_time_only_gate_failure_lands_with_one_warning.red_publication_gate": (
@@ -114,6 +115,7 @@ def test_a_real_failure_beside_a_deadline_line_still_routes_back(
     tmp_path: Path, failure: str
 ) -> None:
     _declare(tmp_path)
+    gate_passed_before(tmp_path)
     policy = cached_default_policy_bundle().pipeline
     output = f"{failure}[DEADLINE] Verification deadline exhausted (525s budget)\n"
 
@@ -151,6 +153,7 @@ _HEARTBEAT = "# [visual-harness:heartbeat] test in progress...\n" * 200
 
 def test_a_failure_far_before_the_output_tail_is_kept_and_routes_back(tmp_path: Path) -> None:
     _declare(tmp_path)
+    gate_passed_before(tmp_path)
     policy = cached_default_policy_bundle().pipeline
     output = f"[verify] FAILED: rspec shard 2\n{_HEARTBEAT}"
 
@@ -185,6 +188,7 @@ def test_a_deadline_marker_far_before_the_output_tail_is_still_time_only(
 
 def test_a_red_gate_without_failure_lines_routes_back_and_says_so(tmp_path: Path) -> None:
     _declare(tmp_path)
+    gate_passed_before(tmp_path)
     policy = cached_default_policy_bundle().pipeline
 
     result = check_publication_gate(tmp_path, "HEAD", runner=_Gate(5, _HEARTBEAT), tree_of=_tree)

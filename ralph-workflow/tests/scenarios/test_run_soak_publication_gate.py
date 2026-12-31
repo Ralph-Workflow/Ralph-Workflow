@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from tests._gate_passed_before import gate_passed_before
 from tests.scenarios._run_soak import TARGET, AgentCall, SoakRun, assert_soak_invariant, git
 
 if TYPE_CHECKING:
@@ -12,7 +13,9 @@ if TYPE_CHECKING:
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_a_run_through_each_publication_gate_outcome_lands_or_says_why": (
         "user requirement: the publication gate is advisory and never blocks a landing, so "
-        "an inconclusive or uninvocable gate lands after its one run and the run publishes"
+        "an inconclusive or uninvocable gate lands after its one run and the run publishes; "
+        "each case now starts from a recorded pass, because a command that has not passed in "
+        "this checkout sends nothing back"
     ),
     "test_a_misconfigured_gate_declaration_completes_with_the_commits_held_and_named": (
         "user requirement: the publication gate never holds commits, so a misconfigured "
@@ -69,6 +72,7 @@ def test_a_run_through_each_publication_gate_outcome_lands_or_says_why(
         hooks={("development_commit", 1): _break_the_target},
     )
     soak.seed()
+    gate_passed_before(soak.root)
     seeded_target = soak.target_sha()
 
     outcome = soak.run()

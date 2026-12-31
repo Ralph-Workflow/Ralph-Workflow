@@ -483,18 +483,25 @@ recognised credentials redacted, is kept in `.agent/publication_gate/output.log`
 directory ignores itself in Git, so the output never enters a commit. A landing
 made while the worktree has uncommitted changes does not run the gate. A red gate, or a timeout, routes the run back to
 the development loop with the gate output as its retry feedback, through the
-analysis loopback the policy already declares, at most five times per failure.
+analysis loopback the policy already declares, at most five times until the gate
+passes again, whatever fails in between.
+A verify command that has not passed in this checkout yet sends nothing back,
+because new failures cannot be told from old ones. The warning at the landing
+says so, and every planning prompt then names the failed steps and the output
+file, whatever the tree, and asks for the repair of what the run's own work
+caused, not for a mass clean-up. It stays until the command passes or changes, also
+after a run that was killed, reached a time limit or could not start. A new
+worktree without a pass, or a gate record that cannot be read, counts as not
+passed yet.
 The feedback names the failed step, the lines around it and the output file.
 When nothing but a time limit went wrong (exit code 124, or an output that says
-that a limit was reached and shows no other failure), all such failures share
-five rounds of their own, whichever step reached the limit; only a pass starts
-that count again, not a real failure in between. The feedback then names the
-slowest steps and the rounds left. After the fifth the run moves on with a
-warning, and planning is told that the gate is too slow. Both counts restart
-when the verify command changes. A new Ralph Workflow run with the same command
-continues them, and the warning then names the earlier rounds.
-While the checked-out tree is the one the gate refused, a planning prompt says
-in a few lines that the gate is red and why.
+that a limit was reached and shows no other failure), the feedback names the
+slowest steps and the rounds left. After the fifth round the run moves on with a
+warning, and planning is told that the gate is red or too slow. When the verify
+command changes, the count restarts and the new command counts as not passed
+yet. A new Ralph Workflow run with the same command continues the count.
+While rounds are left, a planning prompt says in a few lines that the gate is red
+and why only if the checked-out tree is the one the gate refused.
 A project whose policy declares no resolved verify command publishes the same
 way, and policy readiness says once at the start of the run that there is no
 project check; a value of `none` or `RALPH-PENDING` counts as undeclared. A

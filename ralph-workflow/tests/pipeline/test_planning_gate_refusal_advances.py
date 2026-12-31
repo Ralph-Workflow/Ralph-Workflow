@@ -20,6 +20,7 @@ from ralph.prompts.materialize import materialize_prompt_for_phase
 from ralph.recovery.canary_probe import CANARY_PROMPT_FILENAME
 from ralph.workspace.fs import FsWorkspace
 from ralph.workspace.scope import WorkspaceScope
+from tests._gate_passed_before import gate_passed_before
 from tests._pipeline_deps_factory import make_test_pipeline_deps
 
 if TYPE_CHECKING:
@@ -70,6 +71,7 @@ def _feature_ahead_with_a_refused_tree(root: Path) -> None:
         repo.index.commit("run commit the gate refuses")
     finally:
         repo.close()
+    gate_passed_before(root)
     refused = check_publication_gate(root, "HEAD", runner=_red_gate)
     assert refused is not None
     assert refused.block is not None

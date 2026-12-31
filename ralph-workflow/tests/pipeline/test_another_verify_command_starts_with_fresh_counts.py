@@ -18,9 +18,21 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_another_command_gets_all_its_rounds": (
+        "replaced by test_another_command_gets_all_its_rounds_once_it_passed: a command that "
+        "has not passed in this checkout sends nothing back"
+    ),
+    "test_the_warning_names_the_earlier_rounds": (
+        "all failures since the last pass share the rounds, so the warning no longer names a "
+        "kind of failure"
+    ),
+}
+
 _TOO_SLOW = (124, "building\n")
 _LINT_FAILED = (1, "[verify] FAILED: lint\napp.py:3: error: bad type\n")
 _KILLED = (-15, "killed\n")
+_PASSED = (0, "ok\n")
 
 
 @pytest.fixture
@@ -54,6 +66,7 @@ def _goes_back(root: Path) -> bool:
 
 
 def _use_up_the_rounds(root: Path, run: tuple[int, str]) -> None:
+    _check(root, "bin/ci", _PASSED, 50)
     for tree in range(MAX_PUBLICATION_GATE_FAILURES):
         _check(root, "bin/ci", run, tree)
         assert _goes_back(root)
@@ -62,13 +75,20 @@ def _use_up_the_rounds(root: Path, run: tuple[int, str]) -> None:
 
 
 @pytest.mark.parametrize("run", [_TOO_SLOW, _LINT_FAILED])
-def test_another_command_gets_all_its_rounds(tmp_path: Path, run: tuple[int, str]) -> None:
+def test_another_command_gets_all_its_rounds_once_it_passed(
+    tmp_path: Path, run: tuple[int, str]
+) -> None:
     _use_up_the_rounds(tmp_path, run)
 
     result = _check(tmp_path, "bin/fast-ci", run, 100)
 
-    assert (result.time_rounds, result.route_backs, result.consecutive_failures) == (0, 0, 1)
-    assert _goes_back(tmp_path)
+    assert (result.never_passed, result.route_backs, result.consecutive_failures) == (True, 0, 1)
+    assert not _goes_back(tmp_path)
+
+    _check(tmp_path, "bin/fast-ci", _PASSED, 101)
+    for tree in range(MAX_PUBLICATION_GATE_FAILURES):
+        _check(tmp_path, "bin/fast-ci", run, 102 + tree)
+        assert _goes_back(tmp_path)
 
 
 def test_the_kills_of_another_command_do_not_count(tmp_path: Path) -> None:
@@ -78,18 +98,13 @@ def test_the_kills_of_another_command_do_not_count(tmp_path: Path) -> None:
     assert _check(tmp_path, "bin/fast-ci", _KILLED, 1).inconclusive_runs == 1
 
 
-@pytest.mark.parametrize(
-    ("run", "kind"), [(_TOO_SLOW, "time limits"), (_LINT_FAILED, "this failure")]
-)
+@pytest.mark.parametrize("run", [_TOO_SLOW, _LINT_FAILED])
 def test_the_warning_names_the_earlier_rounds(
-    tmp_path: Path, warnings: list[str], run: tuple[int, str], kind: str
+    tmp_path: Path, warnings: list[str], run: tuple[int, str]
 ) -> None:
     _use_up_the_rounds(tmp_path, run)
 
-    assert f"(round 1 of 5 for {kind})" in warnings[0]
-    assert (
-        f"(round 2 of 5 for {kind}; 1 from earlier rounds with this command, also those of "
-        "earlier Ralph runs)" in warnings[1]
-    )
-    assert f"the run moves on: all 5 rounds for {kind} are used up; 5 from earlier" in warnings[-1]
+    assert "(round 1 of 5 since the last pass)" in warnings[0]
+    assert "(round 2 of 5 since the last pass; also counts earlier Ralph runs)" in warnings[1]
+    assert "the run moves on: all 5 rounds since the last pass are used up" in warnings[-1]
     assert "routes back to development" not in warnings[-1]

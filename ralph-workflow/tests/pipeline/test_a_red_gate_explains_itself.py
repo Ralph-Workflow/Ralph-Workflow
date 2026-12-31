@@ -177,6 +177,7 @@ def test_the_planner_hears_why_the_gate_is_red_in_a_few_lines(tmp_path: Path) ->
 
 
 def test_the_planner_hears_nothing_about_another_tree(tmp_path: Path) -> None:
+    _check(tmp_path, "3 passed\n", exit_code=0, tree="c" * 40)
     _check(tmp_path, _FAILED_EARLY)
 
     assert red_gate_planning_notice(tmp_path, tree_of=_tree("b" * 40)) == ""
@@ -190,6 +191,7 @@ def test_the_planner_hears_nothing_once_the_gate_passed(tmp_path: Path) -> None:
 
 
 def test_an_unreadable_tree_never_stops_planning(tmp_path: Path) -> None:
+    _check(tmp_path, "3 passed\n", exit_code=0, tree="c" * 40)
     _check(tmp_path, _FAILED_EARLY)
 
     def refuse(_root: Path, _commit: str) -> str:

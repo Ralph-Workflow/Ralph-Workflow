@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -28,7 +27,6 @@ from ralph.pipeline.events.publication_gate_failed_event import PublicationGateF
 from ralph.pipeline.gate_declaration import GateDeclaration
 from ralph.pipeline.gate_failure_lines import (
     CANCELLED_MARKER,
-    FAILED_STEP_MARKERS,
     TIME_BUDGET_MARKER,
     TIME_BUDGET_MARKERS,
     digest_of_failures,
@@ -61,14 +59,17 @@ _RECORD_PATH: Final[str] = ".agent/publication_gate.json"
 _OUTPUT_TAIL_CHARS: Final[int] = 6000
 _TIMEOUT_EXIT_CODE: Final[int] = 124
 _TREE_LOOKUP_TIMEOUT_SECONDS: Final[float] = 30.0
-_VOLATILE_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _SHELL_DIAGNOSTIC = re.compile(r"^(?:/bin/)?sh: .*(?:syntax error|not found|unexpected)", re.I)
 _INVOCATION_EXIT_CODES: Final[frozenset[int]] = frozenset({2, 127})
 _NO_SLOT_EXIT_CODE: Final[int] = -1
 _INVOCATION_EXIT_CODE: Final[int] = 2
-_SIGNATURE_FALLBACK_LINES: Final[int] = 5
 _NOTICE_LINES: Final[int] = 3
 _NOTICE_LINE_CHARS: Final[int] = 200
+_NO_MASS_CLEAN_UP: Final[str] = (
+    "The failures may be older than this run, and other runs may see the same ones: plan no mass "
+    "clean-up unless the request asks for it, and plan the repair of what this run's own work "
+    "caused."
+)
 
 
 @dataclass(frozen=True)
@@ -80,8 +81,6 @@ class PublicationGateResult:
     output_tail: str
     consecutive_failures: int = 0
     route_backs: int = 0
-    time_rounds: int = 0
-    failure_signature: str = ""
     inconclusive_runs: int = 0
     invocation_error: str = ""
     failure_digest: str = ""
@@ -94,6 +93,7 @@ class PublicationGateResult:
     only_time_failed: bool = False
     slowest_steps: str = ""
     cpu_pressure_percent: float | None = None
+    earlier_failures: str = ""
 
     @property
     def failure_evidence(self) -> str:
@@ -140,16 +140,15 @@ class PublicationGateResult:
             self.block is not None
             and not self.inconclusive
             and not self.invocation_error
-            and self.rounds < MAX_PUBLICATION_GATE_FAILURES
+            and not self.never_passed
+            and self.route_backs < MAX_PUBLICATION_GATE_FAILURES
         )
 
     @property
-    def rounds(self) -> int:
-        return self.time_rounds if self.only_time_failed else self.route_backs
+    def never_passed(self) -> bool:
+        return self.pass_command != self.command
 
     def sent_back(self) -> PublicationGateResult:
-        if self.only_time_failed:
-            return replace(self, time_rounds=self.time_rounds + 1)
         return replace(self, route_backs=self.route_backs + 1)
 
     def feedback(self) -> str:
@@ -163,7 +162,7 @@ class PublicationGateResult:
             f"\n\nLines around the failure:\n{self.failure_excerpt}" if self.failure_excerpt else ""
         )
         if self.only_time_failed:
-            summary = f"{self._rounds_for_time}{self._slow_steps}\n{summary}"
+            summary = f"{self._round}{self._slow_steps}\n{summary}"
         steps = failed_steps(self.failure_evidence)
         named = f" Failed steps named in the output: {', '.join(steps)}." if steps else ""
         task = (
@@ -181,36 +180,79 @@ class PublicationGateResult:
         )
 
     def planning_notice(self) -> str:
-        steps = failed_steps(self.failure_evidence)
-        reasons = [f"- failed step: {step[:_NOTICE_LINE_CHARS]}" for step in steps[:_NOTICE_LINES]]
-        if not reasons:
-            lines = [self.invocation_error] if self.invocation_error else []
-            lines += self.failure_digest.splitlines()
-            reasons = [f"- {line[:_NOTICE_LINE_CHARS]}" for line in lines[:_NOTICE_LINES]]
-        why = "\n".join(reasons) or "- the output names no failure line"
+        why = self._failure_lines
+        if self.never_passed and not self.invocation_error:
+            verdict = (
+                f"ended without a result (exit {self.exit_code})"
+                if self.inconclusive or self.time_only
+                else self._verdict
+            )
+            return (
+                "## THE VERIFY COMMAND HAS NOT PASSED HERE YET\n\n"
+                f"`{self.command}` {verdict} {self._checked_tree}. It has never passed in "
+                "this checkout, so Ralph cannot tell new failures from old ones and sends none "
+                "of them back to development, new ones included. The commits already landed and "
+                f"nothing is blocked. {_NO_MASS_CLEAN_UP}\n{why}{self._slow_steps}"
+                f"{self._output_location}{self._failures_before}"
+            )
         if self.only_time_failed:
             return (
                 "## THE VERIFY COMMAND IS TOO SLOW\n\n"
-                f"`{self.command}` {self._verdict} on the tree this plan starts from, on time "
+                f"`{self.command}` {self._verdict} {self._checked_tree}, on time "
                 "only: Ralph found no other failure in its output. The commits already landed and nothing is "
                 "blocked. Plan making it faster as an early unit unless another unit already "
                 f"covers it; do not raise a limit and do not drop a check.\n{why}"
                 f"{self._slow_steps}{self._output_location}"
             )
+        before = f"{self._failures_before}\n{_NO_MASS_CLEAN_UP}" if self._failures_before else ""
         return (
             "## THE VERIFY COMMAND IS RED\n\n"
-            f"`{self.command}` {self._verdict} on the tree this plan starts from. The commits "
+            f"`{self.command}` {self._verdict} {self._checked_tree}. The commits "
             "already landed and nothing is blocked. Plan the repair as an early unit unless "
             f"another unit already covers it.\n{why}{self._output_location}"
+            f"{before}"
         )
 
     @property
-    def _rounds_for_time(self) -> str:
-        left = MAX_PUBLICATION_GATE_FAILURES - self.time_rounds - 1
+    def _failure_lines(self) -> str:
+        steps = failed_steps(self.failure_evidence)
+        lines = [f"failed step: {step}" for step in steps]
+        if not lines:
+            lines = [self.invocation_error] if self.invocation_error else []
+            lines += self.failure_digest.splitlines()
+        shown = [f"- {line[:_NOTICE_LINE_CHARS]}" for line in lines[:_NOTICE_LINES]]
+        return "\n".join(shown) or "- the output names no failure line"
+
+    @property
+    def _shows_failed_checks(self) -> bool:
         return (
-            f"This is round {self.time_rounds + 1} of {MAX_PUBLICATION_GATE_FAILURES} for time "
-            f"limits, whichever step reaches them; {left} more can follow before the run moves on "
-            "with the gate still too slow."
+            self.block is not None
+            and not self.inconclusive
+            and not self.invocation_error
+            and not self.only_time_failed
+        )
+
+    @property
+    def open_failures(self) -> str:
+        return self._failure_lines if self._shows_failed_checks else self.earlier_failures
+
+    @property
+    def _failures_before(self) -> str:
+        if self._shows_failed_checks or not self.earlier_failures:
+            return ""
+        return f"\nThe last run that showed failed checks named:\n{self.earlier_failures}"
+
+    @property
+    def _checked_tree(self) -> str:
+        return f"when it last ran here, on tree {self.tree_sha[:12]}"
+
+    @property
+    def _round(self) -> str:
+        left = MAX_PUBLICATION_GATE_FAILURES - self.route_backs - 1
+        return (
+            f"This is round {self.route_backs + 1} of {MAX_PUBLICATION_GATE_FAILURES} since the "
+            f"gate last passed, whatever failed in them; {left} more can follow before the run "
+            "moves on with the gate still too slow."
         )
 
     @property
@@ -254,26 +296,6 @@ class PublicationGateResult:
             "step that never finished, fix it, and give the suite a runner-level timeout that "
             "kills a hung test (testing-policy.md rule 8)."
         )
-
-
-def gate_failure_signature(
-    exit_code: int, *, timed_out: bool, output: str, digest: str = ""
-) -> str:
-    steps = sorted(
-        {
-            match.expand(r"\1").strip()
-            for marker in FAILED_STEP_MARKERS
-            for match in marker.finditer(f"{digest}\n{output}")
-        }
-    )
-    if steps:
-        basis = "\n".join(steps)
-    else:
-        lines = [line.strip() for line in output.splitlines() if line.strip()]
-        evidence = digest.splitlines() or lines[-_SIGNATURE_FALLBACK_LINES:]
-        tail = [_VOLATILE_NUMBER.sub("#", line) for line in evidence]
-        basis = "\n".join((f"exit {exit_code} timed out {timed_out}", *tail))
-    return hashlib.sha256(basis.encode("utf-8")).hexdigest()[:16]
 
 
 GateRunner = Callable[[str, Path, float], PublicationGateRun]
@@ -354,7 +376,6 @@ def _load_record(root: Path) -> PublicationGateResult | None:
     try:
         fields = as_mapping(raw, field="publication gate record")
         output_tail = fields["output_tail"]
-        signature = fields.get("failure_signature", "")
         invocation_error = fields.get("invocation_error", "")
         digest = fields.get("failure_digest", "")
         excerpt = fields.get("failure_excerpt", "")
@@ -363,7 +384,6 @@ def _load_record(root: Path) -> PublicationGateResult | None:
         pressure = fields.get("cpu_pressure_percent")
         if (
             not isinstance(output_tail, str)
-            or not isinstance(signature, str)
             or not isinstance(invocation_error, str)
             or not isinstance(digest, str)
             or not isinstance(excerpt, str)
@@ -371,8 +391,13 @@ def _load_record(root: Path) -> PublicationGateResult | None:
             or not isinstance(slowest, str)
         ):
             return None
+        command = as_str(fields["command"], field="command")
+        pass_seconds = _as_seconds(fields.get("pass_seconds", 0.0))
+        pass_command = str(fields.get("pass_command", command))
+        if not pass_command and pass_seconds > 0:
+            pass_command = command
         return PublicationGateResult(
-            command=as_str(fields["command"], field="command"),
+            command=command,
             tree_sha=as_str(fields["tree_sha"], field="tree_sha"),
             exit_code=as_int(fields["exit_code"], field="exit_code"),
             timed_out=as_bool(fields["timed_out"], field="timed_out"),
@@ -380,16 +405,15 @@ def _load_record(root: Path) -> PublicationGateResult | None:
             consecutive_failures=as_int(
                 fields.get("consecutive_failures", 0), field="consecutive_failures"
             ),
-            route_backs=as_int(fields.get("route_backs", 0), field="route_backs"),
-            time_rounds=as_int(fields.get("time_rounds", 0), field="time_rounds"),
-            failure_signature=signature,
+            route_backs=as_int(fields.get("route_backs", 0), field="route_backs")
+            + as_int(fields.get("time_rounds", 0), field="time_rounds"),
             inconclusive_runs=as_int(fields.get("inconclusive_runs", 0), field="inconclusive_runs"),
             invocation_error=invocation_error,
             failure_digest=digest,
             failure_excerpt=excerpt,
             output_file=output_file,
-            pass_seconds=_as_seconds(fields.get("pass_seconds", 0.0)),
-            pass_command=str(fields.get("pass_command", "")),
+            pass_seconds=pass_seconds,
+            pass_command=pass_command,
             elapsed_seconds=_as_seconds(fields.get("elapsed_seconds", 0.0)),
             limit_seconds=_as_seconds(fields.get("limit_seconds", 0.0)),
             only_time_failed=as_bool(
@@ -397,6 +421,7 @@ def _load_record(root: Path) -> PublicationGateResult | None:
             ),
             slowest_steps=slowest,
             cpu_pressure_percent=None if pressure is None else _as_seconds(pressure),
+            earlier_failures=str(fields.get("earlier_failures", "")),
         )
     except (KeyError, TypeError, ValueError):
         return None
@@ -425,8 +450,6 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "output_tail": result.output_tail,
         "consecutive_failures": result.consecutive_failures,
         "route_backs": result.route_backs,
-        "time_rounds": result.time_rounds,
-        "failure_signature": result.failure_signature,
         "inconclusive_runs": result.inconclusive_runs,
         "invocation_error": result.invocation_error,
         "failure_digest": result.failure_digest,
@@ -440,6 +463,7 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "only_time_failed": result.only_time_failed,
         "slowest_steps": result.slowest_steps,
         "cpu_pressure_percent": result.cpu_pressure_percent,
+        "earlier_failures": result.earlier_failures,
     }
 
 
@@ -555,8 +579,8 @@ def check_publication_gate(
                 timed_out=False,
                 output_tail="no host-wide publication gate slot became free in time",
             ),
-            route_backs=previous.route_backs if previous is not None else 0,
-            time_rounds=_time_rounds_of(previous),
+            route_backs=_route_backs_of(previous),
+            pass_command=_pass_command_of(previous, command),
         )
     run = replace(run, output=readable_gate_output(run.output))
     invocation_error = _invocation_error(run)
@@ -600,8 +624,11 @@ def check_publication_gate(
             if timed_pass
             else (previous.pass_seconds if previous is not None else 0.0)
         ),
-        pass_command=(
-            command if timed_pass else (previous.pass_command if previous is not None else "")
+        pass_command=command if result.passed else _pass_command_of(previous, command),
+        earlier_failures=(
+            previous.open_failures
+            if previous is not None and previous.command == command and not result.passed
+            else ""
         ),
     )
     if result.inconclusive:
@@ -618,25 +645,10 @@ def check_publication_gate(
         slowest_steps=", ".join(slowest_steps(run.output.splitlines())) if on_time else "",
     )
     failures = 0 if cleared else (previous.consecutive_failures if previous else 0) + 1
-    if cleared:
-        signature = ""
-    elif on_time:
-        signature = previous.failure_signature if previous is not None else ""
-    else:
-        signature = gate_failure_signature(
-            result.exit_code,
-            timed_out=result.timed_out,
-            output=result.output_tail,
-            digest=result.failure_digest,
-        )
-    same_failure = previous is not None and previous.failure_signature == signature
-    route_backs = previous.route_backs if same_failure and previous is not None else 0
     result = replace(
         result,
         consecutive_failures=failures,
-        route_backs=0 if cleared else route_backs,
-        time_rounds=0 if result.passed else _time_rounds_of(previous),
-        failure_signature=signature,
+        route_backs=0 if result.passed else _route_backs_of(previous),
         invocation_error=invocation_error,
     )
     if result.time_only:
@@ -652,15 +664,17 @@ def _without_counts(result: PublicationGateResult) -> PublicationGateResult:
         result,
         consecutive_failures=0,
         route_backs=0,
-        time_rounds=0,
-        failure_signature="",
         inconclusive_runs=0,
         pass_seconds=0.0,
     )
 
 
-def _time_rounds_of(previous: PublicationGateResult | None) -> int:
-    return previous.time_rounds if previous is not None else 0
+def _route_backs_of(previous: PublicationGateResult | None) -> int:
+    return previous.route_backs if previous is not None else 0
+
+
+def _pass_command_of(previous: PublicationGateResult | None, command: str) -> str:
+    return command if previous is not None and previous.pass_command == command else ""
 
 
 def _record_inconclusive_run(
@@ -671,9 +685,7 @@ def _record_inconclusive_run(
     recorded = replace(
         result,
         consecutive_failures=previous.consecutive_failures if previous is not None else 0,
-        route_backs=previous.route_backs if previous is not None else 0,
-        time_rounds=_time_rounds_of(previous),
-        failure_signature=previous.failure_signature if previous is not None else "",
+        route_backs=_route_backs_of(previous),
         inconclusive_runs=runs,
     )
     if recorded.time_only:
@@ -725,13 +737,25 @@ def last_publication_gate_result(root: Path) -> PublicationGateResult | None:
 def red_publication_gate(
     root: Path, feature_sha: str = "HEAD", *, tree_of: TreeLookup | None = None
 ) -> PublicationGateResult | None:
-    record = _load_record(root)
-    if record is None or record.block is None or record.inconclusive:
-        return None
-    if declared_publication_gate(root) != record.command:
+    record = _red_record(root)
+    if record is None:
         return None
     tree_sha = (tree_of or _tree_of)(root, feature_sha)
     return record if tree_sha and tree_sha == record.tree_sha else None
+
+
+def _red_record(root: Path) -> PublicationGateResult | None:
+    record = _load_record(root)
+    if record is None or record.block is None or record.inconclusive:
+        return None
+    return record if declared_publication_gate(root) == record.command else None
+
+
+def _record_with_earlier_failures(root: Path) -> PublicationGateResult | None:
+    record = _load_record(root)
+    if record is None or not record.never_passed or not record.earlier_failures:
+        return None
+    return record if declared_publication_gate(root) == record.command else None
 
 
 def red_gate_planning_notice(root: Path, *, tree_of: TreeLookup | None = None) -> str:
@@ -739,7 +763,9 @@ def red_gate_planning_notice(root: Path, *, tree_of: TreeLookup | None = None) -
         unrunnable = unrunnable_command_planning_notice(root)
         if unrunnable:
             return unrunnable
-        result = red_publication_gate(root, tree_of=tree_of)
+        result = _red_record(root) or _record_with_earlier_failures(root)
+        if result is not None and result.routes_back_to_development:
+            result = red_publication_gate(root, tree_of=tree_of)
     except (OSError, RuntimeError, ValueError) as exc:
         logger.warning("The publication gate record could not be checked for planning: {}", exc)
         return ""
@@ -878,7 +904,6 @@ __all__ = [
     "check_publication_gate",
     "commit_tree",
     "declared_publication_gate",
-    "gate_failure_signature",
     "gate_timeout_seconds",
     "last_publication_gate_result",
     "leave_publication_gate_feedback",

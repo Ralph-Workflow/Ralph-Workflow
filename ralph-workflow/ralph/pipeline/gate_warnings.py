@@ -46,20 +46,20 @@ def warn_gate_failed(result: PublicationGateResult, *, most_rounds: int) -> None
 
 
 def _what_happens_next(result: PublicationGateResult, most_rounds: int) -> str:
-    kind = "time limits" if result.only_time_failed else "this failure"
-    earlier = (
-        f"; {result.rounds} from earlier rounds with this command, also those of earlier Ralph runs"
-        if result.rounds
-        else ""
-    )
+    if result.never_passed:
+        return (
+            "its failure is not sent back to development: this command has not passed in this checkout "
+            "yet, so new failures cannot be told from old ones; planning is told"
+        )
+    earlier = "; also counts earlier Ralph runs" if result.route_backs else ""
     if result.routes_back_to_development:
         return (
             "its failure routes back to development "
-            f"(round {result.rounds + 1} of {most_rounds} for {kind}{earlier})"
+            f"(round {result.route_backs + 1} of {most_rounds} since the last pass{earlier})"
         )
     told = "is too slow" if result.only_time_failed else "is red"
     return (
-        f"the run moves on: all {most_rounds} rounds for {kind} are used up{earlier}, and "
+        f"the run moves on: all {most_rounds} rounds since the last pass are used up{earlier}, and "
         f"planning is told that the gate {told}"
     )
 

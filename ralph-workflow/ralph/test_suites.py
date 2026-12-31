@@ -274,6 +274,7 @@ _DYNAMIC_TEST_FILE_WEIGHT_OVERRIDES: Mapping[str, int] = {
     "tests/mcp/test_wire_ledger_fail_closed.py": 10,
     "tests/pipeline/test_a_gate_that_fails_on_time_only.py": 53,
     "tests/pipeline/test_a_new_agent_learns_what_the_previous_one_did.py": 43,
+    "tests/pipeline/test_an_old_backlog_does_not_keep_a_run_in_development.py": 88,
     "tests/pipeline/test_auto_integrate_agent_failure.py": 220,
     "tests/pipeline/test_commit_retry_real_route.py": 18,
     "tests/pipeline/test_commit_review_reject_restore_exact.py": 78,

@@ -16,6 +16,7 @@ from ralph.pipeline.publication_gate_slots import (
     publication_gate_slot,
 )
 from ralph.policy.loader import cached_default_policy_bundle
+from tests._gate_passed_before import gate_passed_before
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -128,6 +129,7 @@ def test_a_gate_that_ran_out_of_time_lands_as_time_only(tmp_path: Path, output: 
 
 def test_a_red_gate_without_a_time_marker_still_routes_back(tmp_path: Path) -> None:
     _declare(tmp_path)
+    gate_passed_before(tmp_path)
 
     def runner(_command: str, _cwd: Path, _timeout: float) -> PublicationGateRun:
         return PublicationGateRun(exit_code=1, output="[verify] FAILED: rspec shard 2\n")

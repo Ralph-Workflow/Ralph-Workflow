@@ -17,6 +17,7 @@ from ralph.pipeline.publication_gate import (
     red_gate_planning_notice,
 )
 from ralph.policy.loader import cached_default_policy_bundle
+from tests._gate_passed_before import gate_passed_before
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -62,13 +63,37 @@ _WHOLE_RUN = (
     f"TIMEOUT: command exceeded 120.0s limit (120.08s elapsed).\n{_EXPLAINED}",
 )
 _SLOW_RUNS = [_RUBOCOP, _RSPEC, _WHOLE_RUN]
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_real_failures_in_between_do_not_prolong_the_rounds_for_time": (
+        "replaced by test_time_limits_and_real_failures_share_the_rounds: time limits no "
+        "longer have rounds of their own; every failure until the next pass shares five"
+    ),
+    "test_time_failures_in_between_do_not_prolong_the_rounds_of_a_real_failure": (
+        "replaced by test_time_limits_and_real_failures_share_the_rounds: time limits no "
+        "longer have rounds of their own; every failure until the next pass shares five"
+    ),
+    "test_only_a_pass_starts_the_count_again": (
+        "the record keeps one count, route_backs, for time limits and real failures together"
+    ),
+}
+
 _LINT_FAILED = (1, "[verify] FAILED: lint\napp.py:3: error: bad type\n")
 
 
 def _check(root: Path, run: tuple[int, str], tree: int = 1) -> PublicationGateResult:
+    if not publication_gate_record_path(root).exists():
+        _declare(root)
+        gate_passed_before(root)
+    return _check_without_a_pass(root, run, tree)
+
+
+def _declare(root: Path) -> None:
     policy = root / "docs" / "ralph-workflow-policy" / "verification-policy.md"
     policy.parent.mkdir(parents=True, exist_ok=True)
     policy.write_text("RALPH-FACT: authoritative_verify_command: `bin/ci`\n", encoding="utf-8")
+
+
+def _check_without_a_pass(root: Path, run: tuple[int, str], tree: int) -> PublicationGateResult:
     exit_code, output = run
     result = check_publication_gate(
         root,
@@ -246,35 +271,23 @@ def test_only_a_pass_starts_the_count_again(
     assert _goes_back(tmp_path)
 
     record = json.loads(publication_gate_record_path(tmp_path).read_text(encoding="utf-8"))
-    assert record["time_rounds"] == rounds
+    assert record["route_backs"] == rounds
 
 
-def test_real_failures_in_between_do_not_prolong_the_rounds_for_time(tmp_path: Path) -> None:
+def test_time_limits_and_real_failures_share_the_rounds(tmp_path: Path) -> None:
     sent_back = []
-    for tree in range(MAX_PUBLICATION_GATE_FAILURES + 1):
+    for tree in range(MAX_PUBLICATION_GATE_FAILURES):
         _check(tmp_path, _SLOW_RUNS[tree % len(_SLOW_RUNS)], 2 * tree)
         sent_back.append(_goes_back(tmp_path))
         real = (1, f"[verify] FAILED: step {'abcdefgh'[tree]}\n")
         assert not _check(tmp_path, real, 2 * tree + 1).only_time_failed
-        assert _goes_back(tmp_path)
+        sent_back.append(_goes_back(tmp_path))
 
-    assert sent_back == [True] * MAX_PUBLICATION_GATE_FAILURES + [False]
+    assert sent_back == [True] * MAX_PUBLICATION_GATE_FAILURES + [False] * 5
 
     _check(tmp_path, (0, "ok\n"), 100)
     _check(tmp_path, _RUBOCOP, 101)
     assert _goes_back(tmp_path)
-
-
-def test_time_failures_in_between_do_not_prolong_the_rounds_of_a_real_failure(
-    tmp_path: Path,
-) -> None:
-    sent_back = []
-    for tree in range(MAX_PUBLICATION_GATE_FAILURES + 1):
-        _check(tmp_path, _LINT_FAILED, 2 * tree)
-        sent_back.append(_goes_back(tmp_path))
-        _check(tmp_path, _RUBOCOP, 2 * tree + 1)
-
-    assert sent_back == [True] * MAX_PUBLICATION_GATE_FAILURES + [False]
 
 
 _RETRIED = "WARN client: request to /health timed out after 5s, retrying\n"

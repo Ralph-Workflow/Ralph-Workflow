@@ -31,6 +31,7 @@ from ralph.pipeline.rebase_state import RebaseState
 from ralph.pipeline.state import PipelineState
 from ralph.policy.loader import cached_default_policy_bundle
 from ralph.workspace.scope import WorkspaceScope
+from tests._gate_passed_before import gate_passed_before
 
 pytestmark = pytest.mark.subprocess_e2e
 
@@ -150,6 +151,7 @@ def test_a_red_gate_lands_and_routes_its_feedback(tmp_git_repo: Path, tmp_path: 
     target, feature, bare = _feature(tmp_git_repo, tmp_path, fact=_GATE_FACT, remote=True)
     assert bare is not None
     feature_tip = _commit(feature, "work.txt", "work\n", "run commit without gate-ok")
+    gate_passed_before(feature)
     critical, sink = _logs("CRITICAL")
     try:
         outcome = _integrate(feature, target)
