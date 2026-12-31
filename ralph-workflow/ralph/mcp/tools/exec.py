@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from ralph._typed_attrs import read_attr
 from ralph.agents.invoke.agent_temp_dir import private_agent_tmpdir
-from ralph.mcp.explore._narrowing import is_int_or_float
 from ralph.mcp.server.exec_sse_streaming import get_current_progress_subscription
 from ralph.mcp.tools._exec_child_env import exec_child_env
 from ralph.mcp.tools._exec_completed_process import _CompletedProcessAdapter, result_head
 from ralph.mcp.tools._exec_directory import ExecDirectory, exec_directory
 from ralph.mcp.tools._exec_execution_error import ExecutionError
 from ralph.mcp.tools._exec_heredoc import heredoc_text_segments, separate_heredoc_text
+from ralph.mcp.tools._exec_job_limit import limit_kill_lines, parse_exec_max_runtime
 from ralph.mcp.tools._exec_job_output import job_snapshot_payload
 from ralph.mcp.tools._exec_job_text import stopped_background_note
 from ralph.mcp.tools._exec_job_tools import get_exec_job_registry
@@ -71,7 +71,6 @@ from ralph.process.manager._managed_process_output_limit_exceeded_error import (
 )
 from ralph.timeout_defaults import (
     EXEC_DEFAULT_TIMEOUT_MS,
-    EXEC_JOB_CEILING_MAX_S,
     EXEC_MAX_TIMEOUT_MS,
     EXEC_SLOT_WAIT_MS,
     EXEC_SOFT_REPLY_BUDGET_MS,
@@ -109,17 +108,6 @@ def _reject_nul_params(params: Mapping[str, object]) -> None:
         for item in items:
             if isinstance(item, str) and "\x00" in item:
                 raise InvalidParamsError(f"exec rejects an embedded NUL in {name!r}: {item!r}")
-
-
-def parse_exec_max_runtime(params: Mapping[str, object]) -> int | None:
-    raw = params.get("max_runtime_ms")
-    if raw is None:
-        return None
-    if is_int_or_float(raw) and raw > 0:
-        max_ms = int(raw)
-        hard_max_ms = int(EXEC_JOB_CEILING_MAX_S * 1000)
-        return min(max_ms, hard_max_ms)
-    return None
 
 
 def parse_exec_params(params: Mapping[str, object]) -> ExecParams:
@@ -685,6 +673,7 @@ def handle_exec_command(
                 job_id=res.job_id,
                 partial_output=str(res.output.get("preview", "")) or None,
                 diagnostics=verdict_str,
+                limit_lines=limit_kill_lines(res),
             )
             return ToolResult(
                 content=[ToolContent.text_content(str(kill_exc))],
@@ -750,7 +739,6 @@ __all__ = [
     "find_vcs_usage_in_scripts",
     "format_exec_result",
     "handle_exec_command",
-    "parse_exec_max_runtime",
     "parse_exec_params",
     "parse_exec_timeout",
     "requested_directory",

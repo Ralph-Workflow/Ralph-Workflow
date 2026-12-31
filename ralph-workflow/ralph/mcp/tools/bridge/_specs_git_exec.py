@@ -22,7 +22,7 @@ from ralph.timeout_defaults import (
     EXEC_JOB_ABANDON_S,
     EXEC_JOB_CEILING_MAX_S,
     EXEC_JOB_CEILING_S,
-    EXEC_JOB_UNPOLLED_MAX_S,
+    EXEC_JOB_EXTENSION_WORK_WINDOW_S,
     EXEC_MAX_TIMEOUT_MS,
     EXEC_NO_PROGRESS_WINDOW_S,
     EXEC_SOFT_REPLY_BUDGET_MS,
@@ -55,15 +55,14 @@ def _max_runtime_ms_property() -> dict[str, object]:
     return {
         "type": "number",
         "description": (
-            f"Optional absolute job ceiling in milliseconds (default: {int(EXEC_JOB_CEILING_S * 1000)}ms / 1h, "
-            f"clamped up to a hard maximum of {int(EXEC_JOB_CEILING_MAX_S * 1000)}ms / 4h). "
-            "Caps total wall-clock execution time for long-running jobs regardless of activity. "
-            f"Set it for a job you will not poll: without it, a job left unpolled ends after {int(EXEC_JOB_UNPOLLED_MAX_S)} s, or {int(EXEC_JOB_ABANDON_S)} s without work. "
-            "Waiting for a lock or a slot counts as no work: with this set, such a job may stay unpolled for "
-            f"{int(EXEC_JOB_UNPOLLED_MAX_S)} s, but may be stopped after {int(EXEC_JOB_ABANDON_S)} s when a new command needs "
-            f"its slot. While you poll it with exec_wait at least every {int(EXEC_JOB_ABANDON_S)} s, it may wait until this limit. "
-            f"Set it also for silent work: without it, even a polled job ends after {int(EXEC_NO_PROGRESS_WINDOW_S)} s without output, file activity or new processes. "
-            "Pass a larger value (e.g. 10800000 for 3 hours, 14400000 for 4 hours) for full test suites or long builds."
+            f"Leave this out for builds, tests and renders: the job may then run for {int(EXEC_JOB_CEILING_S)} s. "
+            "It is a hard limit in milliseconds that also stops a job that is still working, and the work is lost. "
+            "Give a short limit only for a command that should be quick, never your estimate for a long one. "
+            f"A command that may print nothing for {int(EXEC_NO_PROGRESS_WINDOW_S)} s, for example because its output goes through "
+            f"tail, may be stopped then: let it print its progress, or give it max_runtime_ms {int(EXEC_JOB_CEILING_S * 1000)} or more, "
+            f"up to {int(EXEC_JOB_CEILING_MAX_S * 1000)}. Do the same for a job that may take longer than the default, that waits for a lock or a slot, "
+            f"or that you will not poll: without a limit, such a job ends after {int(EXEC_NO_PROGRESS_WINDOW_S)} s, or {int(EXEC_JOB_ABANDON_S)} s without work and without an exec_wait call. "
+            "exec_wait can extend the limit while the job works."
         ),
     }
 
@@ -501,8 +500,8 @@ def git_exec_specs() -> list[ToolSpec]:
                     "Wait on an active exec job by job_id. When a command in exec or "
                     "unsafe_exec exceeds the 45s soft reply budget, it detaches and returns "
                     "a job_id. Use exec_wait to poll or wait for completion up to wait_ms. "
-                    "Returns intermediate output snapshot if still running, or final exit code "
-                    "and output upon completion."
+                    "Returns intermediate output snapshot and remaining_s, the time until its limit, if "
+                    "still running, or final exit code and output upon completion."
                 ),
                 input_schema={
                     "type": "object",
@@ -518,6 +517,14 @@ def git_exec_specs() -> list[ToolSpec]:
                                 f"capped at {EXEC_SOFT_REPLY_BUDGET_MS})."
                             ),
                             "default": EXEC_SOFT_REPLY_BUDGET_MS,
+                        },
+                        "max_runtime_ms": {
+                            "type": "integer",
+                            "description": (
+                                "Only to extend the limit of the running job: the new total in milliseconds, "
+                                f"counted from the start of the job, at most {int(EXEC_JOB_CEILING_MAX_S * 1000)}. Refused if "
+                                f"the job has shown no output and no CPU or disk work for {int(EXEC_JOB_EXTENSION_WORK_WINDOW_S)} s."
+                            ),
                         },
                     },
                     "required": ["job_id"],

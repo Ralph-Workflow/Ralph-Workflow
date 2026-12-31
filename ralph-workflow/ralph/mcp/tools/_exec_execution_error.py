@@ -64,6 +64,7 @@ class ExecutionError(ToolError):
         "diagnostics",
         "elapsed_ms",
         "job_id",
+        "limit_lines",
         "max_workspace_bytes",
         "partial_output",
         "remaining_bytes",
@@ -97,6 +98,7 @@ class ExecutionError(ToolError):
         ceiling_ms: int | None = None,
         job_id: str | None = None,
         diagnostics: str | None = None,
+        limit_lines: list[str] | None = None,
     ) -> None:
         super().__init__(message)
         self.current_bytes = current_bytes
@@ -116,6 +118,7 @@ class ExecutionError(ToolError):
         self.ceiling_ms = ceiling_ms
         self.job_id = job_id
         self.diagnostics = diagnostics
+        self.limit_lines = limit_lines
 
     def __str__(self) -> str:
         if self.timed_out:
@@ -241,15 +244,10 @@ class ExecutionError(ToolError):
     def _job_hard_cap_lines(self) -> list[str]:
         ceiling_ms = self._ms_or_none(self._resolved_ceiling_ms())
         if ceiling_ms is not None:
-            cause = f"Killed at the {ceiling_ms}ms job runtime ceiling."
+            cause = f"Killed at the {ceiling_ms}ms job runtime ceiling (max_runtime_ms)."
         else:
             cause = "Killed at the job runtime ceiling."
-        return [
-            cause,
-            f"No timeout_ms value raises that ceiling; raise max_runtime_ms instead (hard "
-            f"maximum {int(td.EXEC_JOB_CEILING_MAX_S)}s), or {_SPLIT_ACTION.lower()}; "
-            f"{_JOB_ACTIONS}.",
-        ]
+        return [cause, *(self.limit_lines or ())]
 
     def _in_request_cause_lines(self) -> list[str]:
         cause = self.timeout_cause

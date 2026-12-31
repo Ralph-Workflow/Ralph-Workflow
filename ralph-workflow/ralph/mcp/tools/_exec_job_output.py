@@ -41,12 +41,18 @@ def job_snapshot_payload(snapshot: JobSnapshot) -> dict[str, object]:
         "job_id": snapshot.job_id,
         "running": snapshot.running,
         "elapsed_s": snapshot.elapsed_s,
+        **_time_left(snapshot),
         "output": reply_output(snapshot.output),
         "verdict": serialize_liveness_verdict(snapshot.verdict),
         "instruction": snapshot.instruction,
         "unpolled_limit": snapshot.unpolled_limit,
         **directory_entry(snapshot),
     }
+
+
+def _time_left(snapshot: JobSnapshot) -> dict[str, object]:
+    stated = {"remaining_s": snapshot.remaining_s, "limit_warning": snapshot.limit_warning}
+    return {key: value for key, value in stated.items() if value is not None}
 
 
 def drain_readers(

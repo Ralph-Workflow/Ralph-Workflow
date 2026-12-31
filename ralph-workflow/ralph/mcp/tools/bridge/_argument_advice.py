@@ -11,7 +11,6 @@ _WHOLE_COMMAND: Final[str] = "Write the whole command in command."
 _FOR_ARGUMENT: Final[dict[tuple[str, str], str]] = {
     ("exec", "env"): "Set variables in the command: 'NAME=value command'.",
     ("exec", "timeout"): "Use timeout_ms, in milliseconds.",
-    ("exec_wait", "maxruntimems"): "The job keeps the limit it was started with.",
     ("raw_exec", "timeout"): "Use timeout_ms, in milliseconds.",
     ("unsafe_exec", "timeout"): "Use timeout_ms, in milliseconds.",
 }

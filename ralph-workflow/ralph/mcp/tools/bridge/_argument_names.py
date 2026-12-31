@@ -281,7 +281,7 @@ def _accepted_types(schema: object) -> set[object]:
 
 def _is_without_effect(tool: str, name: str, value: object) -> bool:
     spelled = spelling(name.rpartition(".")[2])
-    if value is None or (tool, spelled) == ("exec_wait", "maxruntimems"):
+    if value is None:
         return True
     if spelled in _VALUES_WITHOUT_EFFECT:
         return value in _VALUES_WITHOUT_EFFECT[spelled]

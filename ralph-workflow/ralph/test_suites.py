@@ -489,6 +489,7 @@ _DYNAMIC_TEST_FILE_WEIGHT_OVERRIDES: Mapping[str, int] = {
     "tests/test_exec_jobs_unpolled.py": 18,
     "tests/test_exec_keeps_the_whole_output.py": 35,
     "tests/test_exec_liveness_scenarios.py": 16,
+    "tests/test_exec_job_limit_subprocess_e2e.py": 180,
     "tests/test_exec_smoke_subprocess_e2e.py": 265,
     "tests/test_executor_process.py": 12,
     "tests/test_explore_bench_rss_isolation.py": 19,

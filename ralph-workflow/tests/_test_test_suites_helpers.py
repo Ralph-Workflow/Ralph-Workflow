@@ -111,6 +111,7 @@ EXPECTED_REQUIRED_AUTO_INTEGRATE_E2E_FILES: tuple[str, ...] = (
     "tests/mcp/test_single_acceptor_instrumented.py",
     "tests/mcp/test_spawn_early_failure_typed.py",
     "tests/test_exec_smoke_subprocess_e2e.py",
+    "tests/test_exec_job_limit_subprocess_e2e.py",
     "tests/test_exec_job_shutdown_subprocess_e2e.py",
     "tests/test_skills_upstream_transport.py",
     "tests/agents/invoke/test_kill_attribution_subprocess_e2e.py",

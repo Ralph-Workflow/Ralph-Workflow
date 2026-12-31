@@ -33,7 +33,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_a_running_job_states_how_long_it_may_run_unpolled": (
         "a job with a declared max_runtime_ms may now stay idle and unpolled for 900 s instead of "
         "120 s, so the expected idle limit depends on the declared limit, and its stall window "
-        "runs only while nobody polls it"
+        "runs only while nobody polls it; the text now says that the limit holds whether or not the job is polled, because the old wording suggested that polling avoids it"
     ),
 }
 
@@ -508,13 +508,13 @@ def test_exec_wait_on_an_already_delivered_job_returns_a_short_final_answer(
     [
         (
             900_000,
-            "keeps running until its limit of 900 s",
+            "stopped at its limit of 900 s, even if it is still working and you call exec_wait",
             "900 s",
             "once you stop polling for 120 s",
         ),
         (
             None,
-            "keeps running for up to 900 s, because it has no max_runtime_ms",
+            "If no exec_wait call arrives at all, it is stopped after 900 s, because it has no max_runtime_ms",
             "120 s",
             "even while you poll",
         ),

@@ -42,20 +42,28 @@ def unpolled_limit_text(job: _ActiveJob) -> str:
     abandon_s = int(td.EXEC_JOB_ABANDON_S)
     stall_s = job.timeout_ms // 1000
     if job.max_runtime_ms is None:
-        limit = f"for up to {int(td.EXEC_JOB_UNPOLLED_MAX_S)} s, because it has no max_runtime_ms"
+        limit = (
+            f"If no exec_wait call arrives at all, it is stopped after {int(td.EXEC_JOB_UNPOLLED_MAX_S)}"
+            " s, because it has no max_runtime_ms."
+        )
         stall = f"its timeout_ms of {stall_s} s limits that even while you poll"
-        remedy = "start it with max_runtime_ms and call"
+        remedy = "start it with max_runtime_ms, at least 3600000, and call"
         polled = (
             f" Even while you poll it, it is stopped after {int(td.EXEC_NO_PROGRESS_WINDOW_S)} s "
             "without output, file activity or new processes, however busy its CPU is."
         )
     else:
-        limit = f"until its limit of {job.ceiling_ms // 1000} s"
+        limit = (
+            "Without any exec_wait call it may run that long only while it shows output, file "
+            f"activity or new processes: {abandon_s + int(td.EXEC_NO_PROGRESS_WINDOW_S)} s without "
+            "them and without a call end it, however busy its CPU is."
+        )
         stall = f"its timeout_ms of {stall_s} s limits that once you stop polling for {abandon_s} s"
         remedy = "call"
         polled = ""
     return name_tools_for_connected_client(
-        f"Without any exec_wait call this job keeps running {limit}. It is stopped sooner if it "
+        f"This job is stopped at its limit of {job.ceiling_ms // 1000} s, even if it is still "
+        f"working and you call exec_wait. {limit} It is stopped sooner if it "
         f"shows no work and no exec_wait call arrives for {int(idle_unpolled_limit_s(job))} s, or "
         f"for {abandon_s} s when a new command needs its slot. Waiting for a lock or a slot counts "
         f"as no work, and {stall}. If the command has to wait long, {remedy} exec_wait at least "

@@ -18,6 +18,7 @@ from ralph.mcp.tools._exec_job_default_registry import (
 from ralph.mcp.tools._exec_job_default_registry import (
     set_exec_job_registry as _set_exec_job_registry_from_jobs,
 )
+from ralph.mcp.tools._exec_job_limit import limit_kill_lines, parse_exec_max_runtime
 from ralph.mcp.tools._exec_job_output import job_snapshot_payload, reply_output
 from ralph.mcp.tools._exec_job_text import directory_entry, stopped_background_note
 from ralph.mcp.tools._exec_jobs import (
@@ -141,16 +142,19 @@ def handle_exec_wait(
     eff_cap = _resolve_session_capability_for_job(session, reg, job_id, "Exec job wait")
     current_sub = get_current_progress_subscription()
 
+    limit_change: str | None = None
     try:
+        if (max_runtime_ms := parse_exec_max_runtime(params)) is not None:
+            limit_change = reg.extend(job_id, max_runtime_ms=max_runtime_ms, capability=eff_cap)
         res = reg.wait(job_id, wait_ms=wait_ms, capability=eff_cap, progress=current_sub)
     except ExecJobError as exc:
         return ToolResult(content=[ToolContent.text_content(str(exc))], is_error=True)
 
     if isinstance(res, JobSnapshot):
-        return ToolResult(
-            content=[ToolContent.json_content(job_snapshot_payload(res))],
-            is_error=False,
-        )
+        payload = job_snapshot_payload(res)
+        if limit_change is not None:
+            payload["limit_change"] = limit_change
+        return ToolResult(content=[ToolContent.json_content(payload)], is_error=False)
 
     if res.redelivered:
         return _redelivered_result(res)
@@ -167,6 +171,7 @@ def handle_exec_wait(
             job_id=job_id,
             partial_output=str(res.output.get("preview", "")) or None,
             diagnostics=verdict_str,
+            limit_lines=limit_kill_lines(res),
         )
         return ToolResult(content=[ToolContent.text_content(str(exec_err))], is_error=True)
 

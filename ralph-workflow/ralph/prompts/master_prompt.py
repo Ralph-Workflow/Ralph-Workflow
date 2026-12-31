@@ -15,7 +15,12 @@ from ralph.prompts.materialize import tool_name_prefix_for_transport
 from ralph.prompts.prompt_digest import record_prompt_digest
 from ralph.prompts.template_engine import render_template
 from ralph.prompts.template_registry import _packaged_template_cache, packaged_template_root
-from ralph.timeout_defaults import EXEC_JOB_ABANDON_S, EXEC_JOB_UNPOLLED_MAX_S
+from ralph.timeout_defaults import (
+    EXEC_JOB_ABANDON_S,
+    EXEC_JOB_CEILING_S,
+    EXEC_JOB_UNPOLLED_MAX_S,
+    EXEC_NO_PROGRESS_WINDOW_S,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -243,12 +248,19 @@ def exec_job_guidance_text() -> str:
         "Commands in `exec` / `unsafe_exec` running past the 45s soft reply budget detach and return "
         "a `job_id`. When a command returns a `job_id`, do not re-run it: call `exec_wait` to monitor "
         "or `exec_cancel` to abort. `timeout_ms` sets the inactivity stall window, not total duration; "
-        "use `max_runtime_ms` for overall execution duration caps. Background work started with `&` or "
+        "`max_runtime_ms` is a hard limit that also stops a job that is still working. Leave "
+        "`max_runtime_ms` out for builds, tests and renders: the job may then run for "
+        f"{int(EXEC_JOB_CEILING_S)}s. A command that may print nothing for "
+        f"{int(EXEC_NO_PROGRESS_WINDOW_S)} s, for example because its output goes through `tail`, may be "
+        f"stopped then: let it print its progress, or give it `max_runtime_ms` {int(EXEC_JOB_CEILING_S * 1000)} "
+        "or more. Set a short limit only for a command that should be quick. "
+        "Each `exec_wait` reply names the time left as `remaining_s`; to extend the limit of a "
+        "working job, call `exec_wait` with a larger `max_runtime_ms`. Background work started with `&` or "
         "`nohup` is stopped when its command finishes, so run long work in the foreground and let it detach. "
         f"When no `exec_wait` call arrives for {int(EXEC_JOB_ABANDON_S)}s, a detached job that shows no "
         f"work is stopped; with `max_runtime_ms` it gets {int(EXEC_JOB_UNPOLLED_MAX_S)}s unless a new "
         "command needs its slot. Waiting for a lock or a slot counts as no work, so give such a command "
-        "`max_runtime_ms`: while you poll it, `timeout_ms` does not stop it. A working job continues up to its "
+        "a long `max_runtime_ms`: while you poll it, `timeout_ms` does not stop it. A working job continues up to its "
         f"`max_runtime_ms`, or for {int(EXEC_JOB_UNPOLLED_MAX_S)}s without one. A call for any one job "
         "counts for all of them."
     )

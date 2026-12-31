@@ -21,8 +21,9 @@ if TYPE_CHECKING:
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_an_argument_that_means_nothing_here_is_reported": "path and ref of the git tools, line_count, replaceAll and a single edit beside the path now reach the tool, so the refused examples are arguments that still have no meaning; two known names with different values are now refused with both names instead of the list of accepted arguments, so those four cases moved to tests/test_tool_argument_conflicts.py",
-    "test_an_argument_that_changes_nothing_is_noted_in_the_result": "cached and paths now reach git_diff, so the ignored examples are arguments it still lacks",
+    "test_an_argument_that_changes_nothing_is_noted_in_the_result": "cached and paths now reach git_diff, so the ignored examples are arguments it still lacks, and max_runtime_ms now extends a job in exec_wait",
     "test_a_noted_argument_of_an_edit_does_not_reach_the_tool": "replaceAll is now an argument of an edit, so the ignored example is another one",
+    "test_the_new_limit_of_a_waiting_job_reaches_the_tool": "exec_wait can now extend the limit of a running job, so max_runtime_ms reaches the tool instead of being noted as ignored; replaces test_the_limit_of_a_waiting_job_is_said_to_stay",
     "test_the_reported_shape_of_edits_is_complete": "a single edit beside the path is now accepted, so the example lacks its new text, and the shape now has replaceAll",
 }
 
@@ -167,7 +168,6 @@ def test_an_argument_that_means_nothing_here_is_reported(
         ("exec", {"command": "ls", "toolSummary": "a", "WaitMsBeforeAsync": 5}, "toolSummary"),
         ("exec", {"command": "ls", "max_output_tokens": 5}, "max_output_tokens"),
         ("exec_cancel", {"job_id": "j", "reason": "superseded"}, "reason"),
-        ("exec_wait", {"job_id": "j", "max_runtime_ms": 5}, "max_runtime_ms"),
         ("git_status", {"ServerName": "ralph", "ToolName": "git_status"}, "ServerName, ToolName"),
         ("write_file", {"path": "a", "content": "b", "overwrite": True}, "overwrite"),
         ("git_diff", {"follow": None}, "follow"),
@@ -198,9 +198,9 @@ def test_a_noted_argument_of_an_edit_does_not_reach_the_tool(tmp_path: Path) -> 
     assert "ignored edits[0].description" in said[1]
 
 
-def test_the_limit_of_a_waiting_job_is_said_to_stay(tmp_path: Path) -> None:
-    _, said = _dispatched(tmp_path, "exec_wait", {"job_id": "j", "max_runtime_ms": 5})
-    assert "keeps the limit it was started with" in said[1]
+def test_the_new_limit_of_a_waiting_job_reaches_the_tool(tmp_path: Path) -> None:
+    params = {"job_id": "j", "max_runtime_ms": 5}
+    assert _dispatched(tmp_path, "exec_wait", params) == (params, ["ok"])
 
 
 def test_the_same_value_under_two_names_is_no_conflict(tmp_path: Path) -> None:

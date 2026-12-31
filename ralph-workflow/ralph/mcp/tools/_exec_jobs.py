@@ -3,23 +3,29 @@ from __future__ import annotations
 import collections
 import contextlib
 import dataclasses
-import importlib
 import io
 import logging
 import secrets
 import subprocess
 import threading
 import time
-from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Literal, TypeGuard
+from typing import IO, TYPE_CHECKING, Literal
 
 import ralph.timeout_defaults as td
 from ralph.agents.invoke.agent_temp_dir import create_private_tmpdir, remove_private_tmpdir
 from ralph.mcp.tools._exec_child_env import exec_child_env
 from ralph.mcp.tools._exec_directory import directory_label
+from ralph.mcp.tools._exec_job_limit import (
+    extend_limit,
+    is_past_limit,
+    limit_warning,
+    note_own_work,
+    remaining_s,
+    work_at_limit,
+)
 from ralph.mcp.tools._exec_job_output import (
     drain_readers,
     format_job_output,
@@ -27,6 +33,7 @@ from ralph.mcp.tools._exec_job_output import (
     serialize_liveness_verdict,
 )
 from ralph.mcp.tools._exec_job_psutil_module import DEFAULT_PSUTIL_MODULE
+from ralph.mcp.tools._exec_job_runtime_hooks import register_session_end_hook
 from ralph.mcp.tools._exec_job_stop import (
     chargeable_idle_s,
     idle_stop_cause,
@@ -61,7 +68,7 @@ from ralph.process.manager._liveness_sampler import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from ralph.process.manager._managed_process import ManagedProcess
 
@@ -76,33 +83,6 @@ _READER_DRAIN_ROUNDS = 5
 _SLOT_POLL_S = 0.05
 _ENDING_JOB_WAIT_S = _READER_DRAIN_ROUNDS * _READER_DRAIN_TIMEOUT_S + 2.0
 
-_HookRegistrar = Callable[[Callable[[], None]], None]
-
-_runtime_hook_cache: dict[str, _HookRegistrar] = {}
-
-
-def _is_hook_registrar(value: object) -> TypeGuard[_HookRegistrar]:
-    return callable(value)
-
-
-def _hook_registrar(module: object, attribute: str) -> _HookRegistrar:
-    registrar: object = getattr(module, attribute)
-    if not _is_hook_registrar(registrar):
-        raise TypeError(f"{attribute} is not a hook registrar callable")
-    return registrar
-
-
-def _ensure_runtime_hooks() -> tuple[_HookRegistrar, _HookRegistrar]:
-    cached_owner_loss = _runtime_hook_cache.get("owner_loss")
-    cached_shutdown = _runtime_hook_cache.get("shutdown")
-    if cached_owner_loss is None or cached_shutdown is None:
-        runtime_mod = importlib.import_module("ralph.mcp.server.runtime")
-        cached_owner_loss = _hook_registrar(runtime_mod, "register_owner_loss_hook")
-        cached_shutdown = _hook_registrar(runtime_mod, "register_shutdown_hook")
-        _runtime_hook_cache["owner_loss"] = cached_owner_loss
-        _runtime_hook_cache["shutdown"] = cached_shutdown
-    return cached_owner_loss, cached_shutdown
-
 
 @dataclass
 class _JobSnapshot:
@@ -113,6 +93,8 @@ class _JobSnapshot:
     verdict: LivenessVerdict | None
     instruction: str
     unpolled_limit: str = ""
+    remaining_s: int | None = None
+    limit_warning: str | None = None
     directory: str | None = None
 
 
@@ -128,6 +110,7 @@ class _JobResult:
     ceiling_ms: int | None = None
     redelivered: bool = False
     stopped_background_processes: int = 0
+    work_at_limit: str = ""
     directory: str | None = None
 
 
@@ -168,6 +151,7 @@ class _ActiveJob:
         "job_id",
         "kill_cause",
         "last_output_at",
+        "last_own_work_at",
         "last_sample_time",
         "last_wait_time",
         "latest_verdict",
@@ -233,6 +217,7 @@ class _ActiveJob:
             ceiling_s = td.EXEC_JOB_CEILING_S
         self.ceiling_ms = int(ceiling_s * 1000)
         self.last_output_at: float | None = None
+        self.last_own_work_at: float | None = None
         self.suspicious_started_at: float | None = None
 
         self.lock = threading.Lock()
@@ -331,9 +316,7 @@ class ExecJobRegistry:
         self._subscriptions: dict[str, ProgressSubscription] = {}
 
         if auto_register_runtime_hooks:
-            _register_shutdown, _register_owner_loss = _ensure_runtime_hooks()
-            _register_shutdown(lambda: self.shutdown_all("session_end"))
-            _register_owner_loss(lambda: self.shutdown_all("session_end"))
+            register_session_end_hook(lambda: self.shutdown_all("session_end"))
 
     def is_running(self, job_id: str) -> bool:
         with self._lock:
@@ -473,6 +456,7 @@ class ExecJobRegistry:
             cancelled=cancelled,
             ceiling_ms=job.ceiling_ms,
             stopped_background_processes=job.stopped_background_processes,
+            work_at_limit=work_at_limit(job) if kill_cause == "hard_cap" else "",
             directory=job.directory,
         )
 
@@ -509,6 +493,8 @@ class ExecJobRegistry:
             if not job.running:
                 return False
             if unless_polled_since is not None and job.last_wait_time > unless_polled_since:
+                return False
+            if cause == "hard_cap" and not is_past_limit(job, self._clock()):
                 return False
             job.running = False
             job.kill_cause = cause
@@ -557,7 +543,8 @@ class ExecJobRegistry:
                 self._mark_finished(job, returncode=rc)
                 return
 
-        if now - job.start_time >= job.ceiling_ms / 1000.0:
+        if is_past_limit(job, now):
+            logger.info("Exec job %s is stopped at its limit unless it is extended now", job.job_id)
             self._kill_job(job, cause="hard_cap")
             return
 
@@ -575,6 +562,7 @@ class ExecJobRegistry:
             last_out = job.last_output_at
 
         window = job.tree_sampler.sample(pid, last_out, samples)
+        note_own_work(job, window, now)
         raw_verdict = assess(window, job.liveness_config)
 
         stall_window_s = job.timeout_ms / 1000.0
@@ -864,6 +852,13 @@ class ExecJobRegistry:
             "unknown or expired job; process was killed or lost in server restart",
         )
 
+    def extend(self, job_id: str, *, max_runtime_ms: int, capability: str) -> str | None:
+        with self._lock:
+            job = self._lookup_job_locked(job_id, capability)
+            if isinstance(job, JobResult) or not job.running:
+                return None
+            return extend_limit(job, max_runtime_ms, self._clock())
+
     def wait(
         self,
         job_id: str,
@@ -930,14 +925,17 @@ class ExecJobRegistry:
 
     def _outcome_locked(self, job: _ActiveJob, instruction: str) -> JobSnapshot | JobResult:
         if not job.done_event.is_set():
+            now = self._clock()
             return JobSnapshot(
                 job_id=job.job_id,
                 running=True,
-                elapsed_s=max(0.0, self._clock() - job.start_time),
+                elapsed_s=max(0.0, now - job.start_time),
                 output=self._render_job_output(job),
                 verdict=job.latest_verdict,
                 instruction=name_tools_for_connected_client(instruction),
                 unpolled_limit=unpolled_limit_text(job) if job.running else "",
+                remaining_s=remaining_s(job, now) if job.running else None,
+                limit_warning=limit_warning(job, now) if job.running else None,
                 directory=job.directory,
             )
         for result in reversed(self._finished_results):

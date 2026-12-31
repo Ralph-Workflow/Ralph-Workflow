@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Final
 from ralph.mcp.server.exec_sse_streaming import get_current_progress_subscription
 from ralph.mcp.tools._exec_completed_process import _CompletedProcessAdapter, result_head
 from ralph.mcp.tools._exec_execution_error import ExecutionError
+from ralph.mcp.tools._exec_job_limit import limit_kill_lines, parse_exec_max_runtime
 from ralph.mcp.tools._exec_job_output import job_snapshot_payload
 from ralph.mcp.tools._exec_job_text import stopped_background_note
 from ralph.mcp.tools._exec_job_tools import get_exec_job_registry
@@ -33,7 +34,6 @@ from ralph.mcp.tools.coordination import (
 )
 from ralph.mcp.tools.exec import (
     _shell_command_segments,
-    parse_exec_max_runtime,
     parse_exec_timeout,
     requested_directory,
     resolve_spill_dir,
@@ -152,6 +152,7 @@ def handle_unsafe_exec(
                 job_id=res.job_id,
                 partial_output=str(res.output.get("preview", "")) or None,
                 diagnostics=verdict_str,
+                limit_lines=limit_kill_lines(res),
             )
             return ToolResult(
                 content=[ToolContent.text_content(str(kill_exc))],
