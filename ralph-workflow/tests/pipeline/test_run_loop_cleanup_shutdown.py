@@ -171,3 +171,29 @@ class _MonitorLike(Protocol):
 
 if __name__ == "__main__":
     pytest.main([__file__, "-q"])
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_stop_of_the_agents_is_recorded_only_once_they_have_ended(
+    monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    order: list[str] = []
+
+    def teardown() -> None:
+        order.append("ended")
+        if fails:
+            raise RuntimeError("an agent is still alive")
+
+    def record(_root: Path) -> None:
+        order.append("recorded")
+
+    monkeypatch.setattr("ralph.pipeline.run_loop.record_agent_work_stopped", record)
+    _cleanup_pipeline(
+        _make_loop_ctx(process_teardown=teardown),
+        _noop_unsubscribe,
+        _noop_unsubscribe_display,
+        _noop_display_stop,
+        PipelineState(phase="development"),
+    )
+
+    assert order == (["ended"] if fails else ["ended", "recorded"])

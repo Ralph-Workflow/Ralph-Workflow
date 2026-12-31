@@ -115,6 +115,7 @@ EXPECTED_EXIT_CODES: Final[Mapping[str, frozenset[int]]] = {
     "commit-review:landed-revert-reflog": frozenset({128}),
     "commit-review:policy-churn-base": frozenset({128}),
     "commit-review:agent-commit-reflog": frozenset({128}),
+    "commit-review:agent-commit-left": frozenset({128}),
     "commit-review:agent-commit-resolve": frozenset({1, 128}),
     "commit-review:agent-commit-ancestor": frozenset({1}),
     "commit-review:agent-commit-branch": frozenset({128}),

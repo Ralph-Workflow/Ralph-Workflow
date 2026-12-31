@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 AGENT_WORK_BASE_REF: Final[str] = "refs/worktree/ralph/agent-work-base"
+AGENT_WORK_STOPPED_REF: Final[str] = "refs/worktree/ralph/agent-work-stopped"
 _AGENT_WORK_SEEN_REF: Final[str] = "refs/worktree/ralph/agent-work-seen"
 FOLDED_AGENT_COMMITS_PREFIX: Final[str] = "refs/worktree/ralph/folded-agent-commits"
 AGENT_COMMIT_SUBJECTS_PATH: Final[str] = ".agent/tmp/agent_commit_subjects.md"
@@ -28,6 +29,10 @@ _SHOWN_COMMITS: Final[int] = 10
 _SHOWN_SUBJECT_CHARS: Final[int] = 60
 _FIELD: Final[str] = "\x00"
 _FOLD_REFLOG_MESSAGE: Final[str] = "ralph: fold agent commits into the proposal"
+_NO_REFLOG_HINT: Final[str] = (
+    ". Git keeps no history of HEAD in this worktree. After `git config core.logAllRefUpdates true` "
+    "Ralph Workflow can fold such commits"
+)
 _SUBJECTS_HEADER: Final[str] = (
     "Subjects of the commits agents made themselves for this change, oldest first. "
     "Their content is part of the pending diff.\n\n"
@@ -38,6 +43,11 @@ class _AgentCommits(NamedTuple):
     head: str
     parent: str
     shas: tuple[str, ...]
+
+
+class _Commit(NamedTuple):
+    shown: str
+    written: tuple[str, str, str]
 
 
 def _items(
@@ -68,6 +78,7 @@ def _plain_commit_shas(repo_root: Path) -> set[str]:
         repo_root,
         (
             "log",
+            "--no-show-signature",
             "--walk-reflogs",
             "--basic-regexp",
             "-z",
@@ -97,20 +108,14 @@ def _own_identity(repo_root: Path, variable: str) -> str | None:
 
 def mark_agent_work_started(repo_root: Path) -> None:
     try:
+        _delete_ref(repo_root, AGENT_WORK_STOPPED_REF)
         if _resolved(repo_root, AGENT_WORK_BASE_REF) is not None:
             return
         head = _resolved(repo_root, "HEAD")
         if head is None:
             return
         for ref in (_AGENT_WORK_SEEN_REF, AGENT_WORK_BASE_REF):
-            result = run_git(
-                ("update-ref", ref, head),
-                cwd=repo_root,
-                label="commit-review:agent-commit-mark",
-            )
-            if result.returncode != 0:
-                logger.warning("Could not record where the agents' work starts: {}", result.stderr)
-                return
+            _write_ref(repo_root, ref, head)
     except (OSError, RuntimeError, ValueError) as exc:
         logger.warning("Could not record where the agents' work starts: {}", exc)
 
@@ -123,15 +128,52 @@ def commits_go_through_ralph(pipeline_policy: object) -> bool:
 
 def forget_agent_work(repo_root: Path) -> None:
     try:
-        if _resolved(repo_root, AGENT_WORK_BASE_REF) is None:
-            return
-        run_git(
-            ("update-ref", "-d", AGENT_WORK_BASE_REF),
-            cwd=repo_root,
-            label="commit-review:agent-commit-forget",
-        )
+        for ref in (AGENT_WORK_BASE_REF, AGENT_WORK_STOPPED_REF):
+            _delete_ref(repo_root, ref)
     except (OSError, RuntimeError, ValueError) as exc:
         logger.warning("Could not clear where the agents' work started: {}", exc)
+
+
+def record_agent_work_stopped(repo_root: Path) -> None:
+    try:
+        head = _resolved(repo_root, "HEAD")
+        if head is not None and _resolved(repo_root, AGENT_WORK_BASE_REF) is not None:
+            _write_ref(repo_root, AGENT_WORK_STOPPED_REF, head)
+    except (OSError, RuntimeError, ValueError) as exc:
+        logger.warning("Could not record where the agents' work stopped: {}", exc)
+
+
+def resume_agent_work(repo_root: Path, target: str | None = None) -> None:
+    try:
+        base = _resolved(repo_root, AGENT_WORK_BASE_REF)
+        head = _resolved(repo_root, "HEAD")
+        if base is None or head is None or head == base:
+            return
+        stopped = _resolved(repo_root, AGENT_WORK_STOPPED_REF)
+        if stopped is not None and _is_ancestor(repo_root, head, stopped):
+            return
+        _announce_unfolded(repo_root, base, target)
+        _write_ref(repo_root, AGENT_WORK_BASE_REF, head)
+    except (OSError, RuntimeError, ValueError) as exc:
+        logger.warning("Could not check for commits made while the run was stopped: {}", exc)
+
+
+def _write_ref(repo_root: Path, ref: str, sha: str) -> None:
+    written = run_git(
+        ("update-ref", ref, sha), cwd=repo_root, label="commit-review:agent-commit-mark"
+    )
+    if written.returncode != 0:
+        raise RuntimeError(written.stderr)
+
+
+def _delete_ref(repo_root: Path, ref: str) -> None:
+    if _resolved(repo_root, ref) is None:
+        return
+    deleted = run_git(
+        ("update-ref", "-d", ref), cwd=repo_root, label="commit-review:agent-commit-forget"
+    )
+    if deleted.returncode != 0:
+        raise RuntimeError(deleted.stderr)
 
 
 def forget_agent_commit_subjects(repo_root: Path) -> None:
@@ -162,6 +204,7 @@ def _fold_guarded(repo_root: Path, *, target: str | None, require_base: bool) ->
         if folded is None:
             return 0
         if base is not None:
+            _announce_unfolded(repo_root, base, target)
             forget_agent_work(repo_root)
     except (OSError, RuntimeError, ValueError) as exc:
         logger.warning(
@@ -194,18 +237,91 @@ def _fold(repo_root: Path, base: str | None, target: str | None) -> int | None:
     if moved.returncode != 0:
         raise RuntimeError(moved.stderr)
     count = len(found.shas)
-    shown = "; ".join(_readable(line, _SHOWN_SUBJECT_CHARS) for line in subjects[:_SHOWN_COMMITS])
-    more = f"; and {count - _SHOWN_COMMITS} more" if count > _SHOWN_COMMITS else ""
     logger.warning(
         "Folded {} commit(s) made outside Ralph Workflow into the pending change for the "
-        "commit review: {}{}. Originals: git log -{} {}",
+        "commit review: {}. Originals: git log -{} {}",
         count,
-        shown,
-        more,
+        _shown(subjects),
         count,
         kept,
     )
     return count
+
+
+def _shown(subjects: Sequence[str]) -> str:
+    shown = "; ".join(_readable(line, _SHOWN_SUBJECT_CHARS) for line in subjects[:_SHOWN_COMMITS])
+    hidden = len(subjects) - _SHOWN_COMMITS
+    return f"{shown}; and {hidden} more" if hidden > 0 else shown
+
+
+def _announce_unfolded(repo_root: Path, base: str, target: str | None) -> None:
+    try:
+        left = _commits(repo_root, "HEAD", "--not", *_landed_elsewhere(repo_root, base, target))
+        if not left:
+            return
+        history = _commits(repo_root, "--walk-reflogs", f"--max-count={_REFLOG_DEPTH}", "HEAD")
+        known = {commit.written for commit in _commits(repo_root, base, "--not", "--remotes")}
+        known.update(_written_by_ralph(repo_root))
+        left = [commit for commit in left if commit.written not in known]
+        if left:
+            logger.warning(
+                "{} commit(s) made outside Ralph Workflow since the agents started cannot be "
+                "folded, so they land without the commit review: {}{}",
+                len(left),
+                _shown([commit.shown for commit in reversed(left)]),
+                "" if history else _NO_REFLOG_HINT,
+            )
+    except (OSError, RuntimeError, ValueError) as exc:
+        logger.warning(
+            "Could not check which commits land without the commit review: {}",
+            _readable(str(exc), _MAX_SUBJECT_CHARS) or type(exc).__name__,
+        )
+
+
+def _landed_elsewhere(repo_root: Path, base: str, target: str | None) -> list[str]:
+    current = _checked_out(repo_root)
+    if target is None:
+        own = [f"--exclude={current.removeprefix('refs/heads/')}"] if current else []
+        return [base, "--remotes", *own, "--branches"]
+    landed = [] if current == f"refs/heads/{target}" else [f"refs/heads/{target}"]
+    return [base, "--remotes", *landed]
+
+
+def _commits(repo_root: Path, *revisions: str) -> list[_Commit]:
+    return [
+        _Commit(shown, (author, date, subject))
+        for shown, author, date, subject in _log_fields(
+            repo_root, ("%h %s", "%an <%ae>", "%at", "%s"), *revisions
+        )
+    ]
+
+
+def _written_by_ralph(repo_root: Path) -> set[tuple[str, str, str]]:
+    return {
+        (author, date, subject)
+        for action, author, date, subject in _log_fields(
+            repo_root,
+            ("%gs", "%an <%ae>", "%at", "%s"),
+            "--walk-reflogs",
+            f"--max-count={_REFLOG_DEPTH}",
+            "HEAD",
+        )
+        if not action
+    }
+
+
+def _log_fields(
+    repo_root: Path, formats: tuple[str, str, str, str], *revisions: str
+) -> list[tuple[str, str, str, str]]:
+    fields = _items(
+        repo_root,
+        ("log", "--no-show-signature", "-z", f"--format={'%x00'.join(formats)}", *revisions),
+        "commit-review:agent-commit-left",
+        end=_FIELD,
+    )
+    if fields is None:
+        raise RuntimeError("the commits cannot be listed")
+    return list(zip(fields[::4], fields[1::4], fields[2::4], fields[3::4], strict=True))
 
 
 def _unfinished_name(kind: InProgressKind) -> str:
@@ -298,12 +414,16 @@ def _unpublished_parents(
 
 
 def _is_checked_out(repo_root: Path, branch: str) -> bool:
+    return _checked_out(repo_root) == f"refs/heads/{branch}"
+
+
+def _checked_out(repo_root: Path) -> str | None:
     current = _items(
         repo_root,
         ("rev-parse", "--symbolic-full-name", "HEAD"),
         "commit-review:agent-commit-branch",
     )
-    return current == [f"refs/heads/{branch}"]
+    return current[0] if current else None
 
 
 def _is_ancestor(repo_root: Path, ancestor: str, descendant: str) -> bool:
@@ -318,7 +438,7 @@ def _is_ancestor(repo_root: Path, ancestor: str, descendant: str) -> bool:
 def _subjects(repo_root: Path, found: _AgentCommits) -> list[str]:
     lines = _items(
         repo_root,
-        ("show", "--no-patch", "-z", "--format=%h %s", *found.shas),
+        ("show", "--no-patch", "--no-show-signature", "-z", "--format=%h %s", *found.shas),
         "commit-review:agent-commit-subjects",
         end=_FIELD,
     )
@@ -356,6 +476,7 @@ def _known_subjects(path: Path) -> Sequence[str]:
 __all__ = [
     "AGENT_COMMIT_SUBJECTS_PATH",
     "AGENT_WORK_BASE_REF",
+    "AGENT_WORK_STOPPED_REF",
     "FOLDED_AGENT_COMMITS_PREFIX",
     "commits_go_through_ralph",
     "fold_agent_commits",
@@ -363,4 +484,6 @@ __all__ = [
     "forget_agent_commit_subjects",
     "forget_agent_work",
     "mark_agent_work_started",
+    "record_agent_work_stopped",
+    "resume_agent_work",
 ]

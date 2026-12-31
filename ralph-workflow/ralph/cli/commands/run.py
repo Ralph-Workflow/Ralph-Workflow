@@ -30,7 +30,10 @@ from ralph.display.parallel_display import ParallelDisplay, resolve_active_displ
 from ralph.mcp.protocol.env import RALPH_PARALLEL_WORKER_MANIFEST_ENV
 from ralph.mcp.server._process_secrecy import broker_secret_scope, mint_and_protect_broker_secret
 from ralph.onboarding import GETTING_STARTED_DOC, fresh_workspace_next_steps
-from ralph.phases.agent_commit_fold import fold_agent_commits_before_integration
+from ralph.phases.agent_commit_fold import (
+    fold_agent_commits_before_integration,
+    resume_agent_work,
+)
 from ralph.pipeline import checkpoint as ckpt
 from ralph.pipeline.auto_integrate_catchup import resolve_integration_target
 from ralph.pipeline.factory import DefaultPipelineFactory
@@ -754,9 +757,9 @@ def run_pipeline(
     if load_result.workspace_scope is not None:
         if load_result.initial_state is not None:
             root = load_result.workspace_scope.root
-            fold_agent_commits_before_integration(
-                root, resolve_integration_target(load_result.config, root)
-            )
+            target = resolve_integration_target(load_result.config, root)
+            resume_agent_work(root, target)
+            fold_agent_commits_before_integration(root, target)
         _sync_shipped_skills_on_pipeline_run(
             workspace_root=load_result.workspace_scope.root,
             keep_run_id=load_result.run_id,

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from ralph.phases.agent_commit_fold import AGENT_WORK_STOPPED_REF
 from tests._gate_passed_before import gate_passed_before
 from tests.scenarios._run_soak import (
     TARGET,
@@ -75,6 +76,12 @@ def test_agent_commits_reach_the_target_only_through_review_gate_and_commit_agen
     assert not (soak.root / ".agent/tmp/agent_commit_subjects.md").exists()
 
 
+def _agent_commits_again(soak: SoakRun, _call: AgentCall) -> None:
+    (soak.root / "later.txt").write_text("later", encoding="utf-8")
+    git(soak.root, "add", "--", "later.txt")
+    git(soak.root, "commit", "-q", "-m", "feat: agent step after the resume")
+
+
 @pytest.mark.parametrize("cli", [False, True])
 def test_agent_commits_of_an_interrupted_development_are_still_reviewed_after_a_resume(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cli: bool
@@ -115,3 +122,32 @@ def test_a_run_interrupted_before_the_commit_review_keeps_the_folded_commits(
     assert_soak_invariant(soak, outcome)
     assert _SUBJECT not in git(soak.primary, "log", "--format=%s", TARGET)
     assert git(soak.primary, "show", f"{TARGET}:agent.txt") == "from the agent"
+
+
+@pytest.mark.parametrize("killed", [False, True], ids=["stopped", "killed"])
+def test_a_commit_by_hand_between_stop_and_resume_lands_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, killed: bool
+) -> None:
+    def stopped_after_committing(soak: SoakRun, call: AgentCall) -> None:
+        _agent_commits(soak, call)
+        raise KeyboardInterrupt
+
+    soak = SoakRun(tmp_path, monkeypatch, hooks={("development", 1): stopped_after_committing})
+    soak.seed()
+    first = soak.run()
+    assert first.exit_code == 130, first.describe()
+    if killed:
+        git(soak.root, "update-ref", "-d", AGENT_WORK_STOPPED_REF)
+    (soak.root / "by-hand.txt").write_text("by hand", encoding="utf-8")
+    git(soak.root, "add", "--", "by-hand.txt")
+    git(soak.root, "commit", "-q", "-m", "docs: written by hand", "-m", "The full reason.")
+    soak.hooks = {("development", 1): _agent_commits_again}
+
+    outcome = soak.resume(cli=True)
+
+    assert_soak_invariant(soak, outcome)
+    landed = git(soak.primary, "log", "--format=%B", TARGET)
+    assert "docs: written by hand\n\nThe full reason." in landed
+    assert _SUBJECT in landed
+    assert "feat: agent step after the resume" not in landed
+    assert git(soak.primary, "show", f"{TARGET}:later.txt") == "later"

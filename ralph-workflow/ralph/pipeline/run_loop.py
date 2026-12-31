@@ -40,7 +40,11 @@ from ralph.git.run_start_files import finish_run_baseline, start_run_baseline
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.onboarding import RUN_COMPLETION_STAR_CTA
 from ralph.phases._commit_review_tripwires import DEFAULT_PROTECTED_DOCUMENTS
-from ralph.phases.agent_commit_fold import forget_agent_work
+from ralph.phases.agent_commit_fold import (
+    forget_agent_work,
+    record_agent_work_stopped,
+    resume_agent_work,
+)
 from ralph.pipeline._auto_integrate_config import configured_last_resort_wait_seconds
 from ralph.pipeline._auto_integrate_reclaim import target_worktree_lookup
 from ralph.pipeline._git_operation_authority import GitOperationKind, classify_git_operation
@@ -4498,7 +4502,11 @@ def _cleanup_pipeline(
         def teardown() -> None:
             get_process_manager().shutdown_all(grace_period_s=0.5)
 
-    _run_cleanup_step("process_teardown", "teardown", teardown)
+    def _end_agents() -> None:
+        teardown()
+        record_agent_work_stopped(loop_ctx.workspace_scope.root)
+
+    _run_cleanup_step("process_teardown", "teardown", _end_agents)
 
 
 def _report_pending_remote_publication(state: PipelineState, ctx: LoopContext) -> PipelineState:
@@ -4712,6 +4720,8 @@ def run(
         return 1
     if initial_state is None:
         forget_agent_work(workspace_scope.root)
+    else:
+        resume_agent_work(workspace_scope.root)
 
     if pipeline_deps is not None and (
         policy_bundle_factory is not None
