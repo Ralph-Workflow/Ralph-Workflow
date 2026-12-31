@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,12 @@ from ralph.pipeline.conflict_resolution.prompt import render_conflict_prompt
 from ralph.pipeline.conflict_resolution.sight import ConflictKind
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_agent_is_told_not_to_run_git": (
+        "the ban contradicted the read-only git tools the same prompt lists, and an agent "
+        "wrote its own git object reader to obey it; test_the_agent_may_read_with_git_but_not_"
+        "change_anything still pins that every git command that is not read-only is denied, "
+        "with the usual ones named, and that reading is allowed"
+    ),
     "test_exiting_without_declare_complete_is_stated_to_be_a_failed_round": (
         "the prompt is written before the agent is chosen, so it marks where the prefix goes; "
         "each agent's own names are filled in when it starts"
@@ -260,9 +267,20 @@ def test_prompt_excludes_gitlink_binary_append_only_and_other(
         assert f"`{path}`" not in section
 
 
-def test_the_agent_is_told_not_to_run_git(tmp_path: Path) -> None:
-    rendered = _render(tmp_path)
-    assert "DO NOT run any git command" in rendered
+@pytest.mark.parametrize("render", [_render, _render_rebase_stop])
+def test_the_agent_may_read_with_git_but_not_change_anything(
+    tmp_path: Path, render: Callable[[Path], str]
+) -> None:
+    rendered = " ".join(render(tmp_path).split())
+    assert "Read-only git tools are allowed. Every other git command is denied." in rendered
+    assert (
+        "DO NOT stage, commit, stash, reset, restore, clean, push, rebase, abort the merge or "
+        "change refs: that is Ralph Workflow's job."
+    ) in rendered
+    assert "the read-only git tools, the file, its neighbours" in rendered
+    assert "forbid writes, git commands that change anything" in rendered
+    assert "denied to" not in rendered
+    assert "DO NOT run any git command" not in rendered
 
 
 def test_the_rendered_prompt_names_the_target_and_every_conflicted_path(

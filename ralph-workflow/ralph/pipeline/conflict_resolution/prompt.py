@@ -9,6 +9,10 @@ from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.mcp.protocol.capability_mapping import SessionDrain
 from ralph.mcp.tools.client_tool_names import TOOL_NAME_PREFIX_PLACEHOLDER
 from ralph.phases.required_artifacts import read_validation_retry_hint
+from ralph.pipeline.conflict_resolution.conflict_versions import (
+    file_version_calls,
+    mainline_commit_lines,
+)
 from ralph.pipeline.conflict_resolution.graph import PHASE_RESOLUTION
 from ralph.prompts.debug_dump import prompt_dump_path
 from ralph.prompts.template_engine import render_template
@@ -96,10 +100,17 @@ def render_conflict_prompt(
     strategy_history: Sequence[str] = (),
     backend: FileBackend = DEFAULT_FILE_BACKEND,
 ) -> Path | None:
+    listed = [path for path in conflicted_paths if path.strip()] if root.is_dir() else []
+    versions = file_version_calls(
+        root, listed, target=target, rebasing=replaying_commit_sha is not None
+    )
+    mainline = mainline_commit_lines(root, listed, target=target, replayed_sha=replaying_commit_sha)
     variables = {
         "repo_root": str(root),
         "target": target,
-        "conflicted_block": _conflicted_block(root, conflicted_paths),
+        "conflicted_block": _conflicted_block(root, conflicted_paths, versions.by_path),
+        "versions_unknown": "" if versions.complete else "true",
+        "mainline_commits_block": "\n".join(f"- {line}" for line in mainline),
         "auto_merged_block": "\n".join(f"- `{path}`" for path in auto_merged_paths if path.strip()),
         "round_index": str(round_index),
         "round_cap": str(round_cap),
@@ -164,7 +175,9 @@ def _agent_prompt_sights(kinds: Mapping[str, object]) -> dict[str, object]:
     return eligible
 
 
-def _conflicted_block(root: Path, conflicted_paths: Sequence[str]) -> str:
+def _conflicted_block(
+    root: Path, conflicted_paths: Sequence[str], versions: Mapping[str, Sequence[str]]
+) -> str:
     from ralph.pipeline.conflict_resolution.sight import (
         ConflictKind,
         classify_conflict_kinds,
@@ -185,6 +198,7 @@ def _conflicted_block(root: Path, conflicted_paths: Sequence[str]) -> str:
             if kinds.get(path) is ConflictKind.DELETE_MODIFY
             else f"- `{path}`"
         )
+        + "".join(f"\n  - {version}" for version in versions.get(path, ()))
         for path in listed
         if not kinds or path in eligible
     )

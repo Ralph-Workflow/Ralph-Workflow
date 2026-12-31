@@ -1346,6 +1346,13 @@ ralph.pipeline.conflict_resolution.auto_merged_paths
    :members:
    :show-inheritance:
 
+ralph.pipeline.conflict_resolution.conflict_versions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.conflict_resolution.conflict_versions
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.conflict_resolution.abort
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

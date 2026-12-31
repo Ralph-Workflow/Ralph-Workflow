@@ -118,6 +118,8 @@ _BRANCH_VALUES: dict[str, tuple[str, ...]] = {
     ),
     "landing_refusals_block": ("- tools/audit.sh: contains a value shaped like a token",),
     "auto_merged_block": ("- `crates/audio/src/lib.rs`",),
+    "versions_unknown": ("true",),
+    "mainline_commits_block": ("- `0123abc` `fix(audio): keep the mix in range`",),
     "analysis_feedback_status": ("failed",),
     "replaying_commit_sha": ("0123456789abcdef",),
     "shipped_skills_mode": ("planning", "development"),
