@@ -9,6 +9,8 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Literal
 
+from ralph.process.session_orphan_reaper import start_ticks_of
+
 _UNPROVABLE_LOCK_CEILING_S = 3600.0
 _INFRASTRUCTURE_DAEMONS = (
     "systemd",
@@ -331,6 +333,49 @@ _READ_ONLY_GIT_SUBCOMMANDS = frozenset(
         "var",
     }
 )
+_LOCK_FREE_GIT_SUBCOMMANDS = frozenset(
+    {
+        "blame",
+        "cat-file",
+        "check-attr",
+        "check-ignore",
+        "credential-cache--daemon",
+        "daemon",
+        "diff-tree",
+        "for-each-ref",
+        "fsmonitor--daemon",
+        "grep",
+        "log",
+        "ls-tree",
+        "merge-base",
+        "name-rev",
+        "rev-list",
+        "rev-parse",
+        "shortlog",
+        "show",
+        "show-ref",
+        "var",
+    }
+)
+_GIT_FLAGS_WITHOUT_ARG = frozenset(
+    {
+        "-P",
+        "-p",
+        "--bare",
+        "--glob-pathspecs",
+        "--icase-pathspecs",
+        "--literal-pathspecs",
+        "--no-advice",
+        "--no-lazy-fetch",
+        "--no-optional-locks",
+        "--no-pager",
+        "--no-replace-objects",
+        "--noglob-pathspecs",
+        "--paginate",
+    }
+)
+_GIT_OPTS_WITH_JOINED_ARG = ("--exec-path=", "--git-dir=", "--namespace=", "--work-tree=")
+_START_TIME_TOLERANCE_S = 60.0
 _GIT_OPTS_WITH_ARG = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace"})
 
 
@@ -395,6 +440,82 @@ def _check_git_liveness(
             return "unknown"
 
     return "dead"
+
+
+def _takes_no_lock(proc_root: Path, pid_str: str) -> bool:
+    try:
+        raw = (proc_root / pid_str / "cmdline").read_bytes()
+    except OSError:
+        return False
+    args = [arg.decode(errors="replace") for arg in raw.split(b"\x00")]
+    if Path(args[0]).name != "git":
+        return False
+    position = 1
+    while position < len(args):
+        arg = args[position]
+        if arg in _GIT_OPTS_WITH_ARG:
+            position += 2
+        elif arg in _GIT_FLAGS_WITHOUT_ARG or arg.startswith(_GIT_OPTS_WITH_JOINED_ARG):
+            position += 1
+        else:
+            return arg in _LOCK_FREE_GIT_SUBCOMMANDS
+    return False
+
+
+def _is_named_git(proc_root: Path, pid_str: str) -> bool:
+    try:
+        comm = (proc_root / pid_str / "comm").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    name = comm.strip().lower().lstrip(".")
+    return name == "git" or name.startswith("git-")
+
+
+def _boot_time(proc_root: Path) -> int | None:
+    try:
+        for line in (proc_root / "stat").read_text(encoding="utf-8").splitlines():
+            if line.startswith("btime "):
+                return int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def _may_have_started_before(proc_root: Path, pid_str: str, moment: float) -> bool:
+    ticks = start_ticks_of(int(pid_str), proc_root)
+    booted = _boot_time(proc_root)
+    if ticks is None or booted is None:
+        return True
+    started = booted + ticks / os.sysconf("SC_CLK_TCK")
+    return started <= moment + _START_TIME_TOLERANCE_S
+
+
+def _git_may_hold_old_lock(
+    proc_root: Path,
+    pid_str: str,
+    live_cwds: set[Path],
+    common_worktrees_dir: Path,
+    gitdir: bytes | Path,
+    gitdir_common: bytes | Path,
+    *,
+    lock_uid: int | None,
+    lock_mtime: float,
+) -> bool:
+    if not _is_named_git(proc_root, pid_str):
+        return False
+    pid_dir = proc_root / pid_str
+    is_zombie, uids = _read_proc_status(pid_dir)
+    if is_zombie or (lock_uid is not None and uids is not None and lock_uid not in uids):
+        return False
+    if _takes_no_lock(proc_root, pid_str):
+        return False
+    if not _may_have_started_before(proc_root, pid_str, lock_mtime):
+        return False
+    return (
+        _cmdline_targets_repo(proc_root, pid_str, gitdir, gitdir_common)
+        or _pid_in_repo_cwd(pid_dir, live_cwds, common_worktrees_dir) != "not_in_repo"
+        or _pid_has_gitdir_environ(pid_dir, gitdir, gitdir_common) != "no_match"
+    )
 
 
 def _is_infrastructure_daemon(proc_root: Path, pid_str: str) -> bool:
@@ -473,10 +594,24 @@ def _check_pid_liveness(
     lock_age_s = time.time() - lock_mtime if lock_mtime is not None else None
     if fd_status == "live":
         return "live"
+    if (
+        lock_mtime is not None
+        and lock_age_s is not None
+        and lock_age_s > _UNPROVABLE_LOCK_CEILING_S
+    ):
+        may_hold = _git_may_hold_old_lock(
+            proc_root,
+            pid_str,
+            live_cwds,
+            common_worktrees_dir,
+            gitdir,
+            gitdir_common,
+            lock_uid=lock_uid,
+            lock_mtime=lock_mtime,
+        )
+        return "unknown" if may_hold else "dead"
     if fd_status == "unknown":
         return _rule_out_unreadable(proc_root, pid_str, uids, lock_uid, lock_age_s)
-    if lock_age_s is not None and lock_age_s > _UNPROVABLE_LOCK_CEILING_S:
-        return "dead"
     is_non_git = _can_rule_out_non_git_process(proc_root, pid_str)
     if is_non_git and not _non_git_touches_repo(
         proc_root, pid_str, pid_dir, live_cwds, common_worktrees_dir, gitdir, gitdir_common

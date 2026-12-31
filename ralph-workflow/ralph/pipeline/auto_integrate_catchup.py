@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import subprocess
 import threading
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
@@ -19,8 +20,9 @@ from ralph.git.git_command_queue import (
 )
 from ralph.git.git_run_result import GitOutcomeKind
 from ralph.git.lock_recovery import (
+    LockHolderCheck,
+    check_lock_holder,
     git_lock_candidates,
-    lock_has_no_live_holder,
     lock_identity,
     unlink_if_unchanged,
 )
@@ -70,6 +72,7 @@ if TYPE_CHECKING:
     from git import Head
 
     from ralph.config.models import UnifiedConfig
+    from ralph.git.lock_recovery import LockIdentity
     from ralph.pipeline.auto_integrate_ff import RemoteClient
     from ralph.pipeline.conflict_resolution import RebaseStopResolver
     from ralph.pipeline.integration_actions import Clock
@@ -114,6 +117,8 @@ CATCHUP_LADDER_ESCALATED = "ladder: fast-forward quarantined after repeated atte
 
 CATCHUP_LOCK_HELD = "refused: a git lock in this repository is held by a live process"
 CATCHUP_LOCK_UNKNOWN = "failed: the owner of a git lock in this repository is unknown"
+CATCHUP_LOCK_TIMEOUT = "failed: the check for the owner of a git lock ran out of time"
+CATCHUP_LOCK_CHANGED = "deferred: a git lock in this repository changed while it was checked"
 
 _CATCHUP_SETTLED_OUTCOMES = (
     CATCHUP_DISABLED,
@@ -235,28 +240,60 @@ def _close_repo(repo: Repo | None) -> None:
             repo.close()
 
 
-def _recover_stale_locks(root: Path) -> str:
+def _abandoned_locks(root: Path) -> tuple[tuple[Path, LockIdentity], ...] | str:
     repo: Repo | None = None
     try:
         repo = Repo(root)
         git_dir = Path(repo.git_dir)
         common_dir = Path(repo.common_dir)
     except (GitError, AttributeError, TypeError, OSError, RuntimeError, ValueError, KeyError):
-        return ""
+        return ()
     finally:
         _close_repo(repo)
-    removed: list[Path] = []
+    abandoned: list[tuple[Path, LockIdentity]] = []
     for lock_path in git_lock_candidates(git_dir, common_dir):
-        try:
-            verdict = lock_has_no_live_holder(lock_path, git_dir, common_dir)
-        except (OSError, RuntimeError, ValueError, KeyError):
-            verdict = "unknown"
-        if verdict != "dead":
-            reason = CATCHUP_LOCK_HELD if verdict == "live" else CATCHUP_LOCK_UNKNOWN
-            return f"{reason}; lock={lock_path.name}"
         identity = lock_identity(lock_path)
-        if identity is None or not unlink_if_unchanged(lock_path, identity):
-            return f"{CATCHUP_LOCK_UNKNOWN}; lock={lock_path.name}"
+        if identity is None:
+            continue
+        try:
+            check = check_lock_holder(lock_path, git_dir, common_dir)
+        except (OSError, RuntimeError, ValueError, KeyError):
+            check = LockHolderCheck("unknown")
+        if check.verdict != "dead":
+            return _lock_refusal(check, _lock_name(lock_path, git_dir, common_dir))
+        abandoned.append((lock_path, identity))
+    return tuple(abandoned)
+
+
+def _lock_name(lock_path: Path, git_dir: Path, common_dir: Path) -> str:
+    for base in (git_dir, common_dir):
+        if lock_path.is_relative_to(base):
+            return str(lock_path.relative_to(base))
+    return lock_path.name
+
+
+def _lock_refusal(check: LockHolderCheck, lock_name: str) -> str:
+    if check.verdict == "live":
+        return f"{CATCHUP_LOCK_HELD}; lock={lock_name}"
+    reason = (
+        CATCHUP_LOCK_UNKNOWN
+        if check.timed_out_after_s is None
+        else f"{CATCHUP_LOCK_TIMEOUT} after {check.timed_out_after_s:.1f}s"
+    )
+    return f"{reason}; lock={lock_name}; checked again in {DEFAULT_CATCHUP_INTERVAL_SECONDS:.0f}s"
+
+
+def _remove_abandoned_locks(abandoned: tuple[tuple[Path, LockIdentity], ...]) -> str:
+    removed: list[Path] = []
+    for lock_path, identity in abandoned:
+        if lock_identity(lock_path) is None:
+            continue
+        try:
+            unchanged = unlink_if_unchanged(lock_path, identity)
+        except OSError:
+            unchanged = False
+        if not unchanged:
+            return f"{CATCHUP_LOCK_CHANGED}; lock={lock_path.name}"
         removed.append(lock_path)
     if removed:
         logger.warning(
@@ -759,6 +796,10 @@ def _fast_forward_if_strictly_behind(
     if observation is None:
         return skip_reason
     effective_clock = clock if clock is not None else default_clock()
+    abandoned = () if _checkout_is_busy(root) else _abandoned_locks(root)
+    if isinstance(abandoned, str):
+        _backoff_after_failure(effective_clock, 1, jitter=jitter)
+        return abandoned
     with _mutation_lease(root) as lease_verdict, phases.mutation_window():
         if lease_verdict != "acquired":
             logger.debug(
@@ -767,15 +808,15 @@ def _fast_forward_if_strictly_behind(
                 observation.summary,
             )
             return _lease_failure(lease_verdict)
-        refusal = _mutation_refusal(
-            root, target, current, remote=remote, agent_active=phases.is_active(root)
-        ) or _overlap_refusal(root, observation)
+        refusal = (
+            _remove_abandoned_locks(abandoned)
+            or _mutation_refusal(
+                root, target, current, remote=remote, agent_active=phases.is_active(root)
+            )
+            or _overlap_refusal(root, observation)
+        )
         if refusal:
             return refusal
-        lock_reason = _recover_stale_locks(root)
-        if lock_reason:
-            _backoff_after_failure(effective_clock, 1, jitter=jitter)
-            return lock_reason
         attempt_count, charge_reason = _charge_attempt(
             root,
             ledger,
@@ -794,6 +835,13 @@ def _fast_forward_if_strictly_behind(
             clock=effective_clock,
             jitter=jitter,
         )
+
+
+def _checkout_is_busy(root: Path) -> bool:
+    try:
+        return is_lease_held(root) or _git_operation_in_progress(root)
+    except (GitError, OSError, RuntimeError, ValueError, KeyError):
+        return True
 
 
 def _overlap_refusal(root: Path, observation: _CatchupObservation) -> str:
@@ -1004,6 +1052,15 @@ class _CatchupStallState:
 _STOP_JOIN_TIMEOUT_SECONDS: Final[float] = 30.0
 
 
+_SECONDS_IN_A_REASON = re.compile(r"\b\d+(\.\d+)?s\b")
+
+
+def _same_reason(reason: str, earlier: str | None) -> bool:
+    return earlier is not None and _SECONDS_IN_A_REASON.sub("", reason) == _SECONDS_IN_A_REASON.sub(
+        "", earlier
+    )
+
+
 class AutoIntegrateCatchupWorker:
     def __init__(
         self,
@@ -1106,7 +1163,7 @@ class AutoIntegrateCatchupWorker:
             return
         previous = self._stall_state
         self._stall_state = _CatchupStallState(outcome, elapsed, self._stall_window)
-        if previous is not None and previous.cause == outcome:
+        if previous is not None and _same_reason(outcome, previous.cause):
             return
         if outcome == CATCHUP_DIVERGED:
             logger.info(CATCHUP_DIVERGED_NOTICE)
@@ -1162,7 +1219,7 @@ class AutoIntegrateCatchupWorker:
             logger.info("auto_integrate catch-up: fast-forwarded the checkout onto the target")
         elif outcome == CATCHUP_REFUSED_AGENT_ACTIVE:
             logger.debug("auto_integrate catch-up tick deferred: {}", outcome)
-        elif failing and outcome != self._last_warned_failure:
+        elif failing and not _same_reason(outcome, self._last_warned_failure):
             logger.warning("auto_integrate catch-up tick failed: {}", outcome)
         elif failing:
             logger.debug("auto_integrate catch-up tick still failing: {}", outcome)
@@ -1289,7 +1346,9 @@ __all__ = [
     "CATCHUP_LADDER_ESCALATED",
     "CATCHUP_LEASE_UNKNOWN",
     "CATCHUP_LEDGER_UNAVAILABLE",
+    "CATCHUP_LOCK_CHANGED",
     "CATCHUP_LOCK_HELD",
+    "CATCHUP_LOCK_TIMEOUT",
     "CATCHUP_LOCK_UNKNOWN",
     "CATCHUP_NOT_ON_BRANCH",
     "CATCHUP_NO_TARGET",

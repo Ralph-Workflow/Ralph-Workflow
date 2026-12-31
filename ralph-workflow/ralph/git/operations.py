@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Literal, NoReturn, cast
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
 
+    from ralph.git._lock_holder_check import LockHolderCheck
     from ralph.git._lock_recovery import LivenessProbeFn
 
 from git import Actor, GitError, InvalidGitRepositoryError, Repo
@@ -22,17 +23,14 @@ from ralph.git._lock_recovery import (
     _LOCK_BACKOFF_S as _BASE_LOCK_BACKOFF_S,
 )
 from ralph.git._lock_recovery import (
-    _PROBE_TIMEOUT_S,
-    _lock_base_dir,
-)
-from ralph.git._lock_recovery import (
     _STALE_GIT_LOCK_AGE_SECONDS as _BASE_STALE_GIT_LOCK_AGE_SECONDS,
 )
 from ralph.git._lock_recovery import (
     _find_lock_holder as _base_find_lock_holder,
 )
 from ralph.git._lock_recovery import (
-    _lock_has_no_live_holder as _base_lock_has_no_live_holder,
+    _lock_base_dir,
+    check_lock_holder,
 )
 from ralph.git._lock_recovery import (
     _probe_lsof_fuser as _base_probe_lsof_fuser,
@@ -138,10 +136,10 @@ def _lock_has_no_live_holder(
     gitdir: Path | str,
     gitdir_common: Path | str | None = None,
     *,
-    probe_timeout_s: float = _PROBE_TIMEOUT_S,
+    probe_timeout_s: float | None = None,
     _proc_root: Path = Path("/proc"),
-) -> Literal["live", "dead", "unknown"]:
-    return _base_lock_has_no_live_holder(
+) -> LockHolderCheck:
+    return check_lock_holder(
         lock_path,
         gitdir,
         gitdir_common,

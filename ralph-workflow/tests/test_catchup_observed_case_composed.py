@@ -12,6 +12,7 @@ from loguru import logger
 import ralph.pipeline.run_time_report as run_time_report_module
 from ralph.config.enums import Verbosity
 from ralph.config.models import UnifiedConfig
+from ralph.git.lock_recovery import LockHolderCheck
 from ralph.mcp.artifacts.markdown import parse_and_validate
 from ralph.mcp.artifacts.markdown.registry import get_spec
 from ralph.pipeline import auto_integrate_catchup as catchup
@@ -101,13 +102,13 @@ class _LockEnvironment:
     def candidates(self, _git_dir: Path, _common_dir: Path) -> list[Path]:
         return [Path(name) for name in self._env.locks]
 
-    def verdict(self, lock_path: Path, _git_dir: Path, _common_dir: Path) -> str:
+    def check(self, lock_path: Path, _git_dir: Path, _common_dir: Path) -> LockHolderCheck:
         owner = self._env.locks.get(lock_path.name)
         if owner == STALE_OWNER:
-            return "dead"
+            return LockHolderCheck("dead")
         if owner == LIVE_OWNER:
-            return "live"
-        return "unknown"
+            return LockHolderCheck("live")
+        return LockHolderCheck("unknown")
 
     def remove(self, lock_path: Path, _identity: tuple[int, int, int] | None) -> bool:
         self._env.locks.pop(lock_path.name, None)
@@ -153,7 +154,7 @@ def _install_seams(monkeypatch: pytest.MonkeyPatch, env: SimulatedGitEnvironment
     monkeypatch.setattr(catchup, "try_acquire_lease", _acquire_lease)
     monkeypatch.setattr(catchup, "end_agent_lease", _end_lease)
     monkeypatch.setattr(catchup, "git_lock_candidates", locks.candidates)
-    monkeypatch.setattr(catchup, "lock_has_no_live_holder", locks.verdict)
+    monkeypatch.setattr(catchup, "check_lock_holder", locks.check)
     monkeypatch.setattr(catchup, "lock_identity", _identity)
     monkeypatch.setattr(catchup, "unlink_if_unchanged", locks.remove)
     return _Seams(merges)

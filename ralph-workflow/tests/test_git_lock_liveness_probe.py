@@ -20,6 +20,12 @@ from ralph.git.lock_recovery import (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_aged_orphan_skips_cwd_scan_when_no_fd_holder": (
+        "the fake git now says that it started after the lock was written; the expected verdict is "
+        "unchanged. A git that is older than the lock can hold it without an open file, for "
+        "example while a commit hook runs, so that case is no longer dead; it is covered by "
+        "tests/test_a_waiting_git_keeps_its_old_lock.py"
+    ),
     "test_live_fd_holder_found_in_large_proc_before_full_walk_budget": (
         "the fake /proc shrinks from 400 to 150 idle processes: pytest removes a passing "
         "test's tmp_path in its teardown, and deleting 4,400 fake entries overran the 1 s "
@@ -84,6 +90,10 @@ def test_aged_orphan_skips_cwd_scan_when_no_fd_holder(
     (busy / "status").write_text(
         "Name:\tgit\nState:\tS\nUid:\t1000\t1000\t1000\t1000\n", encoding="utf-8"
     )
+    booted = int(aged) - 100
+    ticks = 4000 * os.sysconf("SC_CLK_TCK")
+    (busy / "stat").write_text(f"77 (git) S {'0 ' * 18}{ticks}\n", encoding="utf-8")
+    (fake_proc / "stat").write_text(f"btime {booted}\n", encoding="utf-8")
 
     result = lock_has_no_live_holder(lock_path, gitdir, proc_root=fake_proc)
     assert result == "dead", (

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from ralph.git.lock_recovery import lock_identity, unlink_if_unchanged
 from ralph.git.merge import MERGE_STATE_NONE, abort_merge, merge_state
 from ralph.git.operations import is_repo_clean
 from ralph.git.rebase.rebase import rebase_in_progress
@@ -54,6 +55,8 @@ from ralph.pipeline.rebase_state import RebaseState, StartupRetentionReason
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from ralph.git.lock_recovery import LockIdentity
 
 __all__ = [
     "legacy_rebase_startup_block",
@@ -176,16 +179,29 @@ def _collect_blocking_markers(git_dir: Path, root: Path) -> list[str] | None:
     for lock_path in lock_paths:
         if not lock_path.exists():
             continue
+        identity = lock_identity(lock_path)
         if not _lock_holder_is_dead(lock_path, gitdir=git_dir):
+            return None
+        if not lock_path.exists():
+            continue
+        if not _removed_unchanged(lock_path, identity):
             logger.warning(
-                "recovery: live lock holder in {}; leaving it for retry",
+                "recovery: leaving {} for the next try: it changed while its owner was checked "
+                "or could not be removed",
                 lock_path,
             )
             return None
-        _remove_path(lock_path)
         blocking.append(str(lock_path))
         logger.warning("recovery: reclaimed dead-holder lock {}", lock_path)
     return blocking
+
+
+def _removed_unchanged(lock_path: Path, identity: LockIdentity | None) -> bool:
+    try:
+        return unlink_if_unchanged(lock_path, identity)
+    except OSError as exc:
+        logger.warning("recovery: could not remove {}: {}", lock_path, exc)
+        return False
 
 
 def _recover_rebase_state(root: Path, git_dir: Path) -> None:

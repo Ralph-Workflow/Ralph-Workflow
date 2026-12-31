@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
+from ralph.git._lock_holder_check import LockHolderCheck
+from ralph.git._lock_identity import LockIdentity
 from ralph.git._lock_recovery import (
     LIVE_HOLDER_PATIENCE_S,
     LIVE_HOLDER_POLL_S,
@@ -16,6 +18,7 @@ from ralph.git._lock_recovery import (
     _pid_in_repo_cwd,
     _rule_out_unreadable,
     _unlink_if_unchanged,
+    check_lock_holder,
     git_lock_candidates,
     lock_has_no_live_holder,
     lock_verdicts_of_one_tick,
@@ -46,13 +49,11 @@ def gitdir_for_lock(lock_path: Path) -> Path:
     return _gitdir_for_lock(lock_path)
 
 
-def lock_identity(lock_path: Path) -> tuple[int, int, int, bytes] | None:
+def lock_identity(lock_path: Path) -> LockIdentity | None:
     return _lock_identity(lock_path)
 
 
-def unlink_if_unchanged(
-    lock_path: Path, probed_identity: tuple[int, int, int, bytes] | None
-) -> bool:
+def unlink_if_unchanged(lock_path: Path, probed_identity: LockIdentity | None) -> bool:
     return _unlink_if_unchanged(lock_path, probed_identity)
 
 
@@ -87,7 +88,10 @@ __all__ = [
     "LIVE_HOLDER_POLL_S",
     "LOCK_BACKOFF_S",
     "PROBE_MAX_WORKERS",
+    "LockHolderCheck",
+    "LockIdentity",
     "ProbeExecutorStatus",
+    "check_lock_holder",
     "git_lock_candidates",
     "git_subcommand",
     "gitdir_for_lock",

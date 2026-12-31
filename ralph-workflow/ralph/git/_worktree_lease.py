@@ -47,8 +47,6 @@ _LEASE_LINE_MIN_FIELDS: int = 2
 
 _LEASE_LINE_FIELDS_WITH_PID: int = 3
 
-_PROBE_TIMEOUT_SECONDS: float = 1.0
-
 
 @dataclass(frozen=True)
 class LeaseStealDecision:
@@ -118,11 +116,7 @@ def probe_lease_holder_liveness(lock_path: Path, holder_pid: int | None) -> Leas
         verdict = _probe_holder_pid(lock_path, git_dir, holder_pid)
         if verdict != "unknown":
             return verdict
-    return lock_has_no_live_holder(
-        lock_path,
-        git_dir,
-        probe_timeout_s=_PROBE_TIMEOUT_SECONDS,
-    )
+    return lock_has_no_live_holder(lock_path, git_dir)
 
 
 def _probe_holder_pid(lock_path: Path, git_dir: Path, holder_pid: int) -> LeaseLiveness:

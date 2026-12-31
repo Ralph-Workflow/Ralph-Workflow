@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-LockIdentity = tuple[int, int, int, bytes]
+    from ralph.git._lock_identity import LockIdentity
+
 LockScope = tuple[Path, str, str, Path]
 
 
@@ -43,7 +44,6 @@ def held_locks_of_this_tick() -> dict[LockScope, HeldLock] | None:
 
 __all__ = [
     "HeldLock",
-    "LockIdentity",
     "LockScope",
     "held_locks_of_this_tick",
     "lock_verdicts_of_one_tick",

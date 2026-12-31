@@ -13,6 +13,7 @@ from typing import Literal
 from ralph.git._lock_proc_inspect import (
     _UNPROVABLE_LOCK_CEILING_S,
     _check_pid_liveness,
+    _git_may_hold_old_lock,
     _list_pids,
     _scan_lock_fd_holders,
 )
@@ -152,8 +153,26 @@ def _scan_proc(
     )
     if fd_status == "live":
         return "live"
-    if aged_orphan:
-        return "dead" if fd_status == "not_live" else "unknown"
+    if aged_orphan and fd_status != "not_live":
+        return "unknown"
+    if aged_orphan and lock_mtime is not None:
+        for pid in pids:
+            if deadline is not None and time.monotonic() >= deadline:
+                return "unknown"
+            if _git_may_hold_old_lock(
+                proc_root,
+                str(pid),
+                live_cwds,
+                common_worktrees_dir,
+                gitdir_bytes,
+                gitdir_common_bytes,
+                lock_uid=lock_uid,
+                lock_mtime=lock_mtime,
+            ):
+                if blockers is not None:
+                    blockers.append(pid)
+                return "unknown"
+        return "dead"
 
     for pid in pids:
         if deadline is not None and time.monotonic() >= deadline:

@@ -9,6 +9,7 @@ from git.exc import GitCommandError
 from loguru import logger
 
 from ralph.config.models import UnifiedConfig
+from ralph.git.lock_recovery import LockHolderCheck
 from ralph.pipeline import IntegrationAction
 from ralph.pipeline import auto_integrate_catchup as catchup
 from ralph.pipeline.auto_integrate_record import IntegrationRecord, write_record
@@ -85,13 +86,13 @@ class _LockEnvironment:
     def candidates(self, _git_dir: Path, _common_dir: Path) -> list[Path]:
         return [Path(name) for name in self._state.locks]
 
-    def verdict(self, lock_path: Path, _git_dir: Path, _common_dir: Path) -> str:
+    def check(self, lock_path: Path, _git_dir: Path, _common_dir: Path) -> LockHolderCheck:
         owner = self._state.locks.get(lock_path.name)
         if owner == STALE_OWNER:
-            return "dead"
+            return LockHolderCheck("dead")
         if owner == LIVE_OWNER:
-            return "live"
-        return "unknown"
+            return LockHolderCheck("live")
+        return LockHolderCheck("unknown")
 
     def remove(self, lock_path: Path, _identity: tuple[int, int, int] | None) -> bool:
         self._state.locks.pop(lock_path.name, None)
@@ -126,7 +127,7 @@ def _install_seams(
     )
     monkeypatch.setattr(catchup, "end_agent_lease", lambda _lease: None)
     monkeypatch.setattr(catchup, "git_lock_candidates", locks.candidates)
-    monkeypatch.setattr(catchup, "lock_has_no_live_holder", locks.verdict)
+    monkeypatch.setattr(catchup, "check_lock_holder", locks.check)
     monkeypatch.setattr(catchup, "lock_identity", _identity)
     monkeypatch.setattr(catchup, "unlink_if_unchanged", locks.remove)
     return merges

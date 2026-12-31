@@ -19,17 +19,21 @@ if TYPE_CHECKING:
     from concurrent.futures import ThreadPoolExecutor
     from typing import Protocol
 
+    from ralph.git._lock_holder_check import LockVerdict
+
     class LivenessProbeFn(Protocol):
         def __call__(
             self,
             lock_path: Path,
             gitdir: Path,
-        ) -> Literal["live", "dead", "unknown"]: ...
+        ) -> LockVerdict | LockHolderCheck: ...
 
 
 from git.exc import GitCommandError
 from loguru import logger
 
+from ralph.git._lock_holder_check import LockHolderCheck
+from ralph.git._lock_identity import LockIdentity
 from ralph.git._lock_liveness import (
     _HOST_INIT_MAX_START_S,
     _PROBE_MAX_WORKERS,
@@ -164,7 +168,7 @@ def _probe_lock_holder(
     executor: ThreadPoolExecutor | None,
     blockers: list[int],
     held: HeldLock | None,
-) -> Literal["live", "dead", "unknown"]:
+) -> LockHolderCheck:
     lsof_fuser = probe_lsof_fuser_fn if probe_lsof_fuser_fn is not None else _probe_lsof_fuser
 
     probe_start = time.monotonic()
@@ -263,7 +267,9 @@ def _probe_lock_holder(
     active_executor = executor if executor is not None else _get_probe_executor()
     future = active_executor.submit(_probe)
     try:
-        return future.result(timeout=probe_timeout_s)
+        verdict = future.result(timeout=probe_timeout_s)
+        ran_out = verdict == "unknown" and time.monotonic() - probe_start >= probe_timeout_s
+        return LockHolderCheck(verdict, probe_timeout_s if ran_out else None)
     except TimeoutError:
         logger.debug(
             "Lock liveness probe returning 'unknown' for {}: probe exceeded "
@@ -273,7 +279,7 @@ def _probe_lock_holder(
         )
         with suppress(AttributeError):
             future.cancel()
-        return "unknown"
+        return LockHolderCheck("unknown", probe_timeout_s)
     except (
         OSError,
         RuntimeError,
@@ -292,7 +298,7 @@ def _probe_lock_holder(
         )
         with suppress(AttributeError):
             future.cancel()
-        return "unknown"
+        return LockHolderCheck("unknown")
 
 
 def _still_held(
@@ -327,18 +333,32 @@ def _still_held(
     )
 
 
-def _lock_has_no_live_holder(
+def _stale_probe_timeout_s(age_seconds: float) -> float:
+    return min(
+        _STALE_LOCK_PROBE_TIMEOUT_S,
+        max(_PROBE_TIMEOUT_S, age_seconds / _STALE_LOCK_PROBE_AGE_DIVISOR_S),
+    )
+
+
+def _probe_timeout_for(lock_path: Path) -> float:
+    try:
+        return _stale_probe_timeout_s(time.time() - lock_path.stat().st_mtime)
+    except OSError:
+        return _PROBE_TIMEOUT_S
+
+
+def check_lock_holder(
     lock_path: Path | str,
     gitdir: Path | str,
     gitdir_common: Path | str | None = None,
     *,
-    probe_timeout_s: float = _PROBE_TIMEOUT_S,
+    probe_timeout_s: float | None = None,
     proc_root: Path | None = None,
     _proc_root: Path = Path("/proc"),
     probe_lsof_fuser_fn: Callable[[Path, float], Literal["live", "dead", "unknown"] | bool]
     | None = None,
     executor: ThreadPoolExecutor | None = None,
-) -> Literal["live", "dead", "unknown"]:
+) -> LockHolderCheck:
     effective_proc_root = proc_root if proc_root is not None else _proc_root
     lock = Path(lock_path)
     held_locks = held_locks_of_this_tick()
@@ -348,34 +368,68 @@ def _lock_has_no_live_holder(
     if held is not None and held.identity != identity:
         held = None
     blockers: list[int] = []
-    verdict = _probe_lock_holder(
+    check = _probe_lock_holder(
         lock,
         gitdir,
         gitdir_common,
-        probe_timeout_s=probe_timeout_s,
+        probe_timeout_s=(
+            probe_timeout_s if probe_timeout_s is not None else _probe_timeout_for(lock)
+        ),
         effective_proc_root=effective_proc_root,
         probe_lsof_fuser_fn=probe_lsof_fuser_fn,
         executor=executor,
         blockers=blockers,
         held=held,
     )
+    verdict = check.verdict
     if held_locks is not None and identity is not None and verdict != "dead" and blockers:
         pids = tuple(blockers) if verdict == "unknown" else (blockers[-1],)
         held_locks[scope] = HeldLock(identity=identity, verdict=verdict, pids=pids)
-    return verdict
+    return check
+
+
+def _lock_has_no_live_holder(
+    lock_path: Path | str,
+    gitdir: Path | str,
+    gitdir_common: Path | str | None = None,
+    *,
+    probe_timeout_s: float | None = None,
+    proc_root: Path | None = None,
+    _proc_root: Path = Path("/proc"),
+    probe_lsof_fuser_fn: Callable[[Path, float], Literal["live", "dead", "unknown"] | bool]
+    | None = None,
+    executor: ThreadPoolExecutor | None = None,
+) -> Literal["live", "dead", "unknown"]:
+    return check_lock_holder(
+        lock_path,
+        gitdir,
+        gitdir_common,
+        probe_timeout_s=probe_timeout_s,
+        proc_root=proc_root,
+        _proc_root=_proc_root,
+        probe_lsof_fuser_fn=probe_lsof_fuser_fn,
+        executor=executor,
+    ).verdict
 
 
 lock_has_no_live_holder = _lock_has_no_live_holder
 
 
-def _lock_identity(lock_path: Path) -> tuple[int, int, int, bytes] | None:
+def _lock_identity(lock_path: Path) -> LockIdentity | None:
     try:
         with lock_path.open("rb") as handle:
             st = os.fstat(handle.fileno())
             content = handle.read()
     except OSError:
         return None
-    return st.st_dev, st.st_ino, st.st_mtime_ns, content
+    return LockIdentity(
+        device=st.st_dev,
+        inode=st.st_ino,
+        changed_ns=st.st_ctime_ns,
+        modified_ns=st.st_mtime_ns,
+        size=st.st_size,
+        content=content,
+    )
 
 
 def _recover_stale_git_lock(
@@ -415,13 +469,6 @@ def _stale_age_or_none(
     return age_seconds
 
 
-def _stale_probe_timeout_s(age_seconds: float) -> float:
-    return min(
-        _STALE_LOCK_PROBE_TIMEOUT_S,
-        max(_PROBE_TIMEOUT_S, age_seconds / _STALE_LOCK_PROBE_AGE_DIVISOR_S),
-    )
-
-
 class _ReapThreadLock:
     __slots__ = ()
     _lock: ClassVar[threading.Lock | None] = None
@@ -454,16 +501,17 @@ def _reap_mutex(ralph_dir: Path) -> Iterator[None]:
                 _flock(handle.fileno(), exclusive=False)
 
 
-def _unlink_if_unchanged(
-    lock_path: Path, probed_identity: tuple[int, int, int, bytes] | None
-) -> bool:
+def _unlink_if_unchanged(lock_path: Path, probed_identity: LockIdentity | None) -> bool:
+    if probed_identity is None:
+        return False
     ralph_dir = _gitdir_for_lock(lock_path) / "ralph"
     with _reap_mutex(ralph_dir):
         if _lock_identity(lock_path) != probed_identity:
             return False
         aside = ralph_dir / f"reap-{os.getpid()}-{time.time_ns()}"
         lock_path.rename(aside)
-        if _lock_identity(aside) == probed_identity:
+        moved = _lock_identity(aside)
+        if moved is not None and moved.is_the_renamed(probed_identity):
             aside.unlink()
             return True
         with suppress(OSError):
@@ -506,22 +554,18 @@ def _reap_stale_lock(
         probed_identity = _lock_identity(lock_path)
         resolved_gitdir = gitdir if gitdir is not None else _gitdir_for_lock(lock_path)
         if liveness_fn is not None:
-            liveness = liveness_fn(lock_path, resolved_gitdir)
+            found = liveness_fn(lock_path, resolved_gitdir)
+            check = found if isinstance(found, LockHolderCheck) else LockHolderCheck(found)
         else:
-            liveness = _lock_has_no_live_holder(
-                lock_path,
-                resolved_gitdir,
-                gitdir_common,
-                probe_timeout_s=_stale_probe_timeout_s(age_seconds),
-            )
-        if liveness in {"live", "unknown"}:
+            check = check_lock_holder(lock_path, resolved_gitdir, gitdir_common)
+        if check.verdict != "dead":
             logger.warning(
-                "Refusing to auto-unlink git lock for {} (path={}, age={:.1f}s, liveness={}); "
-                "fail-closed to protect a potentially live lock.",
+                "Refusing to auto-unlink git lock for {} (path={}, age={:.1f}s): {}. The lock "
+                "stays, and the next git command that runs into it checks again.",
                 operation,
                 lock_path,
                 age_seconds,
-                liveness,
+                check.describe(),
             )
             return False
         if not _unlink_if_unchanged(lock_path, probed_identity):
@@ -851,6 +895,7 @@ __all__ = [
     "_stale_probe_timeout_s",
     "_unlink_if_unchanged",
     "_walk_locks",
+    "check_lock_holder",
     "find_git_dirs",
     "git_dirs_from_git_dir",
     "git_lock_candidates",
