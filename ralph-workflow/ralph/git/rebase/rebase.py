@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from git import Repo
 from git.exc import GitCommandError, InvalidGitRepositoryError
 
+from ralph.git._own_repository import not_the_own_repository
 from ralph.git.ignored_local_files import save_ignored_files
 from ralph.git.merge import UNMERGED_PATH_QUERY_FAILED, observe_unmerged_paths
 from ralph.git.rebase._process_executor import ProcessExecutor
@@ -267,6 +268,9 @@ def _conflicted_files_if_rebasing(repo_root: Path, executor: ProcessExecutor) ->
 
 def _resolve_repo_root(repo_root: Path | str | None = None) -> Path:
     candidate = Path(repo_root) if repo_root else Path.cwd()
+    foreign = not_the_own_repository(candidate)
+    if foreign:
+        raise RebaseOperationError(foreign)
     try:
         repo = Repo(candidate, search_parent_directories=True)
     except InvalidGitRepositoryError as exc:

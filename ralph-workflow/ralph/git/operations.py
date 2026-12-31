@@ -44,6 +44,7 @@ from ralph.git._lock_recovery import (
 from ralph.git._lock_recovery import (
     _sleep_fn as _base_sleep_fn,
 )
+from ralph.git._own_repository import not_the_own_repository, why_not_to_run
 from ralph.git.agent_state import (
     WITHOUT_AGENT_STATE,
     keep_agent_state_of_head,
@@ -112,6 +113,9 @@ def _queued_git_call(
 
 
 def _queued_remote_push(repo_root: Path | str, repo: Repo, remote: str, branch: str) -> None:
+    reason = why_not_to_run(("push",), Path(repo_root))
+    if reason:
+        raise GitOperationError("push", reason)
     queue = get_queue_for_repo(Path(repo_root))
     with queue.execute_lock:
         try:
@@ -209,6 +213,9 @@ def _resolve_commit_identity(
 
 def find_repo_root(start: Path | str = Path()) -> Path:
     repo: Repo | None = None
+    foreign = not_the_own_repository(Path(start))
+    if foreign:
+        raise GitOperationError("find_repo_root", foreign)
     try:
         repo = Repo(start, search_parent_directories=True)
         if repo.working_tree_dir:

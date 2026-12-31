@@ -32,6 +32,7 @@ from ralph.display.parallel_display import (
     status_text,
 )
 from ralph.display.status_bar import StatusBarModel
+from ralph.git._own_repository import folder_with_git, not_the_own_repository
 from ralph.git.agent_state import restore_untracked_agent_files
 from ralph.git.proposal_seal import baseline_is_restorable, diff_tree, seal_baseline
 from ralph.git.proposal_seal_error import ProposalSealError
@@ -128,7 +129,7 @@ from ralph.pipeline.status_bar_authority import (
     status_bar_authority,
 )
 from ralph.process.manager import get_process_manager
-from ralph.program_name import check_config_hint
+from ralph.program_name import check_config_hint, started_command
 from ralph.project_policy.put_back_facts import forget_put_back_facts
 from ralph.prompts.partial_development_result import discard_partial_development_result
 from ralph.recovery.connectivity import ConnectivityEvent, ConnectivityMonitor, ConnectivityState
@@ -4016,6 +4017,22 @@ def _settle_step_result(
     return state, prev_phase, last_status_sig
 
 
+def _why_git_is_gone(root: Path, top: Path | None) -> str:
+    try:
+        now = folder_with_git(root)
+        reason = not_the_own_repository(root)
+        if not reason and (top is None or now in (top, root.resolve())):
+            return ""
+    except OSError as exc:
+        logger.warning("Could not check whether {} still has its .git: {}", root, exc)
+        return ""
+    return (
+        f"The run ends, because nothing can be committed any more: "
+        f"{reason or f'the .git in {top} is missing or damaged; bring it back'}. "
+        f"Then continue with: {started_command('--resume')}"
+    )
+
+
 def _run_inner_loop_after_startup(
     state: PipelineState,
     ctx: LoopContext,
@@ -4037,6 +4054,8 @@ def _run_inner_loop_after_startup(
     cycle_sample_box: list[float | None] = [None]
     development_sample_box: list[float | None] = [None]
     state = _initialize_loop_timeboxes(state, ctx)
+    root = ctx.workspace_scope.root
+    top = folder_with_git(root)
     while (
         (
             state.phase != ctx.policy_bundle.pipeline.terminal_phase
@@ -4059,6 +4078,9 @@ def _run_inner_loop_after_startup(
             )
         )
     ):
+        gone = _why_git_is_gone(root, top)
+        if gone:
+            return state.copy_with(last_error=gone), prev_phase, None
         captured_phase = str(state.phase)
         blocked_integration = _block_unresolved_integration(state, ctx, prev_phase)
         if blocked_integration is not None:

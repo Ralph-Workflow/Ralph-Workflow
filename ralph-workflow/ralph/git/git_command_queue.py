@@ -29,6 +29,7 @@ from ralph.git._lock_recovery import (
     reap_stale_locks,
     retry_after_lock_failure,
 )
+from ralph.git._own_repository import why_not_to_run
 from ralph.git._run_git_lock_recovery import (
     is_ref_writing,
     is_safe_to_repeat,
@@ -62,7 +63,6 @@ from ralph.git.git_run_result import (
 from ralph.git.subprocess_runner import GitRunOptions
 
 if TYPE_CHECKING:
-    import os
     from collections.abc import Callable, Mapping, Sequence
 
 
@@ -224,6 +224,8 @@ class _QueueRegistry:
             self._queues.clear()
 
 
+_GIT_FATAL_EXIT_CODE: int = 128
+
 _REGISTRY: _QueueRegistry = _QueueRegistry()
 
 
@@ -382,6 +384,13 @@ def _dispatch_git_method(
     if not _is_git_method(method):
         queue.record_outcome("error")
         raise TypeError(f"repo.git attribute {method_name!r} is not callable")
+    folder = repo.working_dir if hasattr(repo, "working_dir") else None
+    if isinstance(folder, str | os.PathLike):
+        words = (method_name.replace("_", "-"), *map(str, args))
+        reason = why_not_to_run(words, Path(folder))
+        if reason:
+            logger.error("{}", reason)
+            raise GitCommandError(("git", *words), _GIT_FATAL_EXIT_CODE, reason)
     try:
         result = method(*args, **call_kwargs)
     except GitCommandError as exc:
@@ -418,6 +427,9 @@ def route_run_git(
     options: GitRunOptions | None = None,
     call_class: GitCallClass | None = None,
 ) -> GitRunResult:
+    reason = why_not_to_run(args, cwd if cwd is not None else Path.cwd())
+    if reason:
+        return _refused_git_result(("git", *args), reason, options)
     spawn_module: object = sys.modules.get("ralph.git.subprocess_runner")
     if spawn_module is None:
         spawn_module = importlib.import_module("ralph.git.subprocess_runner")
@@ -460,6 +472,18 @@ def route_run_git(
     except subprocess.TimeoutExpired as exc:
         return _timed_out_git_result(("git", *args), exc.timeout, label, effective_options)
     return replace(result, outcome=classify_git_outcome(returncode=result.returncode))
+
+
+def _refused_git_result(
+    cmd: tuple[str, ...], reason: str, options: GitRunOptions | None
+) -> GitRunResult:
+    logger.error("{}", reason)
+    if options is not None and options.check:
+        raise subprocess.CalledProcessError(
+            _GIT_FATAL_EXIT_CODE, summarize_command(cmd), "", reason
+        )
+    outcome = classify_git_outcome(returncode=_GIT_FATAL_EXIT_CODE)
+    return GitRunResult(cmd, _GIT_FATAL_EXIT_CODE, "", reason, outcome)
 
 
 def _timed_out_git_result(

@@ -27,6 +27,7 @@ from ralph.config.loader import load_config
 from ralph.display.context import make_display_context
 from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.parallel_display import ParallelDisplay, resolve_active_display
+from ralph.git._own_repository import not_the_own_repository, remember_repository
 from ralph.mcp.protocol.env import RALPH_PARALLEL_WORKER_MANIFEST_ENV
 from ralph.mcp.server._process_secrecy import broker_secret_scope, mint_and_protect_broker_secret
 from ralph.onboarding import GETTING_STARTED_DOC, fresh_workspace_next_steps
@@ -217,6 +218,10 @@ def load_resume_state(workspace_scope: WorkspaceScope | None) -> PipelineState |
     return state.copy_with(interrupted_by_user=False)
 
 
+def _is_set_up(root: Path) -> bool:
+    return resolve_effective_prompt_path(root, os.environ).exists() or (root / ".agent").exists()
+
+
 def _load_configuration(
     config_path: Path | None,
     cli_overrides: ConfigOverrides,
@@ -226,7 +231,14 @@ def _load_configuration(
 ) -> _LoadResult | int:
     display = resolve_active_display(None, display_context)
     try:
-        workspace_scope = None if config_path is not None else resolve_workspace_scope()
+        here = resolve_workspace_scope()
+        foreign = not_the_own_repository(here.root)
+        if foreign:
+            display.emit_warning(_preflight_error_text(foreign).plain)
+            return _EXIT_PREFLIGHT
+        if _is_set_up(here.root):
+            remember_repository(here.root)
+        workspace_scope = None if config_path is not None else here
         config = load_config(
             config_path,
             cli_overrides,
@@ -371,9 +383,7 @@ def _run_preflight_checks(
 ) -> int:
     display = resolve_active_display(None, display_context)
     if request.workspace_scope is not None:
-        prompt_path = resolve_effective_prompt_path(request.workspace_scope.root, os.environ)
-        agent_dir = request.workspace_scope.root / ".agent"
-        if not prompt_path.exists() and not agent_dir.exists():
+        if not _is_set_up(request.workspace_scope.root):
             _print_not_initialized_panel(display_context=display_context)
             return _EXIT_PREFLIGHT
 

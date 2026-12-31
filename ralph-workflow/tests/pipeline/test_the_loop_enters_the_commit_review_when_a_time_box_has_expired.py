@@ -260,3 +260,40 @@ def test_a_resumed_review_still_waits_for_its_own_agent(run: _Run) -> None:
     assert 0 < review < developers
     assert run.steps[0].is_waiting_state
     assert run.slept == [review / 1000]
+
+
+def _repository(folder: Path) -> Path:
+    for part in ("objects", "refs"):
+        (folder / ".git" / part).mkdir(parents=True)
+    (folder / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    return folder / ".git"
+
+
+def test_a_run_that_loses_its_git_ends_and_says_why(run: _Run) -> None:
+    git = _repository(run.root)
+
+    def lose_git(state: PipelineState) -> PipelineState:
+        git.rename(run.root / "gone")
+        return state
+
+    assert run.start(lose_git, elapsed=1.0) == 1
+
+    assert len(run.steps) == 1
+    shown = " ".join(run.out.getvalue().split())
+    assert "nothing can be committed any more" in shown
+    assert "--resume" in shown
+
+
+def test_a_run_whose_git_was_lost_before_the_first_step_starts_no_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "run"
+    (root / ".agent").mkdir(parents=True)
+    (root / ".agent" / "repository-of-the-run").write_text(".", encoding="utf-8")
+    _repository(tmp_path)
+    run = _Run(root, monkeypatch)
+
+    assert run.start(lambda _state: 0, elapsed=1.0) == 1
+
+    assert run.steps == []
+    assert "belongs to the repository in" in " ".join(run.out.getvalue().split())
