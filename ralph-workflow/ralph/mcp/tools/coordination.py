@@ -238,6 +238,9 @@ def handle_declare_complete(
     unsubmitted_draft = _unsubmitted_draft_message(session, workspace, fallback)
     if unsubmitted_draft is not None:
         return _refused_completion(session, workspace, unsubmitted_draft)
+    size_notice = _early_size_notice(session, workspace)
+    if size_notice is not None:
+        return _refused_completion(session, workspace, size_notice)
     broker_secret: str | None = session.broker_secret
     sentinel_written = _write_completion_sentinel(
         workspace, session.run_id, sentinel_hmac=broker_secret
@@ -263,6 +266,30 @@ def handle_declare_complete(
         "[Completion event emitted to pipeline]"
     )
     return ToolResult(content=[ToolContent.text_content(message)], is_error=False)
+
+
+_SIZE_NOTICE_TOLD_TO = Path(".agent/tmp/size_notice_told_to")
+
+
+def _early_size_notice(session: CoordinationSessionLike, workspace: WorkspaceLike) -> str | None:
+    limit: object = read_attr(session, "reviewed_binary_size_limit", None)
+    root: object = read_attr(workspace, "root", None)
+    if not isinstance(limit, int) or not isinstance(root, Path):
+        return None
+    from ralph.phases.oversized_binary_notice import oversized_binary_notice
+
+    told = root / _SIZE_NOTICE_TOLD_TO
+    try:
+        if told.is_file() and told.read_bytes() == session.session_id.encode():
+            return None
+        notice = oversized_binary_notice(root, limit)
+        if notice is None:
+            return None
+        told.parent.mkdir(parents=True, exist_ok=True)
+        write_text_if_changed(DEFAULT_FILE_BACKEND, told, session.session_id)
+    except OSError:
+        return None
+    return notice
 
 
 @runtime_checkable

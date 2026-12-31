@@ -73,6 +73,9 @@ class McpSession(Protocol):
     def required_artifact_type(self) -> str | None: ...
 
     @property
+    def reviewed_binary_size_limit(self) -> int | None: ...
+
+    @property
     def activity_only_supervision(self) -> bool: ...
 
     @property
@@ -171,6 +174,7 @@ class AgentSession:
     shown_hints: deque[str] = field(default_factory=lambda: deque(maxlen=8))
     broker_secret: str | None = field(default=None, repr=False)
     required_artifact_type: str | None = None
+    reviewed_binary_size_limit: int | None = None
     tool_output_sink_entry: ToolOutputSinkEntry | None = field(default=None, repr=False)
     explore_index: object | None = field(default=None, repr=False)
     exec_resource_resolver: ExecResourceResolverLike | None = field(default=None, repr=False)

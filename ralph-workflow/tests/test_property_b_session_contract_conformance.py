@@ -14,11 +14,13 @@ from ralph.mcp.server.runtime_session import FileBackedSession
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_mcp_session_protocol_has_expected_member_count": (
-        "the session gained refused_completions, which ends repeated refused declarations, and "
-        "shown_hints, which keeps exec from repeating its usage hints"
+        "the session gained refused_completions, which ends repeated refused declarations, "
+        "shown_hints, which keeps exec from repeating its usage hints, and "
+        "reviewed_binary_size_limit, the limit of the commit review that declare_complete names early"
     ),
     "test_file_backed_session_returns_sensible_values_for_all_properties": (
-        "required_artifact_type is None in a session whose phase requires no artifact"
+        "reviewed_binary_size_limit is None in a session whose work no commit review measures, "
+        "as required_artifact_type is None where the phase requires no artifact"
     ),
 }
 
@@ -56,8 +58,8 @@ def _all_mcp_session_members() -> list[str]:
 
 def test_mcp_session_protocol_has_expected_member_count() -> None:
     members = _all_mcp_session_members()
-    assert len(members) == 34, (
-        f"McpSession expected to declare 34 members, found {len(members)}: {members}"
+    assert len(members) == 35, (
+        f"McpSession expected to declare 35 members, found {len(members)}: {members}"
     )
 
 
@@ -99,6 +101,7 @@ def test_file_backed_session_returns_sensible_values_for_all_properties(
         "delegated_capability_profile",
         "codex_client_version",
         "required_artifact_type",
+        "reviewed_binary_size_limit",
     }
     for name in _all_mcp_session_members():
         if name in nullable:

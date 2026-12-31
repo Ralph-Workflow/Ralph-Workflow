@@ -253,6 +253,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "lands; a failure of either is a real error, so the pinned digest of emitted labels "
         "changes"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.early_size_notice": (
+        "the reviewed process-label inventory now includes the git status that looks for files "
+        "over the size limit when development declares completion; a failure is a real error, "
+        "so the pinned digest of emitted labels changes"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.rebase_set_aside": (
         "the reviewed process-label inventory now names each git step that sets uncommitted "
         "changes aside for a rebase continuation; a failure of any of them is a real error, so "
@@ -302,7 +307,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "0ca103d4e59f95b6865cd5f9cd23a50aa9f6a4c3f8545a9b134685dff24ddd90"
+    "6b8bec25381ddd4558377cde292e7a40a980229397ff672dfc32292d3276fca4"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds git-conflict-project-files (ls-files when a conflict begins; a "
@@ -346,6 +351,7 @@ _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "(rev-parse --verify --quiet and merge-base while listing the paths both sides of a "
     "replayed rebase commit changed; rc=1 is git's answer that the revision or common "
     "ancestor does not exist), git-auto-merged-diff-tree (a failure is a real error), "
+    "declare-complete:changed-files (status --porcelain with a time limit of 2 seconds, for the early size notice; a failure is a real error and only means that there is no notice), "
     "worktree-snapshot:refresh (update-index -q --refresh before a snapshot; with -q a changed file is no "
     "failure, so a nonzero exit is a real error, and the snapshot after it decides), "
     "git-hooks-path (rev-parse --git-path hooks after a "

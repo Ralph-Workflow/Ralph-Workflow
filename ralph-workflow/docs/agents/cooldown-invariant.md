@@ -128,7 +128,11 @@ even when the Pi process exits non-zero. The activity transcript emits a
   a provider refusal after an attempt that changed the workspace: how long an
   agent worked says nothing about when its provider limit resets. Nor does it
   apply to the author of a commit that review held back: the reason's own delay
-  is enough to give another agent the next turn.
+  is enough to give another agent the next turn. The first rejection in a row
+  that is fixable in place starts no cooldown: the work stays in the tree and
+  its author repairs it. From the second in a row on, and for every rejection
+  that rolls the work back, the author rests. An approved review starts the
+  count again.
 - A later, shorter cooldown never shortens a longer one the agent is
   already on.
 - A successful attempt that produces a valid artifact clears only that

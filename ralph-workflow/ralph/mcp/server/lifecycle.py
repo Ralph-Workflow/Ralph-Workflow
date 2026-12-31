@@ -2621,6 +2621,11 @@ def _required_artifact_payload(session: SessionLike) -> dict[str, object]:
     return {"required_artifact_type": artifact_type} if named else {}
 
 
+def _binary_size_limit_payload(session: SessionLike) -> dict[str, object]:
+    limit: object = getattr(session, "reviewed_binary_size_limit", None)
+    return {"reviewed_binary_size_limit": limit} if isinstance(limit, int) else {}
+
+
 def session_payload_json(session: SessionLike) -> str:
     session_payload: dict[str, object] = {
         "session_id": session.session_id,
@@ -2628,6 +2633,7 @@ def session_payload_json(session: SessionLike) -> str:
         "drain": session.drain,
         "capabilities": sorted(session.capabilities),
         **_required_artifact_payload(session),
+        **_binary_size_limit_payload(session),
     }
     raw_activity_only_supervision: object = getattr(session, "activity_only_supervision", False)
     activity_only_supervision = (

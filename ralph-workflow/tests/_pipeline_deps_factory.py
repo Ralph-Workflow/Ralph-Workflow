@@ -88,6 +88,7 @@ class _RecordingBridgeFactory:
         worker_artifact_dir: Path | None = None,
         allowed_roots: tuple[Path, ...] | None = None,
         required_artifact_type: str | None = None,
+        reviewed_binary_size_limit: int | None = None,
     ) -> object:
         effective_capabilities = (
             capabilities

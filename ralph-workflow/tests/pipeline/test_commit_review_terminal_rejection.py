@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from ralph.agents.timeout_clock import FakeClock
-from ralph.phases.commit_review import CommitReviewRejected
+from ralph.phases.commit_review import CommitReviewApproved, CommitReviewRejected
 from ralph.pipeline.agent_chain_state import AgentChainState
 from ralph.pipeline.cycle_timing import RoutingTiming
 from ralph.pipeline.reducer import reduce
@@ -25,7 +25,10 @@ _REVIEW_PHASE = "development_commit_review"
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_rejection_cools_the_proposal_author_before_retrying_development": (
         "the author is now the agent recorded when development ran, not the chain position, "
-        "which may name an agent that never ran; the cooldown is still asserted"
+        "which may name an agent that never ran; the cooldown is still asserted. It holds for a "
+        "rejection that rolls the work back, which every rejection did when this rule was made; "
+        "a first defect that is fixable in place keeps the work and its author, see "
+        "test_the_author_repairs_a_first_defect_and_then_rests_after_every_further_one"
     ),
 }
 
@@ -124,6 +127,36 @@ def test_rejection_cools_the_proposal_author_before_retrying_development() -> No
     assert selection.agent == fallback
     assert rejected.agent_cooldowns is not None
     assert author in rejected.agent_cooldowns["unavailable_until_epoch_ms"]
+
+
+def test_the_author_repairs_a_first_defect_and_then_rests_after_every_further_one() -> None:
+    policy = _policy()
+    clock = FakeClock(start=0.0)
+    controller = RecoveryController(options=RecoveryControllerOptions(cycle_cap=10, clock=clock))
+    author = "agy/gemini-4-argon-low"
+    review = PipelineState(phase=_REVIEW_PHASE, proposal_author=author)
+    defect = CommitReviewRejected(reason="too large", ref="r", hard=True, fixable_in_place=True)
+
+    def rests_after(state: PipelineState) -> tuple[bool, PipelineState]:
+        after, _effects = reduce(state, defect, policy, recovery=controller)
+        rests = isinstance(controller.agent_eligibility("development", author), Cooldown)
+        clock.advance(3600.0)
+        return rests, after.copy_with(phase=_REVIEW_PHASE, proposal_author=author)
+
+    rested = []
+    state = review
+    for _ in range(5):
+        rests, state = rests_after(state)
+        rested.append(rests)
+    approved, _effects = reduce(
+        state, CommitReviewApproved(tree_sha="abc"), policy, recovery=controller
+    )
+    rests_after_approval, _state = rests_after(
+        approved.copy_with(phase=_REVIEW_PHASE, proposal_author=author)
+    )
+
+    assert rested == [False, True, True, True, True]
+    assert rests_after_approval is False
 
 
 @pytest.mark.parametrize("terminal_condition", ("rejection_limit", "cycle_timebox"))

@@ -123,6 +123,7 @@ from ralph.pipeline.previous_agents import (
     how_the_attempt_ended,
     record_ended_agent,
 )
+from ralph.pipeline.proposal_author import proposal_is_reviewed
 from ralph.pipeline.rebase_state import RebaseState
 from ralph.pipeline.refused_fallback import keep_refused_fallback, take_result_file
 from ralph.pipeline.request_rate_pause import pause_before_resuming
@@ -1783,6 +1784,15 @@ def _record_invocation_baseline_if_required(
     )
 
 
+def _reviewed_binary_size_limit(ctx: _AgentInvocationCtx) -> int | None:
+    if ctx.policy_bundle is None or ctx.parallel_worker:
+        return None
+    pipeline = ctx.policy_bundle.pipeline
+    if not proposal_is_reviewed(str(ctx.effect.phase), pipeline):
+        return None
+    return pipeline.commit_review.binary_size_limit
+
+
 def _start_bridge(
     ctx: _AgentInvocationCtx,
     pipeline_deps: PipelineDeps,
@@ -1854,6 +1864,7 @@ def _start_bridge(
                 and not ctx.parallel_worker
                 else None
             ),
+            reviewed_binary_size_limit=_reviewed_binary_size_limit(ctx),
         ),
     )
 

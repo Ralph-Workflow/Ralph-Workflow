@@ -830,7 +830,7 @@ Configured under the commit review policy settings (`[commit_review]` in `pipeli
 |---|---|---|
 | `max_deleted_files` | `50` | Maximum count of non-plan-approved deleted tracked files allowed; the hard tripwire fires above this value. |
 | `max_deleted_fraction` | `0.25` (25%) | Maximum ratio of deleted tracked files to total tracked files. Exceeding this triggers a hard tripwire. |
-| `binary_size_limit` | `1000000` (1 MB) | Maximum size in bytes for binary files before flagging them for cleanup review. This is a **soft** finding at Stage 1: it is review evidence, not an automatic rejection. A binary that is still over the limit after the edit step is rejected on the engine's own evidence. |
+| `binary_size_limit` | `1000000` (1 MB) | Maximum size in bytes for binary files before flagging them for cleanup review. This is a **soft** finding at Stage 1: it is review evidence, not an automatic rejection. A binary that is still over the limit after the edit step is rejected on the engine's own evidence. The development agent is told once about such a file when it declares its work complete, so that it can fix it in the same session; a file stored through a git filter such as Git LFS is left to the review. |
 | `proposal_retention` | `10` | Number of proposal refs to retain before pruning historical proposals. |
 | `max_rejections` | `2` | The consecutive-rejection count at which Ralph Workflow emits an elevated warning. Every rejection preserves its proposal ref, restores the complete run-start baseline, and returns to development. An approved review resets the count. The `[loop_counters.commit_review_rejections]` counter takes precedence when declared. |
 

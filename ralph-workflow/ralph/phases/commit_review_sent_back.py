@@ -20,7 +20,7 @@ _CREDENTIAL_WAY_OUT: Final[str] = (
     "documentation, AKIAIOSFODNN7EXAMPLE, which is accepted. Untrack or ignore a file only "
     "if it exists to hold secrets. Keep a file that other files need."
 )
-_LARGE_BINARY_WAY_OUT: Final[str] = (
+LARGE_BINARY_WAY_OUT: Final[str] = (
     "Make the binary smaller than the limit, or untrack or ignore it if it is generated. If the "
     "project needs the file at this size, move it out of the worktree, because every file in the "
     "worktree that git does not ignore is proposed again. Then say in your result where the file "
@@ -28,7 +28,7 @@ _LARGE_BINARY_WAY_OUT: Final[str] = (
 )
 _UNSAFE_CONTENT_WAYS_OUT: Final[dict[str, str]] = {
     "secret": _CREDENTIAL_WAY_OUT,
-    "binary_size": _LARGE_BINARY_WAY_OUT,
+    "binary_size": LARGE_BINARY_WAY_OUT,
 }
 UNSAFE_SURVIVAL_CATEGORIES: Final[frozenset[str]] = frozenset(_UNSAFE_CONTENT_WAYS_OUT)
 
@@ -100,6 +100,11 @@ def stage_one_note(findings: Sequence[Finding]) -> str:
     return _named([finding.message for finding in findings], "; ")
 
 
+def named_large_files(findings: Sequence[Finding], *, binary_size_limit: int) -> str:
+    large = [f"{_shown(finding.path)} ({finding.count or 0:,} bytes)" for finding in findings]
+    return f"{_files(len(large))} too large: {_named(large)}, limit {binary_size_limit:,} bytes"
+
+
 def sent_back_note(
     findings: Sequence[Finding],
     *,
@@ -107,16 +112,12 @@ def sent_back_note(
     limit_file: Path,
     other_defects: Sequence[str] = (),
 ) -> str:
-    large = [
-        f"{_shown(finding.path)} ({finding.count or 0:,} bytes)"
-        for finding in findings
-        if finding.category == "binary_size"
-    ]
+    large = [finding for finding in findings if finding.category == "binary_size"]
     secret = sorted({_shown(finding.path) for finding in findings if finding.category == "secret"})
     notes = []
     if large:
         notes.append(
-            f"{_files(len(large))} too large: {_named(large)}, limit {binary_size_limit:,} bytes. "
+            f"{named_large_files(large, binary_size_limit=binary_size_limit)}. "
             f"To allow it, set a higher binary_size_limit under [commit_review] in {limit_file}"
         )
     if secret:
@@ -139,9 +140,11 @@ def _named(names: list[str], between: str = ", ") -> str:
 
 
 __all__ = [
+    "LARGE_BINARY_WAY_OUT",
     "UNSAFE_SURVIVAL_CATEGORIES",
     "Finding",
     "engine_rejection",
+    "named_large_files",
     "sent_back_note",
     "stage_one_note",
     "surviving_unsafe_reason",

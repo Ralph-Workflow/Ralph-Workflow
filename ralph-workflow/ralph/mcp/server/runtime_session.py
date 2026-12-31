@@ -225,6 +225,11 @@ class FileBackedSession:
         return value if isinstance(value, str) and value else None
 
     @property
+    def reviewed_binary_size_limit(self) -> int | None:
+        value = self._load().get("reviewed_binary_size_limit")
+        return value if isinstance(value, int) else None
+
+    @property
     def activity_only_supervision(self) -> bool:
         return bool(self._load().get("activity_only_supervision", False))
 
@@ -460,6 +465,7 @@ def session_from_env(
         Path(worker_namespace_value) if isinstance(worker_namespace_value, str) else None
     )
     required_artifact_value = payload.get("required_artifact_type")
+    binary_size_limit = payload.get("reviewed_binary_size_limit")
     return AgentSession(
         session_id=session_id_value,
         run_id=run_id_value,
@@ -475,5 +481,8 @@ def session_from_env(
         broker_secret=broker_secret_value,
         required_artifact_type=(
             required_artifact_value if isinstance(required_artifact_value, str) else None
+        ),
+        reviewed_binary_size_limit=(
+            binary_size_limit if isinstance(binary_size_limit, int) else None
         ),
     )

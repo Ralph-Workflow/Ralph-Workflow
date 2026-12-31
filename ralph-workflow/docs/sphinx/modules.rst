@@ -2395,6 +2395,13 @@ ralph.phases.commit_review_sent_back
    :members:
    :show-inheritance:
 
+ralph.phases.oversized_binary_notice
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.phases.oversized_binary_notice
+   :members:
+   :show-inheritance:
+
 ralph.phases.agent_commit_fold
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
