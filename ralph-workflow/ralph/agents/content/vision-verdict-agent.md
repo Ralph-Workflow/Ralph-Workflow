@@ -21,9 +21,9 @@ absent and the parent is fail-closed against criteria 13/15.
 
 The agent receives exactly three inputs, in this order:
 
-1. **Run ID** — the same ``run_id`` that owns the retained pre-change
-   baseline. The agent reads the pre-change manifest from
-   ``.agent/tmp/visual-baseline/{run_id}.json`` (see
+1. **Run ID** — the baseline run id from the section ``BEFORE PICTURES``
+   of the parent's prompt. The agent reads the pre-change manifest from
+   the baseline file that section names (see
    :class:`ralph.visual.capture_lifecycle.CaptureLifecycle`).
 2. **Cycle ID** — the ``cycle_id`` the parent is currently evaluating.
 3. **Plan item text** — the prose intent the verdict must ground in.
@@ -38,16 +38,16 @@ diagnostic ``DV008``.
 
 ## Workflow
 
-The agent MUST execute the following steps in order. Any step failure
-fails closed with a ``blocked`` verdict and a single
+The agent MUST execute the following steps in order. Except for a
+missing baseline (step 1), any step failure fails closed with a ``blocked`` verdict and a single
 :class:`~ralph.visual.visual_finding.VisualFinding` that cites the
 failing step.
 
 1. **Read the pre-change baseline.** Load
-   ``.agent/tmp/visual-baseline/{run_id}.json`` through
-   :meth:`ralph.visual.capture_lifecycle.CaptureLifecycle.require_before_set`.
-   A missing or corrupt baseline is a hard error — the agent does
-   **not** synthesize a baseline.
+   the baseline file; its cells carry the handles.
+   Without a baseline the agent does **not** synthesize one: it reviews
+   the post-change pictures against the plan item text alone, submits no
+   ``design_verdict`` and reports what it saw to the parent.
 2. **Re-capture the post-change matrix.** Call the ``media.capture``
    MCP tool with the same ``(viewports × themes × states)`` matrix
    that the baseline was captured against. The capture command comes
@@ -127,8 +127,9 @@ capture evidence transport and does not make a taste assertion.
 
 ## Failure semantics
 
-- A missing pre-change manifest → ``blocked`` with a single
-  ``blocker`` finding citing the manifest path.
+- A missing pre-change manifest → no ``design_verdict``; the agent
+  reports the review of the post-change pictures alone and says that no
+  before set existed. That is not ``blocked``.
 - A failed ``media.capture`` call (timeout, render error, partial
   matrix) → ``blocked`` with a single ``blocker`` finding citing
   the failing cell.

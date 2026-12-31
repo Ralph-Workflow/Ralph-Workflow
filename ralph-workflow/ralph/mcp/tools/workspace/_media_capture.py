@@ -22,6 +22,7 @@ from ralph.mcp.multimodal.resources import (
 )
 from ralph.mcp.server._wire_ledger import append_wire_record
 from ralph.mcp.tools.workspace._media_io import (
+    BEFORE_SET,
     persist_media_registry_rows,
     write_durable_media_cache,
 )
@@ -284,6 +285,7 @@ def register_media_capture_result(
     *,
     workspace: Workspace,
     result: MediaCaptureResult,
+    before_set: bool = False,
 ) -> None:
     pictures = [_captured_bytes(workspace, result.target, cell) for cell in result.cells]
     rows: list[dict[str, str]] = []
@@ -316,6 +318,7 @@ def register_media_capture_result(
                 "source_path": "",
                 "cache_path": cache_path,
                 "identity_key": identity_key,
+                "kept_for": BEFORE_SET if before_set else "",
             }
         )
     persist_media_registry_rows(workspace, rows)

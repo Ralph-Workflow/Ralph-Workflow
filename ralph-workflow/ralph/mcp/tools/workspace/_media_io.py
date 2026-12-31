@@ -5,6 +5,7 @@ import json
 import threading
 from collections import OrderedDict
 from functools import partial
+from itertools import chain
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -21,7 +22,7 @@ from ralph.mcp.multimodal._resource_link import (
     unknown_handle_message,
 )
 from ralph.mcp.multimodal.resources import ManifestEntry, build_media_uri
-from ralph.mcp.tools._cache_retention import prune_cache_files
+from ralph.mcp.tools._cache_retention import files_within, prune_cache_files
 from ralph.prompts.debug_dump import (
     media_cache_artifact_path,
     media_registry_path,
@@ -29,7 +30,7 @@ from ralph.prompts.debug_dump import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
     from typing import Protocol
 
     from ralph.mcp.tools._cache_retention import CachePruneResult
@@ -49,6 +50,8 @@ _MEDIA_SESSION_SCHEMA_VERSION = "2"
 MEDIA_CACHE_MAX_TOTAL_BYTES = 256 * 1024 * 1024
 
 MEDIA_REGISTRY_MAX_ENTRIES = 256
+
+BEFORE_SET = "before-set"
 
 _EXPIRED_IDS_KEPT = 2048
 
@@ -93,7 +96,7 @@ def write_durable_media_cache(
         cache_pruner(
             abs_path.parent.glob("*"),
             max_total_bytes=MEDIA_CACHE_MAX_TOTAL_BYTES,
-            keep_paths=(abs_path,),
+            keep_paths=chain((abs_path,), _before_set_copies(workspace)),
         )
     except (OSError, RuntimeError, ValueError, KeyError, AttributeError):
         return ""
@@ -143,11 +146,36 @@ def _expired_ids(payload: dict[str, object]) -> list[str]:
 
 
 def _within_limits(rows: list[dict[str, str]]) -> list[dict[str, str]]:
-    kept: list[dict[str, str]] = []
-    for captures in (False, True):
-        kind = [row for row in rows if is_capture(row.get("identity_key", "")) is captures]
-        kept += kind[-MEDIA_REGISTRY_MAX_ENTRIES:]
-    return kept
+    captures = [row for row in rows if is_capture(row.get("identity_key", ""))]
+    others = [row for row in rows if not is_capture(row.get("identity_key", ""))]
+    before_set = _before_set_rows(captures)
+    later = [row for row in captures if row not in before_set]
+    room = MEDIA_REGISTRY_MAX_ENTRIES - len(before_set)
+    return [*others[-MEDIA_REGISTRY_MAX_ENTRIES:], *before_set, *later[-room:]]
+
+
+def _before_set_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    before_set = [row for row in rows if row.get("kept_for") == BEFORE_SET]
+    return before_set[-(MEDIA_REGISTRY_MAX_ENTRIES // 2) :]
+
+
+def _before_set_copies(workspace: Workspace) -> Iterator[Path]:
+    rows = _before_set_rows(_registry_rows(_registry_payload(workspace)))
+    copies = [
+        Path(workspace.absolute_path(cache_path))
+        for row in rows
+        if (cache_path := row.get("cache_path"))
+    ]
+    yield from files_within(copies, max_total_bytes=MEDIA_CACHE_MAX_TOTAL_BYTES // 2)
+
+
+def has_media_copy(workspace: Workspace, uri: str) -> bool:
+    entry = _load_persisted_registry_entry(workspace, uri.rpartition("/")[2])
+    return (
+        entry is not None
+        and bool(entry.get("cache_path"))
+        and _entry_has_available_cache(workspace, entry)
+    )
 
 
 def persist_media_registry_rows(workspace: Workspace, new_rows: list[dict[str, str]]) -> None:
@@ -158,6 +186,8 @@ def persist_media_registry_rows(workspace: Workspace, new_rows: list[dict[str, s
         payload = _registry_payload(workspace)
         old_rows = _registry_rows(payload)
         new_ids = {row["artifact_id"] for row in new_rows}
+        if any(row.get("kept_for") == BEFORE_SET for row in new_rows):
+            old_rows = [{**row, "kept_for": ""} for row in old_rows]
         rows = [row for row in old_rows if row.get("artifact_id") not in new_ids] + new_rows
         kept = _within_limits(rows)
         kept_ids = {row.get("artifact_id", "") for row in kept}

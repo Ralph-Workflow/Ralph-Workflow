@@ -155,7 +155,7 @@ def test_agent_failure_is_not_chained_onto_the_policy_problem(tmp_path: Path) ->
         runner._run_policy_declared_visual_capture(
             workspace_root=tmp_path,
             run_id="run-1",
-            cycle_id="cycle-1",
+            new_set_id="before-1",
             invoke_agent=failing_agent,
             env_getter=lambda name: "secret" if name == "RALPH_BROKER_SECRET" else None,
         )

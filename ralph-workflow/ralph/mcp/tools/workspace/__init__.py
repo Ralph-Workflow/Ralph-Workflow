@@ -15,6 +15,7 @@ from ralph.mcp.tools.workspace._media_handlers import (
     handle_read_media,
     persist_upstream_media_artifacts,
 )
+from ralph.mcp.tools.workspace._media_io import has_media_copy
 from ralph.mcp.tools.workspace._path_patterns import match_glob
 from ralph.mcp.tools.workspace._read_handlers import (
     handle_directory_tree,
@@ -88,6 +89,7 @@ __all__ = [
     "handle_search_files",
     "handle_stat",
     "handle_write_file",
+    "has_media_copy",
     "infer_image_mime_type",
     "is_parallel_worker",
     "is_path_git_tracked",

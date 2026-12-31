@@ -153,6 +153,7 @@ _GENERATED_AGENT_STATE_FILES: tuple[str, ...] = (
     "rebase_checkpoint.json.bak",
     "rebase.lock",
     "start_commit",
+    "development_start.json",
 )
 
 

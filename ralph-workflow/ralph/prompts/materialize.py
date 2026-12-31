@@ -104,6 +104,7 @@ from ralph.skills.resolver import (
     resolve_installed_skills_for_agent,
     skill_template_variables,
 )
+from ralph.visual.before_set import before_set_notice
 from ralph.visual.policy_facts import offers_visual_capture
 
 PLAN_MD_DRAFT_PATH = ".agent/artifacts/.plan.draft.md"
@@ -833,6 +834,7 @@ def _render_template_based_prompt(
     )
     if template_name.endswith("development_analysis.jinja"):
         rendered = _append_notice(rendered, design_review_analysis_notice(workspace_root))
+        rendered = _append_notice(rendered, before_set_notice(workspace))
     if template_name.endswith("planning_analysis.jinja"):
         rendered = _append_notice(rendered, notice_given_to_planner(workspace_root))
         rendered = _append_notice(rendered, plan_review_notice(workspace))

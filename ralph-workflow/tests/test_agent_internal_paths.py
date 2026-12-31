@@ -180,3 +180,9 @@ def test_the_integration_attempt_ledger_files_are_registered() -> None:
 
     assert is_agent_internal_path(f".agent/{ATTEMPT_LEDGER_FILENAME}") is True
     assert is_agent_internal_path(f".agent/{ATTEMPT_LEDGER_FILENAME}.lock") is True
+
+
+def test_the_development_start_record_is_registered() -> None:
+    from ralph.visual.development_start import DEVELOPMENT_START_PATH
+
+    assert is_agent_internal_path(DEVELOPMENT_START_PATH) is True

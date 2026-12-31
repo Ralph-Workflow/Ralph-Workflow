@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -66,6 +66,7 @@ class _RetainedBaselineCell:
     theme: str
     state: str
     cell_id: str
+    uri: str = ""
 
     def to_capture_cell(self) -> CaptureCell:
         viewport = Viewport(
@@ -95,6 +96,7 @@ class _RetainedBaselineCell:
             "theme": self.theme,
             "state": self.state,
             "cell_id": self.cell_id,
+            "uri": self.uri,
         }
 
     @classmethod
@@ -134,6 +136,9 @@ class _RetainedBaselineCell:
             raise BaselineStorageError("cell.state must be a non-empty string")
         if not isinstance(cell_id, str) or len(cell_id) != 64:
             raise BaselineStorageError("cell.cell_id must be a 64-char hex string")
+        uri: object = payload.get("uri", "")
+        if not isinstance(uri, str):
+            raise BaselineStorageError("cell.uri must be a string")
         return cls(
             target=target,
             viewport_name=viewport_name,
@@ -142,6 +147,7 @@ class _RetainedBaselineCell:
             theme=theme,
             state=state,
             cell_id=cell_id,
+            uri=uri,
         )
 
 
@@ -155,6 +161,7 @@ class _RetainedBaselineEntry:
     captured_at_unix: float
     cells: tuple[RetainedBaselineCell, ...]
     design_capture_command: str
+    commit: str = ""
 
     def to_capture_set(self) -> CaptureSet:
         cells = tuple(cell.to_capture_cell() for cell in self.cells)
@@ -174,6 +181,7 @@ class _RetainedBaselineEntry:
             "captured_at_unix": self.captured_at_unix,
             "cells": [cell.to_dict() for cell in self.cells],
             "design_capture_command": self.design_capture_command,
+            "commit": self.commit,
         }
 
     @classmethod
@@ -221,6 +229,9 @@ class _RetainedBaselineEntry:
             raise BaselineStorageError("cells must be a list")
         if not isinstance(design_capture_command, str):
             raise BaselineStorageError("design_capture_command must be a string")
+        commit: object = payload.get("commit", "")
+        if not isinstance(commit, str):
+            raise BaselineStorageError("commit must be a string")
         return cls(
             artifact_id=artifact_id,
             target=target,
@@ -230,6 +241,7 @@ class _RetainedBaselineEntry:
             captured_at_unix=float(captured_at_unix),
             cells=tuple(RetainedBaselineCell.from_dict(cell) for cell in cells),
             design_capture_command=design_capture_command,
+            commit=commit,
         )
 
 
@@ -370,6 +382,8 @@ class CaptureLifecycle:
         capture_set: CaptureSet,
         matrix_key: str,
         design_capture_command: str,
+        uris: Mapping[str, str] | None = None,
+        commit: str = "",
     ) -> CaptureSet:
         capture_set = self._validate_capture_set_against_matrix(
             capture_set=capture_set,
@@ -402,10 +416,12 @@ class CaptureLifecycle:
                     theme=cell.theme,
                     state=cell.state,
                     cell_id=cell.cell_id,
+                    uri=(uris or {}).get(cell.cell_id, ""),
                 )
                 for cell in capture_set.cells
             ),
             design_capture_command=design_capture_command,
+            commit=commit,
         )
         self._save_manifest(manifest.with_appended(entry))
         return capture_set
@@ -416,16 +432,19 @@ class CaptureLifecycle:
         target: str,
         matrix_key: str,
     ) -> CaptureSet | None:
+        entry = self.retained_entry(target=target, matrix_key=matrix_key)
+        return None if entry is None else entry.to_capture_set()
+
+    def retained_entry(self, *, target: str, matrix_key: str) -> RetainedBaselineEntry | None:
         self._validate_lookup_keys(target=target, matrix_key=matrix_key)
-        manifest = self._load_manifest()
-        entry = manifest.find(
+        return self._load_manifest().find(
             cycle_id=self._cycle_id,
             target=target,
             matrix_key=matrix_key,
         )
-        if entry is None:
-            return None
-        return entry.to_capture_set()
+
+    def retained_targets(self) -> tuple[str, ...]:
+        return tuple(entry.target for entry in self._load_manifest().entries)
 
     def require_before_set(
         self,
@@ -448,7 +467,7 @@ class CaptureLifecycle:
             return BaselineManifest(run_id=self._run_id, entries=())
         try:
             raw = path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             raise BaselineStorageError(f"failed to read baseline manifest {path}: {exc}") from exc
         try:
             payload: object = json.loads(raw)
@@ -471,10 +490,10 @@ class CaptureLifecycle:
                 f"from lifecycle bound to run_id={self._run_id!r}"
             )
         path = self._manifest_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = path.with_suffix(path.suffix + ".tmp")
         encoded = json.dumps(manifest.to_dict(), indent=2, sort_keys=True)
         try:
+            path.parent.mkdir(parents=True, exist_ok=True)
             atomic_write_text_if_changed(
                 DEFAULT_FILE_BACKEND,
                 path,

@@ -6046,6 +6046,13 @@ ralph.visual
    :members:
    :show-inheritance:
 
+ralph.visual.before_set
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.visual.before_set
+   :members:
+   :show-inheritance:
+
 ralph.visual.capture_cell
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -6078,6 +6085,13 @@ ralph.visual.design_verdict
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.visual.design_verdict
+   :members:
+   :show-inheritance:
+
+ralph.visual.development_start
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.visual.development_start
    :members:
    :show-inheritance:
 

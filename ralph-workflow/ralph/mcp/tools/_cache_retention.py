@@ -54,6 +54,17 @@ def prune_cache_files(
     return CachePruneResult(removed_paths=tuple(removed), retained_bytes=total_bytes)
 
 
+def files_within(files: Iterable[Path], *, max_total_bytes: int) -> list[Path]:
+    kept: list[Path] = []
+    room = max_total_bytes
+    for entry in _read_cache_entries(files):
+        room -= entry.size_bytes
+        if room < 0:
+            break
+        kept.append(entry.path)
+    return kept
+
+
 def _cache_entry_sort_key(entry: _CacheEntry) -> tuple[int, str]:
     return (entry.mtime_ns, str(entry.path))
 
@@ -84,4 +95,4 @@ def _resolve_path(path: Path) -> Path:
         return path.absolute()
 
 
-__all__ = ["CachePruneResult", "prune_cache_files"]
+__all__ = ["CachePruneResult", "files_within", "prune_cache_files"]

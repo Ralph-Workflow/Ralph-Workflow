@@ -29,8 +29,10 @@ from ralph.display.parallel_display import (
 )
 from ralph.executor.process import run_process_async
 from ralph.git.git_call_policy import GIT_CALL_FAILURES
-from ralph.git.operations import create_commit, stage_all
+from ralph.git.git_operation_error import GitOperationError
+from ralph.git.operations import create_commit, get_head_sha, stage_all
 from ralph.interrupt.asyncio_bridge import install_signal_handlers
+from ralph.mcp.multimodal.resources import MediaManifest
 from ralph.mcp.protocol.startup import heartbeat_policy_from_env
 from ralph.mcp.server.factory_impl import DynamicBindingMcpServerFactory
 from ralph.mcp.server.lifecycle import (
@@ -230,11 +232,23 @@ from ralph.project_policy.capture_failure_record import (
     report_capture_failure,
 )
 from ralph.prompts.master_prompt import materialize_master_prompt
-from ralph.prompts.materialize import MissingPlanHandoffError, materialize_prompt_for_phase
+from ralph.prompts.materialize import (
+    MissingPlanHandoffError,
+    materialize_prompt_for_phase,
+    prompt_file_for_phase,
+)
 from ralph.recovery.classifier import FailureContext
 from ralph.telemetry._sentry import record_phase_execution
-from ralph.visual.capture_lifecycle import CaptureLifecycle
+from ralph.visual.before_set import (
+    add_before_set_notice,
+    before_set_lifecycle,
+    begin_development,
+    explain_missing_before_set,
+    finish_development,
+)
+from ralph.visual.capture_lifecycle import BaselineError
 from ralph.visual.capture_set import CaptureSet
+from ralph.visual.development_start import load_development_start
 from ralph.workspace import FsWorkspace
 from ralph.workspace.probe import DefaultWorkspaceChangeProbe
 from ralph.workspace.scope import WorkspaceScope, resolve_workspace_scope
@@ -265,6 +279,7 @@ if TYPE_CHECKING:
     )
     from ralph.recovery.canary_probe import ProbeResult
     from ralph.recovery.controller import RecoveryController
+    from ralph.visual.capture_lifecycle import CaptureLifecycle
     from ralph.visual.capture_request import CaptureRequest
     from ralph.visual.policy_facts import PolicyFacts
 
@@ -684,18 +699,25 @@ def run_visual_capture_lifecycle(
     design_capture_command: str,
     capture: Callable[[], CaptureSet],
     invoke_agent: Callable[[], Event | CommitReviewEvent],
-) -> tuple[Event | CommitReviewEvent, CaptureSet, CaptureSet]:
+    keep_before: Callable[[], Mapping[str, str]] = dict,
+    commit: str = "",
+    may_capture_before: bool = True,
+) -> tuple[Event | CommitReviewEvent, CaptureSet | None, CaptureSet]:
     before = lifecycle.get_retained_before_set(target=target, matrix_key=matrix_key)
-    if before is None:
+    if before is None and may_capture_before:
         before = capture()
         lifecycle.capture_before_set(
             target=target,
             capture_set=before,
             matrix_key=matrix_key,
             design_capture_command=design_capture_command,
+            uris=keep_before(),
+            commit=commit,
         )
     agent_result = invoke_agent()
     after = capture()
+    if before is None:
+        return agent_result, before, after
     if after.run_id == before.run_id:
         raise ValueError("visual after capture must be fresh, not the retained baseline run")
     if after.target != before.target or after.cell_ids != before.cell_ids:
@@ -728,40 +750,68 @@ def _resolve_policy_capture_plan(
     return facts, request, matrix_key
 
 
+def _ran_in_this_cycle(state: PipelineState | None, effect: Effect) -> bool:
+    if state is None or not isinstance(effect, InvokeAgentEffect | FanOutEffect):
+        return False
+    return any(
+        timing.phase == (effect.phase or state.phase)
+        for timing in state.phase_timings[state.cycle_timing_start_index :]
+    )
+
+
+def _head_commit(workspace_root: Path) -> str:
+    try:
+        return get_head_sha(workspace_root)
+    except GitOperationError:
+        return ""
+
+
 def _run_policy_declared_visual_capture(
     *,
     workspace_root: Path,
     run_id: str | None,
-    cycle_id: str,
+    new_set_id: str | None,
     invoke_agent: Callable[[], Event | CommitReviewEvent],
     env_getter: EnvGetter | None = None,
 ) -> Event | CommitReviewEvent:
     from ralph.visual.policy_facts import declares_visual_capture
 
+    def explain(cause: str) -> None:
+        if new_set_id is not None:
+            explain_missing_before_set(workspace_root, cause)
+
     if not declares_visual_capture(workspace_root):
+        explain("the project had no design policy then")
         return invoke_agent()
     secret = parent_broker_secret(env_getter)
     if run_id is None or secret is None:
-        logger.warning(
-            "visual-review blocked: {}",
+        blocked = (
             "development invocation has no run id"
             if run_id is None
-            else "no broker secret for ledger-backed capture",
+            else "no broker secret for ledger-backed capture"
         )
+        logger.warning("visual-review blocked: {}", blocked)
+        explain(blocked)
         return invoke_agent()
     from ralph.mcp.server._wire_ledger import wire_evidence_for
     from ralph.mcp.tools.workspace._media_capture import (
         MediaCaptureError,
+        MediaCaptureResult,
         handle_media_capture,
+        register_media_capture_result,
     )
 
     plan = _resolve_policy_capture_plan(workspace_root)
     if isinstance(plan, str):
         report_capture_failure(workspace_root, "", plan)
+        explain(plan)
         return invoke_agent()
     facts, request, matrix_key = plan
 
+    latest: MediaCaptureResult | None = None
+
     def capture() -> CaptureSet:
+        nonlocal latest
         capture_run_id = str(uuid.uuid4())
         result = handle_media_capture(
             workspace_root,
@@ -781,11 +831,20 @@ def _run_policy_declared_visual_capture(
                 cell_id="",
                 reason="capture completed without authentic wire-ledger provenance",
             )
+        latest = result
         return CaptureSet(
             target=result.target,
             cells=tuple(cell.cell for cell in result.cells),
             run_id=capture_run_id,
         )
+
+    def keep_before() -> dict[str, str]:
+        if latest is None:
+            return {}
+        register_media_capture_result(
+            MediaManifest(), workspace=FsWorkspace(workspace_root), result=latest, before_set=True
+        )
+        return {cell.cell.cell_id: cell.uri for cell in latest.cells}
 
     agent_result: Event | CommitReviewEvent | None = None
 
@@ -795,21 +854,27 @@ def _run_policy_declared_visual_capture(
         return agent_result
 
     try:
+        started = load_development_start(workspace_root)
+        set_id = run_id if started is None else started.set_id
         result, _before, _after = run_visual_capture_lifecycle(
-            lifecycle=CaptureLifecycle(workspace_root, run_id=run_id, cycle_id=cycle_id),
+            lifecycle=before_set_lifecycle(workspace_root, set_id),
             target=facts.target,
             matrix_key=matrix_key,
             design_capture_command=facts.design_capture_command,
             capture=capture,
             invoke_agent=invoke_and_remember,
+            keep_before=keep_before,
+            commit=_head_commit(workspace_root),
+            may_capture_before=new_set_id is not None,
         )
-    except (MediaCaptureError, ValueError) as exc:
+    except (MediaCaptureError, BaselineError, ValueError) as exc:
         if isinstance(exc, MediaCaptureError) and exc.returncode is not None:
             report_capture_failure(workspace_root, facts.design_capture_command, exc.reason)
         else:
             logger.warning("visual-review blocked: {}", exc)
         if agent_result is not None:
             return agent_result
+        explain(exc.reason if isinstance(exc, MediaCaptureError) else str(exc))
         return invoke_agent()
     forget_capture_failure(workspace_root)
     return result
@@ -868,13 +933,24 @@ def _invoke_execute_effect_with_optional_display(
             run_id=run_id,
         )
 
+    def invoke_with_before_pictures() -> Event | CommitReviewEvent:
+        if isinstance(effect, InvokeAgentEffect) and effect.prompt_file == prompt_file_for_phase(
+            effect.phase
+        ):
+            add_before_set_notice(FsWorkspace(workspace_scope.root), effect.prompt_file)
+        return invoke_agent()
+
     try:
         if should_refresh:
             return _run_policy_declared_visual_capture(
                 workspace_root=workspace_scope.root,
                 run_id=run_id,
-                cycle_id=pre_phase_drain or "development",
-                invoke_agent=invoke_agent,
+                new_set_id=begin_development(
+                    workspace_scope.root,
+                    commit=_head_commit(workspace_scope.root),
+                    already_begun=_ran_in_this_cycle(state, effect),
+                ),
+                invoke_agent=invoke_with_before_pictures,
             )
         return invoke_agent()
     finally:
@@ -1215,6 +1291,17 @@ def _event_after_integration_within_bound(
         OVERRIDDEN_SUCCESS_LIMIT,
     )
     return event, False
+
+
+def _with_development_finished(
+    before: PipelineState, after: PipelineState, root: Path
+) -> PipelineState:
+    if any(
+        value > before.get_outer_progress(counter)
+        for counter, value in after.outer_progress.items()
+    ):
+        finish_development(root)
+    return after
 
 
 def _maybe_auto_integrate(
@@ -1826,6 +1913,12 @@ def _run_fan_out_phase(
     display_context: DisplayContext,
     routing_timing: RoutingTiming | None,
 ) -> PipelineState:
+    begin_development(
+        workspace_scope.root,
+        commit=_head_commit(workspace_scope.root),
+        already_begun=_ran_in_this_cycle(state, effect),
+        parallel=True,
+    )
     _publish_fan_out_cycle_deadline(state, effect.phase, policy_bundle, routing_timing)
 
     def integrate_after_successful_fan_out(finished_state: PipelineState) -> PipelineState:
@@ -2469,7 +2562,11 @@ def _run_pipeline_step(
             development_policy=dt_policy,
         )
         next_state = _finalize_step_state(
-            next_state, workspace_scope, policy_bundle, _auto_integrate_outcome, config=config
+            _with_development_finished(state, next_state, workspace_scope.root),
+            workspace_scope,
+            policy_bundle,
+            _auto_integrate_outcome,
+            config=config,
         )
         skipped_phases = record_phase_transition_metadata(
             display,
