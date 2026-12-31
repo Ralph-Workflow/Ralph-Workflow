@@ -20,6 +20,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "was deleted and the allow-listed RAISE_DIAGNOSTIC_INTERVENTION site moved from line 783 "
         "to 774 unchanged"
     ),
+    "auto_integrate_record allow-list line 775": (
+        "IntegrationRecord gained the config_failure_file field above the allow-listed "
+        "RAISE_DIAGNOSTIC_INTERVENTION site, which moved from line 774 to 775 unchanged"
+    ),
     "status bar allow-list line": "the retained legacy attention key moved from line 139 to 140 when 429c3fa23 added the read_attr import above it; the guarded literal and its justification are unchanged",
 }
 
@@ -89,7 +93,7 @@ _ALLOW_DIAGNOSTIC_EMITTERS: Final = {
         "RAISE_DIAGNOSTIC_INTERVENTION,",
         "import of the retired transition name for re-export via __all__ (legacy parsing surface)",
     ),
-    ("pipeline/auto_integrate_record.py", 774): (
+    ("pipeline/auto_integrate_record.py", 775): (
         '"RAISE_DIAGNOSTIC_INTERVENTION",',
         "__all__ re-export of the retired transition name (parsing surface)",
     ),
