@@ -287,7 +287,7 @@ def run_agent_attempt(
     repair_shared_config(shared_config, attempt=_attempt_label(entry_point, phase, agent))
     event, attempt_failed, carried_facts = _ended_attempt(event)
     ordinal = max(finalized, default=0)
-    if not attempt_failed or not finalized:
+    if not attempt_failed or not finalized or _ended_cleanly_without_a_result(event):
         ordinal += 1
     if not attempt_failed and progress_check is not None and not progress_check():
         event = PipelineEvent.AGENT_FAILURE
@@ -307,6 +307,10 @@ def run_agent_attempt(
         outcome,
         tuple((key, value[1]) for key, value in sorted(finalized.items())),
     )
+
+
+def _ended_cleanly_without_a_result(event: object) -> bool:
+    return isinstance(event, AgentFailureEvent) and event.facts is None
 
 
 def _is_progress_check(value: object) -> TypeGuard[Callable[[], bool]]:

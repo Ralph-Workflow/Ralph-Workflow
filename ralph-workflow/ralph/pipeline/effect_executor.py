@@ -1374,6 +1374,24 @@ def _missing_required_artifact_event(
     )
 
 
+def _count_the_broken_try(
+    attempt_finalizer: AttemptFinalizer | None,
+    state: _AttemptState,
+    workspace_changed: bool | None = None,
+) -> None:
+    if attempt_finalizer is not None and state.attempts_started > 0:
+        attempt_finalizer(
+            AttemptFinalization(
+                attempt_ordinal=state.attempts_started,
+                attempt_failed=True,
+                exc=None,
+                workspace_changed=workspace_changed,
+                typed_signal=None,
+                retryable_reason=None,
+            )
+        )
+
+
 def _note_for_resumed_lead(
     ctx: _AgentInvocationCtx, session_id: str | None, raw_output: deque[str]
 ) -> str:
@@ -1722,15 +1740,22 @@ def _invoke_agent_with_recovery(
                 failure_kind=exc.failure_kind,
                 exc=exc,
             )
+            observation = _attempt_failure_observation(
+                ctx, state, workspace_probe, attempt_workspace, exc
+            )
+            _count_the_broken_try(
+                attempt_finalizer,
+                state,
+                workspace_changed=observation.resolved_workspace_changed(),
+            )
             return _handle_terminal_agent_invocation_error(
                 exc,
                 agent_invocation_error_sink=agent_invocation_error_sink,
-                observation=_attempt_failure_observation(
-                    ctx, state, workspace_probe, attempt_workspace, exc
-                ),
+                observation=observation,
             )
         raise
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
+        _count_the_broken_try(attempt_finalizer, state)
         missing_executable = _missing_agent_executable(exc, ctx.agent_config)
         if missing_executable is not None:
             logger.error(
