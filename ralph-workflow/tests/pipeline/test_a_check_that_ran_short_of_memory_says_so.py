@@ -160,6 +160,21 @@ def test_the_command_shows_the_stall_and_the_tightest_limit(tmp_path: Path) -> N
     )
 
 
+def test_the_command_says_so_when_the_limit_was_lifted(tmp_path: Path) -> None:
+    command = memory_watch_command(_Groups().read)
+    (tmp_path / "memory.pressure").write_text("full avg60=0.00 total=2\n")
+    (tmp_path / "memory.current").write_text(f"{14 * _GIBIBYTE}\n")
+    (tmp_path / "memory.high").write_text("max\n")
+
+    shown = run_process(
+        "sh",
+        ("-c", command.replace(str(_OWN), str(tmp_path))),
+        options=ProcessRunOptions(cwd=tmp_path, timeout=5.0),
+    )
+
+    assert shown.stdout == "full avg60=0.00 total=2\n14336 MiB used, limit none\n"
+
+
 _STALL = MemoryStall(84.4, 15 * _GIBIBYTE, _HIGH)
 _RUN = PublicationGateRun(1, _TOO_SLOW, elapsed_seconds=108.0, memory_stall=_STALL)
 

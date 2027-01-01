@@ -15,6 +15,7 @@ _ALL_GROUPS: Final[Path] = Path("/sys/fs/cgroup")
 _LIMITS: Final[tuple[str, ...]] = ("high", "max")
 _MICROSECONDS: Final[float] = 1_000_000.0
 _MEBIBYTE: Final[int] = 1024 * 1024
+_SHOW_LIMIT: Final[str] = f'{{ print ($1 == "max" ? "none" : int($1 / {_MEBIBYTE}) " MiB") }}'
 
 
 @dataclass(frozen=True)
@@ -121,7 +122,7 @@ def memory_watch_command(read: Reader = _read_text) -> str:
     allowed = shlex.quote(str(file))
     return (
         f'grep ^full {pressure}; echo "$(( $(cat {used}) / {_MEBIBYTE} )) MiB used, '
-        f'limit $(( $(cat {allowed}) / {_MEBIBYTE} )) MiB"'
+        f"limit $(awk '{_SHOW_LIMIT}' {allowed})\""
     )
 
 

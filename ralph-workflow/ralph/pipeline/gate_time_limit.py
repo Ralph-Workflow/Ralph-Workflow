@@ -78,7 +78,8 @@ _MAKE_STOPPED = re.compile(
     r"(?!.*(?:\bError 124|\] (?:Terminated|Killed|Interrupt|Hangup))\b)"
 )
 _PLAIN_MAKE_COMMAND = re.compile(
-    r"^\s*make\s+(?:(?:-C\s*|--directory[=\s]\s*)(?![-=])\S+\s+)?(?P<target>[A-Za-z_][\w.-]*)\s*$"
+    r"^\s*make[ \t]+(?:(?:-C[ \t]*|--directory[= \t][ \t]*)(?![-=])[\w./~+@%:,-]+[ \t]+)?"
+    r"(?P<target>[A-Za-z_][\w.-]*)\s*$"
 )
 _RAISED = re.compile(r"\b(?!Timeout)\w*(?:Error|Exception):")
 
@@ -216,10 +217,9 @@ def failed_on_time_only(lines: Sequence[str], *, stopped_by_limit: bool, command
     if closing is None or len(stops) > 1 or not closing.match(lines[stops[0]]):
         return False
     before, after = lines[: stops[0]], lines[stops[0] + 1 :]
-    told_before = list(_telling_lines(before, after[0] if after else ""))
-    if not any(step.failed for step in _last_results(told_before).values()):
+    if not any(step.failed for step in _last_results(_telling_lines(before)).values()):
         return False
-    told = [*told_before, *_telling_lines(after)]
+    told = [*_telling_lines(before, after[0] if after else ""), *_telling_lines(after)]
     return not _a_passed_step_hides_a_failure(told) and _only_time_failed(
         [*before, *after], told, stopped_by_limit=stopped_by_limit
     )

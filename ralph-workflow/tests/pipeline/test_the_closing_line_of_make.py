@@ -116,7 +116,17 @@ def test_a_command_may_name_the_folder_of_its_makefile(
 
 @pytest.mark.parametrize(
     "command",
-    ["make -C verify", "make -C sub lint verify", "make -C sub -k verify", "make -C a -C b verify"],
+    [
+        "make -C verify",
+        "make -C sub lint verify",
+        "make -C sub -k verify",
+        "make -C a -C b verify",
+        "make -C a; verify",
+        "make -C a\nverify",
+        "make\nverify",
+        "make -C a&&b verify",
+        "make -C $(pwd) verify",
+    ],
 )
 def test_a_folder_without_one_plain_target_names_no_target(tmp_path: Path, command: str) -> None:
     assert not _check(tmp_path, f"{_TOO_SLOW}{_CLOSING}", command).only_time_failed
@@ -140,3 +150,10 @@ def test_a_target_that_crashed_is_a_real_failure() -> None:
     assert not failed_on_time_only(
         output.splitlines(), stopped_by_limit=True, command="make verify"
     )
+
+
+def test_a_scenario_step_before_the_closing_line_is_no_failed_step(tmp_path: Path) -> None:
+    step = "  Then Lint failed in 60.2s # steps/a.rb:3\n"
+    output = f"Lint exceeded its 60 second timeout\n{step}{_CLOSING}    timed out after 60s\n"
+
+    assert not _check(tmp_path, output).only_time_failed
