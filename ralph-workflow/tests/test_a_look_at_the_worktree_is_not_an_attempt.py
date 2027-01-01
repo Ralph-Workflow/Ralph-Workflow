@@ -15,8 +15,10 @@ from ralph.pipeline.auto_integrate_catchup import (
     attempt_catchup_fast_forward,
 )
 from ralph.pipeline.auto_integrate_record import IntegrationRecord, write_record
-from ralph.pipeline.integration_attempt_ledger import AttemptLedger
+from ralph.pipeline.integration_attempt_ledger import AttemptLedger, attempt_ledger_path
 from ralph.pipeline.integration_decision import CleanupLadderRung
+from ralph.pipeline.integration_observation import DirtShape
+from ralph.pipeline.integration_owner import decide_integration_verdict
 from ralph.pipeline.state import PipelineState
 from tests._planning_start import SYNCED_WITH_MAIN, planning_context
 
@@ -163,3 +165,61 @@ def test_planning_starts_and_keeps_the_counts_when_git_gives_no_answer(
     _start_planning(folder)
 
     assert ledger.read() == before
+
+
+@pytest.mark.parametrize(
+    ("shape", "earlier"), [(DirtShape.NONE, 0), (DirtShape.UNSTAGED_MODIFICATION, 4)]
+)
+def test_a_look_counts_nothing_whatever_the_answer_to_the_changes_is(
+    folder: Path, shape: DirtShape, earlier: int
+) -> None:
+    (folder / "app.txt").write_text("still being edited\n", encoding="utf-8")
+    for _ in range(earlier):
+        decide_integration_verdict(folder, target="main", dirt_shape=shape)
+    ledger = AttemptLedger(folder)
+    before = ledger.read()
+
+    look = decide_integration_verdict(
+        folder, target="main", dirt_shape=shape, count_uncommitted_changes=False
+    )
+
+    assert ledger.read() == before
+    assert not look.escalation_charged
+
+
+def test_an_unreadable_ledger_is_not_replaced_by_an_empty_one(folder: Path) -> None:
+    path = attempt_ledger_path(folder)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("half written {", encoding="utf-8")
+
+    AttemptLedger(folder).forget_repeats()
+
+    assert path.read_text(encoding="utf-8") == "half written {"
+
+
+def test_counts_stay_while_the_ledger_cannot_be_locked(folder: Path) -> None:
+    ledger = _saturated(folder)
+    before = ledger.read()
+    path = attempt_ledger_path(folder)
+    lock = path.with_name(f"{path.name}.lock")
+    lock.unlink()
+    lock.mkdir()
+
+    ledger.forget_repeats()
+
+    assert ledger.read() == before
+
+
+def test_counts_are_cleared_when_planning_itself_brings_the_worktree_in_sync(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger = _saturated(folder)
+
+    def _integrate(*_: object) -> None:
+        _git(folder, "merge", "--quiet", "--ff-only", "main")
+
+    monkeypatch.setattr(run_loop, "run_startup_integration", _integrate)
+
+    _start_planning(folder)
+
+    assert ledger.read().repeat_counts == {}

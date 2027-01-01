@@ -311,6 +311,38 @@ def test_the_quarantine_step_never_resets_edits_that_git_does_not_show(
     assert (folder / "app.txt").read_text(encoding="utf-8") == "edited\n"
 
 
+def test_the_quarantine_step_resets_nothing_when_hidden_files_cannot_be_read(folder: Path) -> None:
+    _uncommitted(folder)
+    _git(folder, "update-index", "--skip-worktree", "other.txt")
+    (folder / "other.txt").unlink()
+
+    assert _quarantine(folder, "untracked.txt").reason == "failed:restore-tree-to-head"
+    assert not (folder / "other.txt").exists()
+    assert (folder / "app.txt").read_text(encoding="utf-8") == "edited\n"
+
+
+def test_a_step_counts_as_verified_only_after_a_check(folder: Path) -> None:
+    unchecked = run_ladder_rung(
+        CleanupLadderRung.ALTERNATE_PRESERVATION,
+        root=folder,
+        ledger=AttemptLedger(folder),
+        target="main",
+    )
+
+    assert unchecked.outcome == "succeeded"
+    assert not unchecked.post_condition_verified
+
+
+def test_planning_checks_whether_a_cleanup_step_changed_anything(folder: Path) -> None:
+    _uncommitted(folder)
+    verdict = MagicMock(ladder_rung=CleanupLadderRung.ALTERNATE_PRESERVATION)
+
+    run_loop.execute_owner_ladder_rung(planning_context(folder), folder, verdict, "main")
+
+    evidence = AttemptLedger(folder).read().ladder_evidence
+    assert evidence["rung:preserve_via_temp_index"].startswith("failed:post-condition:")
+
+
 @pytest.mark.parametrize("failure", ["no ref", "disk full"])
 def test_a_cleanup_step_leaves_the_temporary_files_of_agents(
     folder: Path, monkeypatch: pytest.MonkeyPatch, failure: str
@@ -344,18 +376,49 @@ def test_a_cleanup_step_leaves_the_temporary_files_of_agents(
     assert (str(folder / ".agent" / "tmp") in "".join(reminders)) is (failure == "disk full")
 
 
+@pytest.fixture
+def _only_kept_work_decides(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run_loop, "run_startup_integration", lambda *_: None)
+    monkeypatch.setattr(run_loop, "dispatch_owner_ladder_rung", lambda *_: (None, None, "break"))
+
+
+def _unmerged(run: Path) -> None:
+    _commit(run, "landed.txt", "mine\n")
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(run, "merge", "--quiet", "main")
+    git_dir = run / _git(run, "rev-parse", "--absolute-git-dir").strip()
+    (git_dir / "MERGE_HEAD").unlink()
+
+
+def _without_a_target(run: Path) -> None:
+    _uncommitted(run)
+    _git(run, "update-ref", "-d", "refs/heads/main")
+
+
+@pytest.mark.usefixtures("_only_kept_work_decides")
+@pytest.mark.parametrize("prepare", [_own_commits, _without_a_target, _unmerged])
+def test_planning_stays_blocked_when_kept_work_is_not_the_reason(
+    folder: Path, prepare: Callable[[Path], None]
+) -> None:
+    prepare(folder)
+    state = PipelineState(phase="planning", uncommitted_work_kept=True)
+
+    _, blocked = run_loop.ensure_planning_in_sync(state, planning_context(folder), "planning")
+
+    assert blocked is not None
+
+
+@pytest.mark.usefixtures("_only_kept_work_decides")
 @pytest.mark.parametrize("flag", ["rejected_work_kept", "uncommitted_work_kept"])
 @pytest.mark.parametrize("merging", [False, True])
 def test_planning_goes_on_while_kept_work_blocks_the_integration(
-    folder: Path, monkeypatch: pytest.MonkeyPatch, flag: str, *, merging: bool
+    folder: Path, flag: str, *, merging: bool
 ) -> None:
     _own_commits(folder)
     _uncommitted(folder)
     if merging:
         _open_merge(folder)
     before = _state(folder)
-    monkeypatch.setattr(run_loop, "run_startup_integration", lambda *_: None)
-    monkeypatch.setattr(run_loop, "dispatch_owner_ladder_rung", lambda *_: (None, None, "break"))
     state = PipelineState(phase="planning").copy_with(**{flag: True})
 
     planned, blocked = run_loop.ensure_planning_in_sync(state, planning_context(folder), "planning")
