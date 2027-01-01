@@ -140,8 +140,10 @@ planning, reading, or between edits.
 The pull side of the commit and phase seams honours
 `auto_integrate_reclaim_target_worktree` (default `true`). When `merge
 --ff-only` refuses because of a dirty owner, those seams snapshot the owner to
-`refs/ralph-reclaim/<target>/…` and reset it before retrying. Background
-paths never reclaim.
+`refs/ralph-reclaim/<target>/…` and reset it before retrying. The
+background ticker never reclaims to fast-forward, but its publication does when
+the target has diverged from the remote and its owner is dirty. A saved file
+that changes after the snapshot stops the reset.
 
 ## Failure shapes the contract rules out
 

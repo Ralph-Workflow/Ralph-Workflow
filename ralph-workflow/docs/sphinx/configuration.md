@@ -689,8 +689,15 @@ it.
 
 When Ralph Workflow must reclaim the target-owning worktree, it first writes a recoverable
 snapshot ref under `refs/ralph-reclaim/<target>/...`, then resets that worktree.
-Recover contents without replacing target history with
-`git -C <target-owner-path> restore --source=<snapshot-ref> --staged --worktree .`.
+If a saved file there changes after the snapshot, nothing is reset and the next landing tries again.
+Bring your changes back on top of today's files with
+`git -C <target-owner-path> cherry-pick --no-commit <snapshot-ref>`. It applies only what you had
+changed, so work that has landed since stays. If both changed the same lines, git marks the conflict
+in the file; if a file has newer uncommitted changes, git refuses and changes nothing. To get out of a
+conflict, run `git -C <target-owner-path> reset --merge`: the snapshot and your other unstaged edits
+stay, but anything else that you had staged is dropped, so commit that first. Your staged
+and unstaged changes come back together, as staged. If the snapshot has a file that git ignores
+today, move your current one away first, because git would replace it without asking.
 Ralph Workflow retains at most 20 snapshots per target and prunes snapshots older than 30 days; the
 newest snapshot is always retained. Feature worktrees are never reclaimed. Setting
 `auto_integrate_reclaim_target_worktree = false` retains refuse-and-retry behavior.

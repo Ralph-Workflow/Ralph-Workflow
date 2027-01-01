@@ -17,6 +17,14 @@ from ralph.pipeline.auto_integrate import (
 from ralph.pipeline.rebase_state import RebaseState
 from ralph.workspace.scope import WorkspaceScope
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_reclaim_restores_a_deletion_and_names_the_snapshot_when_it_cannot": (
+        "the checkout is cleared by one git call now instead of a reset and a clean, so the "
+        "injected failure comes after that call took effect; the message names a command for "
+        "single files, because the old one for the whole folder replaced newer text"
+    ),
+}
+
 pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(20)]
 
 
@@ -287,6 +295,8 @@ def test_reclaim_restores_a_deletion_and_names_the_snapshot_when_it_cannot(
     failing = {"auto-integrate:reclaim-clean"}
 
     def fail(args: tuple[str, ...], **kwargs: object) -> object:
+        if kwargs.get("label") == "auto-integrate:reclaim-clean":
+            original_run_git(args, **kwargs)
         if kwargs.get("label") in failing:
             return subprocess.CompletedProcess(args, 1, "", "injected failure")
         return original_run_git(args, **kwargs)
@@ -303,10 +313,11 @@ def test_reclaim_restores_a_deletion_and_names_the_snapshot_when_it_cannot(
         assert reclaim_module.reclaim_dirty_target_worktree(tmp_git_repo, main) is None
     finally:
         logger.remove(sink)
-    (message,) = [line for line in shown if "Recover with: " in line]
-    command = shlex.split(message.partition("Recover with: ")[2])
+    (message,) = [line for line in shown if "add its path to: " in line]
+    command = shlex.split(message.partition("add its path to: ")[2])
     assert command[0] == "git"
-    assert _run(tmp_git_repo, *command[1:]).returncode == 0
+    for name in ("removed.txt", "tracked.txt"):
+        assert _run(tmp_git_repo, *command[1:], name).returncode == 0
     assert _run(tmp_git_repo, "status", "--porcelain=v1", "-z").stdout == before_status
 
 

@@ -25,6 +25,13 @@ if TYPE_CHECKING:
     from ralph.git.git_call_policy import GitCallClass
     from ralph.git.subprocess_runner import GitRunOptions
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_changes_that_were_set_aside_before_the_refusal_stay_named": (
+        "the message names cherry-pick --no-commit now, because the restore command took back "
+        "every commit that had landed since"
+    ),
+}
+
 pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(20)]
 
 
@@ -396,7 +403,7 @@ def test_changes_that_were_set_aside_before_the_refusal_stay_named(
 
     assert project.landed() == tip
     assert project.git(project.main, "show", f"{snapshot}:work.txt") == "mine"
-    assert any(f"restore --source={snapshot}" in line for line in said)
+    assert any(f"cherry-pick --no-commit {snapshot}" in line for line in said)
 
 
 def _refused_then_conflicting(project: _Project) -> str:

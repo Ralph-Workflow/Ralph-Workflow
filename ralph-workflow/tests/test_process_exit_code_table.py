@@ -339,10 +339,16 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "the last resort no longer runs git clean, which deleted files that were not committed "
         "yet, so the label of that call leaves the inventory and the digest is refreshed"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.reclaim_clears_in_one_step": (
+        "a reclaimed checkout is cleared by one git read-tree that refuses changed files, so the "
+        "label of the replaced reset leaves the inventory; reclaim-try asks first whether it would "
+        "refuse, without changing anything; reclaim-compare-with-head reads HEAD "
+        "into the index, and any non-zero exit there means that git could not finish"
+    ),
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "7368cb905287e924c60c91da745815e8680d805a660146c649edf0b8bbafd75e"
+    "70799f3f20f0c042da0d8ead039ab3ec9c9433f4672990b6093f36417dabd0ef"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds own-skill-commit (rev-parse, rev-list and diff-tree of the commit "

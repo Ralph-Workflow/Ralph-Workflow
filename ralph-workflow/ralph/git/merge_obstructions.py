@@ -39,7 +39,7 @@ def listed_paths(root: Path, step: str, *args: str) -> list[str]:
         args, cwd=root, label=f"ignored-files:{step}", options=GitRunOptions(text=False)
     )
     if result.returncode != 0:
-        raise RuntimeError("git did not say which ignored files the update replaces")
+        raise RuntimeError("git did not say which local files are affected")
     return _nul_fields(result.stdout)
 
 
