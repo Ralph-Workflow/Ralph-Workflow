@@ -16,6 +16,7 @@ class UnavailabilityReason(StrEnum):
     NO_OUTPUT_AFTER_ACTIVITY = "no_output_after_activity"
     INCOMPLETE_RESOLUTION = "incomplete_resolution"
     SUSPICIOUS_TIMEOUT_NO_OUTPUT = "suspicious_timeout_no_output"
+    WAITING_LIMIT = "waiting_limit"
     STALE_CHILD_QUIET = "stale_child_quiet"
     STRICTLY_STUCK = "strictly_stuck"
     DEAD_AGENT_NO_PROGRESS = "dead_agent_no_progress"
@@ -33,6 +34,7 @@ AGENT_EXIT_UNAVAILABILITY_REASONS: frozenset[UnavailabilityReason] = frozenset(
         UnavailabilityReason.STALE_CHILD_QUIET,
         UnavailabilityReason.STRICTLY_STUCK,
         UnavailabilityReason.SUSPICIOUS_TIMEOUT_NO_OUTPUT,
+        UnavailabilityReason.WAITING_LIMIT,
         UnavailabilityReason.DEAD_AGENT_NO_PROGRESS,
     }
 )
@@ -106,6 +108,10 @@ DEFAULT_UNAVAILABILITY_BACKOFF_POLICY = {
         max_backoff_ms=_UNIVERSAL_COOLDOWN_CAP_MS,
     ),
     UnavailabilityReason.SUSPICIOUS_TIMEOUT_NO_OUTPUT: ReasonBackoffPolicy(
+        base_backoff_ms=10_000,
+        max_backoff_ms=_UNIVERSAL_COOLDOWN_CAP_MS,
+    ),
+    UnavailabilityReason.WAITING_LIMIT: ReasonBackoffPolicy(
         base_backoff_ms=10_000,
         max_backoff_ms=_UNIVERSAL_COOLDOWN_CAP_MS,
     ),

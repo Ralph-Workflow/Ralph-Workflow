@@ -3,6 +3,7 @@ from __future__ import annotations
 from ralph.agents.idle_watchdog import WatchdogFireReason
 from ralph.agents.invoke._agent_invocation_error import AgentInvocationError
 from ralph.agents.invoke._fire_reason_issuer import termination_issuer_for_fire_reason
+from ralph.agents.invoke._idle_stream_timeout_error import waiting_limit_message
 from ralph.agents.invoke._inactivity_timeout_opts import InactivityTimeoutOpts
 
 
@@ -44,21 +45,7 @@ class AgentInactivityTimeoutError(AgentInvocationError):
                 f"last_activity_at={last_at}; unresolved_paths={unresolved}"
             )
         elif _opts.reason == WatchdogFireReason.CHILDREN_PERSIST_TOO_LONG:
-            duration = f"{timeout_seconds:.0f}s"
-            base_msg = f"Agent kept child agents alive without producing output for {duration}"
-            if _opts.diagnostic:
-                cum = _opts.diagnostic.get("cumulative", "?")
-                scoped = _opts.diagnostic.get("scoped_child_active", "?")
-                oldest = _opts.diagnostic.get("oldest_child_seconds", "?")
-                ws_delta = _opts.diagnostic.get("workspace_event_delta", "?")
-                lo = _opts.diagnostic.get("lifecycle_only_activity", "?")
-                stderr_msg = (
-                    f"{base_msg} (cumulative={cum}s, scoped_child_active={scoped},"
-                    f" oldest_child_seconds={oldest}s, workspace_event_delta={ws_delta},"
-                    f" lifecycle_only_activity={lo})"
-                )
-            else:
-                stderr_msg = base_msg
+            stderr_msg = waiting_limit_message(timeout_seconds, _opts.diagnostic)
         elif _opts.reason == WatchdogFireReason.SESSION_CEILING_EXCEEDED:
             duration = f"{timeout_seconds:.0f}s"
             stderr_msg = f"Agent exceeded max session wall-clock of {duration}"

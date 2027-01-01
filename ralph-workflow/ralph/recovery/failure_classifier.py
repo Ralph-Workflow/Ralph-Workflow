@@ -530,7 +530,6 @@ _NO_OUTPUT_SUBSTRINGS: tuple[str, ...] = (
     "no output",
     "empty output",
     "produced empty output",
-    "without producing output",
 )
 
 _CONFLICT_ATTEMPT_SUBSTRINGS: tuple[str, ...] = (
@@ -586,7 +585,7 @@ def _classify_unavailability_reason(
     elif watchdog_reason == "strictly_stuck":
         reason = UnavailabilityReason.STRICTLY_STUCK
     elif watchdog_reason == "children_persist_too_long":
-        reason = UnavailabilityReason.SUSPICIOUS_TIMEOUT_NO_OUTPUT
+        reason = UnavailabilityReason.WAITING_LIMIT
     elif (connectivity_state or "").casefold() == "online":
         reason = _connectivity_unavailability_reason(detail_parts, connectivity_state)
     if reason is None and contains_casefolded_marker(
@@ -674,7 +673,7 @@ _WATCHDOG_REASON_UNAVAILABILITY: dict[str, UnavailabilityReason] = {
     "no_output_at_start": UnavailabilityReason.NO_OUTPUT_AT_START,
     "no_progress_quiet": UnavailabilityReason.STALE_CHILD_QUIET,
     "strictly_stuck": UnavailabilityReason.STRICTLY_STUCK,
-    "children_persist_too_long": UnavailabilityReason.SUSPICIOUS_TIMEOUT_NO_OUTPUT,
+    "children_persist_too_long": UnavailabilityReason.WAITING_LIMIT,
 }
 
 

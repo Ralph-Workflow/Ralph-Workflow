@@ -12,6 +12,17 @@ from ralph.recovery.events import FailureEvent, FalloverEvent
 from ralph.recovery.failure_classifier import _classify_unavailability_reason
 from ralph.recovery.unavailability_reason import UnavailabilityReason
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_watchdog_reason_children_persist_too_long_maps_to_suspicious_timeout": (
+        "renamed to ..._maps_to_the_waiting_limit; an agent stopped at the waiting limit can have "
+        "worked for an hour, so its cooldown is no longer called suspicious_timeout_no_output"
+    ),
+    "test_children_persist_too_long_sets_suspicious_timeout": (
+        "renamed to ..._sets_the_waiting_limit; the cooldown reason now names the waiting limit, "
+        "its length is unchanged"
+    ),
+}
+
 
 class TestUnavailabilityReasonClassifier:
     def test_watchdog_reason_no_output_at_start(self) -> None:
@@ -32,7 +43,7 @@ class TestUnavailabilityReasonClassifier:
         )
         assert result == UnavailabilityReason.STALE_CHILD_QUIET
 
-    def test_watchdog_reason_children_persist_too_long_maps_to_suspicious_timeout(
+    def test_watchdog_reason_children_persist_too_long_maps_to_the_waiting_limit(
         self,
     ) -> None:
         result = _classify_unavailability_reason(
@@ -41,7 +52,7 @@ class TestUnavailabilityReasonClassifier:
             raw_message="agent produced no output",
             connectivity_state="online",
         )
-        assert result == UnavailabilityReason.SUSPICIOUS_TIMEOUT_NO_OUTPUT
+        assert result == UnavailabilityReason.WAITING_LIMIT
 
     def test_subscription_limit_message_online(self) -> None:
         result = _classify_unavailability_reason(
@@ -151,7 +162,7 @@ class TestFailureClassifierUnavailabilityReasonIntegration:
         assert failure.is_unavailable is True
         assert failure.unavailability_reason == UnavailabilityReason.STALE_CHILD_QUIET
 
-    def test_children_persist_too_long_sets_suspicious_timeout(self) -> None:
+    def test_children_persist_too_long_sets_the_waiting_limit(self) -> None:
         opts = InactivityTimeoutOpts(
             reason=WatchdogFireReason.CHILDREN_PERSIST_TOO_LONG,
             diagnostic={"cumulative": 600.0},
@@ -165,7 +176,7 @@ class TestFailureClassifierUnavailabilityReasonIntegration:
             connectivity_state="online",
         )
         assert failure.is_unavailable is True
-        assert failure.unavailability_reason == UnavailabilityReason.SUSPICIOUS_TIMEOUT_NO_OUTPUT
+        assert failure.unavailability_reason == UnavailabilityReason.WAITING_LIMIT
 
     def test_post_tool_empty_response_sets_no_output_after_activity(self) -> None:
         classifier = FailureClassifier()

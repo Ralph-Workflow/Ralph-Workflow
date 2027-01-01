@@ -19,6 +19,13 @@ from ralph.pipeline.state import PipelineState
 if TYPE_CHECKING:
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_completion_summary_surfaces_children_persist_diagnostic": (
+        "renamed to test_completion_summary_shows_the_stop_at_the_waiting_limit_once; the extra "
+        "line was found by searching the error text and only repeated its numbers"
+    ),
+}
+
 
 def _make_snapshot(
     *,
@@ -195,17 +202,17 @@ def test_emit_completion_summary_writes_to_console() -> None:
     assert "Pipeline Complete" in out
 
 
-def test_completion_summary_surfaces_children_persist_diagnostic() -> None:
+def test_completion_summary_shows_the_stop_at_the_waiting_limit_once() -> None:
     error = (
-        "Agent kept child agents alive without producing output for 1800s"
+        "Agent waited for its background work without producing output for 1800s"
         " (cumulative=1800.0s, scoped_child_active=True, oldest_child_seconds=720.0s,"
         " workspace_event_delta=0, lifecycle_only_activity=True)"
     )
     snap = _make_snapshot(phase="failed", last_error=error, pr_url=None)
     text = _render_plain(snap)
-    assert "kept child agents alive" in text
-    assert "Reason: long child wait" in text
-    assert "cumulative=1800.0s" in text
+    assert "Error: Agent waited for its background work" in text
+    assert "Reason:" not in text
+    assert text.count("cumulative=1800.0s") == 1
     assert "scoped_child_active=True" in text
 
 

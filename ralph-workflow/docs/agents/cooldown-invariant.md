@@ -106,7 +106,7 @@ doubles it, up to the reason's cap.
 | --- | --- | --- | --- |
 | `out_of_credits`, `request_rate_limited`, `provider_unavailable` | a used-up quota, plan or credit (`out_of_credits`); a limit on the request rate alone (`request_rate_limited`); a provider overload (`provider_unavailable`) | 60 s | 5 h |
 | `context_exhausted`, `process_exited`, `auth_config`, `broken_agent`, `no_output_at_start` | a full context window, an unexplained non-zero exit, credential or configuration failures, `BrokenAgentExitError`, no output at start | 5 s | 5 h |
-| `no_output_after_activity`, `suspicious_timeout_no_output`, `dead_agent_no_progress` | silence after activity, a suspicious timeout, a confirmed dead-agent verdict | 10 s | 5 h |
+| `no_output_after_activity`, `suspicious_timeout_no_output`, `waiting_limit`, `dead_agent_no_progress` | silence after activity, a suspicious timeout, the limit for waiting on background work, the model or a tool call (the agent may have worked for a long time before), a confirmed dead-agent verdict | 10 s | 5 h |
 | `stale_child_quiet`, `strictly_stuck` | a quiet stale child process, a strictly stuck session | 15 s | 5 h |
 | `unproductive_limit`, `retry_limit`, `candidate_unavailable` | the ledger's unproductive limits, commit retry limits, a dead conflict-resolution tool surface or unregistered commit agent | 60 s | 1 h |
 | `proposal_refused` | a commit review that sent the author's proposal back, except the first rejection in a row that is fixable in place | 60 s | 1 h |
@@ -175,6 +175,10 @@ An attempt is unproductive when it ends without a valid artifact.
   agent, and starts an `unproductive_limit` cooldown on the third
   (`MAX_FAILURES_WITHOUT_COOLDOWN`). A streak of charged failures stays
   governed by `agent_max_consecutive_unproductive`.
+- **Known limit: Ralph's own git errors.** If a git command of Ralph's own
+  fails and ends a try, the try is charged to the agent. The type of the
+  error would tell them apart, but a try that is not charged also needs a
+  bounded retry of its own, or the same agent would be started without end.
 - `[general] agent_max_total_unproductive` (default `9`): that many
   unproductive attempts in total, with or without a workspace change, start
   the same `unproductive_limit` cooldown.

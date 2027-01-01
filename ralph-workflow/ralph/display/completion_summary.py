@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, replace
 from importlib import import_module
 from typing import TYPE_CHECKING, cast
@@ -53,9 +52,6 @@ _BADGE_THEME_KEYS: dict[str, str] = {
     "FAIL": "theme.status.failure",
 }
 
-_CHILDREN_PERSIST_MARKER = "kept child agents alive"
-_KV_PATTERN = re.compile(r"(\w+)=([^,)\s]+)")
-
 
 @dataclass(frozen=True)
 class CompletionSummaryOptions:
@@ -69,21 +65,6 @@ class CompletionSummaryOptions:
     overflow_path: str | None = None
     include_context_sections: bool = True
     pipeline_policy: PipelinePolicy | None = None
-
-
-def _children_persist_diagnostic_line(error: str) -> str | None:
-    if not error or _CHILDREN_PERSIST_MARKER not in error:
-        return None
-    pairs: dict[str, str] = {m.group(1): m.group(2) for m in _KV_PATTERN.finditer(error)}
-    cum = pairs.get("cumulative", "?")
-    scoped = pairs.get("scoped_child_active", "?")
-    oldest = pairs.get("oldest_child_seconds", "?")
-    delta = pairs.get("workspace_event_delta", "?")
-    evidence = pairs.get("evidence", "?")
-    return (
-        f"Reason: long child wait — cumulative={cum}, scoped_child_active={scoped},"
-        f" oldest_child_seconds={oldest}, workspace_event_delta={delta}, evidence={evidence}"
-    )
 
 
 def _commit_message_lines(workspace_root: Path | None) -> list[str]:
@@ -248,9 +229,6 @@ def _plain_tail_lines(
         lines.append(f"PR: {snapshot.pr_url}")
     if snapshot.last_error:
         lines.append(f"Error: {snapshot.last_error}")
-        diag = _children_persist_diagnostic_line(snapshot.last_error)
-        if diag:
-            lines.append(diag)
     if snapshot.plan_risks:
         lines.append("Open Risks:")
         lines.extend(f"- {risk}" for risk in snapshot.plan_risks)
@@ -294,9 +272,6 @@ def render_completion_summary(
     if failed:
         lines.append(f"failed_phase={snapshot.phase}")
         lines.append(f"Error: {snapshot.last_error or 'unknown failure'}")
-        diagnostic = _children_persist_diagnostic_line(snapshot.last_error or "")
-        if diagnostic:
-            lines.append(diagnostic)
 
     if opts.elapsed_seconds is not None:
         lines.append(f"Elapsed: {format_elapsed_seconds(opts.elapsed_seconds)}")

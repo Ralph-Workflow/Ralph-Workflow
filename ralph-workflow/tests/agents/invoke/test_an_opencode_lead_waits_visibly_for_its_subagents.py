@@ -30,6 +30,10 @@ if TYPE_CHECKING:
     from ralph.agents.idle_watchdog import WaitingStatusEvent
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_known_end_of_a_turn_changes_no_stop": (
+        "the time and the numbers of the stop must still be equal; its text now names the model "
+        "or a tool call once the last subagent is known to have ended its turn"
+    ),
     "test_without_a_working_subagent_no_working_subagent_is_claimed": (
         "the lead's step is open and no subagent is known, so the bar now says that the model or "
         "a tool call is open instead of no sign of work; still no working subagent is claimed"
@@ -356,7 +360,7 @@ def test_a_known_end_of_a_turn_changes_no_stop(
             lead_lines=lead_lines,
             max_session_seconds=max_session_seconds,
         )
-        return run.ended_at, run.stopped_by
+        return run.ended_at, run.stopped_by.rpartition(" without producing output")[2]
 
     writes = _every(100, until=700)
     known_end = _stop(writes, {_FIRST: 700.0})
@@ -625,3 +629,23 @@ def test_finished_calls_without_progress_still_end_at_the_session_limit(tmp_path
 
     assert "max session wall-clock" in run.stopped_by
     assert run.ended_at == pytest.approx(MAX_SESSION_SECONDS, abs=2 * _POLL_SECONDS)
+
+
+@pytest.mark.timeout_seconds(20)
+def test_a_stop_while_only_the_model_thinks_speaks_of_no_subagents(tmp_path: Path) -> None:
+    run = _run(tmp_path, {}, lead_lines=_OPEN_STEP)
+
+    told = f"{run.stopped_by} {run.lines_until(run.ended_at)[-1]}"
+    assert "waited for the model or a tool call" in run.stopped_by
+    assert "waiting for the model or a tool call is limited to 10 min" in told
+    assert "child" not in run.stopped_by.partition("(")[0]
+    assert "background work" not in told
+
+
+@pytest.mark.timeout_seconds(20)
+def test_a_stop_while_a_subagent_is_silent_speaks_of_background_work(tmp_path: Path) -> None:
+    run = _run(tmp_path, {_FIRST: [10.0]})
+
+    assert "waited for its background work" in run.stopped_by
+    assert "waiting for background work is limited to" in run.lines_until(run.ended_at)[-1]
+    assert "the model or a tool call" not in run.stopped_by

@@ -1,7 +1,31 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from ralph.agents.idle_watchdog import WatchdogFireReason
 from ralph.agents.invoke._completion_termination import AttemptEnded
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+
+def waiting_limit_message(timeout_seconds: float, diagnostic: Mapping[str, object] | None) -> str:
+    facts = diagnostic or {}
+    awaited = (
+        "the model or a tool call"
+        if facts.get("only_a_step_is_open") is True
+        else "its background work"
+    )
+    message = f"Agent waited for {awaited} without producing output for {timeout_seconds:.0f}s"
+    if not facts:
+        return message
+    return (
+        f"{message} (cumulative={facts.get('cumulative', '?')}s,"
+        f" scoped_child_active={facts.get('scoped_child_active', '?')},"
+        f" oldest_child_seconds={facts.get('oldest_child_seconds', '?')}s,"
+        f" workspace_event_delta={facts.get('workspace_event_delta', '?')},"
+        f" lifecycle_only_activity={facts.get('lifecycle_only_activity', '?')})"
+    )
 
 
 class _IdleStreamTimeoutError(AttemptEnded, RuntimeError):
@@ -22,21 +46,7 @@ class _IdleStreamTimeoutError(AttemptEnded, RuntimeError):
         self.reason = reason
         self.diagnostic = diagnostic
         if reason == WatchdogFireReason.CHILDREN_PERSIST_TOO_LONG:
-            duration = f"{timeout_seconds:.0f}s"
-            base_msg = f"Agent kept child agents alive without producing output for {duration}"
-            if diagnostic:
-                cum = diagnostic.get("cumulative", "?")
-                scoped = diagnostic.get("scoped_child_active", "?")
-                oldest = diagnostic.get("oldest_child_seconds", "?")
-                ws_delta = diagnostic.get("workspace_event_delta", "?")
-                lo = diagnostic.get("lifecycle_only_activity", "?")
-                msg = (
-                    f"{base_msg} (cumulative={cum}s, scoped_child_active={scoped},"
-                    f" oldest_child_seconds={oldest}s, workspace_event_delta={ws_delta},"
-                    f" lifecycle_only_activity={lo})"
-                )
-            else:
-                msg = base_msg
+            msg = waiting_limit_message(timeout_seconds, diagnostic)
         elif reason == WatchdogFireReason.SESSION_CEILING_EXCEEDED:
             duration = f"{timeout_seconds:.0f}s"
             msg = f"Agent exceeded max session wall-clock of {duration}"
@@ -76,4 +86,4 @@ class _IdleStreamTimeoutError(AttemptEnded, RuntimeError):
         super().__init__(msg)
 
 
-__all__ = ["_IdleStreamTimeoutError"]
+__all__ = ["_IdleStreamTimeoutError", "waiting_limit_message"]

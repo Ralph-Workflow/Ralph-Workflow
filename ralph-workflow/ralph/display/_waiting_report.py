@@ -269,6 +269,8 @@ def _stop_reason(event: WaitingStatusEvent) -> str:
             full = event.diagnostic.get("alive_by") in _KEEPS_FULL_LIMIT
             when = "" if full else f" when {evidence}"
             used = f"{_duration(_used(event))} are used"
+            if _only_a_step_is_open(event):
+                return f"waiting for the model or a tool call is limited to {allowed}, and {used}"
             return f"waiting for background work is limited to {allowed}{when}, and {used}"
 
 

@@ -10,7 +10,6 @@ from ralph.display._decision_labels import DECISION_BADGE_MAP as _DECISION_LABEL
 from ralph.display.auto_integrate_message import format_auto_integrate_message
 from ralph.display.completion_summary import (
     _analysis_decision_summary,
-    _children_persist_diagnostic_line,
     _commit_message_lines,
     _debug_breadcrumb_lines,
     _dropped_count_line,
@@ -207,9 +206,6 @@ def render_completion_summary_group(
         renderables.append(Text(f"  failed_phase={snapshot.phase}", style=style))
         renderables.append(Rule("Error Cause", style=style))
         renderables.append(Text(f"  {snapshot.last_error or 'unknown failure'}", style=style))
-        diagnostic = _children_persist_diagnostic_line(snapshot.last_error or "")
-        if diagnostic:
-            renderables.append(Text(f"  {diagnostic}", style=style))
     if options.elapsed_seconds is not None:
         renderables.append(
             Text(f"  elapsed={format_elapsed_seconds(options.elapsed_seconds)}", style=style)
