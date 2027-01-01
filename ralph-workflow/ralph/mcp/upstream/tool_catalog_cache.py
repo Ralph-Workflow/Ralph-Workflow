@@ -132,7 +132,7 @@ def _decode_catalog_mapping(decoded: dict[str, object]) -> dict[str, list[Upstre
                     input_schema=dict(schema) if isinstance(schema, dict) else {},
                 )
             )
-        if tools:
+        if tools or not raw_tools:
             catalog[server_name] = tools
     return catalog
 

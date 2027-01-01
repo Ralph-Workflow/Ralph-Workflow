@@ -164,6 +164,13 @@ def run_custom_mcp_validation(
     try:
         catalog.update(collect_tool_catalog(custom_healthy))
         cache_tool_catalog(workspace_root, catalog)
+        for name in (name for name, tools in catalog.items() if not tools):
+            logger.warning(
+                "MCP server '{}' answered but offers no tools. Ralph Workflow passes on only tools, "
+                "no resources or prompts, so agents get nothing from it. Check its settings or "
+                "remove it. The next start asks again.",
+                name,
+            )
     except (
         UpstreamCallError,
         UpstreamValidationError,

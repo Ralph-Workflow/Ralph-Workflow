@@ -46,6 +46,10 @@ known, or if Ralph Workflow has started agents in between, for policy
 remediation or for the conflicts of an interrupted integration, because they may
 have changed a server or worked long enough for one to stop.
 
+If a server answers but offers no tools, a warning names it once per start.
+Ralph Workflow passes on only tools, no resources or prompts, so agents get
+nothing from such a server. Check its settings or remove it.
+
 > **Pi.dev has no native CLI MCP config file.** PiRuntimeResolver (in
 > `ralph/agents/invoke/_runtime_resolvers/__init__.py`) removes
 > `RALPH_MCP_ENDPOINT` from the Pi subprocess environment, writes a generated
