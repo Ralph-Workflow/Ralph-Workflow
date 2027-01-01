@@ -214,6 +214,7 @@ from ralph.pipeline.rebase_state import (
 )
 from ralph.pipeline.reducer import pace_commit_recovery, redirect_expired_cycle_in_place
 from ralph.pipeline.reducer import reduce as reducer_reduce
+from ralph.pipeline.resolved_conflicts import forget_judged_conflicts
 from ralph.pipeline.rollback_baseline import refresh_rollback_baseline_after_landing
 from ralph.pipeline.state import CommitState, PipelineState
 from ralph.pipeline.state_init import create_initial_state
@@ -233,6 +234,7 @@ from ralph.project_policy.capture_failure_record import (
 from ralph.project_policy.put_back_facts import forget_put_back_facts
 from ralph.project_policy.restored_work import (
     analysis_accepted_the_work,
+    analysis_judged_the_work,
     forget_resolved_work,
 )
 from ralph.prompts.master_prompt import materialize_master_prompt
@@ -1353,7 +1355,11 @@ def _with_comparison_finished(
     policy: PipelinePolicy,
     root: Path,
 ) -> PipelineState:
-    if analysis_accepted_the_work(policy.phases.get(before.phase), event):
+    phase = policy.phases.get(before.phase)
+    accepted = analysis_accepted_the_work(phase, event)
+    if analysis_judged_the_work(phase, event):
+        forget_judged_conflicts(root, accepted=accepted)
+    if accepted:
         forget_resolved_work(root)
         forget_put_back_facts(root)
         forget_analyzed_deletions(root)

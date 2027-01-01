@@ -59,6 +59,7 @@ EXPECTED_EXIT_CODES: Final[Mapping[str, frozenset[int]]] = {
     "git-rebase-progress-path": frozenset({128}),
     "git-recovery-git-dir": frozenset({128}),
     "git-remote-tracking-sha-*": frozenset({1}),
+    "git-resolved-conflict-commits": frozenset({128}),
     "git-rev-list": frozenset({128}),
     "git-push-to-*": frozenset({1}),
     "git-rev-parse-commit-parent": frozenset({128}),

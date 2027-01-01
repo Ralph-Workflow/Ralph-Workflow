@@ -99,6 +99,7 @@ These earlier strategies did not resolve this conflict. Use their outcomes to av
 
 1. Open each conflicted file listed above.
 2. Resolve every conflict-marker region thoughtfully. {% if replaying_commit_sha %}Preserve the replayed commit's intent on top of `{{ target }}` without anticipating later commits.{% elif work_put_back|default('') %}Preserve this run's uncommitted work together with what is committed now.{% else %}Preserve the intent of both merge heads.{% endif %}
+   If one side deletes a helper that the other side uses now, keep the helper.
 3. Remove every `<<<<<<<`, `=======` and `>>>>>>>` marker line, so each file is
    left as valid, self-consistent content.
 {% if deletions_file|default('') %}   Delete a file that both sides still have only if everything in it is no

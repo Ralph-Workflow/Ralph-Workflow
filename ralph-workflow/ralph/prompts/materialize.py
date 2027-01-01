@@ -44,6 +44,10 @@ from ralph.pipeline.phase_entry_cleaner import (
 )
 from ralph.pipeline.planner_gate_notice import notice_given_to_planner
 from ralph.pipeline.publication_gate import red_gate_planning_notice
+from ralph.pipeline.resolved_conflicts import (
+    resolved_conflicts_for_analysis,
+    resolved_conflicts_for_planning,
+)
 from ralph.policy.models import ROLE_REVIEW
 from ralph.pro_support.env import PROMPT_PATH as _PROMPT_PATH_ENV
 from ralph.pro_support.prompt import resolve_effective_prompt_path
@@ -576,13 +580,13 @@ def _render_planning_prompt(
         session_caps=session_caps,
         template_name=template_name,
     )
-    return _append_retry_footer(
-        _append_notice(
-            _append_notice(rendered, red_gate_planning_notice(workspace_root)),
-            planning_notice(workspace),
-        ),
-        last_retry_error,
-    )
+    for notice in (
+        red_gate_planning_notice(workspace_root),
+        planning_notice(workspace),
+        resolved_conflicts_for_planning(workspace_root, session_caps.tool_name_prefix),
+    ):
+        rendered = _append_notice(rendered, notice)
+    return _append_retry_footer(rendered, last_retry_error)
 
 
 def _append_notice(rendered: str, notice: str) -> str:
@@ -810,6 +814,10 @@ def _render_template_based_prompt(
         )
         rendered = _append_notice(rendered, put_back_for_analysis(workspace_root))
         rendered = _append_notice(rendered, accepted_deletions_notice(workspace_root))
+        rendered = _append_notice(
+            rendered,
+            resolved_conflicts_for_analysis(workspace_root, session_caps.tool_name_prefix),
+        )
     if template_name.endswith("planning_analysis.jinja"):
         rendered = _append_notice(rendered, notice_given_to_planner(workspace_root))
         rendered = _append_notice(rendered, plan_review_notice(workspace))

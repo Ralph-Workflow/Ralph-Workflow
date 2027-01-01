@@ -17,6 +17,7 @@ from ralph.git.merge import (
     unmerged_paths,
 )
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
+from ralph.mcp.artifacts.resolver_summaries import take_resolver_summaries
 from ralph.pipeline._integration_status import IntegrationStatus, build_integration_status
 from ralph.pipeline._retained_resolution_scope import retained_merge_paths
 from ralph.pipeline.accepted_conflict_deletions import remember_accepted_deletions
@@ -41,6 +42,7 @@ from ralph.pipeline.conflict_resolution._resolution_termination_reason import (
 from ralph.pipeline.conflict_resolution.chain_candidates import (
     session_ledger,
 )
+from ralph.pipeline.conflict_resolution.conflict_facts import describe_conflict
 from ralph.pipeline.conflict_resolution.conflict_versions import version_names
 from ralph.pipeline.conflict_resolution.declared_deletions import open_declaration
 from ralph.pipeline.conflict_resolution.deletion_entry import MAIN_SIDES
@@ -117,6 +119,7 @@ from ralph.pipeline.resolution_outcome import (
     RetryLaterOutcome,
     StopResolutionOutcome,
 )
+from ralph.pipeline.resolved_conflicts import remember_resolved_conflict
 from ralph.pipeline.state import PipelineState
 from ralph.recovery.attempt_facts import AttemptFacts
 
@@ -903,6 +906,11 @@ def _run_rounds(
         path for path in present_at_entry if not active_observer.is_effectively_empty(root / path)
     )
     declared = open_declaration(root, conflicted, decided_by_presence=decision_paths)
+    conflict = describe_conflict(
+        root, target, conflicted, replayed_sha=stop.sha if stop is not None else None
+    )
+    if session.rounds_spent == 0:
+        take_resolver_summaries(effective_scope.root)
     resolved = _execute_round_loop(
         root,
         target,
@@ -925,6 +933,9 @@ def _run_rounds(
     )
     if resolved:
         _report_accepted_deletions(declared, display, target, rebasing=stop is not None)
+        remember_resolved_conflict(
+            effective_scope.root, conflict, take_resolver_summaries(effective_scope.root)
+        )
         return True
     unresolved = session.unresolved_paths
     session.halt_reason = _resolution_halt_reason(session, unresolved)

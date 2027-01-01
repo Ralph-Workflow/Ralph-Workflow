@@ -23,6 +23,7 @@ __all__ = [
     "ANALYSIS_TEMPLATE",
     "RESTORED_WORK_PATH",
     "analysis_accepted_the_work",
+    "analysis_judged_the_work",
     "forget_resolved_work",
     "name_kept_versions",
     "remember_resolved_work",
@@ -34,6 +35,7 @@ ANALYSIS_TEMPLATE: Final = "development_analysis.jinja"
 RESTORED_WORK_PATH: Final = ".agent/restored_work.json"
 _SHOWN_FILES: Final = 50
 _KEPT: Final = "refs/worktree/ralph-restored-work/"
+_VERDICTS: Final = (PipelineEvent.ANALYSIS_SUCCESS, PipelineEvent.ANALYSIS_LOOPBACK)
 _ERRORS: Final = (OSError, RuntimeError, ValueError, TypeError, KeyError)
 
 
@@ -77,11 +79,21 @@ def remember_resolved_work(root: Path, sha: str, paths: Sequence[str]) -> None:
     _save(root, {**_known(root), sha: sorted(paths)})
 
 
-def analysis_accepted_the_work(phase: PhaseDefinition | None, event: object) -> bool:
-    if phase is None:
-        return False
+def _judges_the_work(phase: PhaseDefinition) -> bool:
     templates = (phase.prompt_template or "", phase.loopback_prompt_template or ANALYSIS_TEMPLATE)
-    if not all(name.endswith(ANALYSIS_TEMPLATE) for name in templates):
+    return all(name.endswith(ANALYSIS_TEMPLATE) for name in templates)
+
+
+def analysis_judged_the_work(phase: PhaseDefinition | None, event: object) -> bool:
+    return (
+        phase is not None
+        and _judges_the_work(phase)
+        and (isinstance(event, AnalysisDecisionEvent) or event in _VERDICTS)
+    )
+
+
+def analysis_accepted_the_work(phase: PhaseDefinition | None, event: object) -> bool:
+    if phase is None or not _judges_the_work(phase):
         return False
     if isinstance(event, AnalysisDecisionEvent):
         route = phase.decisions.get(event.decision)

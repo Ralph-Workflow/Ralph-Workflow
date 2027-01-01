@@ -26,6 +26,7 @@ from ralph.mcp.artifacts.md_draft_io import (
     unsubmitted_draft_divergence,
 )
 from ralph.mcp.artifacts.policy_outcomes import is_policy_approved
+from ralph.mcp.artifacts.resolver_summaries import keep_resolver_summary
 from ralph.mcp.artifacts.state_db import RunStateDB
 from ralph.mcp.multimodal import ImageContent
 from ralph.mcp.tools._shown_diagnostics import shown_diagnostics
@@ -41,6 +42,7 @@ from ralph.mcp.tools.names import (
     SUBMIT_MD_ARTIFACT_TOOL,
 )
 from ralph.mcp.tools.running_subagents import running_subagents_notice
+from ralph.policy.resolution_names import RESOLUTION_DRAIN_NAME
 
 from .capability_denied_error import CapabilityDeniedError
 from .coordination_session_like import CoordinationSessionLike
@@ -259,6 +261,7 @@ def handle_declare_complete(
         )
     if fallback is not None:
         clear_validation_retry_hint(session, workspace, None)
+    _keep_conflict_summary(session, workspace, summary_value, partial_reason)
     message = (
         "Task declared complete: "
         f"session_id={session.session_id}, summary='{_quotable_summary(summary)}', "
@@ -315,6 +318,20 @@ def _told_before(told: Path, session: CoordinationSessionLike) -> bool:
 def _remember_told(told: Path, session: CoordinationSessionLike) -> None:
     told.parent.mkdir(parents=True, exist_ok=True)
     write_text_if_changed(DEFAULT_FILE_BACKEND, told, session.session_id)
+
+
+def _keep_conflict_summary(
+    session: CoordinationSessionLike,
+    workspace: WorkspaceLike,
+    summary: object,
+    partial_reason: str | None,
+) -> None:
+    root: object = read_attr(workspace, "root", None)
+    if read_attr(session, "drain", None) != RESOLUTION_DRAIN_NAME or not isinstance(root, Path):
+        return
+    told = [text for text in (summary, partial_reason) if isinstance(text, str) and text.strip()]
+    if told:
+        keep_resolver_summary(root, "\n".join(told))
 
 
 @runtime_checkable

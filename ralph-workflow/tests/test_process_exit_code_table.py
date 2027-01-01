@@ -294,6 +294,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_every_emitted_label_has_an_exit_code_decision": (
         "the reviewed inventory gains recovery:recorded-branch, a for-each-ref that exits 0 "
         "whether or not the branch exists; before that, "
+        "the reviewed inventory gains the lookup of the commits of resolved conflicts; before that, "
         "the reviewed inventory gains the three labels for a conflict file that a resolver "
         "deleted; before that, "
         "the reviewed inventory gains recovery:feature-tip-exists, a cat-file -e probe whose "
@@ -315,10 +316,12 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "4b08f0c2d178d316145b8928ebaff6924653a4c5a6b8b27007c30b58fca3e2ce"
+    "562fd6a0f4f8a0627a7444b540912c3bb9e850316ae6bdbf6e966b93f852d953"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
-    "The reviewed inventory adds git-conflict-project-files (ls-files when a conflict begins; a "
+    "The reviewed inventory adds git-resolved-conflict-commits (log of HEAD or of one commit, for "
+    "the notice about resolved conflicts; rc=128 is git's answer that there is no such commit, and the code warns itself). "
+    "It adds git-conflict-project-files (ls-files when a conflict begins; a "
     "failure is a real error) and git-deleted-conflict-version (cat-file of a side whose file a "
     "resolver deleted; rc=128 is git's answer that it has no such version, which the notice "
     "names). It drops the two report labels of the explore index profiler, which "

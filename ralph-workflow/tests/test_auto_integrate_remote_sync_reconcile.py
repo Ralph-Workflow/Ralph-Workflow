@@ -21,6 +21,22 @@ from ralph.pipeline.auto_integrate_sync import (
 from ralph.pipeline.rebase_state import RebaseState
 from ralph.pipeline.resolution_outcome import ResolvedOutcome, UnknownOutcome
 from ralph.policy.loader import load_policy
+from ralph.workspace.scope import resolve_workspace_scope
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_auto_rebase_resolver_uses_target_workspace_context": (
+        "the rebase resolver hands a resolved conflict over to the folder of the run, so it gets "
+        "the caller's real workspace scope instead of an empty object; every assertion is unchanged"
+    ),
+    "test_auto_rebase_round_trip_leaves_caller_unchanged_on_success": (
+        "the rebase resolver hands a resolved conflict over to the folder of the run, so it gets "
+        "the caller's real workspace scope instead of an empty object; every assertion is unchanged"
+    ),
+    "test_auto_rebase_round_trip_leaves_caller_unchanged_on_pipeline_exception": (
+        "the rebase resolver hands a resolved conflict over to the folder of the run, so it gets "
+        "the caller's real workspace scope instead of an empty object; every assertion is unchanged"
+    ),
+}
 
 _STOP_CAP = 10
 
@@ -715,7 +731,7 @@ class TestAutoRebaseWorkspaceContextEndToEnd:
             display=MagicMock(),
             config=_config(),
             pipeline_deps=_StubSmokePipelineDeps(),
-            workspace_scope=object(),
+            workspace_scope=resolve_workspace_scope(caller),
         )
         stop = RebaseStop(
             sha="abc1234",
@@ -764,7 +780,7 @@ class TestAutoRebaseWorkspaceContextEndToEnd:
             display=MagicMock(),
             config=_config(),
             pipeline_deps=_StubSmokePipelineDeps(),
-            workspace_scope=object(),
+            workspace_scope=resolve_workspace_scope(caller),
         )
         stop = RebaseStop(
             sha="abc1234",
@@ -809,7 +825,7 @@ class TestAutoRebaseWorkspaceContextEndToEnd:
             display=MagicMock(),
             config=_config(),
             pipeline_deps=_StubSmokePipelineDeps(),
-            workspace_scope=object(),
+            workspace_scope=resolve_workspace_scope(caller),
         )
         stop = RebaseStop(
             sha="abc1234",
@@ -846,7 +862,6 @@ def _caller_proxies(caller: Path) -> dict[str, object]:
     from ralph.config.loader import load_config
     from ralph.mcp.session_plan import resolve_effective_session_mcp_plan
     from ralph.policy.loader import load_policy_for_workspace_scope
-    from ralph.workspace.scope import resolve_workspace_scope
 
     scope = resolve_workspace_scope(caller)
     config = load_config(workspace_scope=scope)

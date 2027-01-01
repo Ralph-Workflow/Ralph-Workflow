@@ -30,6 +30,7 @@ from ralph.pipeline.resolution_outcome import (
     UnknownOutcome,
     WaitingOutcome,
 )
+from ralph.pipeline.resolved_conflicts import hand_over_resolved_conflict
 from ralph.workspace.context import WorkspaceContextError, workspace_context
 
 
@@ -206,6 +207,7 @@ def build_agent_rebase_stop_resolver(
                 display_context=display_context,
                 strategy_history=strategy_history,
             )
+            hand_over_resolved_conflict(root, workspace_scope.root, stop.sha)
             return _wrap_stop_resolution_outcome(raw_obj)
         except WorkspaceContextError as exc:
             session = active_rebase_resolution_session()

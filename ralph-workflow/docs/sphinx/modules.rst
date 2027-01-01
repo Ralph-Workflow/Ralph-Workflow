@@ -23,6 +23,13 @@ ralph.pipeline.accepted_conflict_deletions
    :members:
    :show-inheritance:
 
+ralph.pipeline.resolved_conflicts
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.resolved_conflicts
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.capture_progress
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -1374,6 +1381,13 @@ ralph.pipeline.conflict_resolution.auto_merged_paths
    :members:
    :show-inheritance:
 
+ralph.pipeline.conflict_resolution.conflict_facts
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.conflict_resolution.conflict_facts
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.conflict_resolution.conflict_versions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -2249,6 +2263,13 @@ Every blocking call in this group uses a bounded timeout via
 ``ralph/git/subprocess_runner.run_git``; see the bounded-subprocess
 contract in `docs/agents/verification.md
 <https://github.com/Ralph-Workflow/Ralph-Workflow/blob/main/docs/agents/verification.md>`__.
+
+ralph.git.commit_record
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.commit_record
+   :members:
+   :show-inheritance:
 
 ralph.git.agent_state
 ~~~~~~~~~~~~~~~~~~~~~
@@ -3432,6 +3453,13 @@ ralph.mcp.artifacts.plan
 
 .. automodule:: ralph.mcp.artifacts.plan
    :no-members:
+
+ralph.mcp.artifacts.resolver_summaries
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.artifacts.resolver_summaries
+   :members:
+   :show-inheritance:
 
 ralph.mcp.artifacts.policy_outcomes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

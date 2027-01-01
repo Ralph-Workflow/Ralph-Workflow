@@ -21,6 +21,7 @@ __all__ = [
     "VersionCalls",
     "file_version_calls",
     "mainline_commit_lines",
+    "mainline_tip",
     "version_names",
     "work_is_being_put_back",
 ]
@@ -147,11 +148,15 @@ def file_version_calls(
     return VersionCalls(calls, complete=not entries.failures)
 
 
-def _mainline_range(root: Path, target: str, replayed_sha: str | None) -> str:
+def mainline_tip(root: Path, target: str, replayed_sha: str | None) -> str:
     if replayed_sha is None:
-        return "HEAD..MERGE_HEAD" if _merge_in_progress(root) else ""
-    onto = _git(root, "git-conflict-onto", "merge-base", "HEAD", target).strip()
-    return f"{replayed_sha}..{onto}" if onto else ""
+        return _head_lookup(root, "MERGE_HEAD").stdout.strip()
+    return _git(root, "git-conflict-onto", "merge-base", "HEAD", target).strip()
+
+
+def _mainline_range(root: Path, target: str, replayed_sha: str | None) -> str:
+    tip = mainline_tip(root, target, replayed_sha)
+    return f"{replayed_sha or 'HEAD'}..{tip}" if tip else ""
 
 
 def _one_line(text: str) -> str:
