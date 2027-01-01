@@ -186,10 +186,14 @@ def test_an_orphan_is_removable_among_many_unreadable_processes(
         _process(tmp_path / "proc", pid, "worker", tmp_path, old_lock.stat().st_mtime - 10)
         for pid in range(100, 140)
     ]
-    for folder in folders:
-        (folder / "fd").chmod(0)
-        (folder / "environ").chmod(0)
-
-    found = lock_has_no_live_holder(old_lock, old_lock.parent, proc_root=tmp_path / "proc")
+    try:
+        for folder in folders:
+            (folder / "fd").chmod(0)
+            (folder / "environ").chmod(0)
+        found = lock_has_no_live_holder(old_lock, old_lock.parent, proc_root=tmp_path / "proc")
+    finally:
+        for folder in folders:
+            (folder / "fd").chmod(0o700)
+            (folder / "environ").chmod(0o600)
 
     assert found == "dead"
