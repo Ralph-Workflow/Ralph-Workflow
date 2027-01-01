@@ -16,6 +16,7 @@ from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.process.owner_stamp import (
     drop_owner_record_of_a_vanished_dir,
     drop_owner_stamp,
+    newest_activity,
     owner_is_alive,
     owner_shares_our_process_ids,
     parsed_owner,
@@ -43,10 +44,6 @@ def _shard_roots_parent() -> Path:
 def _is_own_directory(root: Path) -> bool:
     status = root.lstat()
     return stat.S_ISDIR(status.st_mode) and status.st_uid == os.getuid()
-
-
-def _newest_activity(root: Path) -> float:
-    return max(entry.stat().st_mtime for entry in (root, *root.iterdir()))
 
 
 def _is_zombie(pid: int) -> bool:
@@ -97,7 +94,7 @@ def _remove_shard_roots(parent: Path, unused_since: float | None) -> None:
             if owner_shares_our_process_ids(entry):
                 abandoned = _belongs_to_a_dead_run(entry, stamp)
             else:
-                abandoned = unused_since is not None and _newest_activity(entry) < unused_since
+                abandoned = unused_since is not None and newest_activity(entry) < unused_since
             if abandoned and stamp_is_of_this_folder(entry):
                 _remove_shard_root(entry)
 

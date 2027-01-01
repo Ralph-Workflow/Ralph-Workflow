@@ -15,9 +15,11 @@ from ralph.process.session_orphan_reaper import start_ticks_of
 __all__ = [
     "drop_owner_record_of_a_vanished_dir",
     "drop_owner_stamp",
+    "newest_activity",
     "own_identity",
     "owner_is_alive",
     "owner_shares_our_process_ids",
+    "owner_was_here_before_the_last_restart",
     "parsed_owner",
     "pid_namespace",
     "read_owner_stamp",
@@ -145,6 +147,26 @@ def owner_shares_our_process_ids(directory: Path) -> bool:
     except (OSError, UnicodeError):
         return False
     return recorded == pid_namespace()
+
+
+def newest_activity(directory: Path) -> float:
+    return max(entry.lstat().st_mtime for entry in (directory, *directory.iterdir()))
+
+
+def owner_was_here_before_the_last_restart(directory: Path) -> bool:
+    try:
+        recorded = _owner_namespace_outside(directory).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        recorded = ""
+    except (OSError, UnicodeError):
+        return False
+    ours = pid_namespace()
+    if ours is None or recorded.split(" ")[0] == ours.split(" ")[0]:
+        return False
+    try:
+        return newest_activity(directory) < psutil.boot_time()
+    except (psutil.Error, OSError):
+        return False
 
 
 def read_owner_start(directory: Path) -> str | None:

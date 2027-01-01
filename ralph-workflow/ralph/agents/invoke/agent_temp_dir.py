@@ -17,12 +17,15 @@ from ralph.process.owner_stamp import (
     drop_owner_record_of_a_vanished_dir,
     drop_owner_stamp,
     owner_is_alive,
+    owner_shares_our_process_ids,
+    owner_was_here_before_the_last_restart,
     parsed_owner,
     read_owner_stamp,
     read_owner_start,
     remove_old_empty_folder,
     stamp_is_of_this_folder,
     stamp_owner,
+    stamp_owner_namespace,
 )
 
 if TYPE_CHECKING:
@@ -58,7 +61,11 @@ def _reclaimed(candidate: Path, now: float) -> bool:
     owner = parsed_owner(stamp) if stamp is not None else None
     if owner is None:
         return remove_old_empty_folder(candidate, unchanged_since=now - _UNSTAMPED_GRACE_SECONDS)
-    if owner_is_alive(owner, read_owner_start(candidate)) or not stamp_is_of_this_folder(candidate):
+    if owner_shares_our_process_ids(candidate):
+        owner_is_gone = not owner_is_alive(owner, read_owner_start(candidate))
+    else:
+        owner_is_gone = owner_was_here_before_the_last_restart(candidate)
+    if not owner_is_gone or not stamp_is_of_this_folder(candidate):
         return False
     remove_private_tmpdir(candidate)
     return True
@@ -103,6 +110,7 @@ def create_private_tmpdir(root: Path | None = None) -> Path:
     base = root or _default_root()
     _sweep_if_due(base)
     tmpdir = Path(tempfile.mkdtemp(prefix=_PREFIX, dir=base))
+    stamp_owner_namespace(tmpdir)
     stamp_owner(tmpdir)
     return tmpdir
 
