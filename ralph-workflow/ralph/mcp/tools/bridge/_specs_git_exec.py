@@ -497,7 +497,7 @@ def git_exec_specs() -> list[ToolSpec]:
             metadata=_metadata(
                 name=EXEC_WAIT_TOOL,
                 description=(
-                    "Wait on an active exec job by job_id. When a command in `exec` or "
+                    "Wait on a running job by job_id. When a command in `exec` or "
                     "unsafe_exec exceeds the 45s soft reply budget, it detaches and returns "
                     "a job_id. Use exec_wait to poll or wait for completion up to wait_ms. "
                     "Returns intermediate output snapshot and remaining_s, the time until its limit, if "
@@ -538,7 +538,7 @@ def git_exec_specs() -> list[ToolSpec]:
             metadata=_metadata(
                 name=EXEC_CANCEL_TOOL,
                 description=(
-                    "Cancel an active or running exec job by job_id. Forcibly terminates "
+                    "Cancel a running job by job_id. Forcibly terminates "
                     "the process tree and reaps child processes."
                 ),
                 input_schema={
@@ -546,7 +546,7 @@ def git_exec_specs() -> list[ToolSpec]:
                     "properties": {
                         "job_id": {
                             "type": "string",
-                            "description": "Job ID of the running or completed exec job to cancel.",
+                            "description": "Job ID of the running or completed job to cancel.",
                         },
                     },
                     "required": ["job_id"],

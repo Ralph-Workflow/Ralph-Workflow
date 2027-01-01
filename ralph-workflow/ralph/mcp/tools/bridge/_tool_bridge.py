@@ -100,6 +100,10 @@ def _name_shown_by_client(name: str) -> str | None:
     return f"{prefix}{name}" if name in RalphToolName or kept_by_client else None
 
 
+def _name_in_errors(name: str) -> str:
+    return _name_shown_by_client(name) or name
+
+
 class ToolBridge:
     __slots__ = ("_root", "_session", "_tools")
 
@@ -185,7 +189,9 @@ class ToolBridge:
         session = host_session or self._session
         if not self._is_tool_allowed(tool.metadata, session=session):
             capability = tool.metadata.required_capability
-            raise ToolDispatchError(f"Tool '{name}' requires capability '{capability}'")
+            raise ToolDispatchError(
+                f"Tool '{_name_in_errors(name)}' requires capability '{capability}'"
+            )
         tool_params = dict(params or {})
         if tool.metadata.required_capability == McpCapability.UPSTREAM_TOOL_USE:
             return self._run(tool, tool_params, host_session, workspace)
@@ -219,7 +225,7 @@ class ToolBridge:
         except sqlite3.Error as exc:
             return self._dispatch_after_index_error(tool, host_session, workspace, tool_params, exc)
         except Exception as exc:
-            raise ToolDispatchError(f"Tool '{name}' failed: {exc}") from exc
+            raise ToolDispatchError(f"Tool '{_name_in_errors(name)}' failed: {exc}") from exc
 
     def _dispatch_after_index_error(
         self,
@@ -230,7 +236,7 @@ class ToolBridge:
         error: sqlite3.Error,
     ) -> object:
         name = tool.metadata.definition.name
-        failure = ToolDispatchError(f"Tool '{name}' failed: {error}")
+        failure = ToolDispatchError(f"Tool '{_name_in_errors(name)}' failed: {error}")
         store = attr_or_none(attr_or_none(self._session, "explore_index"), "store")
         if index_is_bypassed() or not isinstance(store, ExploreStore):
             raise failure from error
