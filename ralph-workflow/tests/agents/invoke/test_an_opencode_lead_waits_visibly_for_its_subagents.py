@@ -46,6 +46,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "it expected the 30-second line with store counts at INFO, which told a user nothing; "
         "that line is now a DEBUG line, and the waiting report is the only text about the wait"
     ),
+    "test_retries_without_an_answer_still_use_up_the_limit": (
+        "with a retry every 500 s the three waits added up to exactly the 600 s limit, so one poll "
+        "more or less moved the stop to the next wait; a retry every 520 s uses the limit up "
+        "within the third wait, and the expected stop time is unchanged"
+    ),
 }
 
 _LEAD = "ses_d38809583ffeEGKvO1WN5fm3X9"
@@ -105,18 +110,22 @@ def _run(
     pending = [(0.0, line) for line in lead_lines] + list(later_lead_lines)
     changed = threading.Condition()
     lead_is_quiet: bool = False
+    polled_at = -1.0
+    reader: threading.Thread | None = None
 
     def _line_is_due() -> bool:
-        return bool(pending) and pending[0][0] <= clock.monotonic()
+        return bool(pending) and pending[0][0] <= polled_at
 
     def _lead_has_nothing_to_say() -> bool:
-        return lead_is_quiet and not _line_is_due()
+        return handle.returncode is not None or (lead_is_quiet and not _line_is_due())
 
     def _lead_may_go_on() -> bool:
         return _line_is_due() or handle.returncode is not None
 
     class _Stdout:
         def __iter__(self) -> _Stdout:
+            nonlocal reader
+            reader = threading.current_thread()
             return self
 
         def __next__(self) -> str:
@@ -124,7 +133,7 @@ def _run(
             with changed:
                 lead_is_quiet = True
                 changed.notify_all()
-                changed.wait_for(_lead_may_go_on, 5)
+                changed.wait_for(_lead_may_go_on)
                 if not _line_is_due():
                     raise StopIteration
                 lead_is_quiet = False
@@ -147,9 +156,17 @@ def _run(
             return self.returncode
 
         def poll(self) -> int | None:
+            nonlocal polled_at
+            waits_left = 100
             with changed:
+                polled_at = clock.monotonic()
                 changed.notify_all()
-                changed.wait_for(_lead_has_nothing_to_say, 5)
+                while not changed.wait_for(_lead_has_nothing_to_say, 0.1):
+                    waits_left -= 1
+                    if reader is None and not waits_left:
+                        pytest.fail("no thread started to read the output of the program")
+                    if reader is not None and not reader.is_alive():
+                        pytest.fail("the thread that reads the output of the program has died")
             return self.returncode
 
     handle = _Handle()
@@ -527,7 +544,7 @@ _EMPTY_END = _lead_event("step_finish", type="step-finish", reason="unknown")
 def test_retries_without_an_answer_still_use_up_the_limit(
     tmp_path: Path, between: tuple[str, ...]
 ) -> None:
-    retries = [(at, line) for at in (500.0, 1000.0, 1500.0) for line in (*between, _STEP_STARTS)]
+    retries = [(at, line) for at in (520.0, 1040.0, 1560.0) for line in (*between, _STEP_STARTS)]
 
     run = _run(tmp_path, {}, lead_lines=(_STEP_STARTS,), later_lead_lines=retries)
 
