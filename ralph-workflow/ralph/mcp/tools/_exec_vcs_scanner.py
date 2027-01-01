@@ -113,7 +113,16 @@ _REFLOG_OPTION = (
     r"|--(?:date|since|until|after|before)=[\w:.%+-]+|--(?:format|pretty)=[\w%:.,/@+-]*)"
 )
 _REFLOG_OPERAND = r"(?:[\w%.@/][\w%:.,/@{}~^+-]*)"
+_APPLY_REPORT = r"--(?:check|stat|numstat|summary)"
+_APPLY_OPTION = (
+    rf"(?:{_APPLY_REPORT}|-v|--verbose|-R|--reverse|-3|--3way|--cached|--index|--recount"
+    r"|-p\d+|-C\d+|--whitespace=[\w-]+|--directory=[\w./-]+)"
+)
 _READ_FORMS: Final[dict[str, re.Pattern[str]]] = {
+    "apply": re.compile(
+        rf"(?:[ \t]+{_APPLY_OPTION})*[ \t]+{_APPLY_REPORT}[\"']*"
+        rf"(?:[ \t]+(?:{_APPLY_OPTION}|-|(?![*?\[{{]){_OPERAND}))*{_READ_ENDS}"
+    ),
     "config": re.compile(
         rf"[ \t]+(?:{_CONFIG_SOURCE}[ \t]+)*(?:--get(?:-all|-regexp|-urlmatch)?|--list|-l|get|list)"
         rf"[\"']*(?:[ \t]+(?:{_CONFIG_SOURCE}|{_OPERAND}))*{_READ_ENDS}"
@@ -136,6 +145,7 @@ _READ_FORMS: Final[dict[str, re.Pattern[str]]] = {
     ),
 }
 _READ_FORM_NAMES: Final[dict[str, str]] = {
+    "apply": "with --check, --stat, --numstat or --summary before the file name",
     "config": "--get or --list",
     "reflog": "show, list, exists or no subcommand, without quotes, variables or redirects "
     "and with options such as -n, --date, --format or --all",
