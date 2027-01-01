@@ -542,6 +542,7 @@ def _planning_sync_gate_routes_hermetic(
             )
         ),
         active_display=None,
+        latest_state=[],
     )
     routed_to: list[str] = []
 

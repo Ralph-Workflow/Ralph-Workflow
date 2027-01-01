@@ -186,6 +186,7 @@ def test_a_terminal_retained_hold_that_never_progresses_ends_instead_of_waiting_
         registry={},
         display_context=None,
         controller=RecoveryController(),
+        latest_state=[],
     )
     state = PipelineState(phase=_ANALYSIS).with_loop_iteration(_ANALYSIS_ITERATION, 2)
     holds = 0

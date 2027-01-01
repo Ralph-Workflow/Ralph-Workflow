@@ -38,7 +38,10 @@ def test_work_already_on_the_target_is_released_before_recovery_runs_an_agent(
     ctx = cast(
         "LoopContext",
         SimpleNamespace(
-            workspace_scope=WorkspaceScope(root), retained_hold_backoff=None, hooks=hooks
+            workspace_scope=WorkspaceScope(root),
+            retained_hold_backoff=None,
+            hooks=hooks,
+            latest_state=[],
         ),
     )
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections import deque
 from pathlib import Path
 
 from loguru import logger
@@ -19,6 +20,7 @@ from ralph.prompts.payload_refs import sanitize_surrogates
 _RUN_STATE_FILENAME = "checkpoint.json"
 _AGENT_DIR = ".agent"
 _ROLLBACK_MARKER_FILENAME = "rollback_marker.json"
+_LAST_SAVED: deque[tuple[Path, PipelineState]] = deque(maxlen=1)
 
 
 def run_state_path(root: Path) -> Path:
@@ -145,6 +147,22 @@ def _serialized(state: PipelineState) -> str:
         return sanitize_surrogates(text)
 
 
+def last_saved_by_this_process(path: Path) -> PipelineState | None:
+    return next((state for saved, state in _LAST_SAVED if saved == path), None)
+
+
+def _remember_saved(path: Path, state: PipelineState) -> None:
+    if path.name == _RUN_STATE_FILENAME:
+        _LAST_SAVED.append((path, state))
+
+
+def _holds(path: Path, serialized: str, backend: FileBackend) -> bool:
+    try:
+        return backend.read_text(path, encoding="utf-8") == serialized
+    except (KeyError, OSError, ValueError):
+        return False
+
+
 def save(
     state: PipelineState,
     path: Path = CHECKPOINT_PATH,
@@ -164,9 +182,13 @@ def save(
             prepare_write=lambda: backend.mkdir(path.parent, parents=True, exist_ok=True),
         )
         logger.debug("Checkpoint saved to {}", path)
-    except Exception as exc:
-        logger.error("Failed to save checkpoint to {}: {}", path, exc)
-        backend.unlink(tmp_path, missing_ok=True)
+        _remember_saved(path, state)
+    except BaseException as exc:
+        if _holds(path, serialized, backend):
+            _remember_saved(path, state)
+        if isinstance(exc, Exception):
+            logger.error("Failed to save checkpoint to {}: {}", path, exc)
+            backend.unlink(tmp_path, missing_ok=True)
         raise
 
 
@@ -331,6 +353,7 @@ __all__ = [
     "CheckpointRetiredPhaseError",
     "exists",
     "inspect",
+    "last_saved_by_this_process",
     "legacy_agent_checkpoint_path",
     "load",
     "load_async",

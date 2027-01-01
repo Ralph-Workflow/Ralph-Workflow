@@ -46,6 +46,7 @@ from ralph.phases.agent_commit_fold import (
     record_agent_work_stopped,
     resume_agent_work,
 )
+from ralph.pipeline import checkpoint
 from ralph.pipeline._auto_integrate_config import configured_last_resort_wait_seconds
 from ralph.pipeline._auto_integrate_reclaim import target_worktree_lookup
 from ralph.pipeline._git_operation_authority import GitOperationKind, classify_git_operation
@@ -1058,6 +1059,7 @@ def _save_recovered_rebase_checkpoint_dispatch(
     state: PipelineState,
     ctx: LoopContext,
 ) -> None:
+    ctx.latest_state[:] = [state]
     if save_recovered_rebase_checkpoint is not _public_save_recovered_rebase_checkpoint_dispatch:
         save_recovered_rebase_checkpoint(state, ctx)
         return
@@ -2653,12 +2655,15 @@ def _resume_planning_after_commit(
     resume = previous.integration_commit_resume_phase
     if not isinstance(resume, str):
         return state
+    resumed = str(previous.phase) == resume
     if isinstance(state, int):
-        return _wait_for_integration_retry(previous, ctx, backend=backend)
+        return state if resumed else _wait_for_integration_retry(previous, ctx, backend=backend)
     definition = ctx.policy_bundle.pipeline.phases.get(str(state.phase))
-    if definition is not None and definition.role in {"commit_review", "commit"}:
+    in_commit = definition is not None and definition.role in {"commit_review", "commit"}
+    if in_commit and not resumed:
         return state
-    if commit_route_was_rejected(previous, state):
+    rejected = not resumed and commit_route_was_rejected(previous, state)
+    if rejected:
         logger.warning(
             "Commit review rejected the pending work that blocks planning synchronization "
             "({}); continuing in '{}' so an agent can fix it instead of waiting on a tree "
@@ -2666,6 +2671,7 @@ def _resume_planning_after_commit(
             state.last_review_rejection_reason or "no reason recorded",
             state.phase,
         )
+    if resumed or rejected:
         state = state.copy_with(integration_commit_resume_phase=None)
         _save_recovered_rebase_checkpoint(state, ctx)
         return state
@@ -4251,17 +4257,15 @@ def _run_inner_loop_after_startup(
             _development_sample_box=development_sample_box,
         )
         storage_guard = _storage_guard(ctx)
-        step_result = (
-            dispatch_step()
-            if storage_guard is None
-            else dispatch_with_storage_guard(
-                dispatch_step,
-                phase=str(state.phase),
-                guard=storage_guard,
-                controller=ctx.controller,
-                failed_route=ctx.policy_bundle.pipeline.recovery.failed_route,
-            )
+        step_result = dispatch_with_storage_guard(
+            functools.partial(_keep_what_an_interrupted_step_saved, dispatch_step, ctx),
+            phase=str(state.phase),
+            guard=storage_guard,
+            controller=ctx.controller,
+            failed_route=ctx.policy_bundle.pipeline.recovery.failed_route,
         )
+        if not isinstance(step_result, int):
+            ctx.latest_state[:] = [step_result]
         if planning_baseline is not None and not isinstance(step_result, int):
             with suppress(Exception):
                 _resolve_planning_residue_after_dispatch(ctx, planning_baseline)
@@ -4272,6 +4276,20 @@ def _run_inner_loop_after_startup(
             state, step_result, ctx, prev_phase, last_status_sig, entered_phase=captured_phase
         )
     return state, prev_phase, None
+
+
+def _keep_what_an_interrupted_step_saved(
+    dispatch: Callable[[], PipelineState | int], ctx: LoopContext
+) -> PipelineState | int:
+    path = _runner_module._checkpoint_path(ctx.workspace_scope)
+    before = checkpoint.last_saved_by_this_process(path)
+    try:
+        return dispatch()
+    except KeyboardInterrupt:
+        saved = checkpoint.last_saved_by_this_process(path)
+        if saved is not None and saved is not before:
+            ctx.latest_state[:] = [saved]
+        raise
 
 
 def dispatch_with_storage_guard(
