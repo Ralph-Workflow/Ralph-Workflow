@@ -19,7 +19,7 @@ from ralph.git.git_command_queue import (
     try_acquire_lease,
 )
 from ralph.git.git_run_result import GitOutcomeKind
-from ralph.git.ignored_local_files import LocalFileNotSavedError
+from ralph.git.ignored_local_files import LocalFileNotSavedError, would_replace_ignored_files
 from ralph.git.lock_recovery import (
     LockHolderCheck,
     check_lock_holder,
@@ -384,6 +384,38 @@ def attempt_catchup_fast_forward(
         ledger_failure_budget=ledger_failure_budget,
         agent_phases=phases,
     )
+
+
+class _ClockThatNeverWaits:
+    def now(self) -> float:
+        return default_clock().now()
+
+    def sleep(self, seconds: float) -> None:
+        del seconds
+
+
+def catch_up_before_an_agent(config: UnifiedConfig, root: Path, role: str | None) -> None:
+    if role != "execution" or not _catchup_enabled(config):
+        return
+    try:
+        current = _current_branch_name(root)
+        target = resolve_integration_target(config, root)
+        if current is None or target is None or current == target:
+            return
+        outcome = _fast_forward_if_strictly_behind(
+            root,
+            target,
+            current,
+            remote=remote_target_name(config),
+            clock=_ClockThatNeverWaits(),
+            before_an_agent=True,
+        )
+    except _TICK_FAILURES as exc:
+        outcome = _tick_failure_outcome(exc)
+    if outcome == CATCHUP_FAST_FORWARDED:
+        logger.info("auto_integrate catch-up: the next agent starts on the newest {}", target)
+    else:
+        logger.debug("auto_integrate catch-up before an agent: {}", outcome)
 
 
 def _catchup_enabled(config: UnifiedConfig | None) -> bool:
@@ -835,6 +867,7 @@ def _fast_forward_if_strictly_behind(
     jitter: Callable[[], float] | None = None,
     ledger_failure_budget: CatchupLedgerFailureBudget | None = None,
     agent_phases: AgentPhaseActivity | None = None,
+    before_an_agent: bool = False,
 ) -> str:
 
     phases = agent_phases if agent_phases is not None else process_agent_phases()
@@ -854,6 +887,9 @@ def _fast_forward_if_strictly_behind(
                 observation.summary,
             )
             return _lease_failure(lease_verdict)
+        left_to_others = _refusal_before_an_agent(root, observation) if before_an_agent else ""
+        if left_to_others:
+            return left_to_others
         copies, refusal = _copies_or_refusal(
             root, observation, abandoned, remote=remote, agent_active=phases.is_active(root)
         )
@@ -868,6 +904,14 @@ def _fast_forward_if_strictly_behind(
             clock=effective_clock,
             jitter=jitter,
         )
+
+
+def _refusal_before_an_agent(root: Path, observation: _CatchupObservation) -> str:
+    if read_record(root) is not None:
+        return CATCHUP_REFUSED
+    if would_replace_ignored_files(root, observation.target_sha):
+        return CATCHUP_IGNORED_FILE_WAITS
+    return ""
 
 
 def _advance_checkout(
@@ -1402,6 +1446,7 @@ __all__ = [
     "AutoIntegrateCatchupWorker",
     "CatchupLedgerFailureBudget",
     "attempt_catchup_fast_forward",
+    "catch_up_before_an_agent",
     "process_agent_phases",
     "resolve_integration_target",
     "settle_interrupted_catchup",

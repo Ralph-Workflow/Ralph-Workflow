@@ -77,3 +77,47 @@ def test_child_edits_after_a_declared_completion_land_with_the_run_on_a_moved_ta
     assert git(soak.root, "rev-parse", "HEAD") == soak.target_sha()
     assert git(soak.primary, "show", f"{TARGET}:src/child.py") == "CHILD = 1"
     assert git(soak.primary, "show", f"{TARGET}:docs/target.md") == "target"
+
+
+@pytest.mark.parametrize("uncommitted_work", [False, True])
+def test_development_always_starts_on_the_newest_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, uncommitted_work: bool
+) -> None:
+    behind: dict[str, str] = {}
+
+    def note(soak: SoakRun, call: AgentCall) -> None:
+        behind[f"{call.phase} {call.nth}"] = git(soak.root, "rev-list", "--count", "HEAD..main")
+
+    def land(soak: SoakRun, call: AgentCall) -> None:
+        note(soak, call)
+        soak.move_target(f"docs/{call.phase}{call.nth}.md", "target\n", "target adds a doc")
+
+    def work_land_and_fail(soak: SoakRun, call: AgentCall) -> bool:
+        if uncommitted_work:
+            (soak.root / WORK_FILE).write_text("VALUE = 'draft'\n", encoding="utf-8")
+        land(soak, call)
+        return True
+
+    soak = SoakRun(
+        tmp_path,
+        monkeypatch,
+        hooks={
+            ("planning_analysis", 1): land,
+            ("development", 1): work_land_and_fail,
+            ("development", 2): note,
+            ("development_commit_review", 1): land,
+            ("development_commit", 1): note,
+        },
+    )
+    soak.seed()
+
+    outcome = soak.run()
+
+    assert_soak_invariant(soak, outcome)
+    assert behind == {
+        "planning_analysis 1": "0",
+        "development 1": "0",
+        "development 2": "0",
+        "development_commit_review 1": "0",
+        "development_commit 1": "1",
+    }, outcome.describe()

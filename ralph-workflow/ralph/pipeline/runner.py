@@ -117,6 +117,7 @@ from ralph.pipeline.auto_integrate_agent import (
     build_agent_conflict_resolver,
     build_agent_rebase_stop_resolver,
 )
+from ralph.pipeline.auto_integrate_catchup import catch_up_before_an_agent
 from ralph.pipeline.auto_integrate_record import read_record
 from ralph.pipeline.auto_integrate_resolution_state import reconcile_stale_unresolved_state
 from ralph.pipeline.commit_executor import (
@@ -2569,6 +2570,8 @@ def _run_pipeline_step(
             )
             _phase_outcome = "skipped"
             return _with_phase_step_timing(inline_result, _phase_timer)
+
+        catch_up_before_an_agent(config, workspace_scope.root, _role_of(policy_bundle, state.phase))
 
         if isinstance(effect, FanOutEffect):
             _phase_outcome = "success"

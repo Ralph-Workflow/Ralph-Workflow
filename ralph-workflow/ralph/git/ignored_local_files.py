@@ -20,6 +20,7 @@ __all__ = [
     "local_files_out_of_the_way",
     "save_before_fast_forward",
     "save_ignored_files",
+    "would_replace_ignored_files",
 ]
 
 _OWN_FOLDER: Final = ".agent"
@@ -90,6 +91,14 @@ def _replaced_files(
     files = [path for path in ignored if not (root / path).is_symlink()]
     same = frozenset(paths_identical_to(root, incoming, files))
     return [path for path in ignored if path not in same]
+
+
+def would_replace_ignored_files(root: Path, incoming: str) -> bool:
+    try:
+        places = _places(root, incoming, replays_own_commits=False)
+        return bool(_replaced_files(root, incoming, places))
+    except SAVE_FAILURES:
+        return True
 
 
 def _fast_forward_is_refused(root: Path, incoming: str, places: Sequence[str]) -> bool:

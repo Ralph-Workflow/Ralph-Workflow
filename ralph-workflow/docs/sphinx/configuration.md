@@ -457,6 +457,11 @@ worker startup/boundary, and the Ralph-managed parallel fan-out join.
 Integration rebases the feature onto the target, falls back to an endpoint
 merge when resolution fails, and fast-forwards the target to the resulting
 feature tip. Planning waits until both committed tips are synchronized.
+Right before a phase with the role `execution` starts its agent or its parallel
+workers, as planning and development do, a branch without commits of its own moves
+to the newest local target. This step never contacts the
+remote and leaves local files alone that the target also changed. Analysis phases,
+planning analysis included, start without it.
 An unsuccessful landing raises a critical log and transcript alarm, saves
 recovery state, and retries instead of terminating the pipeline.
 
