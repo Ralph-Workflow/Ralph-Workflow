@@ -18,6 +18,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_leftover_work_is_kept_for_planning_when_the_branch_is_behind": "waiting right after the commit made planning open the same commit route again without end, reproduced with real git; the decision whether planning may begin now belongs to the planning start, and its protection while the branch relation is unknown or a git operation is open is pinned with real git in tests/test_work_left_by_a_commit_does_not_repeat_the_commit.py",
+}
+
+
 class _WaitedError(Exception):
     pass
 
@@ -90,7 +95,7 @@ def test_planning_continues_after_one_commit_pass_that_leaves_work_behind(tmp_pa
     assert run_loop.route_planning_commit(resumed, ctx, already_synced=True).phase == "planning"
 
 
-def test_leftover_work_still_blocks_planning_when_the_branch_is_behind(
+def test_leftover_work_is_kept_for_planning_when_the_branch_is_behind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / ".git").mkdir()
@@ -99,8 +104,10 @@ def test_leftover_work_still_blocks_planning_when_the_branch_is_behind(
         "ralph.git.branch_relation.branch_relation", lambda *_args: BranchRelation.DIVERGED
     )
 
-    with pytest.raises(_WaitedError):
-        _finish_a_commit_that_left_work_behind(_context(tmp_path, synchronize=True))
+    resumed = _finish_a_commit_that_left_work_behind(_context(tmp_path, synchronize=True))
+
+    assert resumed.phase == "planning"
+    assert resumed.uncommitted_work_kept
 
 
 def test_the_next_approved_commit_review_restores_the_commit_before_planning() -> None:

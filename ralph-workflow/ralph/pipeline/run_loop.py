@@ -2604,21 +2604,29 @@ def commit_route_was_rejected(previous: PipelineState, result: PipelineState) ->
     )
 
 
+_NAMED_LEFTOVERS: Final[int] = 5
+
+
 def _settle_work_left_by_commit(
-    state: PipelineState,
-    ctx: LoopContext,
-    resume: str,
-    *,
-    backend: FileBackend,
+    state: PipelineState, ctx: LoopContext, resume: str
 ) -> PipelineState:
-    if _planning_sync_gap(ctx) is not None:
-        return _wait_for_integration_retry(state, ctx, backend=backend)
-    logger.warning(
-        "The commit before '{}' left uncommitted work behind; keeping it in the working tree "
-        "and continuing, because the branch is already in sync and another commit pass would "
-        "repeat the same result",
-        resume,
+    from ralph.git._dirty_paths import list_dirty_paths
+
+    left = sorted(
+        path
+        for path in list_dirty_paths(ctx.workspace_scope.root)
+        if not path.startswith(".agent/")
     )
+    shown = ", ".join(left[:_NAMED_LEFTOVERS]) or "files git could not name"
+    more = f" and {len(left) - _NAMED_LEFTOVERS} more" if len(left) > _NAMED_LEFTOVERS else ""
+    line = (
+        f"the commit before {resume} left this uncommitted: {shown}{more}. It stays in the "
+        "working tree. The next development round can settle it, or you can commit or discard it "
+        "yourself"
+    )
+    logger.warning("{}", line)
+    with LogDisplayFaults():
+        emit_integration_warn_line(ctx.active_display, line)
     state = state.copy_with(uncommitted_work_kept=True)
     _save_recovered_rebase_checkpoint(state, ctx)
     return state
@@ -2658,7 +2666,7 @@ def _resume_planning_after_commit(
     )
     _save_recovered_rebase_checkpoint(state, ctx)
     if has_uncommitted_changes(ctx.workspace_scope.root):
-        return _settle_work_left_by_commit(state, ctx, resume, backend=backend)
+        return _settle_work_left_by_commit(state, ctx, resume)
     return state
 
 
