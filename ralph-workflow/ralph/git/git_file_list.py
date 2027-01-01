@@ -35,7 +35,7 @@ def _answer(question: str, result: GitRunResult, *, answers: frozenset[int]) -> 
     raise GitOperationError(question, reason or f"git exited {result.returncode}")
 
 
-def _without_entries_behind_links(folder: Path, entries: Iterable[str]) -> Iterator[str]:
+def without_entries_behind_links(folder: Path, entries: Iterable[str]) -> Iterator[str]:
     behind_a_link = {"": False}
 
     def is_behind_a_link(path: str) -> bool:
@@ -66,7 +66,7 @@ def files_git_does_not_ignore(folder: Path, *, timeout_s: float | None = None) -
     warnings = map(_UNREADABLE_FOLDER.fullmatch, listed.stderr.splitlines())
     entries = (entry.rstrip("/") for entry in listed.stdout.split("\0") if entry)
     return GitFileList(
-        frozenset(_without_entries_behind_links(folder, entries)),
+        frozenset(without_entries_behind_links(folder, entries)),
         tuple((found["path"], found["reason"]) for found in warnings if found is not None),
     )
 
@@ -98,4 +98,5 @@ __all__ = [
     "files_git_does_not_ignore",
     "git_ignores_folder",
     "paths_git_ignores",
+    "without_entries_behind_links",
 ]

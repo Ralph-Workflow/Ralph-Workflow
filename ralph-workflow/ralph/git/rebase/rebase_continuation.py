@@ -19,6 +19,10 @@ from ralph.git.rebase._empty_replay_error import EmptyReplayError
 from ralph.git.rebase._no_rebase_in_progress_error import NoRebaseInProgressError
 from ralph.git.rebase._rebase_continuation_error import RebaseContinuationError
 from ralph.git.rebase._rebase_verification_error import RebaseVerificationError
+from ralph.git.rebase.half_started_rebase import (
+    half_started_rebase,
+    way_out_of_half_started_rebase,
+)
 from ralph.git.rebase.rebase import is_empty_rebase_stop
 from ralph.git.rebase.set_aside import unstaged_changes, unstaged_changes_set_aside
 from ralph.git.subprocess_runner import GitRunOptions, run_git
@@ -165,6 +169,9 @@ def _continue_rebase_once(repo_root: Path | str, *, skip_empty: bool = True) -> 
             raise ConflictRemainingError("Conflicts still exist in the index")
     finally:
         _close_repo(repo)
+    half = half_started_rebase(Path(repo_root))
+    if half is not None:
+        raise RebaseContinuationError(way_out_of_half_started_rebase(half))
     drop_agent_state_of_neither_side(repo_root)
 
     try:

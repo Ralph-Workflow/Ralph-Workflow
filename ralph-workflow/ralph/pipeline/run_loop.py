@@ -3122,6 +3122,7 @@ def _handoff_retained_failure(
     if hooks.handoff_retained_failure is not None:
         hooks.handoff_retained_failure(ctx, failure)
         return
+    from ralph.pipeline._half_started_rebase_recovery import waits_for_a_half_started_rebase
     from ralph.pipeline._integration_diagnostic import diagnostic_needed
     from ralph.pipeline.auto_integrate_record import (
         RecordReadOutcomeDisposition,
@@ -3129,6 +3130,8 @@ def _handoff_retained_failure(
     )
 
     outcome = read_record_outcome(ctx.workspace_scope.root, backend=backend)
+    if waits_for_a_half_started_rebase(ctx.workspace_scope.root, outcome.record):
+        return
     if outcome.disposition is RecordReadOutcomeDisposition.PRESENT and outcome.record is not None:
         latest = outcome.record
         if diagnostic_needed(ctx.workspace_scope.root, latest):

@@ -76,6 +76,7 @@ EXPECTED_EXIT_CODES: Final[Mapping[str, frozenset[int]]] = {
     "git-stray-tracked": frozenset({1}),
     "git-symbolic-ref": frozenset({1}),
     "git-symbolic-ref-head": frozenset({1}),
+    "half-rebase:tip": frozenset({128}),
     "ignored-files:try-update": frozenset({128}),
     "integration-ladder:env-probe": frozenset({128}),
     "integration-ladder:fresh-tip": frozenset({128}),

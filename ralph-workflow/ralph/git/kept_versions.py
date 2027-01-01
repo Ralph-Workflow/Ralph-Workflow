@@ -1,0 +1,194 @@
+from __future__ import annotations
+
+import re
+from datetime import UTC, date, datetime, timedelta
+from itertools import batched
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+
+from loguru import logger
+
+from ralph.git.git_call_policy import GIT_CALL_FAILURES
+from ralph.git.git_file_list import without_entries_behind_links
+from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
+from ralph.git.subprocess_runner import GitRunOptions, run_git
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+__all__ = [
+    "KEPT_FOR",
+    "KEPT_VERSIONS_PREFIX",
+    "build_tree",
+    "commit_tree",
+    "keep_versions",
+    "remove_old_versions",
+    "store_files",
+]
+
+KEPT_VERSIONS_PREFIX: Final = "refs/ralph-kept/"
+KEPT_FOR: Final = timedelta(days=90)
+_DATED: Final = re.compile(r"(\d{4}-\d\d-\d\d)_([0-9a-f]{40,64})")
+_PAUSED: Final = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
+_GITLINK: Final = "160000"
+_STORED_AT_ONCE: Final = 500
+_IDENTITY: Final = {
+    "GIT_AUTHOR_NAME": "Ralph Workflow",
+    "GIT_AUTHOR_EMAIL": "noreply@ralphworkflow.com",
+    "GIT_COMMITTER_NAME": "Ralph Workflow",
+    "GIT_COMMITTER_EMAIL": "noreply@ralphworkflow.com",
+}
+
+
+def store_files(root: Path, paths: Sequence[str]) -> dict[str, str]:
+    stored: dict[str, str] = {}
+    for names in batched(paths, _STORED_AT_ONCE):
+        reached = {*without_entries_behind_links(root, names)}
+        if links := [name for name in names if name not in reached or (root / name).is_symlink()]:
+            raise RuntimeError(f"a link leads to {', '.join(links)}, so it is not read")
+        oids = _answer(root, ("hash-object", "-w", "--no-filters", "--", *names)).split()
+        stored.update(zip(names, oids, strict=True))
+    return stored
+
+
+def keep_versions(
+    root: Path,
+    name: str,
+    parts: Mapping[str, Mapping[str, tuple[str, str]]],
+    *,
+    message: str = "",
+    parents: Sequence[str] = (),
+    today: date | None = None,
+) -> str:
+    entries = [
+        (f"{part}/{path}", mode, "commit" if mode == _GITLINK else "blob", oid)
+        for part, versions in parts.items()
+        for path, (mode, oid) in versions.items()
+    ]
+    text = f"ralph kept versions: {name}\n\n{message}\n"
+    commit = commit_tree(root, build_tree(root, entries), parents, message=text)
+    day = today or datetime.now(UTC).date()
+    ref = f"{KEPT_VERSIONS_PREFIX}{name}/{day.isoformat()}_{commit}"
+    _answer(root, ("update-ref", ref, commit))
+    listed = _answer(root, ("ls-tree", "-r", "-z", "--full-tree", ref))
+    expected = {f"{mode} {kind} {oid}\t{path}" for path, mode, kind, oid in entries}
+    if {line for line in listed.split("\0") if line} != expected:
+        raise RuntimeError(f"{ref} does not hold every version it should keep")
+    return ref
+
+
+def remove_old_versions(
+    root: Path, record_of: Callable[[Path], Path], *, today: date | None = None
+) -> None:
+    first_kept = (today or datetime.now(UTC).date()) - KEPT_FOR
+    try:
+        listed = _answer(root, ("for-each-ref", "--format=%(refname)", KEPT_VERSIONS_PREFIX))
+        old = [ref for ref in listed.splitlines() if _was_kept_before(first_kept, ref)]
+        if not old:
+            return
+        records = _open_records(root, record_of)
+        unused = [ref for ref in old if ref.rpartition("_")[2] not in records]
+        for ref in unused:
+            _answer(root, ("update-ref", "-d", ref))
+    except GIT_CALL_FAILURES as exc:
+        logger.warning("old kept versions of {} stay for now: {}", root, exc)
+        return
+    if unused:
+        logger.info(
+            "{} kept version(s) older than {} days were removed from {}",
+            len(unused),
+            KEPT_FOR.days,
+            KEPT_VERSIONS_PREFIX,
+        )
+
+
+def _was_kept_before(day: date, ref: str) -> bool:
+    dated = _DATED.fullmatch(ref.rpartition("/")[2])
+    try:
+        return dated is not None and date.fromisoformat(dated[1]) < day
+    except ValueError:
+        return False
+
+
+def _open_records(root: Path, record_of: Callable[[Path], Path]) -> str:
+    shared = root / _answer(root, ("rev-parse", "--git-common-dir")).removesuffix("\n")
+    for git_dir in (shared, *(shared / "worktrees").glob("*")):
+        for marker in _PAUSED:
+            if (git_dir / marker).exists():
+                raise RuntimeError(f"an operation is not finished, see {git_dir / marker}")
+    listed = _answer(root, ("worktree", "list", "--porcelain", "-z"))
+    folders = [
+        Path(line.removeprefix("worktree "))
+        for line in listed.split("\0")
+        if line.startswith("worktree ")
+    ]
+    for folder in folders:
+        if not folder.exists():
+            raise RuntimeError(f"the worktree {folder} is not there")
+    records = [record_of(folder) for folder in folders]
+    return "\n".join(
+        record.read_text(encoding="utf-8", errors="replace")
+        for record in records
+        if record.exists()
+    )
+
+
+def build_tree(
+    root: Path,
+    entries: list[tuple[str, str, str, str]],
+) -> str:
+    groups: dict[str, list[tuple[str, str, str, str]]] = {}
+    for path, mode, kind, oid in entries:
+        head, _, rest = path.partition("/")
+        groups.setdefault(head, []).append((rest, mode, kind, oid))
+    rows: list[tuple[str, str, str, str]] = []
+    for name, items in groups.items():
+        rest, mode, kind, oid = items[0]
+        if rest:
+            subtree = build_tree(root, items)
+            rows.append(("040000", "tree", subtree, name))
+        else:
+            rows.append((mode, kind, oid, name))
+    payload = b"".join(
+        f"{mode} {kind} {oid}\t{name}\0".encode("utf-8", errors="surrogateescape")
+        for mode, kind, oid, name in rows
+    )
+    result = run_git(
+        ("mktree", "-z"),
+        cwd=root,
+        label="auto-integrate:stale-snapshot-mktree",
+        options=GitRunOptions(input_data=payload),
+    )
+    tree = result.stdout.strip()
+    if result.returncode != 0 or not tree:
+        stderr = (result.stderr or result.stdout).strip()[:200]
+        raise RuntimeError(f"snapshot tree could not be written: {stderr}")
+    return tree
+
+
+def commit_tree(root: Path, tree: str, parents: Sequence[str], *, message: str) -> str:
+    args = [*COMMIT_PIN_CONFIG_ARGS, "commit-tree", tree]
+    for parent in parents:
+        args.extend(("-p", parent))
+    result = run_git(
+        args,
+        cwd=root,
+        label="auto-integrate:stale-snapshot-commit",
+        options=GitRunOptions(
+            env=_IDENTITY,
+            input_data=message,
+        ),
+    )
+    commit = result.stdout.strip()
+    if result.returncode != 0 or not commit:
+        stderr = (result.stderr or result.stdout).strip()[:200]
+        raise RuntimeError(f"snapshot commit could not be created: {stderr}")
+    return commit
+
+
+def _answer(root: Path, args: tuple[str, ...]) -> str:
+    options = GitRunOptions(text=False, undecodable="surrogateescape")
+    answer = run_git(args, cwd=root, label="git-kept-versions", options=options)
+    if answer.returncode != 0:
+        raise RuntimeError(f"`git {args[0]}` failed: {answer.stderr.strip()[:200]}")
+    return answer.stdout

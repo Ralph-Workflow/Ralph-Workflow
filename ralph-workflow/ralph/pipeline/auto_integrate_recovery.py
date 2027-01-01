@@ -16,6 +16,7 @@ from ralph.pipeline._git_operation_authority import (
     GitOperationKind,
     classify_git_operation,
 )
+from ralph.pipeline._half_started_rebase_recovery import settle_half_started_rebase
 from ralph.pipeline._integration_action import (
     IntegrationAction,
     RebaseOutcomeKind,
@@ -212,6 +213,14 @@ def build_recovery_context(
         return None, None, None
 
 
+def _unsettled_half_started_rebase(root: Path, backend: FileBackend) -> str:
+    try:
+        return settle_half_started_rebase(root, _read_record(root, backend=backend))
+    except (OSError, RuntimeError, ValueError, KeyError) as exc:
+        logger.warning("recover_incomplete_integration failed: {}", exc)
+        return f"recovery failed: {exc}"
+
+
 def recover_incomplete_integration(
     workspace_scope: WorkspaceScope,
     *,
@@ -235,9 +244,15 @@ def recover_incomplete_integration(
         holding_back_agent_files(Path(workspace_scope.root)),
         integration_transaction(Path(workspace_scope.root)) as outcome,
     ):
-        if not outcome.acquired:
+        root = Path(workspace_scope.root)
+        busy_or_unsettled = (
+            _unsettled_half_started_rebase(root, backend)
+            if outcome.acquired
+            else outcome.describe("integration worktree busy; recovery will retry")
+        )
+        if busy_or_unsettled:
             return _record_skip(
-                reason=outcome.describe("integration worktree busy; recovery will retry"),
+                reason=busy_or_unsettled,
                 target=None,
                 retention_reason=StartupRetentionReason.OBSERVED_RETAINED_ON_DISK,
                 record_retained=True,

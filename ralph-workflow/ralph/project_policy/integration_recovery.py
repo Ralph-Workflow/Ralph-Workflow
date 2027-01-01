@@ -3,7 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.git.kept_versions import remove_old_versions
 from ralph.git.saved_local_files import name_saved_files
+from ralph.pipeline.auto_integrate_record import record_path
 from ralph.pipeline.auto_integrate_recovery import build_recovery_context
 from ralph.pipeline.integration_preservation_bundle import name_changes_that_are_not_back
 from ralph.pipeline.run_loop import run_auto_integrate_recovery_preamble
@@ -27,6 +29,7 @@ def recover_interrupted_integration(
     warn_of_work_left_in_a_stash(root)
     name_saved_files(root)
     name_changes_that_are_not_back(root, root / ".agent")
+    remove_old_versions(root, record_path)
     release_superseded_record(root)
     on_conflict, on_rebase_stop, controller = build_recovery_context(scope, config)
     return run_auto_integrate_recovery_preamble(

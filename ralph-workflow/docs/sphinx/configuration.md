@@ -600,7 +600,20 @@ An interrupted conflict-resolution record routes back to the configured
 resolution chain before ordinary phase dispatch. When a paused rebase's
 unmerged index set is empty, the pipeline finishes the stop itself: it stages
 the resolved files and runs `git rebase --continue`, without consulting the
-resolution chain, the retry gate or an agent. Recovery continues the owned
+resolution chain, the retry gate or an agent. If git was killed while it began a
+rebase, its branch has not moved yet, but files in the worktree can be missing or be
+those of the target. Ralph Workflow never continues such a rebase. If its own record
+shows that it began the rebase, it puts the files back as they were and starts
+afresh; what it replaces is kept for at least 90 days under
+`refs/ralph-kept/half-rebase/`. It does this only if every file that differs between
+the two branches is missing or is exactly what git writes there, or the beginning of
+it. A lock file the killed git left in this worktree is removed only if it is older
+than the start of Ralph Workflow, no git program works there, and it stays unchanged
+for two seconds; otherwise the message names it. Of a program with another name that
+writes to git's index, such as an editor, Ralph Workflow only notices that the lock
+changes. If a file differs, or somebody else began the rebase, nothing is changed,
+no agent starts, and a message names the way out. A rebase that had changed nothing
+yet is simply ended. Recovery continues the owned
 operation using its recorded target. A completed rebase must be verified and
 its record advanced to landing; a retained resolution flag alone must not keep
 planning in a retry loop. Planning resumes only after the target fast-forward

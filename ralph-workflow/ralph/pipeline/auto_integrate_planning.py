@@ -216,7 +216,7 @@ def _integrate_before_planning(
     )
     if target is None:
         return None
-    unfinished = _finish_paused_rebase(
+    unfinished = _settle_half_started_rebase(root, target) or _finish_paused_rebase(
         config,
         root,
         target,
@@ -338,6 +338,17 @@ def _abort_and_fallback_merge(
         return None
     else:
         return outcome
+
+
+def _settle_half_started_rebase(root: Path, target: str) -> RebaseState | None:
+    from ralph.pipeline._half_started_rebase_recovery import settle_half_started_rebase
+    from ralph.pipeline.auto_integrate_record import read_record
+
+    blocked = settle_half_started_rebase(root, read_record(root))
+    if not blocked:
+        return None
+    logger.warning("{}: {}", root, blocked)
+    return record_conflict(reason=blocked, target=target)
 
 
 def _finish_paused_rebase(

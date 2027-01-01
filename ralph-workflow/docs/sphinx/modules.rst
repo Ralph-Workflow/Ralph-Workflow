@@ -4657,6 +4657,20 @@ ralph.git.rebase.set_aside
    :members:
    :show-inheritance:
 
+ralph.git.rebase.half_started_rebase
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.rebase.half_started_rebase
+   :members:
+   :show-inheritance:
+
+ralph.git.rebase.undo_half_started_rebase
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.rebase.undo_half_started_rebase
+   :members:
+   :show-inheritance:
+
 ralph.git.secret_content
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -4689,6 +4703,20 @@ ralph.git.subfolder_project
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.git.subfolder_project
+   :members:
+   :show-inheritance:
+
+ralph.git.kept_versions
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.kept_versions
+   :members:
+   :show-inheritance:
+
+ralph.git.live_git_process
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.live_git_process
    :members:
    :show-inheritance:
 

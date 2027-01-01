@@ -367,10 +367,16 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "hash-files, hash-link and submodule-commit compare files with the saved diff; a non-zero "
         "exit of any of them is a real error, and then the changes do not count as saved or back"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.half_started_rebase": (
+        "half-rebase:tip, half-rebase:undo and half-rebase:quit are the calls that undo a rebase "
+        "git was killed in while it began, and git-kept-versions are the calls that keep the "
+        "replaced files; every non-zero exit there is a real error, and then nothing is undone; "
+        "half-rebase:tip answers 128 when HEAD has no commit, and its caller reports that itself"
+    ),
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "283cdee2742337f6d33833673ab1cde8f1771f8800cd67404f5c668e3fc900fb"
+    "f562f35006a636d0148a858eed9371a7039ac6f4a86077be863b0cbab471b87c"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds publication-gate in fan_out.py (the check after parallel workers runs the same project command as the gate, so every failure stays loud). "
