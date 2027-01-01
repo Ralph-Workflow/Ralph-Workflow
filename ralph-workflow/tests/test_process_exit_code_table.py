@@ -299,6 +299,8 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "the scan only records run_git calls, and a module whose source does not contain run_git cannot hold one, so skipping it before ast.parse yields the same answer-code table while cutting about 3 s of collection"
     ),
     "test_every_emitted_label_has_an_exit_code_decision": (
+        "the reviewed inventory gains git-ignored-folder, whose rc=1 is an answer, and "
+        "git-file-list; before that, "
         "the reviewed inventory gains mcp:claude-version; before that, "
         "the reviewed inventory gains recovery:recorded-branch, a for-each-ref that exits 0 "
         "whether or not the branch exists; before that, "
@@ -329,9 +331,12 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "b8c1386a08eb4517c0f67d26af50241ccc0d54947cb739eddb465c5a8df61e2c"
+    "6ea79dddba76a32131255f5f65b2555183d3d10f68fdba62b6dc75b3aa28362d"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
+    "The reviewed inventory adds git-ignored-folder (check-ignore of a folder; rc=1 is git's answer "
+    "that the folder is not ignored) and git-file-list (ls-files of the files that git does not "
+    "ignore; a failure is a real error, and the caller walks the folders instead). "
     "The reviewed inventory adds mcp:claude-version (claude --version before the caller plugin is "
     "used; a nonzero exit means that the version is unknown, and Claude starts without it). "
     "The reviewed inventory adds policy-review:input (ls-tree of one path in the reviewed commit; "

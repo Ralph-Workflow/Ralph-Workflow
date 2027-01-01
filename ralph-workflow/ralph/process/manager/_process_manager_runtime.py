@@ -48,6 +48,7 @@ EXPECTED_EXIT_CODES: Final[Mapping[str, frozenset[int]]] = {
     "git-conflict-onto": frozenset({1}),
     "git-conflict-text-versions": frozenset({1}),
     "git-hides-new-files": frozenset({1}),
+    "git-ignored-folder": frozenset({1}),
     "git-is-ancestor": frozenset({1}),
     "git-merge-progress:git-dir": frozenset({128}),
     "git-observe-target-sha": frozenset({1}),

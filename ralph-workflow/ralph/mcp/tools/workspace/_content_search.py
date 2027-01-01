@@ -12,9 +12,9 @@ from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 from typing import IO, TYPE_CHECKING
 
-from ralph.mcp.tools._git_execution_error import ExecutionError
+from ralph.git.git_file_list import files_git_does_not_ignore
+from ralph.git.git_operation_error import GitOperationError
 from ralph.mcp.tools.coordination import InvalidParamsError, ToolError
-from ralph.mcp.tools.git_read import run_git_command_lenient
 from ralph.mcp.tools.workspace._line_search_worker import SearchRequest
 from ralph.mcp.tools.workspace._search_output import SearchResult, read_results
 from ralph.mcp.tools.workspace._search_timed_out_error import SearchTimedOutError
@@ -40,9 +40,6 @@ _COMPLETED_EXITS = frozenset({0, 1})
 _MAX_ERROR_BYTES = 262_144
 _FILE_ERROR = re.compile(
     r"\w+: (?P<path>[./].*?): (?:IO error for operation on .*?: )?(?P<reason>.+)"
-)
-_GIT_DIRECTORY_ERROR = re.compile(
-    r"warning: could not open directory '(?P<path>.*)': (?P<reason>.+)"
 )
 _REGEX_TOKEN = re.compile(r"\[(?:\\.|[^\]\\])+\]|\\.|[^\\]", re.DOTALL)
 
@@ -299,24 +296,16 @@ def _candidate_files(
 
 def _unignored_entries(
     directory: Path, root: Path, unsearched: list[Unsearched]
-) -> set[str] | None:
+) -> frozenset[str] | None:
     try:
-        listed = run_git_command_lenient(
-            None,
-            ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-            cwd=directory,
-        )
-    except ExecutionError:
+        listed = files_git_does_not_ignore(directory)
+    except GitOperationError:
         return None
-    if listed.returncode != 0:
-        return None
-    for line in os.fsdecode(listed.stderr).splitlines():
-        parsed = _GIT_DIRECTORY_ERROR.fullmatch(line)
-        if parsed is not None:
-            unsearched.append(
-                Unsearched(display_path(root, directory / parsed["path"]), parsed["reason"])
-            )
-    return {os.fsdecode(entry).rstrip("/") for entry in listed.stdout.split(b"\0") if entry}
+    unsearched.extend(
+        Unsearched(display_path(root, directory / path), reason)
+        for path, reason in listed.unreadable
+    )
+    return listed.entries
 
 
 def _walk_files(directory: Path, root: Path, unsearched: list[Unsearched]) -> Iterator[Path]:

@@ -69,6 +69,7 @@ from ralph.mcp.tools.workspace._utils import (
     required_string_param,
     search_path_param,
 )
+from ralph.mcp.tools.workspace.searchable_files import SearchableFiles, files_to_search
 from ralph.workspace.skip import RECURSIVE_SKIP_DIRECTORY_NAMES
 
 if TYPE_CHECKING:
@@ -1547,6 +1548,7 @@ _SEARCH_PARAMS = (
     "pattern",
     "path",
     "exclude",
+    "include_ignored",
     "limit",
     "ranked",
     "role",
@@ -1598,7 +1600,11 @@ def handle_search_files(
     changed_only = bool(params.get("changed_only", False))
     return_evidence_ids = bool(params.get("return_evidence_ids", False))
 
-    matches = _collect_matching_files(workspace, normalized, pattern, exclude=exclude)
+    include_ignored = bool(params.get("include_ignored", False))
+    searched = SearchableFiles(None) if include_ignored else files_to_search(workspace, normalized)
+    matches = _collect_matching_files(
+        workspace, normalized, pattern, exclude=exclude, known_files=searched.paths
+    )
     if role != "any":
         from ralph.mcp.explore.ranking import matches_role
 
@@ -1673,6 +1679,9 @@ def handle_search_files(
         "changed_only": changed_only,
         "changed_only_note": None if changed is None else changed.note,
     }
+    ignored_note = searched.note if matches else searched.note or searched.note_without_matches
+    if ignored_note is not None:
+        output["ignored_note"] = ignored_note
     if advice is not None:
         output["advice"] = advice
     if score_reasons:

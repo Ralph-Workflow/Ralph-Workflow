@@ -106,10 +106,13 @@ def file_list_specs() -> list[ToolSpec]:
                     "Search for files matching a true glob pattern within a directory. "
                     "Required: pattern (string, glob style). "
                     "Optional: path (a directory, default the whole workspace), "
-                    "exclude (list of glob patterns), limit (default 1000). "
+                    "exclude (list of glob patterns), include_ignored, limit (default 1000). "
                     "Returns JSON with pattern, base, matches array, and truncated flag. "
                     "A path that does not exist is an error. "
-                    "Supports *, ?, ** (any depth), [abc] and {a,b}. "
+                    "Files excluded by .gitignore are not searched; set include_ignored=true to "
+                    "search them too, or pass an ignored folder as path. "
+                    "Supports *, ?, ** (any depth), [abc] and {a,b}; a pattern without ** applies "
+                    "at any depth. "
                     'Example: {"pattern": "**/*.py", "path": "."} matches Python files recursively.'
                 ),
                 input_schema={
@@ -135,6 +138,11 @@ def file_list_specs() -> list[ToolSpec]:
                             "type": "array",
                             "items": {"type": "string"},
                             "description": "List of glob patterns to exclude from results, such as '*.{png,svg}'.",
+                        },
+                        "include_ignored": {
+                            "type": "boolean",
+                            "description": "Also search files excluded by .gitignore; slower (default False).",
+                            "default": False,
                         },
                         "limit": {
                             "type": "integer",

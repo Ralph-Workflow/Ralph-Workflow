@@ -29,7 +29,7 @@ The table below uses a few drain groupings:
 | `list_directory` | `workspace.read` | all | List entries in a directory |
 | `list_directory_recursive` | `workspace.read` | all | Recursive directory listing (text dump) |
 | `directory_tree` | `workspace.read` | all | Structured JSON tree with max_depth and exclude_patterns support |
-| `search_files` | `workspace.read` | all | File search by path pattern (`*`, `?`, `**`, `[abc]`, `{a,b}`), with exclude and limit |
+| `search_files` | `workspace.read` | all | File search by path pattern (`*`, `?`, `**`, `[abc]`, `{a,b}`), with exclude and limit; files excluded by `.gitignore` are not searched unless `include_ignored=true` or `path` is an ignored folder |
 | `grep_files` | `workspace.read` | all | Content search through ripgrep (regex/literal, case/whole-word, context lines, include/exclude, `include_ignored`), returned as compact text |
 | `edit_file` | `workspace.edit` | write drains | Structured edit with dry_run preview and unified diff; every edit needs `oldText` and `newText`, an empty `newText` deletes, `replaceAll` replaces every match |
 | `append_file` | `workspace.edit` | write drains | Append content to a file |

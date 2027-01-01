@@ -8,6 +8,8 @@ from ralph.mcp.tools.workspace._utils import join_path, list_dir_entries, normal
 from ralph.workspace.skip import RECURSIVE_SKIP_DIRECTORY_NAMES
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from ralph.workspace import Workspace
 
 _RECURSIVE_MAX_ENTRIES = 10_000
@@ -101,19 +103,23 @@ def _collect_files_recursive_bounded(
             results.append(entry_path)
 
 
+def _all_files(workspace: Workspace, base_path: str) -> Collection[str]:
+    try:
+        return workspace.iter_files(base_path)
+    except (OSError, RuntimeError, ValueError, AttributeError, NotImplementedError):
+        return _collect_files_recursive(workspace, base_path)
+
+
 def _collect_matching_files(
     workspace: Workspace,
     base_path: str,
     pattern: str,
     exclude: list[str],
+    *,
+    known_files: Collection[str] | None = None,
 ) -> list[str]:
-    try:
-        all_files: list[str] = list(workspace.iter_files(base_path))
-    except (OSError, RuntimeError, ValueError, AttributeError, NotImplementedError):
-        all_files = _collect_files_recursive(workspace, base_path)
-
     matches: list[str] = []
-    for file_path in all_files:
+    for file_path in _all_files(workspace, base_path) if known_files is None else known_files:
         if not match_glob(file_path, pattern):
             continue
         if any(match_glob(file_path, ex) for ex in exclude):

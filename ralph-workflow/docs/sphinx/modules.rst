@@ -2362,6 +2362,13 @@ ralph.git.commit_review
    :members:
    :show-inheritance:
 
+ralph.git.git_file_list
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.git_file_list
+   :members:
+   :show-inheritance:
+
 ralph.git.git_operation_error
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -3901,6 +3908,13 @@ ralph.mcp.tools.workspace
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.mcp.tools.workspace
+   :members:
+   :show-inheritance:
+
+ralph.mcp.tools.workspace.searchable_files
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.tools.workspace.searchable_files
    :members:
    :show-inheritance:
 

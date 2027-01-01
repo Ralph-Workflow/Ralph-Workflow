@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from ralph.git._held_back_state import tree_config_for
 from ralph.git.git_call_policy import GitCallClass, effective_terminate_grace_seconds
@@ -94,6 +94,7 @@ class GitRunOptions:
     check: bool = False
     capture_output: bool = True
     text: bool = True
+    undecodable: Literal["replace", "surrogateescape"] = "replace"
     output_limit_bytes: int | None = None
     input_data: str | bytes | None = None
     call_class: GitCallClass | None = None
@@ -293,7 +294,9 @@ def _spawn_git(
         if v is None:
             return ""
         if isinstance(v, bytes):
-            return v.decode(errors="strict" if effective_options.text else "replace")
+            return v.decode(
+                errors="strict" if effective_options.text else effective_options.undecodable
+            )
         return v
 
     stdout = _str(raw_stdout)
