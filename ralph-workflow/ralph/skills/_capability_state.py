@@ -22,6 +22,7 @@ class CapabilityState(RalphBaseModel):
     skills: CapabilityEntry = Field(
         default_factory=lambda: CapabilityEntry(status=CapabilityStatus.NOT_INSTALLED)
     )
+    skills_hint_shown_for: str = ""
 
 
 __all__ = ["CapabilityState"]

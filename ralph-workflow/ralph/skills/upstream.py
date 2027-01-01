@@ -179,6 +179,7 @@ class UpdateOutcome:
     installed: tuple[str, ...] = ()
     preserved: tuple[str, ...] = ()
     messages: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
     error: str | None = None
 
 
@@ -188,6 +189,7 @@ class _InstallPlan:
     skills: tuple[tuple[str, _SkillPayload], ...]
     preserved: tuple[str, ...]
     messages: tuple[str, ...]
+    notes: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -252,10 +254,8 @@ def _run_update(*, enabled: bool, now: datetime, http: HttpClient) -> UpdateOutc
     instant = now.replace(tzinfo=UTC) if now.tzinfo is None else now.astimezone(UTC)
     _repair_publications(canonical_skills_root())
     if not _reserve_attempt(attempt_cache_path(), instant):
-        return UpdateOutcome(
-            status="skipped",
-            messages=("the universal skill update was attempted within the last 24 h",),
-        )
+        attempted = ("the universal skill update was attempted within the last 24 h",)
+        return UpdateOutcome(status="skipped", messages=attempted, notes=attempted)
     state = _read_state()
     outcomes = tuple(_update_source(source, state, http) for source in UNIVERSAL_UPSTREAMS)
     return _aggregate_outcomes(outcomes)
@@ -267,10 +267,9 @@ def _update_source(
     tag, error = _fetch_release_tag(http, source)
     if tag is None:
         if error == NO_RELEASE_ERROR:
+            unpublished = (f"{source.slug}: no release is published yet",)
             return UpdateOutcome(
-                status="no-release",
-                attempted=True,
-                messages=(f"{source.slug}: no release is published yet",),
+                status="no-release", attempted=True, messages=unpublished, notes=unpublished
             )
         return UpdateOutcome(
             status="failed",
@@ -302,6 +301,7 @@ def _aggregate_outcomes(outcomes: tuple[UpdateOutcome, ...]) -> UpdateOutcome:
             attempted=True,
             error=error,
             messages=_joined_messages(outcomes),
+            notes=_joined_notes(outcomes),
         )
     status = "no-release"
     for candidate in ("incomplete", "updated", "repaired", "up-to-date", "preserved"):
@@ -315,6 +315,7 @@ def _aggregate_outcomes(outcomes: tuple[UpdateOutcome, ...]) -> UpdateOutcome:
         installed=_joined_names(outcome.installed for outcome in outcomes),
         preserved=_joined_names(outcome.preserved for outcome in outcomes),
         messages=_joined_messages(outcomes),
+        notes=_joined_notes(outcomes),
     )
 
 
@@ -331,6 +332,10 @@ def _joined_messages(outcomes: tuple[UpdateOutcome, ...]) -> tuple[str, ...]:
     for outcome in outcomes:
         messages.extend(outcome.messages)
     return tuple(messages)
+
+
+def _joined_notes(outcomes: tuple[UpdateOutcome, ...]) -> tuple[str, ...]:
+    return tuple(note for outcome in outcomes for note in outcome.notes)
 
 
 def _reserve_attempt(cache_path: Path, now: datetime) -> bool:
@@ -685,6 +690,7 @@ def _install_release(
                 tag=tag,
                 preserved=plan.preserved,
                 messages=plan.messages,
+                notes=plan.notes,
             )
         installed, digests, failure = _publish_plan(canonical_root, plan)
     if failure is not None:
@@ -694,17 +700,21 @@ def _install_release(
             tag=tag,
             preserved=plan.preserved,
             messages=(*plan.messages, failure),
+            notes=plan.notes,
             error="install-failed",
         )
     messages = list(plan.messages)
+    notes = list(plan.notes)
     mirror_messages, failed_skills = publish_sibling_mirrors(
         canonical_root, tuple(installed), sibling_skills_roots()
     )
     messages.extend(mirror_messages)
     if decision.restored:
-        messages.extend(
+        restored = [
             f"{name}: the removed canonical installation was restored ({tag})" for name in installed
-        )
+        ]
+        messages.extend(restored)
+        notes.extend(restored)
     _write_state(source, tag, digests)
     if failed_skills:
         status = "incomplete"
@@ -719,6 +729,7 @@ def _install_release(
         installed=tuple(installed),
         preserved=plan.preserved,
         messages=tuple(messages),
+        notes=tuple(notes),
     )
 
 
@@ -732,13 +743,15 @@ def _plan_install(
     skills: list[tuple[str, _SkillPayload]] = []
     preserved: list[str] = []
     messages: list[str] = []
+    notes: list[str] = []
     for name in names:
         content = payload.get(name)
         if name in user_owned:
             preserved.append(name)
-            messages.append(
+            notes.append(
                 f"{name}: preserved; the user already has this skill in an agent skill root"
             )
+            messages.append(notes[-1])
         elif content is None:
             preserved.append(name)
             messages.append(f"{name}: absent from the {tag} archive; left unchanged")
@@ -751,7 +764,11 @@ def _plan_install(
         else:
             skills.append((name, content))
     return _InstallPlan(
-        tag=tag, skills=tuple(skills), preserved=tuple(preserved), messages=tuple(messages)
+        tag=tag,
+        skills=tuple(skills),
+        preserved=tuple(preserved),
+        messages=tuple(messages),
+        notes=tuple(notes),
     )
 
 
@@ -827,6 +844,7 @@ def _settle_mirrors(source: UpstreamSource, tag: str) -> UpdateOutcome:
         installed=settlement.repaired,
         preserved=settlement.preserved,
         messages=settlement.messages,
+        notes=settlement.notes,
     )
 
 

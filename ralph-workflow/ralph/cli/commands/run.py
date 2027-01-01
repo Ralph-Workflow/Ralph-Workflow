@@ -27,7 +27,6 @@ from ralph.cli.commands._run_start_setup import (
 from ralph.config.enums import Verbosity
 from ralph.config.loader import load_config
 from ralph.display.context import make_display_context
-from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.parallel_display import ParallelDisplay, resolve_active_display
 from ralph.git._own_repository import not_the_own_repository, remember_repository
 from ralph.git.subfolder_project import why_a_project_cannot_run_in
@@ -622,11 +621,14 @@ def _print_project_skill_conflict_hint(failures: list[str]) -> None:
 
 
 def _print_user_global_update_hint() -> None:
+    outdated = SkillManager().outdated_skills_to_mention()
+    if outdated is None:
+        return
     display = resolve_active_display(None, make_display_context())
     display.emit_warning(
-        "Baseline skills have an update available. "
-        f"Run `{started_command('--force-init-skills')}` to apply, "
-        f"or `{started_command('--diagnose')}` for details."
+        f"Ralph Workflow's skills in your home folder ({outdated}) are missing or older than this "
+        f"version. Run `{started_command('--force-init-skills')}` to update them. This is said once "
+        f"per version; `{started_command('--diagnose')}` always shows the state."
     )
 
 
@@ -642,6 +644,7 @@ def _sync_shipped_skills_on_pipeline_run(
         retention_max_age_seconds=retention_max_age_seconds,
         dependencies=SetupDependencies(
             emit_warning=_emit_setup_warning,
+            emit_note=_emit_setup_note,
             print_user_global_update_hint=_print_user_global_update_hint,
             print_project_skill_conflict_hint=_print_project_skill_conflict_hint,
             run_retention_sweep=_run_retention_sweep_for_setup,
@@ -667,9 +670,11 @@ def _run_retention_sweep_for_setup(
 
 
 def _emit_setup_warning(message: str) -> None:
-    logger.warning(message)
-    with LogDisplayFaults():
-        resolve_active_display(None, make_display_context()).emit_warning(message)
+    logger.warning("{}", message)
+
+
+def _emit_setup_note(message: str) -> None:
+    logger.info("{}", message)
 
 
 sync_shipped_skills_on_pipeline_run = _sync_shipped_skills_on_pipeline_run

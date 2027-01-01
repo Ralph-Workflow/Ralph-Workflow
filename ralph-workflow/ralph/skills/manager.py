@@ -4,6 +4,7 @@ import importlib.metadata
 import sys
 from datetime import UTC, datetime
 from importlib import import_module
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from loguru import logger as _logger
@@ -22,6 +23,7 @@ from ralph.skills._installer import (
     check_skills_update_available,
     install_baseline_skills,
     install_project_baseline_skills_with_diff,
+    outdated_skill_root,
 )
 from ralph.skills._recheck_policy import DEFAULT_POLICY, RecheckPolicy, needs_recheck
 from ralph.skills._state_store import (
@@ -33,7 +35,6 @@ from ralph.workspace.scope import resolve_workspace_scope
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
     from types import TracebackType
 
 
@@ -334,6 +335,17 @@ class SkillManager:
             )
         self._update_state({"skills": updated_entry})
         return update_available
+
+    def outdated_skills_to_mention(self) -> Path | None:
+        outdated = outdated_skill_root()
+        shown_for = f"{_get_ralph_version()} {Path.home()}"
+        if outdated is None or self._load_state().skills_hint_shown_for == shown_for:
+            return None
+        try:
+            self._update_state({"skills_hint_shown_for": shown_for})
+        except OSError as exc:
+            _logger.debug("The hint about outdated skills could not be noted: {}", exc)
+        return outdated
 
     def get_docs_mcp_available(self, *, workspace_root: Path) -> bool:
         state = self._load_state()

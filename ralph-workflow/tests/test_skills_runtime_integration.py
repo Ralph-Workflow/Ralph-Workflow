@@ -113,6 +113,7 @@ def _build_dependencies(
 
     return run_module.SetupDependencies(
         emit_warning=_emit,
+        emit_note=_emit,
         print_user_global_update_hint=lambda: None,
         print_project_skill_conflict_hint=lambda failures: None,
         run_retention_sweep=_retention_sweep,

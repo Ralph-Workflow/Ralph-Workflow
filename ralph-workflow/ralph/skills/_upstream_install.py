@@ -107,6 +107,7 @@ class _MirrorSettlement:
     repaired: tuple[str, ...]
     preserved: tuple[str, ...]
     messages: tuple[str, ...]
+    notes: tuple[str, ...]
 
 
 def extract_archive(body: bytes, limits: _ArchiveLimits) -> dict[str, _SkillPayload]:
@@ -709,6 +710,7 @@ def settle_mirrors(
         repaired=_unique_names(repaired),
         preserved=_unique_names(preserved),
         messages=tuple(messages),
+        notes=() if missing else (summary,),
     )
 
 

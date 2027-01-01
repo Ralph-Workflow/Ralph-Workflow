@@ -362,6 +362,15 @@ exactly as they are and is retried later. There is no bundled copy of the
 universal skills, so nothing can go stale; a machine that is never online
 simply has no universal skills, while the artifact skills still work.
 
+What the check has to say without asking anything of you, such as "up to date" or
+"attempted within the last 24 h", is one INFO line. A problem is a warning.
+
+The artifact skills that ship with Ralph Workflow have a copy in the project,
+which a start updates and commits itself, and a copy in your home folder, which a
+start leaves alone. If the home copies are missing or older than the installed
+version, a start says so once per version and home folder. `ralph
+--force-init-skills` updates them, and `ralph --diagnose` always shows the state.
+
 A publication that reaches only some user-global roots reports itself as
 incomplete. A later run restores the missing skill, with its companion files,
 from the installed copy, without fetching the release archive again. A skill

@@ -590,17 +590,18 @@ def _root_skill_marker_valid(resolved: Path, name: str) -> bool:
     )
 
 
-def check_skills_update_available() -> bool:
+def outdated_skill_root() -> Path | None:
     for root in agent_skill_roots():
         resolved = root.resolve()
-        if not resolved.exists():
-            return True
         if not _root_metadata_valid(resolved):
-            return True
-        for name in BASELINE_SKILL_NAMES:
-            if not _root_skill_marker_valid(resolved, name):
-                return True
-    return False
+            return resolved
+        if not all(_root_skill_marker_valid(resolved, name) for name in BASELINE_SKILL_NAMES):
+            return resolved
+    return None
+
+
+def check_skills_update_available() -> bool:
+    return outdated_skill_root() is not None
 
 
 __all__ = [
@@ -620,4 +621,5 @@ __all__ = [
     "install_baseline_skills",
     "install_project_baseline_skills",
     "install_project_baseline_skills_with_diff",
+    "outdated_skill_root",
 ]

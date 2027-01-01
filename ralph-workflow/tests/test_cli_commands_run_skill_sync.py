@@ -359,6 +359,7 @@ def test_sync_does_not_surface_user_global_hint_when_update_not_available(
 def test_sync_user_global_hint_text_mentions_force_init_skills(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     stream = io.StringIO()
     captured_console = Console(
         file=stream,

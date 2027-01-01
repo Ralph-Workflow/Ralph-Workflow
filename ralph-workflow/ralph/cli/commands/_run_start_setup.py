@@ -33,6 +33,7 @@ class _RetentionSweep(Protocol):
 @dataclass(frozen=True)
 class SetupDependencies:
     emit_warning: Callable[[str], None]
+    emit_note: Callable[[str], None]
     print_user_global_update_hint: Callable[[], None]
     print_project_skill_conflict_hint: Callable[[list[str]], None]
     run_retention_sweep: _RetentionSweep
@@ -58,7 +59,7 @@ def sync_shipped_skills(
         update_available = False
     if update_available:
         dependencies.print_user_global_update_hint()
-    _run_user_global_skill_stages(dependencies.emit_warning)
+    _run_user_global_skill_stages(dependencies.emit_warning, dependencies.emit_note)
     _auto_seed_project_ignores(target_root, dependencies.emit_warning)
     try:
         from ralph.git.operations import (
@@ -175,13 +176,15 @@ def _auto_seed_project_ignores(target_root: Path, emit_warning: Callable[[str], 
         )
 
 
-def _run_user_global_skill_stages(emit_warning: Callable[[str], None]) -> None:
+def _run_user_global_skill_stages(
+    emit_warning: Callable[[str], None], emit_note: Callable[[str], None]
+) -> None:
     try:
         _run_user_global_skill_migration(emit_warning)
     except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError) as exc:
         logger.debug("User-global skill migration failed (non-fatal): {}", exc)
     try:
-        _run_universal_skill_update(emit_warning)
+        _run_universal_skill_update(emit_warning, emit_note)
     except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError) as exc:
         logger.debug("Universal skill update failed (non-fatal): {}", exc)
 
@@ -205,7 +208,9 @@ def _run_user_global_skill_migration(emit_warning: Callable[[str], None]) -> Non
         emit_warning(f"User-global skill migration: {code}")
 
 
-def _run_universal_skill_update(emit_warning: Callable[[str], None]) -> None:
+def _run_universal_skill_update(
+    emit_warning: Callable[[str], None], emit_note: Callable[[str], None]
+) -> None:
     try:
         import os
         import threading
@@ -221,7 +226,7 @@ def _run_universal_skill_update(emit_warning: Callable[[str], None]) -> None:
     try:
         thread = threading.Thread(
             target=_universal_skill_update_worker,
-            args=(emit_warning,),
+            args=(emit_warning, emit_note),
             name=_UNIVERSAL_SKILL_UPDATE_THREAD_NAME,
             daemon=True,
         )
@@ -231,7 +236,9 @@ def _run_universal_skill_update(emit_warning: Callable[[str], None]) -> None:
         emit_warning(f"Universal skill update could not start (non-fatal): {exc}.")
 
 
-def _universal_skill_update_worker(emit_warning: Callable[[str], None]) -> None:
+def _universal_skill_update_worker(
+    emit_warning: Callable[[str], None], emit_note: Callable[[str], None]
+) -> None:
     try:
         from datetime import UTC, datetime
 
@@ -246,8 +253,11 @@ def _universal_skill_update_worker(emit_warning: Callable[[str], None]) -> None:
         logger.debug("Universal skill update failed (non-fatal): {}", exc)
         emit_warning(f"Universal skill update failed (non-fatal): {exc}.")
         return
+    if outcome.notes:
+        emit_note(f"Universal skill update: {'; '.join(outcome.notes)}")
     for message in outcome.messages:
-        emit_warning(f"Universal skill update: {message}")
+        if message not in outcome.notes:
+            emit_warning(f"Universal skill update: {message}")
     for name in outcome.preserved:
         if any(name in message for message in outcome.messages):
             continue
