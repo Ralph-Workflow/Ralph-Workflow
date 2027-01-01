@@ -11,6 +11,12 @@ from ralph.prompts.materialize import (
     tool_name_prefix_for_transport,
 )
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_existing_claude_style_transports_keep_the_contract": (
+        "cursor-agent builds a name from the server name, a hyphen and the listed name; the long name is no longer listed"
+    ),
+}
+
 
 def test_submit_artifact_tool_name_for_kimi_is_claude_prefixed() -> None:
     assert submit_artifact_tool_name_for_transport(AgentTransport.KIMI) == (
@@ -31,7 +37,6 @@ def test_existing_claude_style_transports_keep_the_contract() -> None:
         AgentTransport.CLAUDE,
         AgentTransport.CLAUDE_INTERACTIVE,
         AgentTransport.CODEX,
-        AgentTransport.CURSOR,
     ):
         assert submit_artifact_tool_name_for_transport(transport) == claude_tool_name(
             SUBMIT_MD_ARTIFACT_TOOL

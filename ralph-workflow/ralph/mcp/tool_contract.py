@@ -58,7 +58,6 @@ def visible_owned_tool_names(
     workspace: object,
     *,
     upstream_registry: UpstreamRegistry | None = None,
-    include_aliases: bool = True,
 ) -> list[str]:
     from ralph.mcp.tools.bridge import build_ralph_tool_registry
 
@@ -66,9 +65,7 @@ def visible_owned_tool_names(
         session, workspace, upstream_registry=upstream_registry, mcp_config=None
     )
     tool_names = [definition.name for definition in registry.list_definitions()]
-    if not include_aliases:
-        return list(canonicalize_tool_names(tool_names))
-    return expand_tool_names_with_aliases(tool_names)
+    return list(canonicalize_tool_names(tool_names))
 
 
 _VISIBLE_TOOL_NAME_CACHE_MAXSIZE = 32
@@ -97,7 +94,7 @@ def _visible_tool_names_for_capabilities(
         drain=drain,
         capabilities=set(capability_ids),
     )
-    catalog = tuple(visible_owned_tool_names(session, MemoryWorkspace(), include_aliases=False))
+    catalog = tuple(visible_owned_tool_names(session, MemoryWorkspace()))
     with _VISIBLE_TOOL_NAMES_LOCK:
         _VISIBLE_TOOL_NAMES_BY_PROFILE[key] = catalog
         _VISIBLE_TOOL_NAMES_BY_PROFILE.move_to_end(key)

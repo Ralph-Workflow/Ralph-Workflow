@@ -182,7 +182,7 @@ Most operators do not need the lower-level liveness rules, watchdog thresholds, 
 ## Tool-availability failures
 
 When the live MCP server reports that a tool is missing (the agent's
-`tools/list` snapshot lost the alias after a restart, retry, or
+`tools/list` snapshot lost the tool after a restart, retry, or
 transient recovery), the failure is classified as a tool-availability
 failure and routed to a single bounded recovery path.
 

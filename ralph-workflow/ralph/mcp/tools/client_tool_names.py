@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from ralph.checked_accessors import as_object_dict, as_object_list
@@ -9,6 +10,7 @@ from ralph.config.enums import AgentTransport
 from ralph.mcp.tools.names import (
     RalphToolName,
     claude_tool_name_prefix,
+    cursor_tool_name_prefix,
     opencode_tool_name_prefix,
 )
 
@@ -18,16 +20,24 @@ if TYPE_CHECKING:
 TOOL_NAME_PREFIX_ENV: Final[str] = "RALPH_MCP_TOOL_NAME_PREFIX"
 TOOL_NAME_PREFIX_PLACEHOLDER: Final[str] = "<ralph-tool-name-prefix>"
 
-_CLAUDE_STYLE_TRANSPORTS: Final[tuple[AgentTransport, ...]] = (
-    AgentTransport.CLAUDE,
-    AgentTransport.CLAUDE_INTERACTIVE,
-    AgentTransport.CODEX,
-    AgentTransport.CURSOR,
-    AgentTransport.KIMI,
+_PREFIX_BY_TRANSPORT: Final[Mapping[AgentTransport, str]] = MappingProxyType(
+    {
+        AgentTransport.CLAUDE: claude_tool_name_prefix(),
+        AgentTransport.CLAUDE_INTERACTIVE: claude_tool_name_prefix(),
+        AgentTransport.CODEX: claude_tool_name_prefix(),
+        AgentTransport.KIMI: claude_tool_name_prefix(),
+        AgentTransport.CURSOR: cursor_tool_name_prefix(),
+        AgentTransport.OPENCODE: opencode_tool_name_prefix(),
+        AgentTransport.AGY: "",
+        AgentTransport.PI: "",
+        AgentTransport.NANOCODER: "",
+        AgentTransport.GENERIC: "",
+    }
 )
-_PREFIXES: Final[str] = "|".join(
-    re.escape(prefix) for prefix in (claude_tool_name_prefix(), opencode_tool_name_prefix())
+CLIENT_TOOL_NAME_PREFIXES: Final[tuple[str, ...]] = tuple(
+    sorted({prefix for prefix in _PREFIX_BY_TRANSPORT.values() if prefix})
 )
+_PREFIXES: Final[str] = "|".join(re.escape(prefix) for prefix in CLIENT_TOOL_NAME_PREFIXES)
 _NAMES: Final[tuple[str, ...]] = tuple(
     sorted((tool.value for tool in RalphToolName), key=len, reverse=True)
 )
@@ -40,11 +50,7 @@ _MENTION: Final[re.Pattern[str]] = re.compile(
 
 
 def tool_name_prefix_for_transport(transport: AgentTransport | None) -> str:
-    if transport in _CLAUDE_STYLE_TRANSPORTS:
-        return claude_tool_name_prefix()
-    if transport == AgentTransport.OPENCODE:
-        return opencode_tool_name_prefix()
-    return ""
+    return "" if transport is None else _PREFIX_BY_TRANSPORT.get(transport, "")
 
 
 def name_tools_with_prefix(text: str, tool_name_prefix: str) -> str:
@@ -94,6 +100,7 @@ def _named_schema_part(part: object) -> object:
 
 
 __all__ = [
+    "CLIENT_TOOL_NAME_PREFIXES",
     "TOOL_NAME_PREFIX_ENV",
     "TOOL_NAME_PREFIX_PLACEHOLDER",
     "client_tool_name",

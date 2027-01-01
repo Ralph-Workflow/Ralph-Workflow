@@ -43,6 +43,15 @@ type: fix_result
 - [F1] ralph/example.py
 """
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_tool_name_prefix_for_cursor_is_claude_style": (
+        "cursor-agent builds a name from the server name, a hyphen and the listed name; the long name is no longer listed"
+    ),
+    "test_submit_artifact_tool_name_for_cursor_is_claude_namespaced": (
+        "cursor-agent builds a name from the server name, a hyphen and the listed name; the long name is no longer listed"
+    ),
+}
+
 
 def test_resolve_fix_result_content_reads_markdown_handoff(tmp_path: Path) -> None:
     workspace = FsWorkspace(tmp_path)
@@ -112,13 +121,14 @@ def test_submit_artifact_tool_name_for_transport_returns_bare_name_for_agy() -> 
     assert submit_artifact_tool_name_for_transport(AgentTransport.AGY) == SUBMIT_MD_ARTIFACT_TOOL
 
 
-class TestCursorToolNameMatchesClaudeStyle:
-    def test_tool_name_prefix_for_cursor_is_claude_style(self) -> None:
-        assert tool_name_prefix_for_transport(AgentTransport.CURSOR) == "mcp__ralph__"
+class TestCursorToolNameStartsWithTheServerName:
+    def test_tool_name_prefix_for_cursor_is_the_server_name_and_a_hyphen(self) -> None:
+        assert tool_name_prefix_for_transport(AgentTransport.CURSOR) == "ralph-"
 
-    def test_submit_artifact_tool_name_for_cursor_is_claude_namespaced(self) -> None:
-        assert submit_artifact_tool_name_for_transport(AgentTransport.CURSOR) == claude_tool_name(
-            SUBMIT_MD_ARTIFACT_TOOL
+    def test_submit_artifact_tool_name_for_cursor_starts_with_the_server_name(self) -> None:
+        assert (
+            submit_artifact_tool_name_for_transport(AgentTransport.CURSOR)
+            == "ralph-ralph_submit_md_artifact"
         )
 
 

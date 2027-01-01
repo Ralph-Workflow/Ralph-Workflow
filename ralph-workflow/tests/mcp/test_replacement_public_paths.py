@@ -23,6 +23,13 @@ from ralph.mcp.server._standalone_mcp_process import StandaloneMcpProcess
 
 pytestmark = pytest.mark.timeout_seconds(15)
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_reset_promotes_a_privately_verified_candidate": (
+        "the server lists each tool once, so the restart check looks for the listed name; the "
+        "helper that built the long name, with its two type checks, has no caller left"
+    ),
+}
+
 _ENDPOINT = "http://127.0.0.1:9137/mcp"
 _OLD_PID = 2_147_401_001
 _CANDIDATE_PID = 2_147_402_002
@@ -398,19 +405,11 @@ def test_reset_refuses_candidate_without_private_readiness(tmp_path: pathlib.Pat
     assert candidate_proc.terminate_calls >= 1, "unready candidate was not reaped"
 
 
-def _expected_alias() -> str:
-    server = lifecycle._ALIAS_VERIFY_SERVER_NAME
-    tool = lifecycle._ALIAS_VERIFY_TOOL_NAME
-    assert isinstance(server, str)
-    assert isinstance(tool, str)
-    return f"mcp__{server}__{tool}"
-
-
 @contextlib.contextmanager
-def _shared_endpoint_advertises_the_alias() -> Iterator[None]:
+def _shared_endpoint_lists_the_verified_tool() -> Iterator[None]:
 
     def _advertise(*_args: object, **_kwargs: object) -> list[str]:
-        return [_expected_alias()]
+        return ["read_file"]
 
     with mock.patch.object(lifecycle, "_http_tools_list_names", _advertise):
         yield
@@ -420,7 +419,7 @@ def test_reset_promotes_a_privately_verified_candidate(tmp_path: pathlib.Path) -
     candidate = _private_candidate(tmp_path, tools=_TOOLS_BASE)
     bridge = _build_bridge(tmp_path, [candidate])
 
-    with _shared_endpoint_advertises_the_alias():
+    with _shared_endpoint_lists_the_verified_tool():
         bridge.reset_tool_registry()
 
     assert bridge.process.pid == _CANDIDATE_PID

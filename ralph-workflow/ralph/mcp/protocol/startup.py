@@ -116,7 +116,6 @@ def _visible_mcp_tool_names_owned(
         session,
         workspace,
         upstream_registry=upstream_registry,
-        include_aliases=True,
     )
 
 

@@ -69,13 +69,24 @@ if TYPE_CHECKING:
 
     from ralph.mcp.server.lifecycle import McpServerExtras
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_names_are_translated_from_any_client_to_the_connected_one": (
+        "a name in the form Cursor uses is translated too"
+    ),
+    "test_every_client_has_an_expected_prefix": (
+        "cursor-agent builds a name from the server name, a hyphen and the listed name; the long name is no longer listed"
+    ),
+}
+
+
 _BARE = ""
 _DOUBLE_UNDERSCORE = "mcp__ralph__"
+_SERVER_AND_HYPHEN = "ralph-"
 _CLIENT_PREFIXES: dict[AgentTransport, str] = {
     AgentTransport.CLAUDE: _DOUBLE_UNDERSCORE,
     AgentTransport.CLAUDE_INTERACTIVE: _DOUBLE_UNDERSCORE,
     AgentTransport.CODEX: _DOUBLE_UNDERSCORE,
-    AgentTransport.CURSOR: _DOUBLE_UNDERSCORE,
+    AgentTransport.CURSOR: _SERVER_AND_HYPHEN,
     AgentTransport.KIMI: _DOUBLE_UNDERSCORE,
     AgentTransport.OPENCODE: "ralph_",
     AgentTransport.AGY: _BARE,
@@ -84,12 +95,17 @@ _CLIENT_PREFIXES: dict[AgentTransport, str] = {
     AgentTransport.GENERIC: _BARE,
 }
 _QUOTED = "read_file returns mcp__ralph__exec and ralph_submit_md_artifact"
-_ONE_CLIENT_PER_PREFIX = (AgentTransport.CLAUDE, AgentTransport.OPENCODE, AgentTransport.AGY)
+_ONE_CLIENT_PER_PREFIX = tuple(
+    {prefix: transport for transport, prefix in _CLIENT_PREFIXES.items()}.values()
+)
+_PREFIX_ALTERNATIVES = "|".join(
+    sorted(re.escape(prefix) for prefix in set(_CLIENT_PREFIXES.values()) - {_BARE})
+)
 _ALTERNATIVES = "|".join(
     sorted((re.escape(tool.value) for tool in RalphToolName), key=len, reverse=True)
 )
 _MENTION = re.compile(
-    rf"(?<![\w./-])(?P<prefix>mcp__ralph__|ralph_)?(?P<name>{_ALTERNATIVES})(?![\w/-]|\.\w)"
+    rf"(?<![\w./-])(?P<prefix>{_PREFIX_ALTERNATIVES})?(?P<name>{_ALTERNATIVES})(?![\w/-]|\.\w)"
 )
 _PHASES = (
     ("planning", SessionDrain.PLANNING),
@@ -130,14 +146,14 @@ def test_names_are_translated_from_any_client_to_the_connected_one(
     prefix = _CLIENT_PREFIXES[transport]
     source = (
         "ralph_submit_md_artifact, ralph_ralph_submit_md_artifact, "
-        "mcp__ralph__declare_complete; `exec` may exec .agent/exec_wait/log"
+        "mcp__ralph__declare_complete, ralph-read_file; `exec` may exec .agent/exec_wait/log"
     )
 
     named = name_tools_for_transport(source, transport)
 
     assert named == (
         f"{prefix}ralph_submit_md_artifact, {prefix}ralph_submit_md_artifact, "
-        f"{prefix}declare_complete; `{prefix}exec` may exec .agent/exec_wait/log"
+        f"{prefix}declare_complete, {prefix}read_file; `{prefix}exec` may exec .agent/exec_wait/log"
     )
     assert name_tools_for_transport(named, transport) == named
 

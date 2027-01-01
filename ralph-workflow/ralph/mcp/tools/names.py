@@ -248,6 +248,10 @@ def opencode_tool_name_prefix(*, server_name: str = RALPH_MCP_SERVER_NAME) -> st
     return f"{server_name}_"
 
 
+def cursor_tool_name_prefix(*, server_name: str = RALPH_MCP_SERVER_NAME) -> str:
+    return f"{server_name}-"
+
+
 def custom_proxy_tool_name(server_name: str, tool_name: str) -> str:
     return f"ralph_custom__{server_name}__{tool_name}"
 

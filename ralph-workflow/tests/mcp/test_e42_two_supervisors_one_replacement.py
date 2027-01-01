@@ -246,9 +246,7 @@ def test_e27_single_candidate_during_startup_serialization(
     monkeypatch.setattr(
         lifecycle,
         "_http_tools_list_names",
-        lambda endpoint, timeout=2.0: [
-            f"mcp__{lifecycle._ALIAS_VERIFY_SERVER_NAME}__{lifecycle._ALIAS_VERIFY_TOOL_NAME}"
-        ],
+        lambda endpoint, timeout=2.0: ["read_file"],
     )
     run_id = "test-e27-run"
     snap_dir = lifecycle.snapshot_dir(tmp_path, run_id)

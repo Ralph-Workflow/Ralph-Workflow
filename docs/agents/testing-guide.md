@@ -447,7 +447,7 @@ The ratchet and the whole-tree reconciliation are what keep the table honest.
 
 | cluster | files | setattr_private | private_import | private_attr | total | owner |
 | root | 464 | 393 | 845 | 853 | 2091 | follow-up: backlog white-box conversion unit |
-| mcp-bridge | 82 | 23 | 265 | 141 | 429 | follow-up: mcp public-seam unit |
+| mcp-bridge | 82 | 23 | 265 | 137 | 425 | follow-up: mcp public-seam unit |
 | agents | 100 | 34 | 281 | 100 | 415 | follow-up: agent public-seam unit |
 | auto-integrate | 41 | 162 | 38 | 54 | 254 | follow-up: auto-integrate public-seam unit |
 | project-policy | 28 | 4 | 53 | 158 | 215 | follow-up: policy public-seam unit |
@@ -664,7 +664,7 @@ file; `sa` = `setattr_private`, `pi` = `private_import`, `pa` = `private_attr`.
 | `tests/mcp/test_e26_broken_workspace_package.py` | 0 | 2 | 6 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
 | `tests/mcp/test_e33_listening_fd_real_child.py` | 0 | 0 | 1 | mcp-bridge | private-attribute-assert | assert the public result instead of the private attribute | follow-up: mcp public-seam unit |
 | `tests/mcp/test_e3x_transport_gap_typed_retry.py` | 0 | 7 | 14 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
-| `tests/mcp/test_e42_two_supervisors_one_replacement.py` | 1 | 4 | 4 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
+| `tests/mcp/test_e42_two_supervisors_one_replacement.py` | 1 | 4 | 2 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
 | `tests/mcp/test_e54_bridge_zombie.py` | 0 | 3 | 0 | mcp-bridge | private-symbol-import | publish a public accessor or promote the private symbol to a public API | follow-up: mcp public-seam unit |
 | `tests/mcp/test_e64_bound_dominance_proof.py` | 0 | 2 | 0 | mcp-bridge | private-symbol-import | publish a public accessor or promote the private symbol to a public API | follow-up: mcp public-seam unit |
 | `tests/mcp/test_e71_enospc_diagnostics_fail_open.py` | 0 | 1 | 6 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
@@ -697,7 +697,7 @@ file; `sa` = `setattr_private`, `pi` = `private_import`, `pa` = `private_attr`.
 | `tests/mcp/test_parent_owned_spawn_env.py` | 0 | 5 | 8 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
 | `tests/mcp/test_preflight_error_carries_stage_and_elapsed.py` | 0 | 6 | 1 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
 | `tests/mcp/test_probe_overrun_self_measure.py` | 0 | 5 | 7 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
-| `tests/mcp/test_replacement_public_paths.py` | 0 | 4 | 5 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
+| `tests/mcp/test_replacement_public_paths.py` | 0 | 4 | 3 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
 | `tests/mcp/test_replacement_shutdown_signals_real_child.py` | 0 | 4 | 2 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
 | `tests/mcp/test_reserved_socket_held_across_respawn.py` | 0 | 2 | 1 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
 | `tests/mcp/test_respawn_no_discovery.py` | 0 | 1 | 7 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |

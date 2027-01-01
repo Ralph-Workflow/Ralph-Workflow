@@ -16,6 +16,18 @@ from tests._support.typed_accessors import (
     must_str,
 )
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_tools_list_emits_raw_and_alias_entries_for_known_tool": (
+        "clients add their own prefix, so the long name is accepted in calls but no longer listed"
+    ),
+    "test_tools_list_alias_matches_canonical_description_and_input_schema": (
+        "clients add their own prefix, so the long name is accepted in calls but no longer listed"
+    ),
+    "test_expose_mcp_aliases_false_disables_alias_emission": (
+        "the long name is never listed now, so there is nothing left to switch off"
+    ),
+}
+
 
 class _NoopHandler:
     def __call__(
@@ -54,24 +66,11 @@ def _tools_list(server: McpServer) -> list[dict[str, object]]:
     return must_dict_list(response.result["tools"])
 
 
-def test_tools_list_emits_raw_and_alias_entries_for_known_tool() -> None:
+def test_tools_list_names_a_known_tool_once_and_not_by_its_long_name() -> None:
     server = _build_server_with_tool("read_file")
-    tools = _tools_list(server)
-    names = {t["name"] for t in tools}
-    assert "read_file" in names
-    expected_alias = claude_tool_name("read_file", server_name=RALPH_MCP_SERVER_NAME)
-    assert expected_alias in names
-    assert expected_alias == f"mcp__{RALPH_MCP_SERVER_NAME}__read_file"
-
-
-def test_tools_list_alias_matches_canonical_description_and_input_schema() -> None:
-    server = _build_server_with_tool("read_file")
-    tools = _tools_list(server)
-    raw = next(t for t in tools if t["name"] == "read_file")
-    alias = claude_tool_name("read_file", server_name=RALPH_MCP_SERVER_NAME)
-    alias_entry = next(t for t in tools if t["name"] == alias)
-    assert alias_entry["description"] == raw["description"]
-    assert alias_entry["inputSchema"] == raw["inputSchema"]
+    names = [tool["name"] for tool in _tools_list(server)]
+    assert names == ["read_file"]
+    assert claude_tool_name("read_file", server_name=RALPH_MCP_SERVER_NAME) not in names
 
 
 class _DuplicateNameRegistry:
@@ -151,29 +150,3 @@ def test_tools_call_with_unknown_alias_returns_negative_case() -> None:
     response, _ = server._handle_tools_call(request, ServerState.RUNNING)
     assert response.error is not None
     assert "is not registered" in must_str(response.error.get("message", ""))
-
-
-def test_expose_mcp_aliases_false_disables_alias_emission() -> None:
-    bridge = ToolBridge()
-    bridge.register(
-        ToolMetadata(
-            definition=ToolDefinition(
-                name="read_file",
-                description="Test tool read_file",
-                input_schema={"type": "object"},
-            ),
-            required_capability="workspace.read",
-        ),
-        _NoopHandler(),
-    )
-    server = McpServer(
-        session=object(),
-        workspace=object(),
-        registry=bridge,
-        expose_mcp_aliases=False,
-    )
-    tools = _tools_list(server)
-    names = {t["name"] for t in tools}
-    assert "read_file" in names
-    expected_alias = claude_tool_name("read_file", server_name=RALPH_MCP_SERVER_NAME)
-    assert expected_alias not in names

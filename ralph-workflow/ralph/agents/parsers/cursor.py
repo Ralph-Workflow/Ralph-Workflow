@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar, cast
 
+from ralph.mcp.tool_contract import canonical_tool_name, claude_alias_for_tool_name
+from ralph.mcp.tools.names import cursor_tool_name_prefix
+
 from ._failed_call_reason import failed_call_reason
 from ._ndjson_base import NdjsonParserBase
 from .agent_output_line import AgentOutputLine
@@ -25,8 +28,6 @@ _CURSOR_TOOL_CALL_METADATA_KEYS = frozenset(
     }
 )
 _CURSOR_MCP_WRAPPER_TOOL_NAME = "mcpToolCall"
-_CURSOR_RALPH_MCP_NAME_PREFIX = "ralph-mcp__ralph__"
-_RALPH_MCP_NAME_PREFIX = "mcp__ralph__"
 
 _HANDLER_RETURNS_NO_EVENTS = False
 
@@ -66,14 +67,11 @@ def _cursor_tool_name_and_args(obj: dict[str, object]) -> tuple[str, dict[str, o
 
 
 def _cursor_mcp_tool_name_and_args(args: dict[str, object]) -> tuple[str, dict[str, object]]:
-    raw_name = args.get("toolName")
-    if not isinstance(raw_name, str) or not raw_name:
-        raw_name = args.get("name")
-    tool_name = (
-        raw_name if isinstance(raw_name, str) and raw_name else _CURSOR_MCP_WRAPPER_TOOL_NAME
-    )
-    if tool_name.startswith(_CURSOR_RALPH_MCP_NAME_PREFIX):
-        tool_name = _RALPH_MCP_NAME_PREFIX + tool_name[len(_CURSOR_RALPH_MCP_NAME_PREFIX) :]
+    called_name = _string_field(args, "name") or ""
+    tool_name = _string_field(args, "toolName") or called_name or _CURSOR_MCP_WRAPPER_TOOL_NAME
+    if called_name.startswith(cursor_tool_name_prefix()):
+        listed_name = called_name.removeprefix(cursor_tool_name_prefix())
+        tool_name = claude_alias_for_tool_name(canonical_tool_name(listed_name)) or tool_name
 
     inner_args = args.get("args", args.get("input", {}))
     if not isinstance(inner_args, dict):

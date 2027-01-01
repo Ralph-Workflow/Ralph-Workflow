@@ -16,13 +16,22 @@ from ralph.prompts.template_registry import TemplateRegistry
 if TYPE_CHECKING:
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_submit_tool_name_matches_transport": (
+        "cursor-agent builds a name from the server name, a hyphen and the listed name; the long name is no longer listed"
+    ),
+    "test_commit_prompt_qualifies_every_state_changing_tool": (
+        "cursor-agent builds a name from the server name, a hyphen and the listed name; the long name is no longer listed"
+    ),
+}
+
 
 @pytest.mark.parametrize(
     ("transport", "expected"),
     [
         (AgentTransport.CLAUDE, "mcp__ralph__ralph_submit_md_artifact"),
         (AgentTransport.CODEX, "mcp__ralph__ralph_submit_md_artifact"),
-        (AgentTransport.CURSOR, "mcp__ralph__ralph_submit_md_artifact"),
+        (AgentTransport.CURSOR, "ralph-ralph_submit_md_artifact"),
         (AgentTransport.OPENCODE, "ralph_ralph_submit_md_artifact"),
     ],
 )
@@ -38,7 +47,7 @@ def test_submit_tool_name_matches_transport(
     [
         (AgentTransport.CLAUDE, "mcp__ralph__"),
         (AgentTransport.CODEX, "mcp__ralph__"),
-        (AgentTransport.CURSOR, "mcp__ralph__"),
+        (AgentTransport.CURSOR, "ralph-"),
         (AgentTransport.OPENCODE, "ralph_"),
     ],
 )

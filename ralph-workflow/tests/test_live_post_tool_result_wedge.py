@@ -23,6 +23,14 @@ from tests._support.typed_accessors import (
     must_dict_list,
 )
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_tools_list_names_each_tool_once": (
+        "was test_tools_list_exposes_both_raw_and_alias_for_strict_mcp_clients: the list named each "
+        "tool twice, so agents saw every tool under two names; the long name still works in a call, "
+        "which the next test pins"
+    ),
+}
+
 
 class _NoopHandler:
     def __call__(
@@ -58,13 +66,9 @@ def _tools_list(server: McpServer) -> list[dict[str, object]]:
     return must_dict_list(response.result["tools"])
 
 
-def test_tools_list_exposes_both_raw_and_alias_for_strict_mcp_clients() -> None:
+def test_tools_list_names_each_tool_once() -> None:
     server = _build_server_with_tool("read_file")
-    tools = _tools_list(server)
-    names = {t["name"] for t in tools}
-    expected_alias = claude_tool_name("read_file", server_name=RALPH_MCP_SERVER_NAME)
-    assert "read_file" in names
-    assert expected_alias in names
+    assert [tool["name"] for tool in _tools_list(server)] == ["read_file"]
 
 
 @pytest.mark.parametrize(

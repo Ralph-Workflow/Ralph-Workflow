@@ -168,7 +168,7 @@ tests/mcp/test_e25_candidate_survives_agent_tmp_deletion.py|0,6,3
 tests/mcp/test_e26_broken_workspace_package.py|0,2,6
 tests/mcp/test_e33_listening_fd_real_child.py|0,0,1
 tests/mcp/test_e3x_transport_gap_typed_retry.py|0,7,14
-tests/mcp/test_e42_two_supervisors_one_replacement.py|1,4,4
+tests/mcp/test_e42_two_supervisors_one_replacement.py|1,4,2
 tests/mcp/test_e54_bridge_zombie.py|0,3,0
 tests/mcp/test_e64_bound_dominance_proof.py|0,2,0
 tests/mcp/test_e71_enospc_diagnostics_fail_open.py|0,1,6
@@ -201,7 +201,7 @@ tests/mcp/test_md_spec.py|0,2,0
 tests/mcp/test_parent_owned_spawn_env.py|0,5,8
 tests/mcp/test_preflight_error_carries_stage_and_elapsed.py|0,6,1
 tests/mcp/test_probe_overrun_self_measure.py|0,5,7
-tests/mcp/test_replacement_public_paths.py|0,4,5
+tests/mcp/test_replacement_public_paths.py|0,4,3
 tests/mcp/test_replacement_shutdown_signals_real_child.py|0,4,2
 tests/mcp/test_reserved_socket_held_across_respawn.py|0,2,1
 tests/mcp/test_respawn_no_discovery.py|0,1,7

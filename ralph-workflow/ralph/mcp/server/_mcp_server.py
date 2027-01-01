@@ -83,7 +83,7 @@ for _member in RalphToolName:
     if _alias == str(_member):
         raise RuntimeError(
             f"claude_tool_name({_member!r}) degenerated to its raw name; "
-            "alias emission in _handle_tools_list would be a no-op"
+            "a call by the long name could not be told from a call by the raw name"
         )
 
 
@@ -190,7 +190,6 @@ class McpServer:
         workspace: FsWorkspace,
         registry: ToolBridge,
         *,
-        expose_mcp_aliases: bool = True,
         metrics: McpMetrics | None = None,
         mcp_activity_sink: Callable[[str], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -199,7 +198,6 @@ class McpServer:
         self._session = session
         self._workspace = workspace
         self._registry = registry
-        self._expose_mcp_aliases = expose_mcp_aliases
         self._schema_flavor: str | None = None
         self._metrics = metrics
         self._mcp_activity_sink = mcp_activity_sink
@@ -339,31 +337,19 @@ class McpServer:
 
     def _handle_tools_list(self, request: JsonRpcRequest) -> tuple[JsonRpcResponse, ServerState]:
         tools: list[dict[str, object]] = []
-        seen_names: set[str] = set()
         for definition in self._registry.list_definitions():
             advertised_schema = self._advertised_input_schema(definition)
             description = definition.description
             if self._alias_for_tool_name(definition.name) is not None:
                 description = name_tools_for_connected_client(description)
                 advertised_schema = name_tools_in_schema_for_connected_client(advertised_schema)
-            raw_entry: dict[str, object] = {
-                "name": definition.name,
-                "description": description,
-                "inputSchema": advertised_schema,
-            }
-            tools.append(raw_entry)
-            seen_names.add(definition.name)
-            if self._expose_mcp_aliases:
-                alias = self._alias_for_tool_name(definition.name)
-                if alias and alias != definition.name and alias not in seen_names:
-                    tools.append(
-                        {
-                            "name": alias,
-                            "description": description,
-                            "inputSchema": advertised_schema,
-                        }
-                    )
-                    seen_names.add(alias)
+            tools.append(
+                {
+                    "name": definition.name,
+                    "description": description,
+                    "inputSchema": advertised_schema,
+                }
+            )
         names = [entry["name"] for entry in tools]
         if len(names) != len(set(names)):
             raise RuntimeError(f"_handle_tools_list emitted duplicate tool names: {names}")

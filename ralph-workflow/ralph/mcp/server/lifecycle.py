@@ -121,7 +121,6 @@ from ralph.mcp.server._start_stage_tracker import (
 )
 from ralph.mcp.server._startup_watch import StartupVerdict, StartupWatch
 from ralph.mcp.tool_contract import visible_owned_tool_names
-from ralph.mcp.tools.names import RALPH_MCP_SERVER_NAME
 from ralph.mcp.upstream.tool_catalog_cache import (
     UpstreamToolCatalogSnapshot,
     apply_tool_catalog_env,
@@ -329,8 +328,7 @@ if not (
     )
 
 
-_ALIAS_VERIFY_TOOL_NAME: str = "read_file"
-_ALIAS_VERIFY_SERVER_NAME: str = RALPH_MCP_SERVER_NAME
+_VERIFIED_TOOL_NAME: str = "read_file"
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[3]
 
@@ -1828,7 +1826,7 @@ class RestartAwareMcpBridge:
                 token=token,
                 attempt_index=attempt_index,
                 initiator="tool-registry-reset",
-                pre_promotion_gate=self._verify_alias_present,
+                pre_promotion_gate=self._verify_tools_are_listed,
             )
         finally:
             self._release_candidate_slot()
@@ -1858,17 +1856,17 @@ class RestartAwareMcpBridge:
                     restart_exc,
                 )
                 return
-        self._verify_alias_present()
+        self._verify_tools_are_listed()
 
-    def _verify_alias_present(self, target: StandaloneMcpProcess | None = None) -> None:
+    def _verify_tools_are_listed(self, target: StandaloneMcpProcess | None = None) -> None:
         active = target if target is not None else self._inner
         endpoint = active.endpoint
         if not isinstance(endpoint, str) or not endpoint:
-            logger.debug("alias-verify skipped: inner process endpoint is not a string")
+            logger.debug("tool-list check skipped: inner process endpoint is not a string")
             return
         inner_process: object = getattr(active, "process", None)
         if inner_process is None or not hasattr(inner_process, "poll"):
-            logger.debug("alias-verify skipped: inner process lacks poll() (MagicMock?)")
+            logger.debug("tool-list check skipped: inner process lacks poll() (MagicMock?)")
             return
         try:
             tool_names = _http_tools_list_names(endpoint, timeout=_RESPAWN_ALIAS_VERIFY_TIMEOUT_S)
@@ -1883,22 +1881,23 @@ class RestartAwareMcpBridge:
                 child_pid=probe_pid,
                 psutil_status=probe_status,
             ) from exc
-        expected_alias = f"mcp__{_ALIAS_VERIFY_SERVER_NAME}__{_ALIAS_VERIFY_TOOL_NAME}"
-        if expected_alias in tool_names:
+        times_listed = tool_names.count(_VERIFIED_TOOL_NAME)
+        if times_listed == 1:
             return
         msg = (
-            f"mcp alias missing after respawn: alias={expected_alias!r} "
+            f"mcp tool not listed once after respawn: tool={_VERIFIED_TOOL_NAME!r} "
+            f"times_listed={times_listed} "
             f"endpoint={endpoint} tool_count={len(tool_names)} "
             f"sample_tools={sorted(tool_names)[:5]!r}"
         )
         logger.error(msg)
-        alias_pid, alias_status = _child_process_diagnostics(active)
+        listed_pid, listed_status = _child_process_diagnostics(active)
         raise McpServerError(
             msg,
             restart_count=self._restart_count,
-            restart_reason="alias_missing_after_respawn",
-            child_pid=alias_pid,
-            psutil_status=alias_status,
+            restart_reason="tool_not_listed_once_after_respawn",
+            child_pid=listed_pid,
+            psutil_status=listed_status,
         )
 
     def reset_session_budget(self) -> None:
@@ -2487,7 +2486,6 @@ def _visible_mcp_tool_names_owned(
         session,
         workspace,
         upstream_registry=upstream_registry,
-        include_aliases=True,
     )
 
 

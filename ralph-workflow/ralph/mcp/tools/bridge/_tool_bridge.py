@@ -43,7 +43,14 @@ _INDEX_READING_CAPABILITIES: Final[frozenset[str]] = frozenset(
     }
 )
 
-_INVENTED_PREFIXES: tuple[str, ...] = ("ralph_mcp__", "mcp__ralph__", "ralph__", "ralph_", "ralph.")
+_INVENTED_PREFIXES: tuple[str, ...] = (
+    "ralph_mcp__",
+    "mcp__ralph__",
+    "ralph__",
+    "ralph_",
+    "ralph-",
+    "ralph.",
+)
 
 _NAME_EVERY_CLIENT_KEEPS: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9_]+")
 

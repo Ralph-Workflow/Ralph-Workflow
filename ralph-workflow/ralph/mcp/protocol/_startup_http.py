@@ -462,11 +462,15 @@ def extract_preflight_tool_names(result: object, label: str) -> list[str]:
 
 
 def ensure_required_tools(required_tools: Iterable[str], available_tools: list[str]) -> None:
+    required_tools = tuple(required_tools)
     missing = [tool for tool in required_tools if tool not in available_tools]
     if missing:
         raise PermanentPreflightError(
             f"missing required MCP tools: {missing}; available: {available_tools}"
         )
+    repeated = [tool for tool in required_tools if available_tools.count(tool) > 1]
+    if repeated:
+        raise PermanentPreflightError(f"MCP tools listed more than once: {repeated}")
 
 
 def parse_http_endpoint(endpoint: str) -> HttpEndpointTarget:

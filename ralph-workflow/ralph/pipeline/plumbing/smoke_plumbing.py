@@ -54,6 +54,7 @@ from ralph.mcp.artifacts.smoke_test_result import (
 )
 from ralph.mcp.artifacts.state_db import RunStateDB
 from ralph.mcp.server._wire_ledger import wire_evidence_for
+from ralph.mcp.tools.client_tool_names import CLIENT_TOOL_NAME_PREFIXES
 from ralph.mcp.tools.names import RALPH_MCP_SERVER_NAME
 from ralph.pipeline.agent_entry_point import (
     AgentEntryPoint,
@@ -1627,11 +1628,7 @@ _RALPH_DISPATCHER_TOOL_NAMES = frozenset({"call_mcp_tool"})
 
 def _tool_name_reaches_ralph(name: str) -> bool:
     lowered = name.lower()
-    return (
-        lowered.startswith("ralph_")
-        or lowered.startswith("mcp__ralph__")
-        or lowered in _RALPH_DISPATCHER_TOOL_NAMES
-    )
+    return lowered.startswith(CLIENT_TOOL_NAME_PREFIXES) or lowered in _RALPH_DISPATCHER_TOOL_NAMES
 
 
 def _advertised_tool_names_from_init_frame(obj: dict[str, object]) -> list[str] | None:

@@ -18,6 +18,13 @@ from ralph.mcp.tools.bridge._tool_metadata import ToolMetadata
 from ralph.mcp.tools.names import RALPH_MCP_SERVER_NAME, claude_tool_name
 from tests._support.typed_accessors import must_mapping
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_model_router_handshake_uses_portable_function_schema": (
+        "each tool is listed once, so there is one schema to check; every assertion about it is "
+        "unchanged"
+    ),
+}
+
 
 class _NoopHandler:
     def __call__(
@@ -163,19 +170,16 @@ def test_model_router_handshake_uses_portable_function_schema(client_name: str) 
     server = _build_server_with_composed_tool()
     _initialize(server, client_name)
     tools = _tools_list(server)
-    alias = claude_tool_name("read_file", server_name=RALPH_MCP_SERVER_NAME)
-    raw = next(tool for tool in tools if tool["name"] == "read_file")
-    alias_entry = next(tool for tool in tools if tool["name"] == alias)
-    for entry in (raw, alias_entry):
-        schema = _schema_of(entry)
-        assert set(schema) == {
-            "type",
-            "properties",
-            "required",
-            "additionalProperties",
-            "description",
-        }
-        assert schema["type"] == "object"
+    assert [tool["name"] for tool in tools] == ["read_file"]
+    schema = _schema_of(tools[0])
+    assert set(schema) == {
+        "type",
+        "properties",
+        "required",
+        "additionalProperties",
+        "description",
+    }
+    assert schema["type"] == "object"
 
 
 def test_unknown_client_handshake_keeps_full_json_schema() -> None:
