@@ -7,6 +7,8 @@ import pytest
 from ralph.config.enums import AgentTransport
 from ralph.mcp.protocol.capability_mapping import Capability as RalphCapability
 from ralph.mcp.protocol.capability_mapping import SessionDrain
+from ralph.mcp.tools.client_tool_names import tool_name_prefix_for_transport
+from ralph.mcp.tools.names import RalphToolName
 from ralph.prompts import template_variables
 from ralph.prompts.master_prompt import (
     build_master_prompt,
@@ -149,3 +151,37 @@ def test_shared_mcp_tools_partial_renders_exec_guidance_across_production_drains
     assert "stall window" in rendered
     assert "max_runtime_ms" in rendered
     assert "do not re-run" in rendered
+
+
+_LONG_COMMANDS_WITH_EXEC = "If you run the project check or another long command, use "
+
+
+@pytest.mark.parametrize("transport", list(AgentTransport))
+def test_an_agent_with_exec_is_told_once_to_run_long_commands_with_it(
+    transport: AgentTransport,
+) -> None:
+    ctx = TemplateContext.default()
+    prefix = tool_name_prefix_for_transport(transport)
+    caps, flags = template_variables.default_caps_and_flags_for_drain(SessionDrain.DEVELOPMENT)
+    variables = template_variables.capability_template_variables(
+        caps, flags, tool_name_prefix=prefix
+    )
+
+    rendered = render_template(ctx.partials["_mcp_tools"], variables, ctx.partials)
+
+    exec_tool = RalphToolName.EXEC.prompt_reference(tool_name_prefix=prefix)
+    assert rendered.count(_LONG_COMMANDS_WITH_EXEC) == 1
+    assert f"{_LONG_COMMANDS_WITH_EXEC}{exec_tool}" in rendered
+    assert _LONG_COMMANDS_WITH_EXEC not in exec_job_guidance_text()
+
+
+@pytest.mark.parametrize("missing", ["HAS_MCP_EXEC", "EXEC_WAIT_TOOL_REFERENCE"])
+def test_an_agent_that_cannot_run_and_wait_with_exec_is_not_told_to(missing: str) -> None:
+    ctx = TemplateContext.default()
+    caps, flags = template_variables.default_caps_and_flags_for_drain(SessionDrain.DEVELOPMENT)
+    variables = template_variables.capability_template_variables(caps, flags)
+    variables[missing] = ""
+
+    rendered = render_template(ctx.partials["_mcp_tools"], variables, ctx.partials)
+
+    assert _LONG_COMMANDS_WITH_EXEC not in rendered
