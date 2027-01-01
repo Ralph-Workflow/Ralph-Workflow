@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections import deque
 from typing import TYPE_CHECKING, Final, cast
 
 from .working_children import WorkingChildren
@@ -44,6 +45,7 @@ def _reported_statuses(item: dict[str, object]) -> dict[str, object]:
 class CodexChildren:
     def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
         self._children = WorkingChildren(clock=clock, silence_limit_seconds=_CHILD_LIMIT_SECONDS)
+        self._thread_ids: deque[str] = deque(maxlen=64)
 
     def observe_line(self, line: str) -> None:
         item = _completed_item(line)
@@ -54,6 +56,19 @@ class CodexChildren:
 
     def any_working(self) -> bool:
         return self._children.any_working()
+
+    def thread_ids(self) -> tuple[str, ...]:
+        return tuple(self._thread_ids)
+
+    def _note_thread(self, thread_id: str) -> None:
+        if thread_id not in self._thread_ids:
+            self._thread_ids.append(thread_id)
+        self._children.note_activity(thread_id)
+
+    def _note_thread_end(self, thread_id: str) -> None:
+        if thread_id in self._thread_ids:
+            self._thread_ids.remove(thread_id)
+        self._children.note_end(thread_id)
 
     def _note_activity_kind(self, kind: object) -> None:
         if kind == "interacted":
@@ -67,12 +82,12 @@ class CodexChildren:
         if item.get("tool") == "spawn_agent" and isinstance(receivers, list):
             for receiver in cast("list[object]", receivers):
                 if isinstance(receiver, str):
-                    self._children.note_activity(receiver)
+                    self._note_thread(receiver)
         for thread_id, status in _reported_statuses(item).items():
             if item.get("tool") == "close_agent" or status in _ENDED_STATUSES:
-                self._children.note_end(thread_id)
+                self._note_thread_end(thread_id)
             else:
-                self._children.note_activity(thread_id)
+                self._note_thread(thread_id)
 
 
 __all__ = ["CodexChildren"]

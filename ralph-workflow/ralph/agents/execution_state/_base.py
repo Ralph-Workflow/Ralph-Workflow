@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import time
 from typing import TYPE_CHECKING
 
 from ralph.agents.activity import AgentActivityKind, AgentActivitySignal
@@ -17,6 +18,9 @@ from ._helpers import (
 from .agent_execution_state import AgentExecutionState
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
     from ralph.agents.completion_signals import CompletionSignals
     from ralph.process.child_liveness import ChildLivenessRegistry
     from ralph.process.liveness import LivenessProbe
@@ -54,6 +58,15 @@ class BaseExecutionStrategy:
 
     def _observe_children(self, line: str) -> None:
         del line
+
+    def watch_session_home(
+        self,
+        home: Path,
+        *,
+        clock: Callable[[], float] = time.time,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        del home, clock, monotonic
 
     def observe_line(self, line: str) -> None:
         self._observe_children(line)

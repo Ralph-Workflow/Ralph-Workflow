@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import TYPE_CHECKING, cast
 
 from ralph.agents.activity import AgentActivityKind, AgentActivitySignal
@@ -9,11 +10,15 @@ from ._completion_mixin import CompletionEnforcingStrategy
 from .agent_execution_state import AgentExecutionState
 from .agy_worker_runs import AgyWorkerRuns
 from .codex_children import CodexChildren
+from .codex_session_files import CodexSessionFiles
 from .generic_execution_strategy import GenericExecutionStrategy
 from .opencode_execution_strategy import OpenCodeExecutionStrategy
 from .pi_worker_runs import PiWorkerRuns
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
     from ralph.process.child_liveness import ChildLivenessRegistry
     from ralph.process.liveness import LivenessProbe
     from ralph.process.monitor import SubagentPidSource
@@ -117,11 +122,35 @@ def _make_codex_strategy(
     children = CodexChildren()
 
     class CodexExecutionStrategy(GenericExecutionStrategy):
+        _session_files: CodexSessionFiles | None = None
+
         def _observe_children(self, line: str) -> None:
             children.observe_line(line)
 
+        def watch_session_home(
+            self,
+            home: Path,
+            *,
+            clock: Callable[[], float] = time.time,
+            monotonic: Callable[[], float] = time.monotonic,
+        ) -> None:
+            self._session_files = CodexSessionFiles(
+                home, registry, clock=clock, monotonic=monotonic
+            )
+
         def children_are_working(self) -> bool:
             return children.any_working()
+
+        def seconds_since_child_progress(self) -> float | None:
+            files = self._session_files
+            return files.seconds_since_progress() if files is not None else None
+
+        def classify_quiet(
+            self, handle: LiveDescendantHandle, liveness_probe: LivenessProbe
+        ) -> AgentExecutionState:
+            if self._session_files is not None:
+                self._session_files.refresh(children.thread_ids())
+            return super().classify_quiet(handle, liveness_probe)
 
     return CodexExecutionStrategy(
         label_scope=label_scope, registry=registry, subagent_pid_source=subagent_pid_source

@@ -485,6 +485,7 @@ class CodexRuntimeResolver:
             server_env=server_env or None,
             mcp_endpoint=endpoint,
             cleanup=_release,
+            codex_home=Path(codex_home),
         )
 
 

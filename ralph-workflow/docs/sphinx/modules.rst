@@ -2826,6 +2826,13 @@ ralph.agents.execution_state.codex_children
    :members:
    :show-inheritance:
 
+ralph.agents.execution_state.codex_session_files
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.execution_state.codex_session_files
+   :members:
+   :show-inheritance:
+
 ralph.agents.execution_state.generic_execution_strategy
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

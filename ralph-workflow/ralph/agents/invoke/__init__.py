@@ -268,6 +268,14 @@ def strategy_for_command(
     )
 
 
+def _watch_own_sessions(
+    strategy: BaseExecutionStrategy, codex_home: Path | None
+) -> BaseExecutionStrategy:
+    if codex_home is not None:
+        strategy.watch_session_home(codex_home)
+    return strategy
+
+
 def _make_child_registry(opts: InvokeOptions) -> ChildLivenessRegistry:
     return ChildLivenessRegistry(
         progress_ttl=opts.child_progress_ttl_seconds
@@ -638,12 +646,15 @@ def invoke_agent(
                 .AgentRegistry()
                 .build_subagent_pid_registry(transport_for_registry)
             )
-        execution_strategy = strategy_for_command(
-            config.cmd,
-            transport_for_registry,
-            label_scope=label_scope,
-            registry=registry,
-            subagent_pid_source=subagent_pid_source,
+        execution_strategy = _watch_own_sessions(
+            strategy_for_command(
+                config.cmd,
+                transport_for_registry,
+                label_scope=label_scope,
+                registry=registry,
+                subagent_pid_source=subagent_pid_source,
+            ),
+            runtime.codex_home,
         )
         liveness_probe = DefaultLivenessProbe(registry=registry)
         monitor = _start_workspace_monitor(
