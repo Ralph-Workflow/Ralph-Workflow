@@ -104,6 +104,9 @@ _WHAT_WORKS: Final[dict[str, str]] = {
 }
 _ASSIGNMENT: Final = re.compile(r"\w+=")
 _ARRAY: Final = re.compile(r"(?<![^\s;|&(])(\w+)\+?=\(([^()]*)\)")
+_EXPANDS: Final = re.compile(r"[$`]")
+_FIELD_SEPARATOR: Final = re.compile(r"\$\{?IFS\b")
+_BECOMES_GIT: Final = re.compile(r"(?:\S*/)?git\$.*|\$\{\w+:?[-=+](?:\S*/)?git\}")
 _VARIABLE: Final = re.compile(r"\$(?:(\w+)|\{(\w+)(?:\[[@*]\])?\})")
 _READS_ITS_WORDS_LATER: Final = frozenset({"xargs", "parallel", "find"})
 _BETWEEN_COMMANDS: Final = re.compile(r"((?:[;|&)`\n]|(?<!\w)\()+)")
@@ -112,6 +115,12 @@ _SUBSTITUTED: Final = re.compile(r"\$\(([^()]*)(?:\)|\Z)|`([^`]*)(?:`|\Z)")
 _QUOTED_DELIMITER: Final = re.compile(r"<<-?[ \t]*['\"\\]")
 _IS_NOT_PLAIN: Final = re.compile(r"[\s;|&<>\"']")
 _NAME: Final = re.compile(r"[A-Za-z][\w-]*")
+_HIDDEN_SUBCOMMAND: Final = (
+    "A git command whose subcommand only appears when the shell expands a variable or a "
+    "substitution is not allowed via `exec`, because it cannot be checked. Write git and its "
+    "subcommand out, such as git log or git status, one command for each. Variables still work "
+    "in the arguments, such as git show $commit or git -C $folder log."
+)
 _VALUE_FOLLOWS: Final = frozenset(
     {
         "-C",
@@ -153,6 +162,8 @@ def refused_git_command(command: str | list[str], directory: ExecDirectory) -> s
             return reason
         commands.append(Command("(", words))
     for at, (_, words) in enumerate(commands):
+        if _hides_its_subcommand(commands, at):
+            return name_tools_for_connected_client(_HIDDEN_SUBCOMMAND)
         call = _git_call(words)
         reason = None if call is None else _refusal(call, commands, at, directory)
         if reason is not None:
@@ -254,6 +265,40 @@ def _substituted(text: str) -> list[str]:
 
 def _without_assignments(words: list[str]) -> list[str]:
     return [word for word in words if word != "{" and not _ASSIGNMENT.match(word)]
+
+
+def _hides_its_subcommand(commands: list[Command], at: int) -> bool:
+    words = _without_assignments(commands[at].words)
+    for position, word in enumerate(words):
+        if _BECOMES_GIT.fullmatch(word):
+            return _is_called(words[:position])
+        if word.rsplit("/", 1)[-1] == "git":
+            return _is_called(words[:position]) and _subcommand_expands(
+                words[position + 1 :], if_missing=_opens_a_backtick(commands, at)
+            )
+    return False
+
+
+def _subcommand_expands(rest: list[str], *, if_missing: bool) -> bool:
+    value_follows = False
+    for word in rest:
+        if _FIELD_SEPARATOR.search(word):
+            return True
+        if value_follows:
+            value_follows = False
+        elif word in GIT_OPTIONS_WITH_A_VALUE:
+            value_follows = True
+        elif not word.startswith("-"):
+            return _EXPANDS.search(word) is not None
+        elif "=" not in word and _EXPANDS.search(word):
+            return True
+    return if_missing
+
+
+def _opens_a_backtick(commands: list[Command], at: int) -> bool:
+    if at + 1 == len(commands) or not commands[at + 1].before.startswith("`"):
+        return False
+    return sum(command.before.count("`") for command in commands[: at + 1]) % 2 == 0
 
 
 def _git_call(words: list[str]) -> _GitCall | None:
