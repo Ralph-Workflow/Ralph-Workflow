@@ -144,12 +144,24 @@ def remember_repository(folder: Path) -> None:
         logger.warning("Could not note which repository {} belongs to: {}", folder, exc)
 
 
-def _registered_worktrees(common_dir: Path) -> set[Path]:
+def _identity(folder: Path) -> tuple[int, int] | None:
+    try:
+        status = folder.stat()
+    except OSError:
+        return None
+    return status.st_dev, status.st_ino
+
+
+def _registered_among(places: Sequence[Path], common_dir: Path) -> set[Path]:
+    known = {_identity(place) for place in places}
     found: set[Path] = set()
     for entry in DEFAULT_FILE_BACKEND.glob(common_dir / "worktrees", "*/gitdir"):
         with suppress(FileNotFoundError):
             written = os.fsdecode(DEFAULT_FILE_BACKEND.read_bytes(entry)).strip()
-            found.add((entry.parent / written).parent.resolve())
+            worktree = (entry.parent / written).parent
+            identity = _identity(worktree)
+            if identity in known or (identity is None and ".." in worktree.parts):
+                found.add(worktree.resolve())
     return found
 
 
@@ -159,10 +171,9 @@ def not_the_own_repository(folder: Path) -> str:
     if top is None or top == start:
         return ""
     private, shared = (find_git_dirs(top) if _has_git(top) else None) or (top, None)
-    registered = _registered_worktrees(shared or private)
-    for place in (start, *start.parents):
-        if place == top:
-            break
+    between = [place for place in (start, *start.parents) if place.is_relative_to(top)][:-1]
+    registered = _registered_among(between, shared or private)
+    for place in between:
         reason = (
             _lost_worktree(place, top) if place in registered else _other_than_noted(place, top)
         )
