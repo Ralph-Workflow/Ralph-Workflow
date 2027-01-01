@@ -57,6 +57,7 @@ class AgentRunCtx:
     workspace_probe: WorkspaceChangeProbe | None = None
     workspace: Workspace | None = None
     phase: str | None = None
+    changes_the_project: bool = False
     connectivity_state_provider: Callable[[], str | None] | None = None
     is_waiting_state_provider: Callable[[], bool] | None = None
     input_prompt: str | None = None

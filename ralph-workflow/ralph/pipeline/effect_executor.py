@@ -63,6 +63,7 @@ from ralph.mcp.artifacts.canonical_submit import _clear_worker_artifacts, check_
 from ralph.mcp.artifacts.completion_receipts import AcceptedSubmission, read_accepted_submission
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.mcp.protocol.capability_mapping import drain_class_for_session
 from ralph.mcp.protocol.env import AGENT_LABEL_SCOPE_ENV, MCP_ENDPOINT_ENV, MCP_RUN_ID_ENV
 from ralph.mcp.server.lifecycle import (
     McpServerError,
@@ -2124,6 +2125,9 @@ def _build_attempt_invoke_options(
             ),
             workspace_probe=workspace_probe,
             phase=str(ctx.effect.phase),
+            changes_the_project=drain_class_for_session(
+                ctx.effect.drain or str(ctx.effect.phase), ctx.effective_agents_policy
+            ).allows_write(),
             agent_name=ctx.effect.agent_name,
             connectivity_state_provider=pipeline_deps.connectivity_state_provider,
             is_waiting_state_provider=pipeline_deps.is_waiting_state_provider,

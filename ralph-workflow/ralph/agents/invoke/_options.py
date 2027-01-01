@@ -55,6 +55,7 @@ class InvokeRuntimeOptions:
     workspace_probe: WorkspaceChangeProbe | None = None
     workspace: Workspace | None = None
     phase: str | None = None
+    changes_the_project: bool = False
     agent_name: str | None = None
     failure_observation_sink: Callable[[AgentFailureEvent], None] | None = None
 
@@ -71,6 +72,7 @@ def build_invoke_options_from_config(
         workspace_probe=rt.workspace_probe,
         workspace=rt.workspace,
         phase=rt.phase,
+        changes_the_project=rt.changes_the_project,
         agent_name=rt.agent_name,
         failure_observation_sink=rt.failure_observation_sink,
         extra_env=rt.extra_env,

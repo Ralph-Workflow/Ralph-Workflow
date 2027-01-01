@@ -22,6 +22,7 @@ from ralph.pipeline import runner as runner_module
 from ralph.pipeline.effects import InvokeAgentEffect
 from ralph.pipeline.events import PipelineEvent
 from ralph.pipeline.state import PipelineState
+from ralph.policy.models import AgentDrainConfig
 from ralph.process.manager import (
     ProcessManager,
     ProcessManagerPolicy,
@@ -44,6 +45,15 @@ _FAST_POLICY = ProcessManagerPolicy(
 _INTERRUPT_EXIT_CODE = 130
 PYTHON = sys.executable
 _TEST_PHASE = "fake-phase"
+_DRAIN_DECLARED = (
+    "the stand-in policy now declares the drain of its phase, because an attempt asks whether that "
+    "drain may change the project"
+)
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_runner_phase_scope_kills_phase_labeled_child": _DRAIN_DECLARED,
+    "test_runner_phase_scope_does_not_kill_other_labels": _DRAIN_DECLARED,
+    "test_runner_interrupt_shuts_down_tracked_children_even_outside_phase_scope": _DRAIN_DECLARED,
+}
 
 
 def _config() -> object:
@@ -110,6 +120,9 @@ def _apply_runner_stubs(
     monkeypatch.setattr(runner_module, "validate_custom_mcp_servers", lambda _: 0)
     _mock_bundle = MagicMock()
     _mock_bundle.pipeline.terminal_phase = "complete"
+    _mock_bundle.agents.agent_drains = {
+        _TEST_PHASE: AgentDrainConfig(chain="development", drain_class="development")
+    }
     monkeypatch.setattr(runner_module, "load_policy_or_die", lambda *a, **kw: _mock_bundle)
     monkeypatch.setattr(
         runner_module, "determine_effect_from_policy", _stub_determine_effect(effects)

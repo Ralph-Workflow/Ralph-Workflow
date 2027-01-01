@@ -37,8 +37,10 @@ def _marker(workspace: Path) -> Path:
 
 def record_partial_child_edits(workspace: Path, *, agent: str, children: Sequence[str]) -> None:
     marker = _marker(workspace)
+    earlier = partial_child_edits(workspace)
+    noted = [*earlier, *(str(child) for child in children if child not in earlier)]
     marker.parent.mkdir(parents=True, exist_ok=True)
-    payload: dict[str, object] = {"agent": agent, "children": [str(child) for child in children]}
+    payload: dict[str, object] = {"agent": agent, "children": noted}
     atomic_write_text_if_changed(
         DEFAULT_FILE_BACKEND,
         marker,

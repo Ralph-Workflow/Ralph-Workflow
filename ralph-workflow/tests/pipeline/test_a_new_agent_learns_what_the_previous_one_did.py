@@ -14,7 +14,7 @@ from unittest.mock import MagicMock
 import pytest
 from git.exc import InvalidGitRepositoryError
 
-from ralph.agents.invoke import AgentInvocationError
+from ralph.agents.invoke import AgentInvocationError, InvokeOptions
 from ralph.cli.commands.run import load_resume_state, save_interrupt_checkpoint
 from ralph.config.enums import AgentTransport, JsonParserType
 from ralph.config.general_config import GeneralConfig
@@ -117,11 +117,14 @@ def _run_agent(
     run: str = _RUN,
     stopped: bool = False,
     finalizer: Callable[[object], object] | None = None,
+    options_seen: list[InvokeOptions] | None = None,
 ) -> None:
     def invoke(
-        config: AgentConfig, prompt_file: str, *, options: object | None = None
+        config: AgentConfig, prompt_file: str, *, options: InvokeOptions
     ) -> Iterable[object]:
-        del config, prompt_file, options
+        del config, prompt_file
+        if options_seen is not None:
+            options_seen.append(options)
         yield json.dumps({"type": "step_start", "sessionID": _SESSION, "part": {"id": "p"}})
         if stopped:
             raise KeyboardInterrupt
@@ -216,6 +219,29 @@ def test_an_agent_is_told_where_uncommitted_changes_are_kept(tmp_path: Path, pha
     patch.write_text("diff\n")
 
     assert f"- `{patch.resolve()}`" in _prompt_for(tmp_path, phase, _FIRST)
+
+
+@pytest.mark.parametrize(
+    ("phase", "changes"),
+    [
+        ("development", True),
+        ("policy_remediation", True),
+        ("rebase_conflict_resolution", True),
+        ("planning", False),
+        ("planning_analysis", False),
+        ("development_analysis", False),
+        ("policy_remediation_analysis", False),
+        ("development_commit", False),
+    ],
+)
+def test_an_attempt_says_whether_its_phase_may_change_the_project(
+    tmp_path: Path, phase: str, *, changes: bool
+) -> None:
+    seen: list[InvokeOptions] = []
+
+    _run_agent(tmp_path, phase, _FIRST, fails=False, options_seen=seen)
+
+    assert [options.changes_the_project for options in seen] == [changes]
 
 
 @pytest.mark.parametrize(("phase", "opened"), [("development", True), ("planning", False)])

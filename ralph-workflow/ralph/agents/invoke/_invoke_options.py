@@ -131,6 +131,7 @@ class InvokeOptions:
     workspace_probe: WorkspaceChangeProbe | None = None
     workspace: Workspace | None = None
     phase: str | None = None
+    changes_the_project: bool = False
     agent_name: str | None = None
     failure_observation_sink: Callable[[AgentFailureEvent], None] | None = None
     on_spawn: Callable[[int], None] | None = None

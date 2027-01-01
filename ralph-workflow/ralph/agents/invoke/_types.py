@@ -47,6 +47,7 @@ class ProcessReaderCtx:
     opencode_child_part_source: OpenCodeChildPartSource | None = None
     pi_sessions_dir: Path | None = None
     exit_zero_needs_no_evidence: bool = False
+    changes_the_project: bool = False
 
 
 __all__ = [

@@ -681,6 +681,7 @@ def invoke_agent(
             workspace_probe=opts.workspace_probe,
             workspace=opts.workspace,
             phase=opts.phase,
+            changes_the_project=opts.changes_the_project,
             agy_cli_log_path=private_agy_cli_log_path(runtime_env, mcp_endpoint),
         )
         ctx = replace(ctx, expected_session_id=opts.session_id)

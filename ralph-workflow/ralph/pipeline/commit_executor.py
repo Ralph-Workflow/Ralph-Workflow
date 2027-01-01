@@ -60,8 +60,9 @@ from ralph.pipeline.effects import CommitEffect
 from ralph.pipeline.events import CommitResidualEvent, Event, PipelineEvent
 from ralph.pipeline.previous_agents import forget_ended_agents
 from ralph.policy.models import PolicyBundle
-from ralph.prompts.last_cycle import record_development_commit, settle_cut_round
+from ralph.prompts.last_cycle import record_development_commit
 from ralph.prompts.partial_development_result import record_partial_development_commit
+from ralph.prompts.unfinished_work import forget_unfinished_work
 from ralph.workspace import FsWorkspace
 from ralph.workspace.scope import CONFIG_DIR_NAME
 
@@ -534,7 +535,7 @@ def execute_commit_effect(
             payload = _without_left_out_files(repo_root, payload, leave_new_secrets_out(repo_root))
         if not _has_commit_work_fn(repo_root):
             logger.info("Skipping commit because the worktree is empty")
-            settle_cut_round(FsWorkspace(repo_root))
+            forget_unfinished_work(repo_root)
             cleanup_commit_message_artifacts(repo_root)
             set_last_commit_error(None)
             return PipelineEvent.COMMIT_SUCCESS
@@ -579,7 +580,7 @@ def execute_commit_effect(
         )
         if residual is not None:
             return residual
-    settle_cut_round(FsWorkspace(repo_root))
+    forget_unfinished_work(repo_root)
     return PipelineEvent.COMMIT_SUCCESS
 
 

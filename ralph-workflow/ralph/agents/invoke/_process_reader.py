@@ -106,7 +106,6 @@ from ralph.agents.invoke.completion_quiesce import (
     CHILD_ACTIVITY_WINDOW_SECONDS,
     CompletionQuiesce,
     CompletionQuiesceDecision,
-    clear_partial_child_edits,
     record_partial_child_edits,
 )
 from ralph.agents.invoke.idle_diagnostic import as_idle_diagnostic
@@ -648,6 +647,7 @@ class ProcessLineReader:
         "_agy_cli_log",
         "_busy_descendants",
         "_captured_session_id",
+        "_changes_the_project",
         "_clock",
         "_completion_is_terminal",
         "_completion_quiesce",
@@ -734,6 +734,7 @@ class ProcessLineReader:
         self._remove_relay_sink: Callable[[], None] | None = None
         self._clock = clock
         self._workspace_path = ctx.workspace_path
+        self._changes_the_project = ctx.changes_the_project
         self._quota_error: QuotaExhaustedError | None = None
         self._refusal_lock = threading.RLock()
         self._stderr_lock = threading.Lock()
@@ -1109,15 +1110,14 @@ class ProcessLineReader:
         if decision is CompletionQuiesceDecision.TEARDOWN_PARTIAL:
             logger.warning(
                 "{} child session(s) still working {:.0f}s after {} declared completion ({}); "
-                "tearing down, and the commit review is told the edits may be partial",
+                "tearing down{}",
                 len(active),
                 self._completion_quiesce.window_seconds,
                 agent,
                 ", ".join(active),
+                self._what_partial_edits_lead_to(),
             )
             self._record_partial_children(active)
-        elif self._workspace_path is not None:
-            clear_partial_child_edits(self._workspace_path)
         return False
 
     def _note_children_left_by_the_exit(self) -> None:
@@ -1129,18 +1129,24 @@ class ProcessLineReader:
             if left:
                 logger.warning(
                     "{} exited after declaring completion while {} child session(s) were still "
-                    "working ({}); the commit review is told the edits may be partial",
+                    "working ({}){}",
                     _agent_command_name(self._config),
                     len(left),
                     ", ".join(left),
+                    self._what_partial_edits_lead_to(),
                 )
                 self._record_partial_children(left)
-            elif self._workspace_path is not None:
-                clear_partial_child_edits(self._workspace_path)
+
+    def _what_partial_edits_lead_to(self) -> str:
+        return (
+            "; the commit review is told the edits may be partial"
+            if self._changes_the_project
+            else ""
+        )
 
     def _record_partial_children(self, children: tuple[str, ...]) -> None:
         self.termination_recorder.record_children_active_at_teardown(children)
-        if self._workspace_path is not None:
+        if self._workspace_path is not None and self._changes_the_project:
             record_partial_child_edits(
                 self._workspace_path, agent=_agent_command_name(self._config), children=children
             )
@@ -1907,6 +1913,7 @@ def _run_subprocess_and_read_lines(
             completion_is_terminal=(
                 completion_is_terminal if completion_evidence_gates_reader(ctx) else None
             ),
+            changes_the_project=ctx.changes_the_project,
             input_prompt=ctx.input_prompt,
             relay_activity_sink_register=ctx.relay_activity_sink_register,
             relay_health_error=ctx.relay_health_error,

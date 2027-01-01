@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import TYPE_CHECKING
 
-from ralph.agents.invoke.completion_quiesce import partial_child_edits
-from ralph.prompts.last_cycle import round_was_cut
+from ralph.agents.invoke.completion_quiesce import clear_partial_child_edits, partial_child_edits
+from ralph.prompts.last_cycle import round_was_cut, settle_cut_round
 from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
@@ -21,4 +22,10 @@ def unfinished_work_variables(workspace_root: Path | None) -> dict[str, str]:
     }
 
 
-__all__ = ["unfinished_work_variables"]
+def forget_unfinished_work(workspace_root: Path) -> None:
+    settle_cut_round(FsWorkspace(workspace_root))
+    with suppress(OSError):
+        clear_partial_child_edits(workspace_root)
+
+
+__all__ = ["forget_unfinished_work", "unfinished_work_variables"]
