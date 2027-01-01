@@ -222,6 +222,28 @@ def test_another_file_in_the_commit_is_checked(run: _Run) -> None:
     assert run.land() == 1
 
 
+def test_a_file_moved_into_a_skill_folder_is_checked(run: _Run) -> None:
+    run.work("work\n")
+    run.land()
+    (run.root / _SKILL).parent.mkdir(parents=True)
+    git(run.root, "mv", "app.txt", _SKILL)
+    git(run.root, "commit", "-q", "-m", _SUBJECT)
+    note_own_skill_commit(run.root, git(run.root, "rev-parse", "HEAD"))
+
+    assert run.land() == 1
+
+
+def test_a_merge_is_checked(run: _Run) -> None:
+    run.land()
+    git(run.root, "checkout", "-q", "-b", "side")
+    commit_file(run.root, _SKILL, "new\n", _SUBJECT)
+    git(run.root, "checkout", "-q", "run")
+    git(run.root, "merge", "-q", "--no-ff", "-m", _SUBJECT, "side")
+    note_own_skill_commit(run.root, git(run.root, "rev-parse", "HEAD"))
+
+    assert run.land() == 1
+
+
 def test_a_commit_that_only_looks_like_the_update_is_checked(run: _Run) -> None:
     run.land()
     commit_file(run.root, _SKILL, "edited by hand\n", _SUBJECT)

@@ -16,7 +16,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _NOTE: Final[str] = ".agent/tmp/own_skill_commit.json"
-_ONE_PARENT: Final[int] = 2
 SKILL_UPDATE_IS_AMONG_THE_CHANGES: Final[str] = (
     " Ralph Workflow's own skill update is among the changes since the last passing check."
 )
@@ -75,8 +74,6 @@ def _changed_by(root: Path, commit: str) -> list[str]:
 
 def tree_before_own_skill_commit(root: Path, commit: str) -> str:
     if not commit or _load(root).made != commit:
-        return ""
-    if len(_git_answer(root, "rev-list", "--parents", "-n", "1", commit).split()) != _ONE_PARENT:
         return ""
     changed = _changed_by(root, commit)
     if not changed or not all(path.startswith(tuple(_SKILL_ROOT_PREFIXES)) for path in changed):

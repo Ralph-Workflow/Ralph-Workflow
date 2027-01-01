@@ -367,7 +367,7 @@ _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds git-subfolder-project (rev-list and ls-files before a start; a "
     "failure is a real error, and the start is then not refused). "
-    "The reviewed inventory adds own-skill-commit (rev-parse, rev-list and diff-tree of the commit "
+    "The reviewed inventory adds own-skill-commit (rev-parse and diff-tree of the commit "
     "that Ralph Workflow has just made; that commit exists, so a failure is a real error, and the "
     "project check then runs). "
     "The reviewed inventory drops hooks-config, whose only caller, ralph.git.wrapper, was unused. "
