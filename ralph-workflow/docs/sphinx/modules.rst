@@ -4071,6 +4071,13 @@ ralph.mcp.tools.workspace.directory_tree
    :members:
    :show-inheritance:
 
+ralph.mcp.tools.workspace.folder_entries
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.tools.workspace.folder_entries
+   :members:
+   :show-inheritance:
+
 ralph.mcp.tools.workspace.listed_paths
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

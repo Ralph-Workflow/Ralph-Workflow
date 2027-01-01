@@ -62,13 +62,13 @@ from ralph.mcp.tools.workspace._utils import (
     _ReadSelector,
     _tool_json,
     join_path,
-    list_dir_entries,
     normalize_relative_path,
     reject_unknown_params,
     required_string_param,
     search_path_param,
 )
 from ralph.mcp.tools.workspace.directory_tree import build_directory_tree, shortened_tree
+from ralph.mcp.tools.workspace.folder_entries import entries_of_start
 from ralph.mcp.tools.workspace.searchable_files import SearchableFiles, files_to_search
 
 if TYPE_CHECKING:
@@ -1164,7 +1164,7 @@ def handle_list_directory(
 
     directory = normalize_relative_path(path)
     entries_list: list[dict[str, object]] = []
-    for name in sorted(list_dir_entries(workspace, directory)):
+    for name in sorted(entries_of_start(workspace, path)):
         entry_path = join_path(directory, name)
         entry_type = "dir" if workspace.is_dir(entry_path) else "file"
         entries_list.append({"type": entry_type, "name": name, "path": entry_path})

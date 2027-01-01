@@ -3,11 +3,14 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from ralph.mcp.tools.tool_error import ToolError
 from ralph.mcp.tools.workspace._path_patterns import match_glob
 from ralph.mcp.tools.workspace._utils import join_path, list_dir_entries, normalize_relative_path
+from ralph.mcp.tools.workspace.folder_entries import (
+    entries_below_start,
+    entries_of_start,
+    require_folder,
+)
 from ralph.mcp.tools.workspace.listed_paths import (
-    UNREADABLE_FOLDER,
     left_out_files,
     paths_to_list,
     why_not_listed,
@@ -35,7 +38,7 @@ def _note_truncation(output: list[str]) -> None:
 
 def list_dir_flat(workspace: Workspace, path: str) -> str:
     normalized = normalize_relative_path(path)
-    entries = list_dir_entries(workspace, normalized)
+    entries = entries_of_start(workspace, path)
     output = f"Directory: {path}\n"
     for entry in sorted(entries):
         entry_path = join_path(normalized, entry)
@@ -79,12 +82,13 @@ def _walk_directory_recursive(
     if depth > _RECURSIVE_MAX_DEPTH or len(output) >= _RECURSIVE_MAX_ENTRIES:
         _note_truncation(output)
         return
-    try:
-        entries = list_dir_entries(workspace, path)
-    except ToolError:
-        if not depth:
-            raise
-        output.append(f"{'  ' * depth}({UNREADABLE_FOLDER})\n")
+    entries, reason = (
+        entries_below_start(workspace, path)
+        if depth
+        else (entries_of_start(workspace, path or "."), "")
+    )
+    if reason:
+        output.append(f"{'  ' * depth}({reason})\n")
         return
     left_out: list[str] = []
     for entry in sorted(entries):
@@ -103,6 +107,7 @@ def _walk_directory_recursive(
 def _list_dir_recursive_output(workspace: Workspace, path: str) -> str:
     normalized = normalize_relative_path(path)
     output_lines: list[str] = [f"Directory (recursive): {path}\n"]
+    require_folder(workspace, path)
     listed, note = paths_to_list(workspace, normalized)
     _walk_directory_recursive(workspace, normalized, output_lines, 0, listed)
     if note:

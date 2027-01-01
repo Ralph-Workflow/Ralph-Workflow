@@ -13,7 +13,6 @@ if TYPE_CHECKING:
 
     from ralph.workspace import Workspace
 
-UNREADABLE_FOLDER: Final = "could not be read"
 _IGNORED_FOLDER: Final = "ignored, not listed"
 _UNKNOWN_FOLDER: Final = "not in git's list, not listed"
 _LINKED_FOLDER: Final = "link to a folder, not listed"
@@ -77,7 +76,6 @@ def left_out_files(names: Sequence[str], listed: ListedPaths) -> str:
 
 
 __all__ = [
-    "UNREADABLE_FOLDER",
     "ListedPaths",
     "left_out_files",
     "paths_to_list",

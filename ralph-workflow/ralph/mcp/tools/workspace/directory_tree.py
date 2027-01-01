@@ -6,8 +6,12 @@ from ralph.mcp.tools.client_tool_names import client_tool_name
 from ralph.mcp.tools.names import DIRECTORY_TREE_TOOL, SEARCH_FILES_TOOL
 from ralph.mcp.tools.workspace._path_patterns import match_glob
 from ralph.mcp.tools.workspace._utils import join_path, normalize_relative_path
+from ralph.mcp.tools.workspace.folder_entries import (
+    entries_below_start,
+    entries_of_start,
+    require_folder,
+)
 from ralph.mcp.tools.workspace.listed_paths import (
-    UNREADABLE_FOLDER,
     left_out_files,
     paths_to_list,
     paths_to_list_in_repository,
@@ -27,8 +31,12 @@ MAX_TREE_ENTRIES: Final = 1_000
 def build_directory_tree(
     workspace: Workspace, path: str, max_depth: int | None, exclude_patterns: Sequence[str]
 ) -> dict[str, object]:
-    listed, note = paths_to_list(workspace, normalize_relative_path(path))
+    require_folder(workspace, path, or_file=True)
+    start = normalize_relative_path(path)
+    listed, note = paths_to_list(workspace, start) if workspace.is_dir(start) else (None, None)
     tree = _node(workspace, path, 0, max_depth, exclude_patterns, listed)
+    if not tree.get("children"):
+        require_folder(workspace, path, or_file=True)
     if note:
         tree["note"] = note
     return tree
@@ -56,9 +64,13 @@ def _node(
     node: dict[str, object] = {"name": name, "type": "dir", "path": normalized, "children": []}
     if max_depth is not None and depth >= max_depth:
         return node
-    entries = _entries(workspace, normalized)
-    if entries is None:
-        node["note"] = UNREADABLE_FOLDER
+    entries, reason = (
+        entries_below_start(workspace, normalized)
+        if depth
+        else (entries_of_start(workspace, path), "")
+    )
+    if reason:
+        node["note"] = reason
         return node
     if listed and depth and ".git" in entries:
         listed = paths_to_list_in_repository(workspace, normalized, listed)
@@ -84,13 +96,6 @@ def _node(
     if listed and left_out:
         node["note"] = left_out_files(left_out, listed)
     return node
-
-
-def _entries(workspace: Workspace, folder: str) -> list[str] | None:
-    try:
-        return workspace.list_dir(folder)
-    except (OSError, RuntimeError, ValueError, KeyError, AttributeError):
-        return None
 
 
 def shortened_tree(tree: dict[str, object], most: int = MAX_TREE_ENTRIES) -> dict[str, object]:
