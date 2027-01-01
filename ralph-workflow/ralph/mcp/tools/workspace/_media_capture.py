@@ -17,6 +17,7 @@ from ralph.executor.process import run_process
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.multimodal._media_entry_extras import MediaEntryExtras
 from ralph.mcp.multimodal._resource_link import capture_identity
+from ralph.mcp.multimodal.pictured_project import pictured_project
 from ralph.mcp.multimodal.resources import (
     MediaManifest,
     build_media_uri,
@@ -335,7 +336,10 @@ def register_media_capture_result(
     result: MediaCaptureResult,
     before_set: bool = False,
     missing: Sequence[CaptureCell] = (),
+    project: str = "",
+    from_earlier_calls: frozenset[str] = frozenset(),
 ) -> None:
+    capture_call = new_artifact_id()
     pictures = [_captured_bytes(workspace, result.target, cell) for cell in result.cells]
     rows: list[dict[str, str]] = []
     for cell, picture in zip(result.cells, pictures, strict=True):
@@ -369,6 +373,11 @@ def register_media_capture_result(
                 "identity_key": identity_key,
                 "kept_for": BEFORE_SET if before_set else "",
                 "missing_pictures": _picture_names(missing),
+                "target": result.target,
+                "picture": _picture_names([cell.cell]),
+                "capture_call": capture_call,
+                "project": project,
+                "from_an_earlier_call": cell.taken_at if cell.uri in from_earlier_calls else "",
             }
         )
     persist_media_registry_rows(workspace, rows)
@@ -438,6 +447,7 @@ def handle_media_capture_tool(
         )
     started = clock()
     state = project_state(workspace_root, policy_markdown, facts.target)
+    project = pictured_project(workspace_root)
     earlier = _still_valid(manifest.unfinished_capture(facts.target), state, workspace)
     incomplete: dict[str, object] = {}
     failures: tuple[MediaCaptureError, ...] = ()
@@ -485,8 +495,15 @@ def handle_media_capture_tool(
         )
     else:
         manifest.forget_failed_captures(facts.target)
-    register_media_capture_result(manifest, workspace=workspace, result=result, missing=missing)
-    reused = {picture.uri for picture in earlier.finished}
+    reused = frozenset(picture.uri for picture in earlier.finished)
+    register_media_capture_result(
+        manifest,
+        workspace=workspace,
+        result=result,
+        missing=missing,
+        project=project if project == pictured_project(workspace_root) else "",
+        from_earlier_calls=reused,
+    )
     payload: dict[str, object] = {
         **incomplete,
         **({"older_pictures": _older_pictures(len(reused), len(taken))} if reused else {}),

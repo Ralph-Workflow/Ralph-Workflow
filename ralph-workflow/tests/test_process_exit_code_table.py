@@ -335,6 +335,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "reviewed commit, so the label-site digest is refreshed; a non-zero exit is a real error "
         "and counts as no proof, so the finding starts no round"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.capture_state_has_two_users": (
+        "the call labelled git-capture-state moves unchanged into pictured_project.py, because the "
+        "record of the pictured version needs it too, so the label-site digest is refreshed"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.last_resort_cleans_nothing": (
         "the last resort no longer runs git clean, which deleted files that were not committed "
         "yet, so the label of that call leaves the inventory and the digest is refreshed"
@@ -353,7 +357,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "8bd77dbdd13bdf3e6bf55a50fc649604bbd46a447b0f26398d285c8bb4ddebce"
+    "1fcdd76ce6095659b98233f1c186fd764cf982e51d33b4f987648a123bb02573"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds own-skill-commit (rev-parse, rev-list and diff-tree of the commit "

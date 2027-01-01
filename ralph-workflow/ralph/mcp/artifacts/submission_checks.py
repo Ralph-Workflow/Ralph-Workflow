@@ -9,6 +9,7 @@ from ralph.mcp.artifacts.markdown import Diagnostic, parse_and_validate, parse_m
 from ralph.mcp.artifacts.markdown.registry import get_spec
 from ralph.mcp.artifacts.markdown.specs._plan_steps import step_number_map
 from ralph.mcp.artifacts.markdown.specs.design_verdict import active_run_diagnostics
+from ralph.mcp.artifacts.mixed_capture_sets import mixed_set_diagnostics
 from ralph.project_policy._judged_point import judged_points
 from ralph.project_policy._point_kind import unreadable_kinds
 from ralph.project_policy.guard_coverage import guards_without_verdict
@@ -31,6 +32,7 @@ def check_submission(
     if artifact_type == "design_verdict":
         diagnostics.extend(active_run_diagnostics(content))
         diagnostics.extend(incomplete_set_diagnostics(workspace_root, parsed_content, content))
+        diagnostics.extend(mixed_set_diagnostics(workspace_root, parsed_content, content))
     if artifact_type == "policy_remediation_analysis_decision":
         diagnostics.extend(_policy_approval_diagnostics(workspace_root, parsed_content))
     if artifact_type == "planning_analysis_decision":

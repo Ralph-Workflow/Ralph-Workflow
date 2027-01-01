@@ -3564,6 +3564,13 @@ ralph.mcp.artifacts.md_draft_io
    :members:
    :show-inheritance:
 
+ralph.mcp.artifacts.mixed_capture_sets
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.artifacts.mixed_capture_sets
+   :members:
+   :show-inheritance:
+
 ralph.mcp.artifacts.submission_checks
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -3862,6 +3869,13 @@ ralph.mcp.multimodal.payload_fields
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.mcp.multimodal.payload_fields
+   :members:
+   :show-inheritance:
+
+ralph.mcp.multimodal.pictured_project
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.multimodal.pictured_project
    :members:
    :show-inheritance:
 

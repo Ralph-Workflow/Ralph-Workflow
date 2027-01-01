@@ -173,6 +173,23 @@ def test_any_change_in_between_takes_the_whole_set_again(project: _Project, chan
     assert not any("from_an_earlier_call" in row for row in reply["captures"])
 
 
+def test_a_second_change_in_a_folder_of_a_larger_repository_takes_the_whole_set_again(
+    tmp_git_repo: Path,
+) -> None:
+    (tmp_git_repo / "web").mkdir()
+    project = _Project(tmp_git_repo / "web")
+    page = project.workspace.root / "page.png"
+    _git(tmp_git_repo, "add", "web/capture.sh", "web/page.png")
+    _git(tmp_git_repo, "commit", "--quiet", "-m", "page")
+    page.write_bytes(_PAGE + b"1")
+    project.fail_at("375 empty")
+    project.capture()
+    project.fail_at("")
+    page.write_bytes(_PAGE + b"2")
+
+    assert project.capture()[1] == _PICTURES
+
+
 def test_a_change_while_the_pictures_are_taken_keeps_none_of_them(project: _Project) -> None:
     project.workspace.write("capture.sh", f'echo "$RALPH_CAPTURE_STATE" >> seen\n{_CAPTURE}')
     project.fail_at("375 empty")

@@ -86,7 +86,10 @@ failing step.
    ``judgement_tier`` is absent (``DV010``), the ``verdict_id`` is
    empty (``DV011``), or either handle list is empty (``DV012``).
    A ``pass`` is refused when a handle belongs to a capture set that
-   is marked as incomplete (``DV013``); ``fail`` stays possible.
+   is marked as incomplete (``DV013``), and when the cited pictures come
+   from before and after a change of project files (``DV014``); ``fail``
+   and ``blocked`` stay possible. Where Ralph Workflow cannot tell, it
+   only adds a note (``DV015``).
    Nothing checks whether ``run_id`` is the active run or whether a
    handle was really captured in it, so copy both from the capture
    results and never invent them.
