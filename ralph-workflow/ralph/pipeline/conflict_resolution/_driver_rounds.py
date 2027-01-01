@@ -82,7 +82,11 @@ class RoundAttempt:
     agent_name: str | None = None
     candidate_offset: int = 0
     count_dropped: bool = False
-    probe_changed: bool = False
+    probe_changed: bool | None = False
+
+    @property
+    def workspace_changed(self) -> bool | None:
+        return True if self.count_dropped else self.probe_changed
 
 
 def _evaluate_round_attempt(
@@ -230,7 +234,7 @@ def _handle_candidate_failure(
     offset: int,
     policy_bundle: PolicyBundle,
     *,
-    workspace_changed: bool = False,
+    workspace_changed: bool | None = False,
 ) -> None:
     from ralph.pipeline.conflict_resolution import driver as _driver_mod
 
@@ -330,7 +334,7 @@ def _execute_single_candidate(
         unresolved_after = observe_unresolved()
         session.unresolved_paths = unresolved_after
         count_dropped = len(unresolved_after) < unresolved_before
-    probe_changed = bool(probe and workspace and probe.has_changed(PHASE_RESOLUTION, workspace))
+    probe_changed = probe.has_changed(PHASE_RESOLUTION, workspace) if probe and workspace else None
     agent_ran = bool(session.last_attempt_saw_activity) if not succeeded else True
     progress = RoundAttempt(
         succeeded=False,
@@ -349,7 +353,7 @@ def _execute_single_candidate(
             candidates,
             offset,
             policy_bundle,
-            workspace_changed=probe_changed or count_dropped,
+            workspace_changed=progress.workspace_changed,
         )
         return False, UnknownOutcome(raised), progress
     if succeeded:
@@ -361,7 +365,7 @@ def _execute_single_candidate(
         candidates,
         offset,
         policy_bundle,
-        workspace_changed=probe_changed or count_dropped,
+        workspace_changed=progress.workspace_changed,
     )
     return False, invoker_result, progress
 

@@ -15,4 +15,4 @@ class PhaseFailureEvent:
     retry_in_session: bool = False
     failure_category: FailureCategory | None = None
     skip_same_agent_retries: bool = False
-    workspace_changed: bool = False
+    workspace_changed: bool | None = False

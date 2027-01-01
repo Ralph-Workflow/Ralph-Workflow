@@ -460,7 +460,7 @@ def _capture_failure_observation(
 ) -> AgentFailureEvent:
     workspace_changed: bool | None = None
     if probe is not None and probe_workspace is not None and probe_phase:
-        workspace_changed = bool(probe.has_changed(probe_phase, probe_workspace))
+        workspace_changed = probe.has_changed(probe_phase, probe_workspace)
     observation = AgentFailureEvent(
         phase=probe_phase,
         agent=opts.agent_name or "",

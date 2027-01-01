@@ -32,7 +32,7 @@ _AGENT_B = "agent_b"
 
 
 class _ScriptedProbe:
-    def __init__(self, changed: bool) -> None:
+    def __init__(self, changed: bool | None) -> None:
         self._changed = changed
         self.observed_phases: list[str] = []
         self.measured_phases: list[str] = []
@@ -41,7 +41,7 @@ class _ScriptedProbe:
         del workspace
         self.observed_phases.append(phase)
 
-    def has_changed(self, phase: str, workspace: Workspace) -> bool:
+    def has_changed(self, phase: str, workspace: Workspace) -> bool | None:
         del workspace
         self.measured_phases.append(phase)
         return self._changed
@@ -154,6 +154,12 @@ def test_unchanged_and_missing_observations_never_inherit_a_previous_fact(
     for _attempt in range(4):
         changed_state, _ = reduce(changed_state, changed, None, changed_controller)
     assert changed_controller.ledger.is_available(_PHASE, _AGENT_A)
+
+
+def test_a_change_that_is_not_known_is_passed_on_as_not_known(tmp_path: Path) -> None:
+    unknown = _capture_observation(tmp_path, probe=_ScriptedProbe(changed=None))
+
+    assert unknown.workspace_changed is None
 
 
 def test_other_phase_attempts_do_not_contaminate_one_another(tmp_path: Path) -> None:

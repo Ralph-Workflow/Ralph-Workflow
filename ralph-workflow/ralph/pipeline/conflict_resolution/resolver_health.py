@@ -55,7 +55,7 @@ def record_resolver_failure(
     raw_failure: BaseException | str | None,
     *,
     facts: AttemptFacts | None = None,
-    workspace_changed: bool = False,
+    workspace_changed: bool | None = False,
 ) -> None:
     exc: BaseException | None = raw_failure if isinstance(raw_failure, BaseException) else None
     controller.finalize_attempt(

@@ -61,7 +61,11 @@ from ralph.phases.artifact_freshness import (
     is_stale_since_invocation,
     stale_artifact_detail,
 )
-from ralph.workspace.probe import WorkspaceChangeProbe, take_workspace_snapshot
+from ralph.workspace.probe import (
+    WorkspaceChangeProbe,
+    snapshots_differ,
+    take_workspace_snapshot,
+)
 
 
 def _head_commit(workspace: Workspace) -> str | None:
@@ -109,17 +113,17 @@ def detect_workspace_files_changed(
     phase: str,
     *,
     baseline: dict[str, str] | None = None,
-) -> bool:
+) -> bool | None:
     after = take_workspace_snapshot(workspace)
     before = baseline if baseline is not None else _load_pre_execution_snapshot(workspace, phase)
 
     if before is not None:
-        return before != after
+        return snapshots_differ(before, after)
 
-    return False
+    return None
 
 
-def _detect_workspace_files_changed(workspace: Workspace, phase: str = "") -> bool:
+def _detect_workspace_files_changed(workspace: Workspace, phase: str = "") -> bool | None:
     return detect_workspace_files_changed(workspace, phase)
 
 

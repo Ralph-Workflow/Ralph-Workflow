@@ -7,28 +7,36 @@ import time
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from stat import S_ISREG
+from stat import S_ISDIR, S_ISREG, S_IXUSR
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 from weakref import WeakSet
 
-from ralph.git.ignored_paths import gitignored_paths
+from loguru import logger
+
+from ralph.git._own_repository import folder_with_git
+from ralph.git.git_file_list import files_git_does_not_ignore, git_ignores_folder
+from ralph.git.git_operation_error import GitOperationError
 from ralph.workspace.awareness import _awareness_by_workspace, _awareness_lock
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
+    from os import stat_result
 
     from ralph.workspace.protocol import Workspace
 
 __all__ = [
     "DEFAULT_MAX_SNAPSHOT_FILES",
     "ENGINE_ROOT_RELATIVE_CACHE_PATHS",
+    "MAX_LISTED_FILES",
     "DefaultWorkspaceChangeProbe",
     "WorkspaceChangeProbe",
+    "snapshots_differ",
     "take_workspace_snapshot",
     "watch_a_checkout_move",
 ]
 
 DEFAULT_MAX_SNAPSHOT_FILES: int = 1000
+MAX_LISTED_FILES: Final = 50_000
 
 ENGINE_ROOT_RELATIVE_CACHE_PATHS: frozenset[str] = frozenset(
     {
@@ -40,6 +48,10 @@ ENGINE_ROOT_RELATIVE_CACHE_PATHS: frozenset[str] = frozenset(
 )
 _DELETED_FINGERPRINT = "__deleted__"
 _VERSION_KEY = "__workspace_version__"
+_DOUBT_KEY: Final = "__not_complete__"
+_TOO_MANY: Final = "more files than the limit"
+_NOT_LISTED: Final = "git did not list the files"
+_NOTES: Final = frozenset({_VERSION_KEY, _DOUBT_KEY})
 
 _IGNORED_ROOT_DIRECTORIES: frozenset[str] = frozenset(
     {
@@ -249,8 +261,9 @@ def _collect_file_paths(workspace: Workspace, limit: int) -> list[str]:
         return []
 
 
-def _fingerprint(size: object, mtime: object) -> str:
-    return f"{size}:{mtime}"
+def _fingerprint(size: object, mtime: object, mode: object) -> str:
+    executable = isinstance(mode, int) and bool(mode & S_IXUSR)
+    return f"{size}:{mtime}:x" if executable else f"{size}:{mtime}"
 
 
 def _fingerprint_file(workspace: Workspace, path: str) -> str | None:
@@ -263,7 +276,7 @@ def _fingerprint_file(workspace: Workspace, path: str) -> str | None:
     mtime = st.get("modified_unix")
     size = st.get("size_bytes", 0)
     if mtime is not None:
-        return _fingerprint(size, mtime)
+        return _fingerprint(size, mtime, st.get("mode"))
     try:
         content = workspace.read(path)
     except (OSError, RuntimeError, ValueError, AttributeError):
@@ -290,30 +303,91 @@ def _versioned(workspace: Workspace) -> dict[str, str]:
     return {} if ver is None else {_VERSION_KEY: ver}
 
 
-def _git_ignored(workspace: Workspace, paths: list[str]) -> frozenset[str]:
-    if not isinstance(workspace, _HasRoot):
-        return frozenset()
-    root = workspace.root
-    if not isinstance(root, (Path, str)):
-        return frozenset()
-    return gitignored_paths(root, paths)
+def _on_disk(path: Path) -> stat_result | None:
+    try:
+        return path.stat(follow_symlinks=False)
+    except (OSError, ValueError):
+        return None
 
 
-def _walk_snapshot(workspace: Workspace, *, max_files: int) -> dict[str, str]:
+def _listed_by_git(root: Path) -> tuple[dict[str, stat_result], bool]:
+    files: dict[str, stat_result] = {}
+    complete = True
+    folders = [""]
+    while folders:
+        folder = folders.pop()
+        listed = files_git_does_not_ignore(root / folder)
+        complete = complete and not listed.unreadable
+        for entry in listed.entries:
+            path = f"{folder}{entry}"
+            found = None if _is_ignored_workspace_path(path) else _on_disk(root / path)
+            if found is None:
+                continue
+            if not S_ISDIR(found.st_mode):
+                files[path] = found
+            elif (root / path / ".git").exists():
+                folders.append(f"{path}/")
+    return files, complete
+
+
+def _git_snapshot(workspace: Workspace, root: Path, *, max_listed: int) -> dict[str, str]:
     snapshot = _versioned(workspace)
-    count = 0
-    paths = _collect_file_paths(workspace, limit=max_files)
-    ignored = _git_ignored(workspace, paths)
-    for p in paths:
-        if _is_ignored_workspace_path(p) or p in ignored:
-            continue
-        fp = _fingerprint_file(workspace, p)
-        if fp is not None:
-            snapshot[p] = fp
-            count += 1
-            if count >= max_files:
-                break
+    try:
+        files, complete = _listed_by_git(root)
+    except GitOperationError as exc:
+        logger.warning("Whether the agent changed files cannot be told: {}", exc)
+        return {**snapshot, _DOUBT_KEY: _NOT_LISTED}
+    if not complete or len(files) > max_listed:
+        snapshot[_DOUBT_KEY] = _TOO_MANY
+    for path in sorted(files)[:max_listed]:
+        found = files[path]
+        mark = (
+            _fingerprint(found.st_size, found.st_mtime, found.st_mode)
+            if S_ISREG(found.st_mode)
+            else _fingerprint_file(workspace, path)
+        )
+        if mark is not None:
+            snapshot[path] = mark
     return snapshot
+
+
+def _git_sees_into(root: Path) -> bool:
+    top = folder_with_git(root)
+    if top is None:
+        return False
+    try:
+        return top == root or not git_ignores_folder(root)
+    except GitOperationError:
+        return True
+
+
+def _walk_snapshot(
+    workspace: Workspace, *, max_files: int, max_listed: int = MAX_LISTED_FILES
+) -> dict[str, str]:
+    root = _root_of(workspace)
+    if root is not None and _git_sees_into(root):
+        return _git_snapshot(workspace, root, max_listed=max_listed)
+    snapshot = _versioned(workspace)
+    for path in _collect_file_paths(workspace, limit=max_files):
+        if _is_ignored_workspace_path(path):
+            continue
+        found = _fingerprint_file(workspace, path)
+        if found is not None:
+            snapshot[path] = found
+    return snapshot
+
+
+def _files_of(snapshot: dict[str, str]) -> dict[str, str]:
+    return {path: mark for path, mark in snapshot.items() if path not in _NOTES}
+
+
+def snapshots_differ(before: dict[str, str], after: dict[str, str]) -> bool | None:
+    doubts = {snapshot[_DOUBT_KEY] for snapshot in (before, after) if _DOUBT_KEY in snapshot}
+    if _NOT_LISTED in doubts:
+        return None
+    if _files_of(before) != _files_of(after) or before.get(_VERSION_KEY) != after.get(_VERSION_KEY):
+        return True
+    return None if doubts else False
 
 
 def _tracked_fingerprints(
@@ -339,20 +413,21 @@ def _tracked_paths_changed(
     *,
     walked_before: dict[str, str],
     max_files: int,
-) -> bool:
+) -> bool | None:
     current = _extract_tracked_dirty_paths(workspace) or []
     after = _tracked_fingerprints(workspace, [*baseline, *current], max_files=max_files)
-    return any(
-        fingerprint != baseline.get(path, walked_before.get(path, _DELETED_FINGERPRINT))
-        for path, fingerprint in after.items()
-    )
+    unlisted = None if _DOUBT_KEY in walked_before else _DELETED_FINGERPRINT
+    known = {path: baseline.get(path, walked_before.get(path, unlisted)) for path in after}
+    if any(known[path] not in {None, fingerprint} for path, fingerprint in after.items()):
+        return True
+    return None if None in known.values() or len(after) >= max_files else False
 
 
 @runtime_checkable
 class _WorkspaceChangeProbe(Protocol):
     def observe_before(self, phase: str, workspace: Workspace) -> None: ...
 
-    def has_changed(self, phase: str, workspace: Workspace) -> bool: ...
+    def has_changed(self, phase: str, workspace: Workspace) -> bool | None: ...
 
 
 WorkspaceChangeProbe = _WorkspaceChangeProbe
@@ -378,7 +453,8 @@ def _file_states(root: Path, paths: Iterable[str]) -> dict[str, _FileState]:
         except (OSError, ValueError):
             continue
         if S_ISREG(found.st_mode):
-            states[path] = (_fingerprint(found.st_size, found.st_mtime), found.st_ctime_ns)
+            mark = _fingerprint(found.st_size, found.st_mtime, found.st_mode)
+            states[path] = (mark, found.st_ctime_ns)
     return states
 
 
@@ -411,12 +487,14 @@ class _Baseline:
             if path in found:
                 self.walked[path] = found[path][0]
 
-    def differs_from_now(self, walked_now: dict[str, str]) -> bool:
+    def differs_from_now(self, walked_now: dict[str, str]) -> bool | None:
         if self.root is None or not self.checkout_moved:
-            return walked_now != self.walked
-        paths = [path for path in self.walked.keys() | walked_now.keys() if path != _VERSION_KEY]
+            return snapshots_differ(self.walked, walked_now)
+        paths = (self.walked.keys() | walked_now.keys()) - _NOTES
         found = _file_states(self.root, paths)
-        return any(self._differs(path, found.get(path)) for path in paths)
+        if any(self._differs(path, found.get(path)) for path in paths):
+            return True
+        return None if _DOUBT_KEY in self.walked or _DOUBT_KEY in walked_now else False
 
 
 def _root_of(workspace: Workspace) -> Path | None:
@@ -449,9 +527,12 @@ def watch_a_checkout_move(
 
 
 class DefaultWorkspaceChangeProbe:
-    def __init__(self, *, max_files: int = DEFAULT_MAX_SNAPSHOT_FILES) -> None:
+    def __init__(
+        self, *, max_files: int = DEFAULT_MAX_SNAPSHOT_FILES, max_listed: int = MAX_LISTED_FILES
+    ) -> None:
         self._baselines: dict[str, _Baseline] = {}
         self._max_files = max_files
+        self._max_listed = max_listed
         with _moves:
             _probes.add(self)
 
@@ -466,25 +547,28 @@ class DefaultWorkspaceChangeProbe:
                 root=_root_of(workspace),
                 began_ns=began_ns,
                 version=_extract_workspace_version(workspace),
-                walked=_walk_snapshot(workspace, max_files=self._max_files),
+                walked=self._files_now(workspace),
                 tracked=_tracked_fingerprints(workspace, tracked, max_files=self._max_files),
             )
 
-    def has_changed(self, phase: str, workspace: Workspace) -> bool:
+    def _files_now(self, workspace: Workspace) -> dict[str, str]:
+        return _walk_snapshot(workspace, max_files=self._max_files, max_listed=self._max_listed)
+
+    def has_changed(self, phase: str, workspace: Workspace) -> bool | None:
         with _moves:
             before = self._baselines.pop(phase, None)
             if before is None:
-                return False
+                return None
             version = _extract_workspace_version(workspace)
             if before.version is not None and version not in {None, before.version}:
                 return True
-            if before.changed or before.differs_from_now(
-                _walk_snapshot(workspace, max_files=self._max_files)
-            ):
+            walked = before.changed or before.differs_from_now(self._files_now(workspace))
+            if walked:
                 return True
-            return _tracked_paths_changed(
+            tracked = _tracked_paths_changed(
                 workspace,
                 before.tracked,
                 walked_before=before.walked,
                 max_files=self._max_files,
             )
+            return tracked if walked is False else tracked or None

@@ -165,6 +165,17 @@ An attempt is unproductive when it ends without a valid artifact.
   Only a write counts as a workspace change: the workspace watcher reports
   file opens and read-only closes as agent activity, never as a change, so
   an agent that only reads files keeps counting toward the limit.
+  In a git checkout Ralph Workflow compares the files that git lists and does
+  not ignore, up to 50,000. With more files and no difference among those it
+  compared, when git cannot list them, or when there is nothing from before the
+  attempt to compare with, the answer is "not known". It is
+  recorded as unknown, never as unchanged, and it does not reset this count, so
+  an agent that does nothing cannot hide behind it. Commits do not depend on
+  it: git alone decides whether there is work to commit. A file that only became
+  executable, or stopped being so, counts as changed. One small change goes
+  unseen: one that affects only a link to a folder or to nowhere. In a folder
+  that the repository around it ignores, and outside git, the first 1,000 files
+  are compared.
 - Whatever the failure type, the same agent cannot fail more than three
   attempts in a row in one phase without a cooldown when any of those
   failures was not charged to it (for example identical failures across

@@ -4699,13 +4699,6 @@ ralph.git.resolution_failure_cause
    :members:
    :show-inheritance:
 
-ralph.git.ignored_paths
-~~~~~~~~~~~~~~~~~~~~~~~
-
-.. automodule:: ralph.git.ignored_paths
-   :members:
-   :show-inheritance:
-
 ralph.git.lock_recovery
 ~~~~~~~~~~~~~~~~~~~~~~~
 

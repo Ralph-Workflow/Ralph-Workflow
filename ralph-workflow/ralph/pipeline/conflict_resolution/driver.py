@@ -1000,7 +1000,6 @@ def _classify_incomplete_success(
         attempt.agent_name,
     )
     unresolved_count = len(session.unresolved_paths)
-    made_progress = attempt.probe_changed or attempt.count_dropped
     session.terminal_reason = ResolutionTerminationReason.RESOLUTION_INCOMPLETE
     session.last_failure_cause = ResolutionFailureCause.UNRESOLVED_CONFLICT
     from ralph.recovery.conflict_attempt_outcome import ConflictAttemptOutcome
@@ -1010,13 +1009,13 @@ def _classify_incomplete_success(
         attempt.agent_name,
         facts=AttemptFacts(
             artifact_valid=False,
-            workspace_changed=made_progress,
+            workspace_changed=attempt.workspace_changed,
             unresolved_count=unresolved_count,
         ),
         outcome=(
-            ConflictAttemptOutcome.UNRESOLVED_REMAINING
-            if made_progress
-            else ConflictAttemptOutcome.STALLED_NO_PROGRESS
+            ConflictAttemptOutcome.STALLED_NO_PROGRESS
+            if attempt.workspace_changed is False
+            else ConflictAttemptOutcome.UNRESOLVED_REMAINING
         ),
         candidates=candidates,
         failed_index=attempt.candidate_offset,

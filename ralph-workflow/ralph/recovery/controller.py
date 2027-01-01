@@ -810,7 +810,7 @@ class RecoveryController:
         raw_failure: BaseException | str,
         context: FailureContext,
         *,
-        workspace_changed: bool = False,
+        workspace_changed: bool | None = False,
         artifact_valid: bool = False,
         facts: AttemptFacts | None = None,
     ) -> tuple[PipelineState, list[Effect], FailureEvent]:
@@ -933,7 +933,7 @@ class RecoveryController:
         phase: str,
         agent: str,
         *,
-        workspace_changed: bool,
+        workspace_changed: bool | None,
     ) -> None:
         self.record_attempt_fact(
             phase,

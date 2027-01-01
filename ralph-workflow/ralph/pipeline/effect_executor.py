@@ -804,7 +804,7 @@ def _attempt_failure_observation(
     else:
         changed: bool | None = None
         if state.attempt_observed and probe is not None and workspace is not None:
-            changed = bool(probe.has_changed(str(ctx.effect.phase), workspace))
+            changed = probe.has_changed(str(ctx.effect.phase), workspace)
         observation = AgentFailureEvent(
             phase=str(ctx.effect.phase),
             agent=ctx.effect.agent_name,

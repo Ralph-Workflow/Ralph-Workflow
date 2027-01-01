@@ -32,6 +32,7 @@ from ralph.pipeline.resolution_outcome import (
 )
 from ralph.policy.loader import default_dir, load_policy
 from ralph.policy.models import AgentChainConfig
+from ralph.workspace.probe import DefaultWorkspaceChangeProbe
 from tests._conflict_attempt_evidence import attempt_result_showing_work
 from tests._resolver_controller import make_resolver_controller
 
@@ -772,3 +773,31 @@ def test_E_sole_resolver_cooling_down_reports_pending_without_operator_handoff(
     assert not any("no resolver can repair" in line for line in logs), (
         "a demotion-driven stop is pending work, not an operator escalation"
     )
+
+
+@pytest.mark.parametrize(
+    ("changed", "outcome"),
+    [
+        (False, "stalled_no_progress"),
+        (None, "unresolved_remaining"),
+        (True, "unresolved_remaining"),
+    ],
+)
+def test_only_an_observed_standstill_is_called_no_progress(
+    shared_clock: _SharedRecoveryClock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    changed: bool | None,
+    outcome: str,
+) -> None:
+    monkeypatch.setattr(DefaultWorkspaceChangeProbe, "has_changed", lambda *_args: changed)
+
+    _outcome, _invocations, logs, _session = _drive_captured(
+        tmp_path,
+        candidates=("agentA",),
+        scripts={"agentA": (_AttemptStep(), _AttemptStep(surviving=()))},
+        clock=shared_clock,
+    )
+
+    first = next(line for line in logs if "typed attempt outcome" in line)
+    assert f"typed attempt outcome '{outcome}'" in first

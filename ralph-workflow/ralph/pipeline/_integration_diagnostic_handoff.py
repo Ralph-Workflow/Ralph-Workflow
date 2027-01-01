@@ -115,28 +115,32 @@ def observe_workspace_change(
     controller: RecoveryController,
     root: Path,
     attempt: Callable[[], None],
-) -> bool:
+) -> bool | None:
     probe = controller.workspace_probe
     if probe is None:
         attempt()
-        return False
+        return None
     from ralph.workspace.fs import FsWorkspace
 
     workspace = FsWorkspace(root)
+    observed = False
     try:
         probe.observe_before(_INTEGRATION_PROBE_KEY, workspace)
+        observed = True
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         logger.warning(
             "Integration: workspace baseline could not be observed before the attempt: {}", exc
         )
     attempt()
+    if not observed:
+        return None
     try:
-        return bool(probe.has_changed(_INTEGRATION_PROBE_KEY, workspace))
+        return probe.has_changed(_INTEGRATION_PROBE_KEY, workspace)
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         logger.warning(
             "Integration: workspace change could not be observed after the attempt: {}", exc
         )
-        return False
+        return None
 
 
 class WorktreeProblem(NamedTuple):

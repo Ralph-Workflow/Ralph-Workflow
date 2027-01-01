@@ -326,7 +326,7 @@ def finalize_resolution_attempt_failure(
             outcome=typed_outcome,
             unresolved_count=unresolved_count,
         ),
-        workspace_changed=bool(facts.workspace_changed),
+        workspace_changed=facts.workspace_changed,
         artifact_valid=bool(facts.artifact_valid),
         facts=facts,
     )

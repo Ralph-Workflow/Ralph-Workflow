@@ -103,6 +103,30 @@ def test_only_the_agents_own_edits_count_as_its_change(
     assert probe.has_changed(_PHASE, workspace) is changed
 
 
+def _executable(root: Path) -> None:
+    (root / "app.txt").chmod(0o755)
+
+
+def _plain(root: Path) -> None:
+    (root / "app.txt").chmod(0o644)
+
+
+@pytest.mark.parametrize(("after", "changed"), [(_nothing, False), (_plain, True)])
+def test_an_executable_bit_that_the_fast_forward_brings_is_not_the_agents(
+    tmp_path: Path, after: Callable[[Path], None], changed: bool
+) -> None:
+    feature, _repo, _newest = _feature_behind_main(tmp_path)
+    root = feature.parent / "project"
+    _executable(root)
+    _commit(Repo(root), "main makes the file executable")
+    probe, workspace = _observed(feature)
+
+    assert _catch_up(feature) == CATCHUP_FAST_FORWARDED
+    after(feature)
+
+    assert probe.has_changed(_PHASE, workspace) is changed
+
+
 def test_a_revert_before_the_fast_forward_counts(tmp_path: Path) -> None:
     feature, _repo, _newest = _feature_behind_main(tmp_path)
     (feature / "app.txt").write_text("left by an earlier attempt\n", encoding="utf-8")

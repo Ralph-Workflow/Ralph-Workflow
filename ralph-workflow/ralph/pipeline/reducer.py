@@ -231,7 +231,7 @@ def _reduce_phase_failure(
             workspace_changed_raw: object = object.__getattribute__(event, "workspace_changed")
         except AttributeError:
             workspace_changed_raw = False
-        workspace_changed = workspace_changed_raw is True
+        workspace_changed = None if workspace_changed_raw is None else workspace_changed_raw is True
         new_state, effects, _ = recovery.handle(
             state,
             event.reason or f"(no reason reported for phase={event.phase})",
