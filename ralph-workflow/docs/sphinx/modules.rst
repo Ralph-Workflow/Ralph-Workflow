@@ -4580,13 +4580,6 @@ ralph.git.resolution_failure_cause
    :members:
    :show-inheritance:
 
-ralph.git.wrapper
-~~~~~~~~~~~~~~~~~
-
-.. automodule:: ralph.git.wrapper
-   :members:
-   :show-inheritance:
-
 ralph.git.ignored_paths
 ~~~~~~~~~~~~~~~~~~~~~~~
 

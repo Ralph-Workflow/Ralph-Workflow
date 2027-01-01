@@ -46,20 +46,12 @@ if TYPE_CHECKING:
     )
     from ralph.git.subprocess_runner import run_git
 
-    from .wrapper import (
-        GitHelpers,
-        detect_unauthorized_commit,
-        end_agent_phase,
-        start_agent_phase,
-    )
-
 __all__ = [
     "HOOK_MARKER",
     "RALPH_HOOK_NAMES",
     "CommitCreationResult",
     "CommitCreationStatus",
     "GitCommandQueue",
-    "GitHelpers",
     "GitOperationError",
     "GitRunResult",
     "QueuedCallOutcome",
@@ -70,9 +62,7 @@ __all__ = [
     "atomic_append_text",
     "begin_agent_lease",
     "create_commit",
-    "detect_unauthorized_commit",
     "end_agent_lease",
-    "end_agent_phase",
     "find_repo_root",
     "get_head_sha",
     "get_hooks_dir",
@@ -92,7 +82,6 @@ __all__ = [
     "route_run_git",
     "run_git",
     "stage_all",
-    "start_agent_phase",
     "try_acquire_lease",
     "uninstall_hooks",
 ]
@@ -103,7 +92,6 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "CommitCreationResult": ("ralph.git.commit_result", "CommitCreationResult"),
     "CommitCreationStatus": ("ralph.git.commit_result", "CommitCreationStatus"),
     "GitCommandQueue": ("ralph.git.git_command_queue", "GitCommandQueue"),
-    "GitHelpers": ("ralph.git.wrapper", "GitHelpers"),
     "GitOperationError": ("ralph.git.errors", "GitOperationError"),
     "GitRunResult": ("ralph.git.git_run_result", "GitRunResult"),
     "QueuedCallOutcome": ("ralph.git.git_command_queue", "QueuedCallOutcome"),
@@ -114,9 +102,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "atomic_append_text": ("ralph.git.operations", "atomic_append_text"),
     "begin_agent_lease": ("ralph.git.git_command_queue", "begin_agent_lease"),
     "create_commit": ("ralph.git.operations", "create_commit"),
-    "detect_unauthorized_commit": ("ralph.git.wrapper", "detect_unauthorized_commit"),
     "end_agent_lease": ("ralph.git.git_command_queue", "end_agent_lease"),
-    "end_agent_phase": ("ralph.git.wrapper", "end_agent_phase"),
     "find_repo_root": ("ralph.git.operations", "find_repo_root"),
     "get_head_sha": ("ralph.git.operations", "get_head_sha"),
     "get_hooks_dir": ("ralph.git.hooks", "get_hooks_dir"),
@@ -135,7 +121,6 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "route_run_git": ("ralph.git.git_command_queue", "route_run_git"),
     "run_git": ("ralph.git.subprocess_runner", "run_git"),
     "stage_all": ("ralph.git.operations", "stage_all"),
-    "start_agent_phase": ("ralph.git.wrapper", "start_agent_phase"),
     "try_acquire_lease": ("ralph.git.git_command_queue", "try_acquire_lease"),
     "uninstall_hooks": ("ralph.git.hooks", "uninstall_hooks"),
 }

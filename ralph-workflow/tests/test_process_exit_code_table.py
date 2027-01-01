@@ -38,7 +38,6 @@ _ANSWER_LABELS = (
     "git-rebase:merge-base",
     "git-stray-tracked",
     "git-symbolic-ref-head",
-    "hooks-config",
     "integration-ladder:ref-readable",
     "integration-observation-merge-base",
     "integration_diagnostic:check_merge_head",
@@ -67,7 +66,6 @@ _NEW_ANSWER_LABELS = (
     "git-remote-tracking-sha-origin",
     "git-stray-tracked",
     "git-symbolic-ref-head",
-    "hooks-config",
     "integration-ladder:ref-readable",
     "integration-observation-merge-base",
     "operation_evidence:merge_object_resolvable",
@@ -299,6 +297,8 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "the scan only records run_git calls, and a module whose source does not contain run_git cannot hold one, so skipping it before ast.parse yields the same answer-code table while cutting about 3 s of collection"
     ),
     "test_every_emitted_label_has_an_exit_code_decision": (
+        "the reviewed inventory drops hooks-config together with ralph.git.wrapper, which nothing "
+        "used; before that, "
         "the reviewed inventory gains git-capture-state, whose rc=128 is the answer of a folder "
         "without git; before that, "
         "the reviewed inventory gains git-ignored-folder, whose rc=1 is an answer, and "
@@ -333,9 +333,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "6735bdabf4475c44e5bdb5623e6a069f0e48908658809887ff1bdb0c2a3e05d7"
+    "43c94798ba6c4be8c690fc2922c1c5009f28d5f64458c7420bd02ffef7aacc07"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
+    "The reviewed inventory drops hooks-config, whose only caller, ralph.git.wrapper, was unused. "
     "The reviewed inventory adds git-capture-state (status before and after the pictures of a "
     "capture; rc=128 is the answer of a folder without git, and the whole set is then taken again). "
     "The reviewed inventory adds git-ignored-folder (check-ignore of a folder; rc=1 is git's answer "

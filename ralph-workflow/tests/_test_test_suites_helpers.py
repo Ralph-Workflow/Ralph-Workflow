@@ -163,7 +163,6 @@ EXPECTED_SANCTIONED_DEFAULT_LANE_REAL_GIT_FILES: tuple[str, ...] = (
     "tests/integration/test_commit_leaves_hidden_files_out_e2e.py",
     "tests/integration/test_commit_review_gate_e2e.py",
     "tests/test_git_command_queue.py",
-    "tests/test_git_wrapper.py",
     "tests/test_integration_diagnostic_livelock.py",
     "tests/test_pipeline_runner_execute_commit_effect.py",
     "tests/test_prompt_materialize_2.py",

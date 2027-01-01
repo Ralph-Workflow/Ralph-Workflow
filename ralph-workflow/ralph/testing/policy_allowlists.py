@@ -27,7 +27,6 @@ IO_ALLOWLIST: set[str] = {
     "test_audit_sast",
     "test_timing_safety_transports",
     "test_git_rebase_preconditions",
-    "test_git_wrapper",
     "test_commit_review_gate_failure_e2e",
     "test_commit_review_real_diff_proofs",
     "test_commit_review_tripwires",
