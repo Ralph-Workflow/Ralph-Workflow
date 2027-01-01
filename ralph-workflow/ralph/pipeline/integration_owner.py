@@ -99,6 +99,10 @@ if set(NEXT_ACTION_TO_LADDER_RUNG.values()) != set(CLEANUP_LADDER_ORDER):
         "NEXT_ACTION_TO_LADDER_RUNG must route exactly the CLEANUP_LADDER_ORDER rungs"
     )
 
+_ANSWERS_TO_UNCOMMITTED_CHANGES: Final[frozenset[NextAction | RecordFactOutcome]] = frozenset(
+    {NextAction.COMMIT, NextAction.COMMIT_VIA_COMMIT_PHASE, *NEXT_ACTION_TO_LADDER_RUNG}
+)
+
 _RECORD_FACT_OUTCOMES_WITHOUT_RUNG = set(RecordFactOutcome) - set(NEXT_ACTION_TO_LADDER_RUNG)
 if _RECORD_FACT_OUTCOMES_WITHOUT_RUNG:
     raise RuntimeError(
@@ -177,6 +181,7 @@ def decide_integration_verdict(
     remote: str | None = None,
     dirt_shape: DirtShape | None = None,
     dirt_attribution: DirtAttribution = DirtAttribution.UNOWNED,
+    count_uncommitted_changes: bool = True,
 ) -> IntegrationOwnerDecision:
     current = (
         observation
@@ -190,12 +195,14 @@ def decide_integration_verdict(
     )
     current = _reconcile_record(current, record)
     shape = dirt_shape if dirt_shape is not None else _refine_dirt_shape(current)
-    attempts = load_integration_attempts(
+    ledger = AttemptLedger(
         root,
         ledger_path=ledger_path,
         unknown_budget=unknown_budget,
         repeat_threshold=repeat_threshold,
     )
+    state = ledger.read()
+    attempts = _to_attempt_state(state)
     next_action = decide(
         DecisionContext(
             observation=current,
@@ -205,20 +212,14 @@ def decide_integration_verdict(
         )
     )
     action = project_integration_action(next_action)
-    charged = charge_integration_attempt(
-        root,
-        observation=current,
-        next_action=next_action,
-        ledger_path=ledger_path,
-        unknown_budget=unknown_budget,
-        repeat_threshold=repeat_threshold,
-    )
+    counts = count_uncommitted_changes or next_action not in _ANSWERS_TO_UNCOMMITTED_CHANGES
+    charged = _charge(ledger, current, next_action, attempts=attempts) if counts else None
     return IntegrationOwnerDecision(
         action=action,
         reason=_reason(current, next_action, action),
         observation=current,
-        attempts=charged,
-        escalation_charged=is_chargeable(next_action),
+        attempts=state if charged is None else charged,
+        escalation_charged=counts and is_chargeable(next_action),
         ladder_rung=ladder_rung_for_action(next_action),
         dirt_shape=shape,
         dirt_attribution=dirt_attribution,

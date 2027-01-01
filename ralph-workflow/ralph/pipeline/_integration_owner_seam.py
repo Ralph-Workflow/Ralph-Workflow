@@ -70,6 +70,7 @@ def decide_seam_action(
     retained: bool = False,
     target: str | None = None,
     remote: str | None = None,
+    count_uncommitted_changes: bool = True,
 ) -> IntegrationAction | RecordFactOutcome:
     verdict = decide_integration_verdict(
         root,
@@ -78,6 +79,7 @@ def decide_seam_action(
         ledger_path=ledger_path,
         target=target,
         remote=remote,
+        count_uncommitted_changes=count_uncommitted_changes,
     )
     return apply_record_facts(
         verdict.action,

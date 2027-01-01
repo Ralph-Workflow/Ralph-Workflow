@@ -2861,6 +2861,25 @@ def _kept_work_goes_on(
     return True
 
 
+def _plan_in_sync(state: PipelineState, ctx: LoopContext) -> PipelineState:
+    from git.exc import GitError
+
+    from ralph.git.operations import has_uncommitted_changes
+    from ralph.pipeline.integration_attempt_ledger import AttemptLedger
+
+    root = Path(ctx.workspace_scope.root)
+    ledger = AttemptLedger(root)
+    try:
+        counted = ledger.read()
+        if (counted.repeat_counts or counted.unknown_attempts) and not has_uncommitted_changes(
+            root
+        ):
+            ledger.forget_repeats()
+    except (GitError, OSError, RuntimeError, ValueError) as exc:
+        logger.warning("The counts of settled integration attempts are kept: {}", exc)
+    return _route_planning_commit(state, ctx, already_synced=True)
+
+
 def _ensure_planning_in_sync(
     state: PipelineState,
     ctx: LoopContext,
@@ -2870,7 +2889,7 @@ def _ensure_planning_in_sync(
         return state, None
     gap = _planning_sync_gap(ctx)
     if gap is None:
-        return _route_planning_commit(state, ctx, already_synced=True), None
+        return _plan_in_sync(state, ctx), None
     root = Path(ctx.workspace_scope.root)
     _leave_red_gate_feedback(ctx, root)
     configured = _configured_sync_target(ctx)
@@ -2898,7 +2917,7 @@ def _ensure_planning_in_sync(
             _save_recovered_rebase_checkpoint(state, ctx)
         gap = _planning_sync_gap(ctx)
         if gap is None:
-            return _route_planning_commit(state, ctx, already_synced=True), None
+            return _plan_in_sync(state, ctx), None
         routed = _route_planning_commit(state, ctx)
         if routed is not state or _kept_work_goes_on(state, ctx, root, target):
             return routed, None

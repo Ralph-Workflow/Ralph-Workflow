@@ -792,7 +792,12 @@ def _mutation_refusal(
         return CATCHUP_REFUSED
     if (root / ".git").exists():
         action = decide_seam_action(
-            root, record=read_record(root), agent_active=False, target=target, remote=remote
+            root,
+            record=read_record(root),
+            agent_active=False,
+            target=target,
+            remote=remote,
+            count_uncommitted_changes=False,
         )
         if isinstance(action, RecordFactOutcome):
             return f"{CATCHUP_REFUSED}; owner escalated {action.value} through the cleanup ladder"

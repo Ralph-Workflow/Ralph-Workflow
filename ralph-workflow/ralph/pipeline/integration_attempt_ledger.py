@@ -548,6 +548,20 @@ class AttemptLedger:
             disk = self._load()
             self._write_state(state, disk)
 
+    def forget_repeats(self) -> None:
+        with self._locked() as acquired:
+            state = self._load()
+            if not acquired or state.load_status is LedgerLoadStatus.UNKNOWABLE:
+                return
+            settled = replace(
+                state,
+                rung=EscalationRung.REPAIR,
+                repeat_counts=OrderedDict(),
+                unknown_attempts=0,
+                saturated_repeats=0,
+            )
+            self._write_state(settled, self._default_state())
+
     def publish_rung_result(self, key: str, value: str) -> AttemptLedgerState:
         if not key:
             raise ValueError("rung result key must not be empty")
