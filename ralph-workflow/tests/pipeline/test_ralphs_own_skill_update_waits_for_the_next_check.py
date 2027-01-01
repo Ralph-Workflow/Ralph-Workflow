@@ -175,6 +175,38 @@ def test_a_red_check_names_the_update_until_a_check_passes(run: _Run) -> None:
     assert _NAMED not in red_gate_planning_notice(run.root)
 
 
+@pytest.mark.parametrize("lands_alone", [True, False])
+def test_a_red_check_does_not_name_an_update_that_was_taken_back(
+    run: _Run, lands_alone: bool
+) -> None:
+    run.land()
+    run.update_skills("new\n")
+    run.land()
+    git(run.root, "revert", "--no-edit", "HEAD")
+    if lands_alone:
+        assert run.land() == 0
+    run.answer = _RED
+    run.work("work\n")
+
+    assert run.land() == 1
+    notice = red_gate_planning_notice(run.root)
+    assert "make verify" in notice
+    assert _NAMED not in notice
+
+
+def test_an_edit_by_hand_after_the_update_was_taken_back_is_not_called_ralphs(run: _Run) -> None:
+    run.land()
+    run.update_skills("new\n")
+    run.land()
+    git(run.root, "revert", "--no-edit", "HEAD")
+    run.land()
+    run.answer = _RED
+    commit_file(run.root, _SKILL, "by hand\n", "docs: change a skill")
+
+    assert run.land() == 1
+    assert _NAMED not in red_gate_planning_notice(run.root)
+
+
 def test_work_that_lands_with_the_update_is_checked(run: _Run) -> None:
     run.land()
     run.work("work\n")

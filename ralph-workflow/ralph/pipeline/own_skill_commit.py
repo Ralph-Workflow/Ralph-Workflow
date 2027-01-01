@@ -64,13 +64,21 @@ def _git_answer(root: Path, *args: str) -> str:
     return result.stdout.strip("\n") if result.returncode == 0 else ""
 
 
+def _paths(answer: str) -> list[str]:
+    return [path for path in answer.split("\0") if path]
+
+
+def _changed_by(root: Path, commit: str) -> list[str]:
+    names = ("diff-tree", "-r", "--no-commit-id", "--no-renames", "--name-only", "-z", commit)
+    return _paths(_git_answer(root, *names))
+
+
 def tree_before_own_skill_commit(root: Path, commit: str) -> str:
-    if not commit or _load(root).made != commit or _git_answer(root, "rev-parse", "HEAD") != commit:
+    if not commit or _load(root).made != commit:
         return ""
     if len(_git_answer(root, "rev-list", "--parents", "-n", "1", commit).split()) != _ONE_PARENT:
         return ""
-    names = ("diff-tree", "-r", "--no-commit-id", "--no-renames", "--name-only", "-z", commit)
-    changed = [path for path in _git_answer(root, *names).split("\0") if path]
+    changed = _changed_by(root, commit)
     if not changed or not all(path.startswith(tuple(_SKILL_ROOT_PREFIXES)) for path in changed):
         return ""
     return _git_answer(root, "rev-parse", f"{commit}^1^{{tree}}")
@@ -80,8 +88,13 @@ def note_unchecked_skill_commit(root: Path, commit: str) -> None:
     _save(root, replace(_load(root), unchecked=commit))
 
 
-def has_unchecked_skill_commit(root: Path) -> bool:
-    return bool(_load(root).unchecked)
+def still_contains_unchecked_skill_commit(root: Path, commit: str) -> bool:
+    unchecked = _load(root).unchecked
+    updated = _changed_by(root, unchecked) if unchecked else []
+    if not updated:
+        return False
+    names = ("diff-tree", "-r", "--name-only", "-z", f"{unchecked}^1", commit, "--", *updated)
+    return bool(_paths(_git_answer(root, *names)))
 
 
 def forget_unchecked_skill_commit(root: Path) -> None:
@@ -93,8 +106,8 @@ def forget_unchecked_skill_commit(root: Path) -> None:
 __all__ = [
     "SKILL_UPDATE_IS_AMONG_THE_CHANGES",
     "forget_unchecked_skill_commit",
-    "has_unchecked_skill_commit",
     "note_own_skill_commit",
     "note_unchecked_skill_commit",
+    "still_contains_unchecked_skill_commit",
     "tree_before_own_skill_commit",
 ]

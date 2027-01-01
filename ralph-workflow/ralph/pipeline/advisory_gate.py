@@ -7,6 +7,7 @@ from loguru import logger
 from ralph.pipeline import publication_gate
 from ralph.pipeline.gate_ending import GateEnding, ending_of
 from ralph.pipeline.own_skill_commit import (
+    forget_unchecked_skill_commit,
     note_unchecked_skill_commit,
     tree_before_own_skill_commit,
 )
@@ -53,6 +54,8 @@ def run_advisory_publication_gate(
             )
             return None
         result = publication_gate.check_publication_gate(root, feature_sha)
+        if result is not None and result.passed:
+            forget_unchecked_skill_commit(root)
     except (OSError, RuntimeError, ValueError) as exc:
         logger.warning("Publication gate could not run on {}: {}", feature_sha, exc)
         return GateEnding.NOT_RUN

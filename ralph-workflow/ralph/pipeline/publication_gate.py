@@ -70,8 +70,7 @@ from ralph.pipeline.gate_warnings import warn_gate_failed, why_only_told
 from ralph.pipeline.memory_stall import MemoryStall
 from ralph.pipeline.own_skill_commit import (
     SKILL_UPDATE_IS_AMONG_THE_CHANGES,
-    forget_unchecked_skill_commit,
-    has_unchecked_skill_commit,
+    still_contains_unchecked_skill_commit,
 )
 from ralph.pipeline.planner_gate_notice import remember_planner_notice
 from ralph.pipeline.publication_block import PublicationBlock
@@ -736,13 +735,13 @@ def check_publication_gate(
         consecutive_failures=failures,
         route_backs=0 if result.passed else _route_backs_of(previous),
         invocation_error=invocation_error,
-        skill_update_unchecked=not result.passed and has_unchecked_skill_commit(root),
+        skill_update_unchecked=not result.passed
+        and still_contains_unchecked_skill_commit(root, feature_sha),
     )
     if not result.passed:
         warn_gate_failed(result)
     _save_record(root, result)
     if result.passed:
-        forget_unchecked_skill_commit(root)
         take_back_gate_feedback(root)
     return result
 
