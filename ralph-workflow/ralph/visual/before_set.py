@@ -18,6 +18,7 @@ from ralph.visual.capture_lifecycle import (
     compute_matrix_key,
 )
 from ralph.visual.development_start import (
+    DEVELOPMENT_START_PATH,
     DevelopmentStart,
     load_development_start,
     save_development_start,
@@ -80,7 +81,11 @@ def begin_development(
     plan = _plan_id(workspace_root)
     try:
         last = load_development_start(workspace_root)
-        if last is not None and not (last.finished and (not plan or plan != last.plan)):
+        if (
+            last is not None
+            and not last.capturing
+            and not (last.finished and (not plan or plan != last.plan))
+        ):
             return None
         unknown = last is None and (
             already_begun
@@ -94,6 +99,28 @@ def begin_development(
         logger.warning("The start of development could not be recorded: {}", exc)
         return None
     return None if unknown or parallel else start.set_id
+
+
+def before_capture_begins(workspace_root: Path) -> None:
+    try:
+        start = load_development_start(workspace_root)
+        if start is not None:
+            save_development_start(workspace_root, replace(start, capturing=True))
+    except (OSError, ValueError) as exc:
+        logger.warning("The start of the before capture could not be recorded: {}", exc)
+
+
+def development_agent_starts(workspace_root: Path) -> None:
+    try:
+        start = load_development_start(workspace_root)
+        if start is not None and start.capturing:
+            save_development_start(workspace_root, replace(start, capturing=False))
+    except ValueError as exc:
+        logger.warning("The record of the development start cannot be read: {}", exc)
+    except OSError as exc:
+        logger.warning("The start of the development agent could not be recorded: {}", exc)
+        with suppress(OSError):
+            (workspace_root / DEVELOPMENT_START_PATH).unlink()
 
 
 def explain_missing_before_set(workspace_root: Path, cause: str) -> None:
@@ -216,9 +243,11 @@ def add_before_set_notice(workspace: Workspace, prompt_path: str) -> None:
 
 __all__ = [
     "add_before_set_notice",
+    "before_capture_begins",
     "before_set_lifecycle",
     "before_set_notice",
     "begin_development",
+    "development_agent_starts",
     "explain_missing_before_set",
     "finish_development",
 ]

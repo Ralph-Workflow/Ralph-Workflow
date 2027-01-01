@@ -30,12 +30,17 @@ from ralph.prompts.materialize import (
 )
 from ralph.prompts.prompt_digest import materialized_prompt_copy_path, record_prompt_digest
 from ralph.prompts.types import SessionCapabilities, SessionDrain
+from ralph.visual import before_set
 from ralph.visual.before_set import (
     before_set_notice,
     begin_development,
     finish_development,
 )
-from ralph.visual.development_start import DEVELOPMENT_START_PATH
+from ralph.visual.development_start import (
+    DEVELOPMENT_START_PATH,
+    DevelopmentStart,
+    save_development_start,
+)
 from ralph.visual.policy_facts import DESIGN_SYSTEM_POLICY_RELPATH
 from ralph.workspace import FsWorkspace, WorkspaceScope
 from tests._pipeline_deps_factory import make_test_pipeline_deps
@@ -307,6 +312,79 @@ def test_a_resume_after_a_stop_in_the_first_development_run_captures_nothing(
         assert all(_copy(workspace, uri).read_bytes().endswith(b"old look") for uri in handles)
     else:
         _assert_no_before(workspace, prompt, "before the first development run")
+
+
+@pytest.mark.parametrize("landed_meanwhile", [False, True])
+def test_a_stop_while_the_before_pictures_are_taken_costs_only_that_capture(
+    workspace: FsWorkspace,
+    develop: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+    landed_meanwhile: bool,
+) -> None:
+    head = "0123456789abcdef" * 2 + "01234567"
+    workspace.write(".git/HEAD", f"{head}\n")
+    _stop_during_the_capture(workspace, develop, monkeypatch)
+    look = b"old look"
+    if landed_meanwhile:
+        look, head = b"look from main", head[::-1]
+        workspace.write(".git/HEAD", f"{head}\n")
+        workspace.write(".agent/PLAN.md", "Restyle the basket")
+        (workspace.root / "page.png").write_bytes(_PNG + look)
+
+    prompt = develop()
+
+    handles = _URI.findall(prompt)
+    assert len(set(handles)) == 10
+    assert all(_copy(workspace, uri).read_bytes().endswith(look) for uri in handles)
+    assert f"HEAD was `{head[:12]}`" in prompt
+    assert "for an earlier plan" not in prompt
+    assert _URI.findall(develop()) == handles
+
+
+def test_a_capture_that_fails_after_a_stopped_one_is_not_tried_again(
+    workspace: FsWorkspace, develop: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stop_during_the_capture(workspace, develop, monkeypatch)
+    working = workspace.read("capture.sh")
+    workspace.write("capture.sh", _CANNOT_CAPTURE)
+    _assert_no_before(workspace, develop(), "before the first development run")
+    workspace.write("capture.sh", working)
+
+    _assert_no_before(workspace, develop(), "before the first development run")
+
+
+def test_an_agent_whose_start_cannot_be_recorded_gets_no_later_before_pictures(
+    workspace: FsWorkspace, develop: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full_disk_once_captured(root: Path, start: DevelopmentStart) -> None:
+        if not start.capturing and list((root / _BASELINES).glob("*.json")):
+            raise OSError("No space left on device")
+        save_development_start(root, start)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(before_set, "save_development_start", full_disk_once_captured)
+        develop()
+
+    _assert_no_before(workspace, develop(), "no record of whether development had already")
+
+
+def _stop_during_the_capture(
+    workspace: FsWorkspace, develop: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def stopped_after_three(
+        command: str, args: Sequence[str] = (), *, options: ProcessRunOptions | None = None
+    ) -> ProcessResult:
+        if _taken(workspace) == 3:
+            raise KeyboardInterrupt
+        return _capture_without_a_process(command, args, options=options)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "ralph.mcp.tools.workspace._media_capture.handle_media_capture",
+            partial(handle_media_capture, executor=stopped_after_three),
+        )
+        with pytest.raises(KeyboardInterrupt):
+            develop()
 
 
 @pytest.mark.parametrize("left_by_an_older_version", [False, True])

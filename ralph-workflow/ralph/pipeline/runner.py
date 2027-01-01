@@ -250,8 +250,10 @@ from ralph.recovery.classifier import FailureContext
 from ralph.telemetry._sentry import record_phase_execution
 from ralph.visual.before_set import (
     add_before_set_notice,
+    before_capture_begins,
     before_set_lifecycle,
     begin_development,
+    development_agent_starts,
     explain_missing_before_set,
     finish_development,
 )
@@ -788,9 +790,15 @@ def _run_policy_declared_visual_capture(
         if new_set_id is not None:
             explain_missing_before_set(workspace_root, cause)
 
+    def start_agent() -> Event | CommitReviewEvent:
+        development_agent_starts(workspace_root)
+        return invoke_agent()
+
+    if new_set_id is not None:
+        before_capture_begins(workspace_root)
     if not declares_visual_capture(workspace_root):
         explain("the project had no design policy then")
-        return invoke_agent()
+        return start_agent()
     secret = parent_broker_secret(env_getter)
     if run_id is None or secret is None:
         blocked = (
@@ -800,7 +808,7 @@ def _run_policy_declared_visual_capture(
         )
         logger.warning("visual-review blocked: {}", blocked)
         explain(blocked)
-        return invoke_agent()
+        return start_agent()
     from ralph.mcp.server._wire_ledger import wire_evidence_for
     from ralph.mcp.tools.workspace._media_capture import (
         MediaCaptureError,
@@ -814,7 +822,7 @@ def _run_policy_declared_visual_capture(
     if isinstance(plan, str):
         report_capture_failure(workspace_root, "", plan)
         explain(plan)
-        return invoke_agent()
+        return start_agent()
     facts, request, matrix_key = plan
 
     latest: MediaCaptureResult | None = None
@@ -871,7 +879,7 @@ def _run_policy_declared_visual_capture(
             matrix_key=matrix_key,
             design_capture_command=facts.design_capture_command,
             capture=capture,
-            invoke_agent=invoke_agent,
+            invoke_agent=start_agent,
             keep_before=keep_before,
             commit=_head_commit(workspace_root),
             may_capture_before=new_set_id is not None,
@@ -883,7 +891,7 @@ def _run_policy_declared_visual_capture(
         else:
             logger.warning("visual-review blocked: {}", exc)
             explain(str(exc))
-        return invoke_agent()
+        return start_agent()
 
 
 def _invoke_execute_effect_with_optional_display(

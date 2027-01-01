@@ -31,6 +31,7 @@ class DevelopmentStart:
     commit: str
     gap: str
     finished: bool = False
+    capturing: bool = False
     set_id: str = field(default_factory=_new_set_id)
 
 
@@ -48,6 +49,7 @@ def load_development_start(workspace_root: Path) -> DevelopmentStart | None:
             commit=_text(fields["commit"]),
             gap=_text(fields["gap"]),
             finished=as_bool(fields["finished"]),
+            capturing=as_bool(fields.get("capturing", False)),
             set_id=_text(fields["set_id"]),
         )
     except (TypeError, KeyError) as exc:
@@ -62,6 +64,7 @@ def save_development_start(workspace_root: Path, start: DevelopmentStart) -> Non
         "commit": start.commit,
         "gap": start.gap,
         "finished": start.finished,
+        "capturing": start.capturing,
         "set_id": start.set_id,
     }
     atomic_write_text_if_changed(
