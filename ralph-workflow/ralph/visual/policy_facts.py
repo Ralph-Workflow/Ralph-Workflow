@@ -203,6 +203,12 @@ def _without_quotes(value: str) -> str:
     return value
 
 
+def declared_capture(policy_markdown: str) -> tuple[str, str]:
+    facts = _extract_facts(policy_markdown)
+    target = _without_quotes(facts.get(_KEY_DESIGN_TARGET, ""))
+    return facts.get(_KEY_DESIGN_CAPTURE_COMMAND, ""), target
+
+
 def fact_named_in(problem: str) -> str:
     named = [key for key in _KNOWN_KEYS if key in problem]
     return min(named, key=problem.index, default=_KEY_VIEWPORTS)

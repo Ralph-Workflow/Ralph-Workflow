@@ -23,6 +23,7 @@ from ralph.project_policy import (
     validators,
 )
 from ralph.project_policy._auto_commit import commit_policy_writes
+from ralph.project_policy._findings import counted
 from ralph.project_policy.analysis import keep_unrecorded_points
 from ralph.project_policy.models import PolicyFinding, ReadinessResult, ReadinessStatus
 from ralph.project_policy.verify_command import check_workspace_verify_command
@@ -32,6 +33,8 @@ if TYPE_CHECKING:
     from ralph.workspace.protocol import Workspace
 
 REMEDIATION_PROMPT_REL_PATH: str = ".agent/tmp/policy_remediation_prompt.md"
+
+_CAUSE_PART_CHARS: int = 160
 
 EmitFn = Callable[[str], None]
 
@@ -58,7 +61,9 @@ def run_policy_readiness_preflight(
         cached_assessment, cached_outcomes = cache.read_cached_assessment(workspace, stack)
         unrunnable = check_workspace_verify_command(workspace)
         if unrunnable:
-            emit(f"project-policy-readiness: remediation-required ({len(unrunnable)} findings)")
+            emit(
+                f"project-policy-readiness: remediation-required ({counted(len(unrunnable), 'finding')})"
+            )
             return ReadinessResult(
                 status=ReadinessStatus.REMEDIATION_REQUIRED,
                 findings=unrunnable,
@@ -103,7 +108,7 @@ def run_policy_readiness_preflight(
             ],
         )
 
-    emit(f"project-policy-readiness: remediation-required ({len(blocking)} findings)")
+    emit(f"project-policy-readiness: remediation-required ({counted(len(blocking), 'finding')})")
     return ReadinessResult(
         status=ReadinessStatus.REMEDIATION_REQUIRED,
         findings=findings,
@@ -112,6 +117,20 @@ def run_policy_readiness_preflight(
         review_due=record.needs_review,
         report_lines=_render_findings_report(findings),
     )
+
+
+def why_remediation_starts(result: ReadinessResult, workspace: Workspace) -> str:
+    blocking = [finding for finding in result.findings if finding.blocking]
+    cause = " ".join(blocking[0].missing_evidence.split()) if blocking else ""
+    if len(cause) > 2 * _CAUSE_PART_CHARS:
+        cause = f"{cause[:_CAUSE_PART_CHARS]} [...] {cause[-_CAUSE_PART_CHARS:]}"
+    first = "the first: " if len(blocking) > 1 else ""
+    reasons = [f"{counted(len(blocking), 'blocking finding')} ({first}{cause})"] if blocking else []
+    points = len(open_points.load(workspace).points)
+    if points and blocking:
+        verb = "is" if points == 1 else "are"
+        reasons.append(f"{counted(points, 'open point')} from the last review {verb} also on file")
+    return "; ".join(reasons)
 
 
 def _candidate_policy_paths() -> list[str]:
@@ -250,4 +269,5 @@ __all__ = [
     "REMEDIATION_PROMPT_REL_PATH",
     "run_policy_readiness_preflight",
     "seed_project_policy_starters",
+    "why_remediation_starts",
 ]

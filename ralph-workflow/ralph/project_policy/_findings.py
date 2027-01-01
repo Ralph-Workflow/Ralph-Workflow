@@ -21,4 +21,8 @@ class PolicyFinding:
         }
 
 
-__all__ = ["PolicyFinding"]
+def counted(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+__all__ = ["PolicyFinding", "counted"]

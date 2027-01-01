@@ -5,6 +5,7 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 from ralph.project_policy import markers, preflight, validators
+from ralph.project_policy._findings import counted
 from ralph.project_policy.check import READINESS_CHECK_COMMAND, write_check_launcher
 from ralph.project_policy.pipeline_graph import PHASE_REMEDIATION
 from ralph.prompts.payload_refs import sanitize_surrogates
@@ -26,6 +27,13 @@ if TYPE_CHECKING:
     from ralph.workspace.protocol import Workspace
 
 EmitFn = Callable[[str], None]
+
+
+CaptureProbe = Callable[["Workspace"], str]
+
+
+def no_capture_probe(_workspace: Workspace) -> str:
+    return ""
 
 
 class RemediationInvocationError(RuntimeError):
@@ -121,10 +129,6 @@ def _write_prompt(workspace: Workspace, prompt_text: str) -> str:
     return path
 
 
-def _counted(count: int, noun: str) -> str:
-    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
-
-
 def _round_reason(
     findings: Sequence[PolicyFinding],
     analysis_feedback: AnalysisDecision | None,
@@ -134,14 +138,14 @@ def _round_reason(
     if analysis_feedback is not None:
         requested = len(analysis_feedback.what_came_up_short)
         reasons.append(
-            f"{_counted(requested, 'change')} requested by the analysis"
+            f"{counted(requested, 'change')} requested by the analysis"
             if requested
             else f"the analysis ended as '{analysis_feedback.status}'"
         )
     if landing_refusals:
         reasons.append("the last policy commit was refused")
     if findings or not reasons:
-        reasons.append(_counted(len(findings), "open finding"))
+        reasons.append(counted(len(findings), "open finding"))
     return ", ".join(reasons)
 
 
@@ -155,6 +159,7 @@ def run_remediation_phase(
     emit: EmitFn = _noop_emit,
     assessment: ReadinessAssessment | None = None,
     landing_refusals: Sequence[str] = (),
+    probe_capture: CaptureProbe = no_capture_probe,
 ) -> list[PolicyFinding]:
     prompt_text = _render_prompt(
         findings,
@@ -172,8 +177,14 @@ def run_remediation_phase(
     )
     validated: list[list[PolicyFinding]] = []
 
+    def findings_after_the_agent() -> list[PolicyFinding]:
+        tried = probe_capture(workspace)
+        if tried:
+            emit(f"project-policy-readiness: {tried}")
+        return validators.validate_readiness(workspace, stack)
+
     def resolved_a_finding() -> bool:
-        validated.append(validators.validate_readiness(workspace, stack))
+        validated.append(findings_after_the_agent())
         return made_progress(findings, validated[-1])
 
     success = bool(
@@ -183,6 +194,8 @@ def run_remediation_phase(
             progress_check=resolved_a_finding,
         )
     )
+    if not validated:
+        validated.append(findings_after_the_agent())
     undone = _undo_agent_freezes(workspace, schema_lines_before)
     if undone:
         validated.clear()

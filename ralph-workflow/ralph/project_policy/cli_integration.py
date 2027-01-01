@@ -44,6 +44,7 @@ from ralph.project_policy import markers as policy_markers
 from ralph.project_policy import models as policy_models
 from ralph.project_policy import remediation as policy_remediation
 from ralph.project_policy import validators as policy_validators
+from ralph.project_policy.capture_probe import probe_rejected_capture
 from ralph.project_policy.development_set_aside import warn_of_work_left_in_a_stash
 from ralph.project_policy.open_points import review_waits
 from ralph.project_policy.pipeline_capture import pipeline_capture_kept
@@ -55,7 +56,7 @@ from ralph.project_policy.pipeline_graph import (
     PHASE_REMEDIATION,
 )
 from ralph.project_policy.policy_mode import PolicyMode
-from ralph.project_policy.preflight import run_policy_readiness_preflight
+from ralph.project_policy.preflight import run_policy_readiness_preflight, why_remediation_starts
 from ralph.project_policy.publication import refusal_report, uncommitted_wiring_report
 from ralph.project_policy.readiness_catchup import CatchupFactory, catchup_during_readiness
 from ralph.project_policy.reset import reset_policy_state
@@ -514,6 +515,9 @@ def _dispatch_preflight_result(
             )
         return _exit_code_for_not_ready(mode)
 
+    why = why_remediation_starts(result, workspace)
+    if why:
+        emit(f"project-policy-readiness: policy remediation starts: {why}")
     pipeline_deps = _build_pipeline_deps_for_remediation(load_result, display_context)
     active_display = resolve_active_display(display, display_context)
     if invoke_remediation_agent_factory is not None:
@@ -608,6 +612,7 @@ def _dispatch_preflight_result(
                     on_review_attempt=_on_review_attempt,
                     on_remediation_round_end=_on_remediation_round_end,
                     landing_refusals=landing_refusals,
+                    probe_capture=probe_rejected_capture,
                 )
         finally:
             recorder.close()
@@ -864,6 +869,10 @@ def _run_policy_readiness(
 
     emit = _build_emit(display_context, emit_factory)
     workspace = _build_workspace(load_result, workspace_factory)
+    if not mode.resets_policy() and not policy_agents_md.is_opted_out(workspace):
+        tried = probe_rejected_capture(workspace)
+        if tried:
+            emit(f"project-policy-readiness: {tried}")
     pre_run_dirty = remediation_writes.without_ralph_authored(
         workspace, working_tree_snapshot(workspace_scope)
     )

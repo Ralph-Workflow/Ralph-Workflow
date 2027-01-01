@@ -29,7 +29,14 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _PROSE_TARGET = "http://localhost:4004/ (the review route served by bin/dev; see config/routes.rb)"
+_COMMAND = "python3 script/ralph_capture.py {target}"
 _PROBLEM = "design_target must be one plain value"
+
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_developer_is_told_why_the_capture_command_failed": "a recorded failure now belongs to the declared capture command instead of the text of the whole policy file, so the test records it for the command its policy declares; every assertion is unchanged",
+    "test_the_developer_is_told_of_a_capture_failure_without_a_reason": "a recorded failure now belongs to the declared capture command instead of the text of the whole policy file, so the test records it for the command its policy declares; every assertion is unchanged",
+}
 
 
 def _policy(target: str) -> str:
@@ -214,7 +221,7 @@ def test_the_developer_is_told_the_line_that_is_wrong(right: str, wrong: str, fa
 
 def test_the_developer_is_told_why_the_capture_command_failed(root: Path, template: str) -> None:
     (root / DESIGN_SYSTEM_POLICY_RELPATH).write_text(_policy("/"), encoding="utf-8")
-    report_capture_failure(root, "capture", _traceback("OSError: Chrome is missing"))
+    report_capture_failure(root, _COMMAND, _traceback("OSError: Chrome is missing"))
 
     prompt = _developer_prompt(_carried(root), template)
 
@@ -239,6 +246,6 @@ def test_the_developer_is_told_of_a_capture_failure_without_a_reason(
     root: Path, reason: str
 ) -> None:
     (root / DESIGN_SYSTEM_POLICY_RELPATH).write_text(_policy("/"), encoding="utf-8")
-    report_capture_failure(root, "capture", reason)
+    report_capture_failure(root, _COMMAND, reason)
 
     assert "gave no reason" in capture_block_notice(_carried(root))

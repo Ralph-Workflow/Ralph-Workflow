@@ -154,6 +154,7 @@ def run_policy_pipeline(
     landing_refusals: Sequence[str] = (),
     only_points: bool = False,
     reviewable_tree: ReviewableTree = _unknown_tree,
+    probe_capture: remediation.CaptureProbe = remediation.no_capture_probe,
 ) -> ReadinessResult:
     phase = _opening_phase(workspace, entry_phase, reviewable_tree(), emit, only_points=only_points)
     reviewed = only_points
@@ -183,6 +184,7 @@ def run_policy_pipeline(
                     emit=emit,
                     assessment=current_assessment,
                     landing_refusals=refusals,
+                    probe_capture=probe_capture,
                 )
                 refusals = tuple(on_remediation_round_end(iteration + 1) or ())
                 if refusals:

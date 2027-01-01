@@ -226,8 +226,9 @@ from ralph.policy.loader import (
 from ralph.process.manager import process_phase_scope
 from ralph.process.mcp_supervisor import McpSupervisor
 from ralph.project_policy.capture_failure_record import (
-    forget_capture_failure,
     report_capture_failure,
+    settle_captured_pictures,
+    settle_failed_capture,
 )
 from ralph.project_policy.put_back_facts import forget_put_back_facts
 from ralph.project_policy.restored_work import (
@@ -839,6 +840,12 @@ def _run_policy_declared_visual_capture(
                 design_capture_command=facts.design_capture_command,
                 secret=secret,
             )
+        settle_captured_pictures(
+            workspace_root,
+            facts.design_capture_command,
+            request,
+            [cell.cell for cell in result.cells],
+        )
         if not wire_evidence_for(
             workspace_root,
             capture_run_id,
@@ -885,15 +892,14 @@ def _run_policy_declared_visual_capture(
             may_capture_before=new_set_id is not None,
         )
     except (MediaCaptureError, BaselineError, ValueError) as exc:
-        if isinstance(exc, MediaCaptureError) and exc.returncode is not None:
-            report_capture_failure(workspace_root, facts.design_capture_command, exc.reason)
+        if isinstance(exc, MediaCaptureError):
+            settle_failed_capture(workspace_root, facts.design_capture_command, request, exc)
         else:
             logger.warning("visual-review blocked: {}", exc)
         if agent_result is not None:
             return agent_result
         explain(exc.reason if isinstance(exc, MediaCaptureError) else str(exc))
         return invoke_agent()
-    forget_capture_failure(workspace_root)
     return result
 
 

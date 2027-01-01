@@ -224,6 +224,7 @@ def handle_media_capture(
     executor: _ExecutorLike = run_process,
     per_cell_timeout_seconds: float = DEFAULT_PER_CELL_TIMEOUT_SECONDS,
     clock: Callable[[], float] = time.monotonic,
+    trial_picture: bool = False,
 ) -> MediaCaptureResult:
     if not isinstance(workspace_root, Path):
         raise TypeError("workspace_root must be a pathlib.Path")
@@ -251,7 +252,7 @@ def handle_media_capture(
     results: list[_MediaCaptureCellResult] = []
     pending_ledger: list[dict[str, object]] = []
 
-    for cell in capture_request.matrix:
+    for cell in capture_request.matrix[: 1 if trial_picture else None]:
         try:
             cell_result, ledger_params = _capture_one_cell(
                 workspace_root=workspace_root,
@@ -272,7 +273,7 @@ def handle_media_capture(
         pending_ledger.append(ledger_params)
 
     ledger_deadline = clock() + per_cell_timeout_seconds
-    for params in pending_ledger:
+    for params in () if trial_picture else pending_ledger:
         append_wire_record(
             workspace_root,
             method="tools/call",
@@ -557,13 +558,17 @@ def _capture_one_cell(
             returncode=result.returncode,
         )
 
-    return _finalize_cell(
-        workspace_root=workspace_root,
-        target=target,
-        cell=cell,
-        matrix_key=matrix_key,
-        cell_output_abs=cell_output_abs,
-    )
+    try:
+        return _finalize_cell(
+            workspace_root=workspace_root,
+            target=target,
+            cell=cell,
+            matrix_key=matrix_key,
+            cell_output_abs=cell_output_abs,
+        )
+    except MediaCaptureError as exc:
+        exc.returncode = result.returncode
+        raise
 
 
 def _build_cell_env(
