@@ -322,7 +322,7 @@ def test_deferred_rebase_resolution_carries_config_failure_cause(tmp_path: Path)
     )
 
 
-def test_run_loop_does_not_bump_consecutive_conflicts_on_config_failure() -> None:
+def test_run_loop_does_not_bump_consecutive_conflicts_on_config_failure(tmp_path: Path) -> None:
     rebase = RebaseState(
         last_outcome=RebaseOutcomeKind.CONFLICT,
         last_reason="fix .agent/ralph-workflow.toml then run ralph --check-config",
@@ -333,6 +333,7 @@ def test_run_loop_does_not_bump_consecutive_conflicts_on_config_failure() -> Non
     mock_ctx = MagicMock()
     mock_ctx.latest_state = []
     mock_ctx.sleep = MagicMock()
+    mock_ctx.workspace_scope.root = tmp_path
 
     new_state = handle_pending_retry(
         state,

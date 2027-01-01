@@ -359,6 +359,7 @@ def test_paused_rebase_run_loop_preserves_cause_and_does_not_bump_conflicts(tmp_
     mock_ctx.latest_state = []
     mock_ctx.sleep = MagicMock()
     mock_ctx.config_failure_watcher = None
+    mock_ctx.workspace_scope.root = tmp_path
 
     handled = handle_pending_retry(
         state,

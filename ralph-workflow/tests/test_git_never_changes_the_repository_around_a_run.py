@@ -225,7 +225,8 @@ def _start(root: Path, monkeypatch: pytest.MonkeyPatch, config: Path | None) -> 
     context = make_display_context(
         console=Console(file=out, force_terminal=False, width=400, color_system=None), env={}
     )
-    return run_pipeline(config_path=config, display_context=context), out.getvalue()
+    exit_code = run_pipeline(config_path=config, display_context=context)
+    return exit_code, " ".join(out.getvalue().split())
 
 
 def test_a_run_does_not_start_in_a_lost_worktree(
