@@ -122,8 +122,8 @@ def git_exec_specs() -> list[ToolSpec]:
                     "Optional params: format ('raw'|'compact', default 'raw'). "
                     "Returns the raw `git status` text output by default. "
                     "``format='compact'`` returns a JSON card with ranked "
-                    "changed paths, staged/unstaged/untracked counts, and the "
-                    "underlying porcelain lines for replay. "
+                    "changed paths, conflicted files first, staged/unstaged/untracked "
+                    "counts, and the underlying porcelain lines for replay. "
                     'Example: {"format": "compact"} returns ranked cards.'
                 ),
                 input_schema={

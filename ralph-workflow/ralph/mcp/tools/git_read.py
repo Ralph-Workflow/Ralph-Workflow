@@ -22,6 +22,7 @@ from ralph.mcp.explore.dirty_paths import (
     resolve_explore_index,
 )
 from ralph.mcp.tools._envelope_bytes import finalize_envelope_bytes_out
+from ralph.mcp.tools._git_change_cards import CONFLICT_NOTE, diff_cards, status_card
 from ralph.mcp.tools._git_cwd_validator import resolve_git_cwd
 from ralph.mcp.tools._git_diff_params import GitDiffParams
 from ralph.mcp.tools._git_execution_error import ExecutionError
@@ -45,7 +46,6 @@ from ralph.process.manager import (
 GIT_STATUS_READ_CAPABILITY = "GitStatusRead"
 GIT_DIFF_READ_CAPABILITY = "GitDiffRead"
 DEFAULT_LOG_COUNT = 10
-_NUMSTAT_FIELD_COUNT = 3
 type GitRunner = Callable[[list[str], Path], subprocess.CompletedProcess[bytes]]
 type CwdProvider = Callable[[], Path]
 
@@ -242,15 +242,6 @@ def run_git_command_lenient(
 
 def lenient_stdout(result: subprocess.CompletedProcess[bytes]) -> str:
     return f"{_decode_output(result.stdout)}{_decode_output(result.stderr)}"
-
-
-def _parse_numstat_count(value: str) -> int:
-    if value == "-":
-        return 0
-    try:
-        return int(value)
-    except ValueError:
-        return 0
 
 
 GIT_READ_TIMEOUT_SECONDS = 30.0
@@ -519,31 +510,14 @@ def _build_compact_status_payload(
     )
     lines = raw_result.stdout.decode("utf-8", errors="replace").splitlines()
     lines.extend(f"?? {path}" for path in _hidden_new_files(cwd))
-    cards: list[dict[str, object]] = []
-    for line in lines:
-        if not line.strip():
-            continue
-        code = line[:2]
-        path = line[3:].strip()
-        if code == "??":
-            role = "untracked"
-        elif code[0] != " " and code[0] != "?":
-            role = "staged"
-        else:
-            role = "unstaged"
-        cards.append(
-            {
-                "path": path,
-                "code": code,
-                "role": role,
-                "untracked": code == "??",
-            }
-        )
+    cards = [status_card(line) for line in lines if line.strip()]
     ranked_cards = _rank_compact_status_cards(cards)
     payload: dict[str, object] = {
         "format": "compact",
         "changed_count": len(ranked_cards),
+        **_conflict_summary(sum(1 for c in ranked_cards if c["role"] == "conflicted")),
         "staged_count": sum(1 for c in ranked_cards if c["role"] == "staged"),
+        "partly_staged_count": sum(1 for c in ranked_cards if "partly_staged" in c),
         "unstaged_count": sum(1 for c in ranked_cards if c["role"] == "unstaged"),
         "untracked_count": sum(1 for c in ranked_cards if c["role"] == "untracked"),
         "paths": ranked_cards,
@@ -552,6 +526,7 @@ def _build_compact_status_payload(
             "scheme": "deterministic_integer_score",
             "tiebreak": "lexicographic_path",
             "components": [
+                "+200 role=conflicted",
                 "+100 role=unstaged",
                 "+80 role=staged",
                 "+60 role=untracked",
@@ -563,6 +538,10 @@ def _build_compact_status_payload(
     return json.dumps(payload)
 
 
+def _conflict_summary(count: int) -> dict[str, object]:
+    return {"conflicted_count": count} | ({"conflict_note": CONFLICT_NOTE} if count else {})
+
+
 def _rank_compact_status_cards(
     cards: list[dict[str, object]],
 ) -> list[dict[str, object]]:
@@ -571,7 +550,10 @@ def _rank_compact_status_cards(
         score = 0
         reasons: list[str] = []
         role = card.get("role")
-        if role == "unstaged":
+        if role == "conflicted":
+            score += 200
+            reasons.append("+200 role=conflicted")
+        elif role == "unstaged":
             score += 100
             reasons.append("+100 role=unstaged")
         elif role == "staged":
@@ -662,35 +644,17 @@ def _build_diff_summary_payload(
 ) -> str:
     raw_result = run_git_command_lenient(
         workspace,
-        ["diff", "--numstat", *EVERY_CHANGE_ARGS, _SHOW_SUBMODULE_EDITS, *git_args],
+        ["diff", "--raw", "--numstat", *EVERY_CHANGE_ARGS, _SHOW_SUBMODULE_EDITS, *git_args],
         cwd=cwd,
     )
-    numstat_output = raw_result.stdout.decode("utf-8", errors="replace")
-    cards: list[dict[str, object]] = []
-    for line in numstat_output.splitlines():
-        if not line.strip():
-            continue
-        parts = line.split("\t")
-        if len(parts) < _NUMSTAT_FIELD_COUNT:
-            continue
-        added_str = parts[0]
-        removed_str = parts[1]
-        path_str = parts[2]
-        added_count = _parse_numstat_count(added_str)
-        removed_count = _parse_numstat_count(removed_str)
-        cards.append(
-            {
-                "path": path_str,
-                "added": added_count,
-                "removed": removed_count,
-            }
-        )
+    cards = diff_cards(_decode_output(raw_result.stdout))
     full_text, truncated = _collect_git_diff_capped(workspace, git_args, max_bytes, cwd=cwd)
     added_total = sum(c["added"] for c in cards if isinstance(c["added"], int))
     removed_total = sum(c["removed"] for c in cards if isinstance(c["removed"], int))
     payload: dict[str, object] = {
         "format": "summary",
         "files_changed": len(cards),
+        **_conflict_summary(sum(1 for c in cards if "conflicted" in c)),
         "added": added_total,
         "removed": removed_total,
         "files": cards,
