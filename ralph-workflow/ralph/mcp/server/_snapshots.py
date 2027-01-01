@@ -6,6 +6,8 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
+from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
 from ralph.mcp.protocol.env import MCP_SNAPSHOT_DIR_ENV
 
 if TYPE_CHECKING:
@@ -66,10 +68,12 @@ def write_snapshot(
         "broker_secret_fingerprint": broker_secret_fingerprint,
         "effective_config_fingerprint": effective_config_fingerprint,
     }
-    tmp = snapshot_dir / ".session.json.tmp"
-    with tmp.open("w", encoding="utf-8") as fh:
-        json.dump(payload, fh, sort_keys=True)
-    tmp.replace(snapshot_dir / "session.json")
+    atomic_write_text_if_changed(
+        DEFAULT_FILE_BACKEND,
+        snapshot_dir / "session.json",
+        json.dumps(payload, sort_keys=True),
+        tmp_path=snapshot_dir / ".session.json.tmp",
+    )
 
 
 def read_snapshot(snapshot_dir: Path) -> dict[str, str]:

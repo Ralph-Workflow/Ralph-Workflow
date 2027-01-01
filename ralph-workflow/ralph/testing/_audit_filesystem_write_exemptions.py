@@ -88,7 +88,6 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
         ("ralph/mcp/server/_handover_protocol.py", "signal_candidate_resume", "raw_write_text"),
         ("ralph/mcp/server/_mcp_health_event.py", "record_restart_decision", "raw_open_write"),
         ("ralph/mcp/server/_snapshots.py", "snapshot_inputs", "raw_copy2"),
-        ("ralph/mcp/server/_snapshots.py", "write_snapshot", "raw_open_write"),
         ("ralph/mcp/server/_start_stage_tracker.py", "_do_record", "raw_fsync"),
         ("ralph/mcp/server/_start_stage_tracker.py", "_do_record", "raw_open"),
         ("ralph/mcp/server/_start_stage_tracker.py", "_do_record", "raw_replace"),
