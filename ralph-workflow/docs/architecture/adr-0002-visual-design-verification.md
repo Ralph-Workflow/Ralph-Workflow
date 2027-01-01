@@ -38,7 +38,8 @@ A design verdict accepts ONLY:
 1. The retained **before** capture set (run-owned, run/cycle/target/
    matrix-keyed manifest; immutable after the first developer
    subprocess launches).
-2. A complete **after** capture set (same matrix, post-change).
+2. A complete **after** capture set (same matrix, post-change), which the
+   submitting agent takes itself with `media_capture`.
 3. The **design intent** text from the plan item plus managed-repo
    declarations.
 
@@ -69,6 +70,17 @@ subprocess can mutate the workspace, it captures and retains the
 complete `before` matrix. Retries and continuations reuse it; the
 baseline never overwrites after workspace mutation. A verdict whose
 `before` cannot be sourced from a retained manifest fails closed.
+
+Ralph Workflow takes no pictures of its own after development, because nothing
+reads them. An agent's `media_capture` of the declared page keeps the record of
+failed pictures current instead: a picture that succeeds leaves the record, one
+that fails enters it if the same call took others, and the development prompt names
+what it holds. A call in which every picture fails changes nothing in the record,
+because the agent's own server may not be running; the agent gets the reason in its
+reply. Only Ralph Workflow's own run of the declared command can lead to a request
+to correct that command. If no agent
+captures the page after a change, a page the change broke shows up in the review's
+own pictures or in the next `before` set, not earlier.
 
 ### Human review authority
 

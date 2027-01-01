@@ -18,12 +18,12 @@ STATUS_LABEL: Final = "Taking Pictures"
 
 @contextmanager
 def capture_progress(
-    display: object, *, when: str, total: int, clock: Callable[[], float] = time.monotonic
+    display: object, *, total: int, clock: Callable[[], float] = time.monotonic
 ) -> Iterator[None]:
     started = clock()
     taken: int | None = None
     ending = "stopped"
-    _say(display, f"taking {total} '{when}' pictures...")
+    _say(display, f"taking {total} 'before' pictures...")
     try:
         with operation_status(display) as operation:
             authority = status_bar_authority(display)
@@ -43,9 +43,9 @@ def capture_progress(
     finally:
         seconds = f"{clock() - started:.0f} s"
         if taken is None:
-            _say(display, f"taking the '{when}' pictures {ending} after {seconds}")
+            _say(display, f"taking the 'before' pictures {ending} after {seconds}")
         else:
-            _say(display, f"{taken} of {total} '{when}' pictures in {seconds}")
+            _say(display, f"{taken} of {total} 'before' pictures in {seconds}")
 
 
 def _say(display: object, line: str) -> None:

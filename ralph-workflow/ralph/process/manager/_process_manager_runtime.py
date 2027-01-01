@@ -106,6 +106,7 @@ EXPECTED_EXIT_CODES: Final[Mapping[str, frozenset[int]]] = {
     "is-ancestor": frozenset({1}),
     "landed-predicate:patch-id": frozenset({1}),
     "landed-predicate:read": frozenset({128}),
+    "media-capture:*": frozenset(range(1, 256)),
     "operation_evidence:gitdir": frozenset({128}),
     "operation_evidence:head": frozenset({128}),
     "operation_evidence:merge_object_resolvable": frozenset({1}),

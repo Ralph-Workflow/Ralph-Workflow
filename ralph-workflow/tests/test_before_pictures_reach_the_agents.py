@@ -46,6 +46,11 @@ if TYPE_CHECKING:
 
     from ralph.policy.models import PolicyBundle
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_later_rounds_and_the_analysis_see_the_same_before_pictures": "two development rounds took 10 pictures each after they ended, which nothing read; now only the 10 before pictures are taken",
+    "test_a_resume_in_development_with_a_set_and_uncommitted_changes_takes_no_new_set": "the 10 further pictures were the ones after development, which are no longer taken; the resumed run takes none",
+}
+
 _PROMPT = ".agent/tmp/development_prompt.md"
 _BASELINES = ".agent/tmp/visual-baseline"
 _REGISTRY = ".agent/tmp/media_registry.json"
@@ -168,7 +173,7 @@ def test_later_rounds_and_the_analysis_see_the_same_before_pictures(
     second = _URI.findall(develop())
 
     assert second == first
-    assert _taken(workspace) == 30
+    assert _taken(workspace) == 10
 
     policy = cached_default_policy_bundle()
     workspace.write("PROMPT.md", "Restyle the shop")
@@ -322,7 +327,7 @@ def test_a_resume_in_development_with_a_set_and_uncommitted_changes_takes_no_new
 
     prompt = develop(state=resumed)
 
-    assert _taken(workspace) == taken + 10
+    assert _taken(workspace) == taken
     if left_by_an_older_version:
         _assert_no_before(workspace, prompt, "no record of whether development had already")
     else:

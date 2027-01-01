@@ -23,7 +23,7 @@ from ralph.visual.policy_facts import (
 from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from ralph.mcp.tools.workspace._media_capture import MediaCaptureError
@@ -226,16 +226,42 @@ def _forget_warnings(workspace_root: Path) -> None:
             del _WARNED[key]
 
 
-def _warn_once(workspace_root: Path, reason: str) -> None:
-    key = (str(workspace_root), reason)
+def _warn_once(workspace_root: Path, line: str) -> None:
+    key = (str(workspace_root), line)
     with _WARNED_LOCK:
         if key in _WARNED:
             return
         _WARNED[key] = True
-    logger.warning(
-        "visual-review blocked: {}. Ralph Workflow carries on without these pictures; this is "
-        "not repeated until the reason changes.",
-        reason,
+    logger.warning("{} This is not repeated until the reason changes.", line)
+
+
+def settle_agents_pictures(
+    workspace_root: Path,
+    command: str,
+    request: CaptureRequest,
+    taken: Sequence[CaptureCell],
+    failed: Mapping[str, str],
+    *,
+    some_are_new: bool,
+) -> None:
+    if not failed:
+        if taken:
+            settle_captured_pictures(workspace_root, command, request, taken)
+        return
+    if some_are_new:
+        named = {
+            _picture_name(cell): _excerpt(failed[cell.cell_id])
+            for cell in request.matrix
+            if cell.cell_id in failed
+        }
+        before = _still_failed(FsWorkspace(workspace_root), command, request, taken)
+        if before.get(_UNNAMED_PICTURE) in named.values():
+            del before[_UNNAMED_PICTURE]
+        _remember_pictures(workspace_root, (command, request.target), {**before, **named})
+    _warn_once(
+        workspace_root,
+        f"{len(failed)} of the {len(request.matrix)} pictures an agent asked for failed, the "
+        f"first one: {_excerpt(next(iter(failed.values())))}. The agent was told.",
     )
 
 
@@ -271,7 +297,11 @@ def settle_failed_capture(
                 )
             return
     if not error.returncode:
-        _warn_once(workspace_root, error.reason)
+        _warn_once(
+            workspace_root,
+            f"visual-review blocked: {error.reason}. Ralph Workflow carries on without these "
+            "pictures.",
+        )
         return
     report_capture_failure(workspace_root, command, error.reason, cell=cell)
 
@@ -381,6 +411,7 @@ __all__ = [
     "forget_capture_failure",
     "record_capture_failure",
     "report_capture_failure",
+    "settle_agents_pictures",
     "settle_captured_pictures",
     "settle_failed_capture",
 ]

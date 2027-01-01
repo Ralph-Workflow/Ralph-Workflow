@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from ralph.executor._process_result import ProcessResult
 from ralph.executor._process_run_options import ProcessRunOptions
-from ralph.executor.process import run_process
+from ralph.executor.process import TIMEOUT_EXIT_CODE, run_process
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.multimodal._media_entry_extras import MediaEntryExtras
 from ralph.mcp.multimodal._resource_link import capture_identity
@@ -37,7 +37,11 @@ from ralph.mcp.tools.workspace.capture_in_steps import CaptureInSteps
 from ralph.mcp.tools.workspace.unfinished_capture import UnfinishedCapture, project_state
 from ralph.timeout_defaults import EXEC_SOFT_REPLY_BUDGET_MS
 from ralph.visual.capture_request import CaptureRequest
-from ralph.visual.policy_facts import MAX_CAPTURE_COMMAND_TOKENS, parse_policy_facts
+from ralph.visual.policy_facts import (
+    MAX_CAPTURE_COMMAND_TOKENS,
+    declared_capture,
+    parse_policy_facts,
+)
 
 _CAPTURE_POLICY_RELPATH: str = "docs/ralph-workflow-policy/design-system-policy.md"
 
@@ -282,7 +286,8 @@ def handle_media_capture(
         cells=tuple(pictures[cell.cell_id] for cell in cells if cell.cell_id in pictures),
     )
     if failures:
-        failures[0].finished = result
+        for failure in failures:
+            failure.finished = result
         failures[0].failed_later = tuple(failures[1:])
         raise failures[0]
 
@@ -416,6 +421,7 @@ def handle_media_capture_tool(
     )
     from ralph.mcp.tools.workspace._media_session import _get_media_manifest
     from ralph.mcp.tools.workspace._utils import MEDIA_CAPTURE_CAPABILITY
+    from ralph.project_policy.capture_failure_record import settle_agents_pictures
 
     require_capability(session, MEDIA_CAPTURE_CAPABILITY, "Media capture")
     target = params.get("target")
@@ -434,6 +440,8 @@ def handle_media_capture_tool(
             "media_capture requires a resolved design-system policy with declared "
             f"renderer and matrix facts: {exc}"
         ) from exc
+    command = facts.design_capture_command
+    is_declared_page = declared_capture(policy_markdown) == (command, facts.target)
     request = CaptureRequest.build(
         target=facts.target,
         viewports=facts.viewports,
@@ -456,7 +464,7 @@ def handle_media_capture_tool(
             workspace_root,
             run_id=session.run_id,
             capture_request=request,
-            design_capture_command=facts.design_capture_command,
+            design_capture_command=command,
             secret=session.broker_secret,
             clock=clock,
             in_steps=CaptureInSteps(
@@ -474,8 +482,8 @@ def handle_media_capture_tool(
         failures = (exc, *exc.failed_later)
     taken = {picture.cell.cell_id for picture in result.cells}
     missing = tuple(cell for cell in request.matrix if cell.cell_id not in taken)
+    errors = {failure.cell_id: failure.reason for failure in failures}
     if missing:
-        errors = {failure.cell_id: failure.reason for failure in failures}
         unchanged = state is not None and state == project_state(
             workspace_root, policy_markdown, facts.target
         )
@@ -504,6 +512,15 @@ def handle_media_capture_tool(
         project=project if project == pictured_project(workspace_root) else "",
         from_earlier_calls=reused,
     )
+    if is_declared_page:
+        settle_agents_pictures(
+            workspace_root,
+            command,
+            request,
+            [picture.cell for picture in result.cells],
+            errors,
+            some_are_new=any(picture.uri not in reused for picture in result.cells),
+        )
     payload: dict[str, object] = {
         **incomplete,
         **({"older_pictures": _older_pictures(len(reused), len(taken))} if reused else {}),
@@ -685,11 +702,17 @@ def _capture_one_cell(
             reason=(f"executor returned {type(result).__name__}; expected ProcessResult"),
         )
     if not result.succeeded:
+        limit = (
+            f", which means a time limit; Ralph Workflow allows {per_cell_timeout_seconds:g} s "
+            "per picture"
+            if result.returncode == TIMEOUT_EXIT_CODE
+            else ""
+        )
         raise MediaCaptureError(
             target=target,
             cell_id=cell.cell_id,
             reason=(
-                f"renderer exited with returncode={result.returncode}: "
+                f"renderer exited with returncode={result.returncode}{limit}: "
                 f"{result.stderr.strip() or result.stdout.strip() or '<no output>'}"
             ),
             returncode=result.returncode,

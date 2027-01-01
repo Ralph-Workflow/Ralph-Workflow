@@ -28,6 +28,7 @@ from ralph.project_policy.cli_integration import LoadResult, run_project_policy_
 from ralph.project_policy.models import PolicyFinding, ReadinessResult, ReadinessStatus
 from ralph.project_policy.open_points import OpenPoint, OpenPoints
 from ralph.project_policy.pipeline_graph import PHASE_REMEDIATION
+from ralph.visual.before_set import finish_development
 from ralph.visual.policy_facts import DESIGN_SYSTEM_POLICY_RELPATH
 from ralph.workspace import WorkspaceScope
 from tests._capture_project import project_whose_capture_writes_a_folder
@@ -91,6 +92,7 @@ def warnings() -> Iterator[list[str]]:
 def _develop(workspace: FsWorkspace, *failing: str) -> None:
     workspace.write(_FAILS, "\n".join(failing))
     workspace.write("prompt.md", "Do the work.\n")
+    finish_development(workspace.root)
     runner.invoke_execute_effect_with_optional_display(
         InvokeAgentEffect(agent_name="dev", phase="development", prompt_file="prompt.md"),
         None,

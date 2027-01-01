@@ -13,6 +13,12 @@ from ralph.mcp.tools.reply_budget import REPLY_BUDGET_ENV, reply_budget_seconds
 from ralph.mcp.tools.workspace import handle_media_capture_tool, handle_read_media
 from ralph.mcp.tools.workspace.unfinished_capture import project_state
 from ralph.policy.models import AgentChainConfig, AgentDrainConfig, AgentsPolicy
+from ralph.project_policy import markers
+from ralph.project_policy.capture_failure_record import (
+    capture_block_notice,
+    check_recorded_capture_failure,
+    report_capture_failure,
+)
 from ralph.timeout_defaults import EXEC_SOFT_REPLY_BUDGET_MS
 from ralph.visual.policy_facts import DESIGN_SYSTEM_POLICY_RELPATH
 from ralph.workspace import FsWorkspace
@@ -364,3 +370,38 @@ def test_a_state_that_git_cannot_describe_fully_is_unknown(tmp_git_repo: Path) -
     assert project_state(tmp_git_repo, "x") is None
     (tmp_git_repo / ".git/index").write_bytes(b"damaged")
     assert project_state(tmp_git_repo, "x") is None
+
+
+def test_pictures_of_an_earlier_call_do_not_count_as_taken_now(project: _Project) -> None:
+    project.workspace.write(
+        "capture.sh", "[ -e .agent/down ] && { echo nothing answered >&2; exit 7; }\n" + _CAPTURE
+    )
+    project.fail_at("375 empty")
+    project.capture()
+    named = capture_block_notice(project.workspace)
+    project.workspace.write(".agent/down", "")
+
+    reply, _ = project.capture()
+
+    assert "older_pictures" in reply
+    assert "375x812 light empty: renderer exited with returncode=1: broken" in named
+    assert capture_block_notice(project.workspace) == named
+
+
+def test_a_call_cut_off_in_its_first_picture_settles_nothing(
+    project: _Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPLY_BUDGET_ENV, "20000")
+    workspace = project.workspace
+    report_capture_failure(workspace.root, "sh capture.sh", "renderer exited with returncode=7")
+    asked = capture_block_notice(workspace)
+    workspace.write("capture.sh", "echo x >> .agent/taken\necho slow >&2\nexit 1\n")
+    project.seconds_per_picture = 10000
+
+    reply, _ = project.capture()
+
+    assert reply["incomplete_set"] == "0 of 10 pictures, 0 failed, 10 not attempted"
+    assert "Correct the `RALPH-FACT: design_capture_command:` line" in asked
+    assert capture_block_notice(workspace) == asked
+    assert len(check_recorded_capture_failure(workspace)) == 1
+    assert not workspace.exists(markers.CAPTURED_PICTURES_REL_PATH)

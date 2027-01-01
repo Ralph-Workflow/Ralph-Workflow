@@ -21,6 +21,13 @@ from ralph.workspace import FsWorkspace, WorkspaceScope
 if TYPE_CHECKING:
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_start_and_the_end_of_both_sets_are_shown": "renamed to test_the_start_and_the_end_of_the_set_are_shown: Ralph Workflow takes only the pictures before development now, because nothing read the ones after it",
+    "test_the_status_bar_names_no_agent_while_pictures_are_taken": "the second set, after the agent, is no longer taken",
+    "test_a_display_that_cannot_print_costs_no_picture_and_no_run": "one set of 10 pictures is taken instead of two",
+    "test_the_lines_can_be_printed_on_an_ascii_terminal": "one set is shown with two lines instead of two sets with four",
+}
+
 _PNG = b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", 375, 812) + b"0" * 9
 _CAPTURE = 'echo x >> taken\ncat page.png > "$RALPH_CAPTURE_OUTPUT"\n'
 
@@ -96,7 +103,7 @@ def _develop(display: _Display, root: Path, monkeypatch: pytest.MonkeyPatch) -> 
     )
 
 
-def test_the_start_and_the_end_of_both_sets_are_shown(
+def test_the_start_and_the_end_of_the_set_are_shown(
     display: _Display, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _develop(display, tmp_path, monkeypatch)
@@ -105,8 +112,6 @@ def test_the_start_and_the_end_of_both_sets_are_shown(
     assert lines == [
         "taking 10 'before' pictures",
         "10 of 10 'before' pictures in N s",
-        "taking 10 'after' pictures",
-        "10 of 10 'after' pictures in N s",
     ]
 
 
@@ -117,7 +122,7 @@ def test_the_status_bar_names_no_agent_while_pictures_are_taken(
 
     phase = ("Development", "the-last-agent")
     pictures = ("Taking Pictures", None)
-    assert display.bars == [pictures, phase, ("the agent works", None), pictures, phase]
+    assert display.bars == [pictures, phase, ("the agent works", None)]
 
 
 def test_a_failed_set_ends_with_the_number_that_was_taken(
@@ -150,7 +155,7 @@ def test_a_display_that_cannot_print_costs_no_picture_and_no_run(
 
     _develop(display, tmp_path, monkeypatch)
 
-    assert (tmp_path / "taken").read_text().count("x") == 20
+    assert (tmp_path / "taken").read_text().count("x") == 10
     assert ("the agent works", None) in display.bars
 
 
@@ -162,7 +167,7 @@ def test_the_lines_can_be_printed_on_an_ascii_terminal(
 
     _develop(display, tmp_path, monkeypatch)
 
-    assert len(said) == 4
+    assert len(said) == 2
     assert all(line.isascii() for line in said)
 
 
@@ -172,7 +177,7 @@ def test_a_set_that_ends_with_another_error_is_not_left_open() -> None:
 
     with (
         pytest.raises(OSError, match="disk full"),
-        capture_progress(ParallelDisplay(context), when="before", total=20),
+        capture_progress(ParallelDisplay(context), total=20),
     ):
         raise OSError("disk full")
 
@@ -185,7 +190,7 @@ def test_a_set_stopped_with_ctrl_c_is_not_called_an_error() -> None:
 
     with (
         pytest.raises(KeyboardInterrupt),
-        capture_progress(ParallelDisplay(context), when="before", total=20),
+        capture_progress(ParallelDisplay(context), total=20),
     ):
         raise KeyboardInterrupt
 

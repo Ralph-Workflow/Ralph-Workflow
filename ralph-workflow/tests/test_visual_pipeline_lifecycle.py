@@ -9,7 +9,7 @@ from ralph.visual.capture_set import CaptureSet
 from ralph.visual.policy_facts import DEFAULT_THEMES, REQUIRED_STATES, Viewport
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
-    "test_visual_lifecycle_regression_runner_retains_before_and_recaptures_after": "after pictures are now taken by the caller once development really ended, so the lifecycle hands back the function that takes them instead of the pictures; the test calls it and still gets the same fresh set",
+    "test_visual_lifecycle_regression_runner_retains_before_and_recaptures_after": "nothing read the pictures taken after development, so the lifecycle keeps the ones before it, runs the agent and returns its result",
 }
 
 
@@ -31,9 +31,8 @@ def test_visual_lifecycle_regression_runner_retains_before_and_recaptures_after(
 ) -> None:
     target = "checkout"
     before = _capture_set(target=target, run_id="capture-before")
-    after = _capture_set(target=target, run_id="capture-after")
     lifecycle = CaptureLifecycle(tmp_path, run_id="development-run", cycle_id="cycle-1")
-    captures = iter((before, after))
+    captures = iter((before,))
 
     result = run_visual_capture_lifecycle(
         lifecycle=lifecycle,
@@ -44,10 +43,8 @@ def test_visual_lifecycle_regression_runner_retains_before_and_recaptures_after(
         invoke_agent=lambda: "agent result",
     )
 
-    agent_result, retained_before, take_after = result
-    assert agent_result == "agent result"
-    assert retained_before is before
-    assert take_after() is after
+    assert result == "agent result"
+    assert next(captures, None) is None
     assert (
         lifecycle.require_before_set(target=target, matrix_key="a" * 64).cell_ids == before.cell_ids
     )
