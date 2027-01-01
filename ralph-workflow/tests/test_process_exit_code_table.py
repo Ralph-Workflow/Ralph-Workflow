@@ -354,6 +354,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "refuse, without changing anything; reclaim-compare-with-head reads HEAD "
         "into the index, and any non-zero exit there means that git could not finish"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.the_last_fallback_is_read_back": (
+        "integration-ladder:read-patch lists the files in the patch that the last fallback wrote; a "
+        "non-zero exit means that it cannot be read, and then it does not count as a copy"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.edits_git_does_not_show": (
         "integration-preservation:list-committed reads the committed ids of files whose edits git "
         "does not show; a non-zero exit is a real error, and then nothing is reset"
@@ -366,7 +370,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "6f241e4490d33398838a645cc669eba2afd4e8c62805b943b5d94ea1becb7e5c"
+    "59a20cb2c6236aa03bab3c3f0bded1f30dda165a6ba77584aeba1382cb61cdb6"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds git-subfolder-project (rev-list and ls-files before a start; a "

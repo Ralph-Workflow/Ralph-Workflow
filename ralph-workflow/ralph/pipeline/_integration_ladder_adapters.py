@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Final
 
 from loguru import logger
 
+from ralph.git._own_repository import folder_with_git
 from ralph.pipeline.integration_observation import InProgressKind, read_in_progress_kind
 
 if TYPE_CHECKING:
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 
 _HOOKS_DISABLED: Final[tuple[str, ...]] = ("-c", "core.hooksPath=/dev/null")
 _HEX_LEN: Final[int] = 40
+_STAGED_PATCH: Final[str] = ".staged.patch"
 
 
 _PRIVATE_TOP_LEVEL_LOCKS: Final[tuple[str, ...]] = (
@@ -42,6 +44,50 @@ _SHARED_TOP_LEVEL_LOCKS: Final[tuple[str, ...]] = (
 
 _LADDER_LOCK_OPERATION: Final[str] = "integration-ladder:remove-stale-locks"
 _STALE_LOCK_AGE_S: Final[float] = 10.0
+
+
+def _is_there(place: Path) -> bool:
+    try:
+        place.lstat()
+    except OSError:
+        return False
+    return True
+
+
+def _wrote_patch(top: Path, dest: Path, paths: tuple[str, ...], *which: str) -> bool:
+    from ralph.git._diff_options import APPLICABLE_PATCH_ARGS
+    from ralph.git.subprocess_runner import run_git
+
+    written = run_git(
+        (
+            "diff",
+            *APPLICABLE_PATCH_ARGS,
+            *which,
+            f"--output={dest.resolve()}",
+            "HEAD",
+            "--",
+            *paths,
+        ),
+        cwd=top,
+        label="integration-ladder:write-patch",
+    )
+    return written.returncode == 0
+
+
+def _paths_in(patch: Path, top: Path) -> frozenset[str]:
+    from ralph.git._diff_options import APPLY_PATCH_ARGS
+    from ralph.git.subprocess_runner import run_git
+
+    if patch.stat().st_size == 0:
+        return frozenset()
+    listed = run_git(
+        ("apply", "--numstat", "-z", *APPLY_PATCH_ARGS, str(patch.resolve())),
+        cwd=top,
+        label="integration-ladder:read-patch",
+    )
+    if listed.returncode != 0:
+        raise RuntimeError(f"{patch} could not be read: {listed.stderr.strip()}")
+    return frozenset(row.split("\t", 2)[2] for row in listed.stdout.split("\0") if row)
 
 
 def _walk_lock_files(base: Path) -> list[Path]:
@@ -237,24 +283,27 @@ class _ProductionGitPlumbing:
         return prune_verified_landed_backup_refs(root, is_landed)
 
     def write_patch(self, root: Path, paths: tuple[str, ...], dest: Path) -> bool:
-        from ralph.git._diff_options import APPLICABLE_PATCH_ARGS
-        from ralph.git.subprocess_runner import run_git
-
-        result = run_git(
-            ("diff", *APPLICABLE_PATCH_ARGS, f"--output={dest}", "HEAD", "--", *paths),
-            cwd=root,
-            label="integration-ladder:write-patch",
-        )
-        return result.returncode == 0
+        top = folder_with_git(root) or root
+        staged = dest.with_suffix(_STAGED_PATCH)
+        if not _wrote_patch(top, dest, paths) or not _wrote_patch(
+            top, staged, paths, "--cached", "--diff-filter=u"
+        ):
+            return False
+        deleted = {path for path in paths if not _is_there(top / path)}
+        return deleted <= _paths_in(dest, top) | _paths_in(staged, top)
 
     def archive_paths(self, root: Path, paths: tuple[str, ...], dest: Path) -> bool:
+        top = folder_with_git(root) or root
+        existing = [path for path in paths if _is_there(top / path)]
         try:
             with tarfile.open(dest, "w") as archive:
-                for path in paths:
-                    archive.add(root / path, arcname=path)
+                for path in existing:
+                    archive.add(top / path, arcname=path)
+            with tarfile.open(dest) as archive:
+                saved = frozenset(archive.getnames())
         except (OSError, tarfile.TarError):
             return False
-        return True
+        return saved.issuperset(path.rstrip("/") for path in existing)
 
     def restore_tree_to_head(self, root: Path) -> bool:
         from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS

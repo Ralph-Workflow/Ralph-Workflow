@@ -408,7 +408,7 @@ def preserve_via_temp_index(
     token = f"{digest[:12]}-{head[:8] if head else 'nohead'}"
     patch_path = preserved_dir / f"{token}.patch"
     tar_path = preserved_dir / f"{token}.tar"
-    patch_ok = git.write_patch(root, paths, patch_path)
+    patch_ok = _done(lambda: git.write_patch(root, paths, patch_path))
     tar_ok = git.archive_paths(root, paths, tar_path)
     verified = (
         patch_ok and tar_ok and fs.path_is_readable(patch_path) and fs.path_is_readable(tar_path)

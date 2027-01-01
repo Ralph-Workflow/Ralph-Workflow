@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import itertools
 import subprocess
+import tarfile
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
@@ -11,7 +13,7 @@ from loguru import logger
 
 from ralph.git import merge, merge_obstructions, subprocess_runner
 from ralph.git.git_run_result import GitRunResult
-from ralph.pipeline import integration_ladder, run_loop
+from ralph.pipeline import auto_integrate_backup_refs, integration_ladder, run_loop
 from ralph.pipeline.auto_integrate_record import IntegrationRecord
 from ralph.pipeline.integration_attempt_ledger import AttemptLedger
 from ralph.pipeline.integration_decision import CleanupLadderRung
@@ -29,7 +31,6 @@ from tests._planning_start import planning_context
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from ralph.git.git_call_policy import GitCallClass
 
@@ -437,3 +438,97 @@ def test_the_quarantine_step_fails_when_changes_are_not_put_back(
 
     assert step.reason == "failed:put-changes-back"
     assert "not-put-back:uncommitted-changes" in ledger.read().ladder_evidence
+
+
+def _last_fallback(project: Path, monkeypatch: pytest.MonkeyPatch) -> LadderStepResult:
+    monkeypatch.setattr(auto_integrate_backup_refs, "preserve_dirt_commit", lambda *_: None)
+    return run_ladder_rung(
+        CleanupLadderRung.ALTERNATE_PRESERVATION,
+        root=project,
+        ledger=AttemptLedger(project),
+        clock=FakeClock(),
+    )
+
+
+def _take_back(top: Path, step: LadderStepResult) -> None:
+    assert step.preserved_sidecar is not None
+    patch = Path(step.preserved_sidecar)
+    with tarfile.open(patch.with_suffix(".tar")) as saved:
+        new = [member for member in saved.getmembers() if not (top / member.name).exists()]
+        _git(top, "apply", str(patch))
+        new = [member for member in new if not (top / member.name).exists()]
+        saved.extractall(top, members=new, filter="data")
+
+
+@pytest.mark.parametrize("below", [".", "project"])
+def test_the_last_fallback_saves_everything_although_a_file_was_deleted(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, below: str
+) -> None:
+    project = folder / below
+    project.mkdir(exist_ok=True)
+    _commit(folder, "project.txt", "base\n")
+    _uncommitted(folder)
+    (project / "here.txt").write_text("here\n", encoding="utf-8")
+    (folder / "other.txt").unlink()
+
+    step = _last_fallback(project, monkeypatch)
+
+    assert step.outcome == "succeeded"
+    _git(folder, "reset", "--quiet", "--hard")
+    (folder / "untracked.txt").unlink()
+    (project / "here.txt").unlink()
+    _take_back(folder, step)
+    assert (folder / "app.txt").read_text(encoding="utf-8") == "edited\n"
+    assert (folder / "staged.txt").read_text(encoding="utf-8") == "staged\n"
+    assert (folder / "untracked.txt").read_text(encoding="utf-8") == "untracked\n"
+    assert (project / "here.txt").read_text(encoding="utf-8") == "here\n"
+    assert not (folder / "other.txt").exists()
+
+
+@pytest.mark.parametrize("afterwards", ["edited again", "set back", "deleted"])
+def test_the_last_fallback_also_saves_what_was_staged(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, afterwards: str
+) -> None:
+    app = folder / "app.txt"
+    app.write_text("staged\n", encoding="utf-8")
+    (folder / "new.txt").write_text("staged\n", encoding="utf-8")
+    _git(folder, "add", "app.txt", "new.txt")
+    later = {"edited again": "edited\n", "set back": "base\n"}
+    if afterwards in later:
+        app.write_text(later[afterwards], encoding="utf-8")
+        (folder / "new.txt").write_text(later[afterwards], encoding="utf-8")
+    else:
+        app.unlink()
+        (folder / "new.txt").unlink()
+
+    step = _last_fallback(folder, monkeypatch)
+
+    assert step.outcome == "succeeded"
+    assert step.preserved_sidecar is not None
+    _git(folder, "reset", "--quiet", "--hard")
+    _git(folder, "apply", str(Path(step.preserved_sidecar).with_suffix(".staged.patch")))
+    assert app.read_text(encoding="utf-8") == "staged\n"
+    assert (folder / "new.txt").read_text(encoding="utf-8") == "staged\n"
+
+
+@pytest.mark.parametrize("failing", ["write-patch", "read-patch"])
+@pytest.mark.parametrize("call", [1, 2])
+def test_the_last_fallback_claims_no_copy_when_a_patch_fails(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, failing: str, call: int
+) -> None:
+    _uncommitted(folder)
+    asked: list[str] = []
+
+    def _route(args: tuple[str, ...], **kwargs: object) -> GitRunResult:
+        asked.append(str(kwargs["label"]))
+        label = f"integration-ladder:{failing}"
+        if asked[-1] == label and asked.count(label) == call:
+            return GitRunResult(args=args, returncode=128, stdout="", stderr="no answer")
+        return _RUN_GIT(args, **kwargs)
+
+    monkeypatch.setattr(subprocess_runner, "run_git", _route)
+
+    step = _last_fallback(folder, monkeypatch)
+
+    assert step.outcome == "failed"
+    assert step.preserved_sidecar is None
