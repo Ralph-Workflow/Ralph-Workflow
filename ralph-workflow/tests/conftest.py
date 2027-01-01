@@ -389,6 +389,14 @@ def _is_xdist_session(config: pytest.Config) -> bool:
     return bool(config.getoption("numprocesses", 0))
 
 
+def _hands_tests_to_workers(config: pytest.Config) -> bool:
+    return (
+        not hasattr(config, "workerinput")
+        and config.getoption("dist", "no") != "no"
+        and bool(config.getoption("tx", None))
+    )
+
+
 def pytest_configure(config: pytest.Config) -> None:
     drop_inherited_git_dir_env(os.environ)
     nested_session = _is_nested_session(config)
@@ -400,7 +408,7 @@ def pytest_configure(config: pytest.Config) -> None:
     from pygments.lexers import get_lexer_by_name
 
     get_lexer_by_name("python")
-    if _is_xdist_session(config) and not hasattr(config, "workerinput"):
+    if _hands_tests_to_workers(config):
         return
     _clear_pipeline_executors()
 
