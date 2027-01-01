@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from ralph.workspace.protocol import Workspace
+    from .project_files import ProjectFiles
 
 MAX_FILES_TO_SCAN = 2000
 MAX_SIGNATURE_SEARCH_DEPTH = 6
@@ -60,21 +60,21 @@ def should_skip_dir_name(name: str) -> bool:
     return lowered.startswith(".") or lowered in SKIP_DIR_NAMES
 
 
-def is_scannable_dir(workspace: Workspace, path: str) -> bool:
+def is_scannable_dir(workspace: ProjectFiles, path: str) -> bool:
     try:
         return workspace.is_dir(path)
     except ValueError:
         return False
 
 
-def is_scannable_file(workspace: Workspace, path: str) -> bool:
+def is_scannable_file(workspace: ProjectFiles, path: str) -> bool:
     try:
         return workspace.is_file(path)
     except ValueError:
         return False
 
 
-def iter_files(workspace: Workspace, root: str = "") -> Iterator[str]:
+def iter_files(workspace: ProjectFiles, root: str = "") -> Iterator[str]:
     queue: deque[str] = deque([normalize_path(root)])
     visited: set[str] = set()
     scanned = 0
@@ -103,7 +103,7 @@ def iter_files(workspace: Workspace, root: str = "") -> Iterator[str]:
                     break
 
 
-def count_extensions(workspace: Workspace, root: str = "") -> dict[str, int]:
+def count_extensions(workspace: ProjectFiles, root: str = "") -> dict[str, int]:
     counts: dict[str, int] = {}
     for path in iter_files(workspace, root):
         suffix = PurePosixPath(path).suffix
@@ -114,7 +114,7 @@ def count_extensions(workspace: Workspace, root: str = "") -> dict[str, int]:
     return counts
 
 
-def collect_signature_files(workspace: Workspace, root: str = "") -> dict[str, list[str]]:
+def collect_signature_files(workspace: ProjectFiles, root: str = "") -> dict[str, list[str]]:
     signatures: dict[str, list[str]] = {}
     queue: deque[tuple[str, int]] = deque([(normalize_path(root), 0)])
 
@@ -177,7 +177,9 @@ def is_test_file_name(file_name: str, primary_language: str, path_components: li
     return "test" in lower_name or "spec" in lower_name
 
 
-def detect_tests(workspace: Workspace, root: str = "", primary_language: str = "Unknown") -> bool:
+def detect_tests(
+    workspace: ProjectFiles, root: str = "", primary_language: str = "Unknown"
+) -> bool:
     queue: deque[str] = deque([normalize_path(root)])
     scanned = 0
 

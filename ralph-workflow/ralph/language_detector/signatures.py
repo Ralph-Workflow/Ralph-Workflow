@@ -7,7 +7,7 @@ from .scanner import collect_signature_files
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from ralph.workspace.protocol import Workspace
+    from .project_files import ProjectFiles
 
 
 class DetectionResults:
@@ -48,7 +48,7 @@ def _combine_unique(items: list[str]) -> str | None:
 
 
 def _read_signature_contents(
-    workspace: Workspace,
+    workspace: ProjectFiles,
     signatures: dict[str, list[str]],
 ) -> dict[str, str]:
     contents: dict[str, str] = {}
@@ -62,7 +62,7 @@ def _read_signature_contents(
 
 
 def detect_signature_files(
-    workspace: Workspace, root: str = ""
+    workspace: ProjectFiles, root: str = ""
 ) -> tuple[list[str], str | None, str | None]:
     signatures = collect_signature_files(workspace, root)
     contents = _read_signature_contents(workspace, signatures)

@@ -5618,6 +5618,13 @@ ralph.language_detector.models
    :members:
    :show-inheritance:
 
+ralph.language_detector.project_files
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.language_detector.project_files
+   :members:
+   :show-inheritance:
+
 ralph.language_detector.scanner
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

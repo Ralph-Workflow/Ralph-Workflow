@@ -139,6 +139,11 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
         ("ralph/git/_worktree_lease.py", "_takeover_lock_file", "raw_os_fd"),
         ("ralph/git/git_command_queue.py", "GitCommandQueue.__init__", "unbounded_accumulator"),
         (
+            "ralph/language_detector/project_files.py",
+            "_FilesGitKnows.__init__",
+            "unbounded_accumulator",
+        ),
+        (
             "ralph/language_detector/signatures.py",
             "DetectionResults.__init__",
             "unbounded_accumulator",
