@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
     from ralph.workspace import Workspace
 
-_GIT_TIMEOUT_SECONDS: Final = 2.0
+GIT_TIMEOUT_SECONDS: Final = 2.0
 _IGNORED_WERE_LEFT_OUT: Final = (
     "Files excluded by .gitignore were not searched. Set include_ignored=true to search them too, "
     "or pass the ignored folder as path."
@@ -39,7 +39,7 @@ def files_to_search(workspace: Workspace, base: str) -> SearchableFiles:
         return SearchableFiles(None)
     try:
         folder = "" if base in {"", "."} else str(PurePosixPath(base))
-        if git_ignores_folder(root / folder, timeout_s=_GIT_TIMEOUT_SECONDS):
+        if git_ignores_folder(root / folder, timeout_s=GIT_TIMEOUT_SECONDS):
             return SearchableFiles(None)
         paths = frozenset(_files_below(workspace, folder))
     except (GitOperationError, OSError) as exc:
@@ -50,7 +50,7 @@ def files_to_search(workspace: Workspace, base: str) -> SearchableFiles:
 def _files_below(workspace: FsWorkspace, folder: str) -> Iterator[str]:
     root = workspace.root
     device = DEFAULT_FILE_BACKEND.stat(root / folder).st_dev
-    listed = files_git_does_not_ignore(root / folder, timeout_s=_GIT_TIMEOUT_SECONDS)
+    listed = files_git_does_not_ignore(root / folder, timeout_s=GIT_TIMEOUT_SECONDS)
     for entry in listed.entries:
         path = f"{folder}/{entry}" if folder else entry
         if entry == ".":
@@ -89,4 +89,4 @@ def _stays_inside(workspace: FsWorkspace, path: str) -> bool:
     return True
 
 
-__all__ = ["SearchableFiles", "files_to_search"]
+__all__ = ["GIT_TIMEOUT_SECONDS", "SearchableFiles", "files_to_search"]

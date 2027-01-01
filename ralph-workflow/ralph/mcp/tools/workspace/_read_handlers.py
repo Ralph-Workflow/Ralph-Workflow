@@ -40,7 +40,6 @@ from ralph.mcp.tools.workspace._list_ops import (
     list_dir_flat,
 )
 from ralph.mcp.tools.workspace._path_patterns import (
-    match_glob,
     path_patterns_param,
     require_usable_pattern,
 )
@@ -69,8 +68,8 @@ from ralph.mcp.tools.workspace._utils import (
     required_string_param,
     search_path_param,
 )
+from ralph.mcp.tools.workspace.directory_tree import build_directory_tree, shortened_tree
 from ralph.mcp.tools.workspace.searchable_files import SearchableFiles, files_to_search
-from ralph.workspace.skip import RECURSIVE_SKIP_DIRECTORY_NAMES
 
 if TYPE_CHECKING:
     from ralph.mcp.tools.workspace._changed_paths import ChangedPaths
@@ -1259,50 +1258,6 @@ def handle_list_directory_recursive(
     return ToolResult(content=[ToolContent.text_content(output)], is_error=False)
 
 
-def _is_excluded(name: str, path: str, patterns: list[str]) -> bool:
-    return any(
-        match_glob(name, pattern) or ("/" in pattern and match_glob(path, pattern))
-        for pattern in patterns
-    )
-
-
-def _build_directory_tree(
-    workspace: Workspace,
-    path: str,
-    current_depth: int,
-    max_depth: int | None,
-    exclude_patterns: list[str],
-) -> dict[str, object]:
-    normalized = normalize_relative_path(path)
-    name = normalized.split("/")[-1] if normalized else path
-
-    is_dir = workspace.is_dir(normalized)
-    if not is_dir:
-        return {"name": name, "type": "file", "path": normalized}
-
-    if max_depth is not None and current_depth >= max_depth:
-        return {"name": name, "type": "dir", "path": normalized, "children": []}
-
-    entries: list[dict[str, object]] = []
-    try:
-        dir_entries = workspace.list_dir(normalized)
-    except (OSError, RuntimeError, ValueError, KeyError, AttributeError):
-        dir_entries = []
-
-    for entry in sorted(dir_entries):
-        entry_path = join_path(normalized, entry)
-        if _is_excluded(entry, entry_path, exclude_patterns):
-            continue
-        if entry in RECURSIVE_SKIP_DIRECTORY_NAMES:
-            continue
-        child = _build_directory_tree(
-            workspace, entry_path, current_depth + 1, max_depth, exclude_patterns
-        )
-        entries.append(child)
-
-    return {"name": name, "type": "dir", "path": normalized, "children": entries}
-
-
 def handle_directory_tree(
     session: CoordinationSessionLike,
     workspace: Workspace,
@@ -1332,14 +1287,11 @@ def handle_directory_tree(
     )
     if use_index == "never" or not explicit_indexed_request:
         try:
-            tree_obj: object = _build_directory_tree(
-                workspace, path, 0, max_depth, exclude_patterns
-            )
+            tree = build_directory_tree(workspace, path, max_depth, exclude_patterns)
         except (OSError, RuntimeError, ValueError, KeyError, AttributeError) as exc:
             raise ToolError(f"Failed to build directory tree for '{path}': {exc}") from exc
-        tree_dict: dict[str, object] = tree_obj if isinstance(tree_obj, dict) else {}
         return ToolResult(
-            content=[ToolContent.text_content(_tool_json(tree_dict))],
+            content=[ToolContent.text_content(_tool_json(shortened_tree(tree)))],
             is_error=False,
         )
 
@@ -1381,19 +1333,17 @@ def handle_directory_tree(
                 is_error=True,
             )
         try:
-            tree_obj2: object = _build_directory_tree(
-                workspace, path, 0, max_depth, exclude_patterns
-            )
+            tree = build_directory_tree(workspace, path, max_depth, exclude_patterns)
         except (OSError, RuntimeError, ValueError, KeyError, AttributeError) as exc:
             raise ToolError(f"Failed to build directory tree for '{path}': {exc}") from exc
-        tree_dict2: dict[str, object] = tree_obj2 if isinstance(tree_obj2, dict) else {}
+        tree = shortened_tree(tree)
         if view == "raw":
             return ToolResult(
-                content=[ToolContent.text_content(_tool_json(tree_dict2))],
+                content=[ToolContent.text_content(_tool_json(tree))],
                 is_error=False,
             )
         payload_fallback: dict[str, object] = {
-            "tree": tree_dict2,
+            "tree": tree,
             "view": "raw",
             "fallback_reason": "no_index_handle",
         }
@@ -1403,10 +1353,9 @@ def handle_directory_tree(
         )
 
     try:
-        tree_raw: object = _build_directory_tree(workspace, path, 0, max_depth, exclude_patterns)
+        tree = build_directory_tree(workspace, path, max_depth, exclude_patterns)
     except (OSError, RuntimeError, ValueError, KeyError, AttributeError) as exc:
         raise ToolError(f"Failed to build directory tree for '{path}': {exc}") from exc
-    tree: dict[str, object] = tree_raw if isinstance(tree_raw, dict) else {}
     tree["path"] = path
 
     if changed_only:

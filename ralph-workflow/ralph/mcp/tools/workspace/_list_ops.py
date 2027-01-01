@@ -3,13 +3,21 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
+from ralph.mcp.tools.tool_error import ToolError
 from ralph.mcp.tools.workspace._path_patterns import match_glob
 from ralph.mcp.tools.workspace._utils import join_path, list_dir_entries, normalize_relative_path
+from ralph.mcp.tools.workspace.listed_paths import (
+    UNREADABLE_FOLDER,
+    left_out_files,
+    paths_to_list,
+    why_not_listed,
+)
 from ralph.workspace.skip import RECURSIVE_SKIP_DIRECTORY_NAMES
 
 if TYPE_CHECKING:
     from collections.abc import Collection
 
+    from ralph.mcp.tools.workspace.listed_paths import ListedPaths
     from ralph.workspace import Workspace
 
 _RECURSIVE_MAX_ENTRIES = 10_000
@@ -43,13 +51,22 @@ def _should_recurse_into_directory(workspace: Workspace, entry_path: str) -> boo
     return not workspace.exists(join_path(entry_path, ".git"))
 
 
-def _append_dir_entry(workspace: Workspace, entry_path: str, output: list[str], depth: int) -> None:
+def _append_dir_entry(
+    workspace: Workspace,
+    entry_path: str,
+    output: list[str],
+    depth: int,
+    listed: ListedPaths | None,
+) -> None:
     indent = "  " * depth
-    is_dir = workspace.is_dir(entry_path)
-    entry_type = "[DIR]" if is_dir else "[FILE]"
-    output.append(f"{indent}{entry_type} {entry_path}\n")
-    if is_dir and _should_recurse_into_directory(workspace, entry_path):
-        _walk_directory_recursive(workspace, entry_path, output, depth + 1)
+    if not workspace.is_dir(entry_path):
+        output.append(f"{indent}[FILE] {entry_path}\n")
+        return
+    recurse = _should_recurse_into_directory(workspace, entry_path)
+    reason = why_not_listed(workspace, entry_path, listed) if recurse and listed else ""
+    output.append(f"{indent}[DIR] {entry_path}{f' ({reason})' if reason else ''}\n")
+    if recurse and not reason:
+        _walk_directory_recursive(workspace, entry_path, output, depth + 1, listed)
 
 
 def _walk_directory_recursive(
@@ -57,23 +74,39 @@ def _walk_directory_recursive(
     path: str,
     output: list[str],
     depth: int,
+    listed: ListedPaths | None,
 ) -> None:
     if depth > _RECURSIVE_MAX_DEPTH or len(output) >= _RECURSIVE_MAX_ENTRIES:
         _note_truncation(output)
         return
-    entries = list_dir_entries(workspace, path)
+    try:
+        entries = list_dir_entries(workspace, path)
+    except ToolError:
+        if not depth:
+            raise
+        output.append(f"{'  ' * depth}({UNREADABLE_FOLDER})\n")
+        return
+    left_out: list[str] = []
     for entry in sorted(entries):
         if len(output) >= _RECURSIVE_MAX_ENTRIES:
             _note_truncation(output)
             return
         entry_path = join_path(path, entry)
-        _append_dir_entry(workspace, entry_path, output, depth)
+        if listed and listed.leaves_out(entry_path) and not workspace.is_dir(entry_path):
+            left_out.append(entry)
+            continue
+        _append_dir_entry(workspace, entry_path, output, depth, listed)
+    if listed and left_out:
+        output.append(f"{'  ' * depth}({left_out_files(left_out, listed)})\n")
 
 
 def _list_dir_recursive_output(workspace: Workspace, path: str) -> str:
     normalized = normalize_relative_path(path)
     output_lines: list[str] = [f"Directory (recursive): {path}\n"]
-    _walk_directory_recursive(workspace, normalized, output_lines, 0)
+    listed, note = paths_to_list(workspace, normalized)
+    _walk_directory_recursive(workspace, normalized, output_lines, 0, listed)
+    if note:
+        output_lines.append(f"({note})\n")
     return "".join(output_lines)
 
 

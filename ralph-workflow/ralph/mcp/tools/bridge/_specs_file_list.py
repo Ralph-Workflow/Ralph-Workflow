@@ -302,7 +302,8 @@ def file_list_specs() -> list[ToolSpec]:
                 description=(
                     "List all files and directories recursively starting from path. "
                     "Required param: path (string). Returns a flat array of all entries "
-                    "with their full paths. "
+                    "with their full paths. Folders and files excluded by .gitignore are named "
+                    "but not listed; pass such a folder as path to list it. "
                     'Example: {"path": "ralph"} returns all files and folders under ralph/.'
                 ),
                 input_schema={
@@ -329,6 +330,8 @@ def file_list_specs() -> list[ToolSpec]:
                 name=DIRECTORY_TREE_TOOL,
                 description=(
                     "Return a structured JSON directory tree. Required param: path (string). "
+                    "Folders and files excluded by .gitignore are named but not listed; pass such "
+                    "a folder as path to list it. "
                     "Optional params: max_depth (integer, unlimited if None), "
                     "exclude_patterns (list of glob patterns to exclude), "
                     "view ('raw'|'compact'|'ranked'|'outline', default 'raw'), "

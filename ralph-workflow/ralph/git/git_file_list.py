@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from ralph.git.git_call_policy import GIT_CALL_FAILURES
@@ -47,23 +48,36 @@ def _without_entries_behind_links(folder: Path, entries: Iterable[str]) -> Itera
     return (entry for entry in entries if not is_behind_a_link(entry.rpartition("/")[0]))
 
 
-def files_git_does_not_ignore(folder: Path, *, timeout_s: float | None = None) -> GitFileList:
+def _ls_files(folder: Path, *options: str, timeout_s: float | None) -> GitRunResult:
     try:
         result = run_git(
-            ("ls-files", "-z", "--cached", "--others", "--exclude-standard"),
+            ("ls-files", "-z", "--others", "--exclude-standard", *options),
             cwd=folder,
             label="git-file-list",
             options=_options(timeout_s),
         )
     except GIT_CALL_FAILURES as exc:
         raise GitOperationError("ls-files", str(exc)) from exc
-    listed = _answer("ls-files", result, answers=frozenset({0}))
+    return _answer("ls-files", result, answers=frozenset({0}))
+
+
+def files_git_does_not_ignore(folder: Path, *, timeout_s: float | None = None) -> GitFileList:
+    listed = _ls_files(folder, "--cached", timeout_s=timeout_s)
     warnings = map(_UNREADABLE_FOLDER.fullmatch, listed.stderr.splitlines())
     entries = (entry.rstrip("/") for entry in listed.stdout.split("\0") if entry)
     return GitFileList(
         frozenset(_without_entries_behind_links(folder, entries)),
         tuple((found["path"], found["reason"]) for found in warnings if found is not None),
     )
+
+
+def paths_git_ignores(folder: Path, *, timeout_s: float | None = None) -> frozenset[str]:
+    listed = _ls_files(folder, "--ignored", "--directory", timeout_s=timeout_s)
+    entries = {entry.rstrip("/") for entry in listed.stdout.split("\0") if entry}
+    only_hold_ignored_paths = {
+        str(parent) for entry in entries for parent in PurePosixPath(entry).parents
+    }
+    return frozenset(entries - only_hold_ignored_paths)
 
 
 def git_ignores_folder(folder: Path, *, timeout_s: float | None = None) -> bool:
@@ -79,4 +93,9 @@ def git_ignores_folder(folder: Path, *, timeout_s: float | None = None) -> bool:
     return _answer("check-ignore", result, answers=frozenset({0, 1})).returncode == 0
 
 
-__all__ = ["GitFileList", "files_git_does_not_ignore", "git_ignores_folder"]
+__all__ = [
+    "GitFileList",
+    "files_git_does_not_ignore",
+    "git_ignores_folder",
+    "paths_git_ignores",
+]

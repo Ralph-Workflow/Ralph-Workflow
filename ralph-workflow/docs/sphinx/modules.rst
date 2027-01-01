@@ -4064,6 +4064,20 @@ ralph.mcp.tools.workspace.capture_in_steps
    :members:
    :show-inheritance:
 
+ralph.mcp.tools.workspace.directory_tree
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.tools.workspace.directory_tree
+   :members:
+   :show-inheritance:
+
+ralph.mcp.tools.workspace.listed_paths
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.tools.workspace.listed_paths
+   :members:
+   :show-inheritance:
+
 ralph.mcp.tools.workspace.unfinished_capture
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
