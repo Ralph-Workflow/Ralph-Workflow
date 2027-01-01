@@ -35,17 +35,17 @@ def test_spawn_stage_failure_is_stamped_with_handover_step(tmp_path: pathlib.Pat
         raised.append(err)
         raise err
 
-    bridge = _bridge_with_old_child(tmp_path, old_pid=1001, restart_fn=_explode)
+    bridge = _bridge_with_old_child(tmp_path, old_pid=2_147_401_001, restart_fn=_explode)
     with _captured_logs() as records:
         assert bridge._run_with_make_before_break() is False
-    assert bridge.process.pid == 1001
+    assert bridge.process.pid == 2_147_401_001
     assert len(raised) == 1
     assert raised[0].handover_step == "spawn_candidate"
     assert any("handover_step=spawn_candidate" in record for record in records)
 
 
 def test_verify_stage_failure_escapes_with_handover_step(tmp_path: pathlib.Path) -> None:
-    bridge = _bridge_with_old_child(tmp_path, old_pid=1001)
+    bridge = _bridge_with_old_child(tmp_path, old_pid=2_147_401_001)
 
     def _verify(_candidate: StandaloneMcpProcess) -> bool:
         raise McpServerError("verification exploded", restart_count=1)
@@ -64,7 +64,7 @@ def test_pause_ack_stage_failure_escapes_with_handover_step(tmp_path: pathlib.Pa
         raise McpServerError("pause file write failed", restart_count=1)
 
     old_inner = _make_inner(poll_result=None, pid=os.getpid(), session_file=tmp_path / "o.json")
-    candidate = _make_inner(poll_result=None, pid=2002, session_file=tmp_path / "c.json")
+    candidate = _make_inner(poll_result=None, pid=2_147_402_002, session_file=tmp_path / "c.json")
     candidate.stage_id = "cand-pause"
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,
@@ -89,7 +89,7 @@ def test_resume_stage_failure_escapes_with_handover_step(tmp_path: pathlib.Path)
         raise McpServerError("resume file write failed", restart_count=1)
 
     old_inner = _make_inner(poll_result=None, pid=os.getpid(), session_file=tmp_path / "o.json")
-    candidate = _make_inner(poll_result=None, pid=2002, session_file=tmp_path / "c.json")
+    candidate = _make_inner(poll_result=None, pid=2_147_402_002, session_file=tmp_path / "c.json")
     candidate.stage_id = "cand-resume"
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,
@@ -117,11 +117,11 @@ def test_promote_stage_failure_escapes_with_handover_step(
     def _explode(_candidate: StandaloneMcpProcess, _old: StandaloneMcpProcess) -> None:
         raise McpServerError("promotion failed", restart_count=1)
 
-    bridge = _bridge_with_old_child(tmp_path, old_pid=1001)
+    bridge = _bridge_with_old_child(tmp_path, old_pid=2_147_401_001)
     _handover_candidate(
         tmp_path,
         tools=TOOLS_BASE,
-        pid=2002,
+        pid=2_147_402_002,
         stage_id="cand-promote",
         label="promote",
         responders=synthetic_responders,
@@ -146,11 +146,11 @@ def test_drain_stage_failure_is_not_overwritten_by_the_promote_stage(
     def _explode(_old: StandaloneMcpProcess) -> None:
         raise McpServerError("drain failed", restart_count=1)
 
-    bridge = _bridge_with_old_child(tmp_path, old_pid=1001)
+    bridge = _bridge_with_old_child(tmp_path, old_pid=2_147_401_001)
     _handover_candidate(
         tmp_path,
         tools=TOOLS_BASE,
-        pid=2002,
+        pid=2_147_402_002,
         stage_id="cand-drain",
         label="drain",
         responders=synthetic_responders,

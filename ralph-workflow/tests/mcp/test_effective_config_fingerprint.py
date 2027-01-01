@@ -35,13 +35,13 @@ _HEX_64 = re.compile(r"[0-9a-f]{64}")
 def test_validate_init_metadata_passes_on_matching_fingerprint() -> None:
     err = _validate_init_metadata(
         {
-            "pid": 1001,
+            "pid": 2_147_401_001,
             "spawn_id": "stage_x",
             "session_id": "sess_x",
             "broker_secret_fingerprint": "fp_x",
             "effective_config_fingerprint": "cfg_x",
         },
-        expected_pid=1001,
+        expected_pid=2_147_401_001,
         expected_spawn_id="stage_x",
         expected_session_id="sess_x",
         expected_broker_fingerprint="fp_x",
@@ -55,13 +55,13 @@ def test_validate_init_metadata_passes_on_matching_fingerprint() -> None:
 def test_validate_init_metadata_flags_mismatched_fingerprint() -> None:
     err = _validate_init_metadata(
         {
-            "pid": 1001,
+            "pid": 2_147_401_001,
             "spawn_id": "stage_x",
             "session_id": "sess_x",
             "broker_secret_fingerprint": "fp_x",
             "effective_config_fingerprint": "cfg_y",
         },
-        expected_pid=1001,
+        expected_pid=2_147_401_001,
         expected_spawn_id="stage_x",
         expected_session_id="sess_x",
         expected_broker_fingerprint="fp_x",
@@ -78,13 +78,13 @@ def test_validate_init_metadata_flags_mismatched_fingerprint() -> None:
 def test_none_expected_baseline_is_tolerated_not_a_mismatch() -> None:
     err = _validate_init_metadata(
         {
-            "pid": 1001,
+            "pid": 2_147_401_001,
             "spawn_id": "stage_x",
             "session_id": "sess_x",
             "broker_secret_fingerprint": "fp_x",
             "effective_config_fingerprint": None,
         },
-        expected_pid=1001,
+        expected_pid=2_147_401_001,
         expected_spawn_id="stage_x",
         expected_session_id="sess_x",
         expected_broker_fingerprint="fp_x",

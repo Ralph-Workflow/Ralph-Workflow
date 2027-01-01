@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -378,6 +379,7 @@ def test_the_integration_record_keeps_the_error_and_the_file_names(tmp_path: Pat
     assert read_record(tmp_path) == record
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS refuses names that are not UTF-8")
 @pytest.mark.parametrize("mode", ["full", "incremental"])
 def test_broken_file_names_do_not_stop_the_index_and_are_reported_once(
     tmp_path: Path, mode: str

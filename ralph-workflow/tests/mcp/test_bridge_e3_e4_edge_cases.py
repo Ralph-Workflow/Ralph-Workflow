@@ -26,7 +26,7 @@ def _make_listening_socket() -> tuple[str, int, socket.socket]:
 
 
 class _FakeProcess:
-    def __init__(self, poll_result: int | None = None, pid: int = 9999) -> None:
+    def __init__(self, poll_result: int | None = None, pid: int = 2_147_409_999) -> None:
         self._poll_result = poll_result
         self._pid = pid
         self.terminated = False
@@ -53,7 +53,7 @@ class _FakeProcess:
 
 def _make_inner(
     poll_result: int | None = None,
-    pid: int = 9999,
+    pid: int = 2_147_409_999,
     endpoint: str = "http://127.0.0.1:9100/mcp",
 ) -> StandaloneMcpProcess:
     session_file = pathlib.Path(tempfile.mkdtemp()) / "session.json"
@@ -179,14 +179,14 @@ def test_e34_persistent_connection_closed_on_handover_retries_safely() -> None:
 
 
 def test_e41_lock_released_during_candidate_spawn() -> None:
-    old_inner = _make_inner(poll_result=None, pid=1001)
+    old_inner = _make_inner(poll_result=None, pid=2_147_401_001)
     spawn_started = threading.Event()
     spawn_can_finish = threading.Event()
 
     def slow_candidate_spawn() -> StandaloneMcpProcess:
         spawn_started.set()
         spawn_can_finish.wait(timeout=2.0)
-        return _make_inner(poll_result=None, pid=2002)
+        return _make_inner(poll_result=None, pid=2_147_402_002)
 
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,
@@ -203,19 +203,19 @@ def test_e41_lock_released_during_candidate_spawn() -> None:
     t.start()
     spawn_started.wait(timeout=1.0)
     assert bridge.agent_endpoint_uri() == "http://127.0.0.1:9100/mcp"
-    assert bridge._inner.process.pid == 1001
+    assert bridge._inner.process.pid == 2_147_401_001
 
     spawn_can_finish.set()
     t.join(timeout=2.0)
     assert not t.is_alive()
-    assert bridge._inner.process.pid == 2002
+    assert bridge._inner.process.pid == 2_147_402_002
 
 
 def test_e42_concurrent_health_checks_serialized() -> None:
-    inner = _make_inner(poll_result=None, pid=1001)
+    inner = _make_inner(poll_result=None, pid=2_147_401_001)
     bridge = lifecycle.RestartAwareMcpBridge(
         inner,
-        restart_fn=lambda: _make_inner(poll_result=None, pid=2002),
+        restart_fn=lambda: _make_inner(poll_result=None, pid=2_147_402_002),
         restart_policy=McpRestartPolicy(max_restarts=5, cooldown_seconds=0.0),
         run_id="test-run",
     )
@@ -238,8 +238,8 @@ def test_e42_concurrent_health_checks_serialized() -> None:
 
 def test_e43_supervisor_exit_cancels_inflight_replacement_without_leak() -> None:
     _host, _port, sock = _make_listening_socket()
-    old_inner = _make_inner(poll_result=None, pid=1001)
-    candidate_proc = _FakeProcess(poll_result=None, pid=2002)
+    old_inner = _make_inner(poll_result=None, pid=2_147_401_001)
+    candidate_proc = _FakeProcess(poll_result=None, pid=2_147_402_002)
     candidate_session = pathlib.Path(tempfile.mkdtemp()) / "session.json"
     candidate_session.write_text("{}", encoding="utf-8")
     candidate = StandaloneMcpProcess(
@@ -274,10 +274,10 @@ def test_e43_supervisor_exit_cancels_inflight_replacement_without_leak() -> None
 
 def test_e44_bridge_shutdown_cleans_resources() -> None:
     _host, _port, sock = _make_listening_socket()
-    inner = _make_inner(poll_result=None, pid=1001)
+    inner = _make_inner(poll_result=None, pid=2_147_401_001)
     bridge = lifecycle.RestartAwareMcpBridge(
         inner,
-        restart_fn=lambda: _make_inner(poll_result=None, pid=2002),
+        restart_fn=lambda: _make_inner(poll_result=None, pid=2_147_402_002),
         restart_policy=McpRestartPolicy(max_restarts=5, cooldown_seconds=0.0),
         run_id="test-run",
     )
@@ -289,10 +289,10 @@ def test_e44_bridge_shutdown_cleans_resources() -> None:
 
 
 def test_e45_bridge_shutdown_is_idempotent() -> None:
-    inner = _make_inner(poll_result=None, pid=1001)
+    inner = _make_inner(poll_result=None, pid=2_147_401_001)
     bridge = lifecycle.RestartAwareMcpBridge(
         inner,
-        restart_fn=lambda: _make_inner(poll_result=None, pid=2002),
+        restart_fn=lambda: _make_inner(poll_result=None, pid=2_147_402_002),
         restart_policy=McpRestartPolicy(max_restarts=5, cooldown_seconds=0.0),
         run_id="test-run",
     )
@@ -303,9 +303,9 @@ def test_e45_bridge_shutdown_is_idempotent() -> None:
 
 
 def test_e46_candidate_death_on_probation_triggers_immediate_replacement() -> None:
-    old_inner = _make_inner(poll_result=None, pid=1001)
-    candidate = _make_inner(poll_result=None, pid=2002)
-    replacement = _make_inner(poll_result=None, pid=3003)
+    old_inner = _make_inner(poll_result=None, pid=2_147_401_001)
+    candidate = _make_inner(poll_result=None, pid=2_147_402_002)
+    replacement = _make_inner(poll_result=None, pid=2_147_403_003)
 
     spawn_counts = {"candidate": 0, "replacement": 0}
 
@@ -326,7 +326,7 @@ def test_e46_candidate_death_on_probation_triggers_immediate_replacement() -> No
 
     promoted = bridge._perform_restart(process_exited=False, probe_duration_s=1.0)
     assert promoted is True
-    assert bridge.process.pid == 2002
+    assert bridge.process.pid == 2_147_402_002
 
     cast_proc = candidate.process
     assert isinstance(cast_proc, _FakeProcess)
@@ -335,4 +335,4 @@ def test_e46_candidate_death_on_probation_triggers_immediate_replacement() -> No
     restarted = bridge.check_health_and_restart_if_needed()
     assert restarted is True
     assert bridge.restart_count == 2
-    assert bridge.process.pid == 3003
+    assert bridge.process.pid == 2_147_403_003

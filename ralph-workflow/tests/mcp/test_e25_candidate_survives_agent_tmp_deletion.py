@@ -39,7 +39,7 @@ pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(10)]
 
 
 class _DummyProcess(ProcessLike):
-    def __init__(self, pid: int = 4321) -> None:
+    def __init__(self, pid: int = 2_147_404_321) -> None:
         self._pid = pid
         self._poll: int | None = None
 
@@ -307,7 +307,7 @@ def test_missing_candidate_input_is_typed_counted_failure(tmp_path: Path) -> Non
 
 
 def test_restart_aware_bridge_counts_failed_candidate_on_missing_input(tmp_path: Path) -> None:
-    old_proc = _DummyProcess(pid=5001)
+    old_proc = _DummyProcess(pid=2_147_405_001)
     old_inner = StandaloneMcpProcess(
         endpoint="http://127.0.0.1:9984/mcp",
         process=old_proc,
@@ -336,7 +336,7 @@ def test_restart_aware_bridge_counts_failed_candidate_on_missing_input(tmp_path:
     assert elapsed < 1.0
     assert success is False
     assert bridge.restart_count == 1
-    assert bridge.process.pid == 5001
+    assert bridge.process.pid == 2_147_405_001
     assert old_proc.poll() is None
 
 

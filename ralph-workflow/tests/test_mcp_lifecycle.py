@@ -73,7 +73,7 @@ def _isolate_contention_signals() -> None:
 
 
 class FakeProcess:
-    def __init__(self, poll_result: int | None = None, pid: int = 12345) -> None:
+    def __init__(self, poll_result: int | None = None, pid: int = 2_147_412_345) -> None:
         self._poll_result = poll_result
         self._pid = pid
         self.terminated = False
@@ -128,7 +128,7 @@ def test_start_mcp_server_uses_injected_dependencies(tmp_path: Path) -> None:
         seen["command"] = command
         seen["cwd"] = cwd
         seen["env"] = env
-        return FakeProcess(pid=9999)
+        return FakeProcess(pid=2_147_409_999)
 
     def fake_preflight(
         endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
@@ -1057,7 +1057,7 @@ def _lifecycle_deps_capturing_env(
         pass_fds: tuple[int, ...] = (),
     ) -> FakeProcess:
         captured_env.update(env)
-        return FakeProcess(pid=9999)
+        return FakeProcess(pid=2_147_409_999)
 
     def fake_preflight(
         endpoint: str, required_tools: list[str], timeout: timedelta, stop: object

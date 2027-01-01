@@ -13,7 +13,7 @@ from ralph.mcp.server import (
 
 
 class _FakeProcess:
-    def __init__(self, poll_result: int | None = None, pid: int = 9999) -> None:
+    def __init__(self, poll_result: int | None = None, pid: int = 2_147_409_999) -> None:
         self._poll_result = poll_result
         self._pid = pid
         self.terminated = False
@@ -41,7 +41,7 @@ class _FakeProcess:
 def _make_inner(
     tmp_path: pathlib.Path,
     poll_result: int | None = None,
-    pid: int = 9999,
+    pid: int = 2_147_409_999,
     endpoint: str = "http://127.0.0.1:9100/mcp",
 ) -> StandaloneMcpProcess:
     session_file = tmp_path / f"session_{pid}.json"
@@ -64,7 +64,7 @@ def _probe_bridge(
     if clock_fn is not None:
         kwargs["clock_fn"] = clock_fn
     return lifecycle.RestartAwareMcpBridge(
-        _make_inner(tmp_path, poll_result=None, pid=1001),
+        _make_inner(tmp_path, poll_result=None, pid=2_147_401_001),
         restart_fn=lambda: _make_inner(tmp_path),
         restart_policy=McpRestartPolicy(max_restarts=3, cooldown_seconds=0.0),
         run_id="test-run",

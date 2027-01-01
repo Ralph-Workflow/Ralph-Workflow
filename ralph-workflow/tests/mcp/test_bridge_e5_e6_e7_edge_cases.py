@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(10)]
 
 class _FakeProcess:
     def __init__(
-        self, poll_result: int | None = None, pid: int = 9999, *, unkillable: bool = False
+        self, poll_result: int | None = None, pid: int = 2_147_409_999, *, unkillable: bool = False
     ) -> None:
         self._poll_result = poll_result
         self._pid = pid
@@ -57,7 +57,7 @@ class _FakeProcess:
 
 def _make_inner(
     poll_result: int | None = None,
-    pid: int = 9999,
+    pid: int = 2_147_409_999,
     endpoint: str = "http://127.0.0.1:9100/mcp",
     *,
     unkillable: bool = False,
@@ -72,10 +72,10 @@ def _make_inner(
 
 
 def test_e51_pid_reuse_guard_anchored_to_bridge_generation() -> None:
-    inner = _make_inner(poll_result=None, pid=1001)
+    inner = _make_inner(poll_result=None, pid=2_147_401_001)
     bridge = lifecycle.RestartAwareMcpBridge(
         inner,
-        restart_fn=lambda: _make_inner(poll_result=None, pid=1001),
+        restart_fn=lambda: _make_inner(poll_result=None, pid=2_147_401_001),
         restart_policy=McpRestartPolicy(max_restarts=5, cooldown_seconds=0.0),
         run_id="test-run",
     )
@@ -86,7 +86,7 @@ def test_e51_pid_reuse_guard_anchored_to_bridge_generation() -> None:
     restarted = bridge._handle_failed_probe_under_lock(
         fresh_b_signal=False,
         probe_duration_s=1.0,
-        probed_pid=1001,
+        probed_pid=2_147_401_001,
         probed_generation=initial_gen,
     )
     assert restarted is False
@@ -102,8 +102,8 @@ def test_e52_unkillable_child_does_not_block_promotion(
     monkeypatch.setattr(lifecycle, "_UNKILLABLE_REAP_RETRY_S", 0.0)
 
     workspace = tmp_path
-    old_inner = _make_inner(poll_result=None, pid=1001, unkillable=True)
-    candidate = _make_inner(poll_result=None, pid=2002)
+    old_inner = _make_inner(poll_result=None, pid=2_147_401_001, unkillable=True)
+    candidate = _make_inner(poll_result=None, pid=2_147_402_002)
 
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,
@@ -128,8 +128,8 @@ def test_e52_unkillable_child_promotes_via_full_make_before_break(
     monkeypatch.setattr(lifecycle, "_UNKILLABLE_REAP_RETRY_S", 0.0)
 
     workspace = tmp_path
-    old_inner = _make_inner(poll_result=None, pid=1001, unkillable=True)
-    candidate = _make_inner(poll_result=None, pid=2002)
+    old_inner = _make_inner(poll_result=None, pid=2_147_401_001, unkillable=True)
+    candidate = _make_inner(poll_result=None, pid=2_147_402_002)
 
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,
@@ -143,12 +143,12 @@ def test_e52_unkillable_child_promotes_via_full_make_before_break(
     promoted = bridge._perform_restart(process_exited=False, probe_duration_s=1.0)
     assert promoted is True
     assert bridge.process is candidate.process
-    assert bridge.process.pid == 2002
+    assert bridge.process.pid == 2_147_402_002
 
 
 def test_e53_stopped_child_trips_deferral_ceiling_and_forces_replacement() -> None:
-    stopped_inner = _make_inner(poll_result=None, pid=1001)
-    replacement = _make_inner(poll_result=None, pid=2002)
+    stopped_inner = _make_inner(poll_result=None, pid=2_147_401_001)
+    replacement = _make_inner(poll_result=None, pid=2_147_402_002)
 
     bridge = lifecycle.RestartAwareMcpBridge(
         stopped_inner,
@@ -162,7 +162,7 @@ def test_e53_stopped_child_trips_deferral_ceiling_and_forces_replacement() -> No
         restarted = bridge._handle_failed_probe_under_lock(
             fresh_b_signal=True,
             probe_duration_s=1.0,
-            probed_pid=1001,
+            probed_pid=2_147_401_001,
             probed_generation=0,
         )
         assert restarted is False
@@ -175,11 +175,11 @@ def test_e53_stopped_child_trips_deferral_ceiling_and_forces_replacement() -> No
     restarted = bridge._handle_failed_probe_under_lock(
         fresh_b_signal=True,
         probe_duration_s=1.0,
-        probed_pid=1001,
+        probed_pid=2_147_401_001,
         probed_generation=0,
     )
     assert restarted is True
-    assert bridge.process.pid == 2002
+    assert bridge.process.pid == 2_147_402_002
     assert bridge.restart_count == 1
 
 
@@ -214,10 +214,10 @@ def test_e54_zombie_child_reaped_by_poll() -> None:
 
 
 def test_e54_is_alive_process_uses_poll_not_bare_kill() -> None:
-    live = _FakeProcess(poll_result=None, pid=1001)
+    live = _FakeProcess(poll_result=None, pid=2_147_401_001)
     assert lifecycle.is_alive_process(live) is True
 
-    dead = _FakeProcess(poll_result=0, pid=1001)
+    dead = _FakeProcess(poll_result=0, pid=2_147_401_001)
     assert lifecycle.is_alive_process(dead) is False
 
     class _NoPoll:
@@ -232,8 +232,8 @@ def test_e61_suspend_resume_clock_jump_trips_wall_time_ceiling() -> None:
     def fake_clock() -> float:
         return current_time[0]
 
-    inner = _make_inner(poll_result=None, pid=1001)
-    replacement = _make_inner(poll_result=None, pid=2002)
+    inner = _make_inner(poll_result=None, pid=2_147_401_001)
+    replacement = _make_inner(poll_result=None, pid=2_147_402_002)
 
     bridge = lifecycle.RestartAwareMcpBridge(
         inner,
@@ -247,7 +247,7 @@ def test_e61_suspend_resume_clock_jump_trips_wall_time_ceiling() -> None:
     restarted = bridge._handle_failed_probe_under_lock(
         fresh_b_signal=True,
         probe_duration_s=1.0,
-        probed_pid=1001,
+        probed_pid=2_147_401_001,
         probed_generation=0,
     )
     assert restarted is False
@@ -258,17 +258,17 @@ def test_e61_suspend_resume_clock_jump_trips_wall_time_ceiling() -> None:
     restarted = bridge._handle_failed_probe_under_lock(
         fresh_b_signal=True,
         probe_duration_s=1.0,
-        probed_pid=1001,
+        probed_pid=2_147_401_001,
         probed_generation=0,
     )
     assert restarted is True
-    assert bridge.process.pid == 2002
+    assert bridge.process.pid == 2_147_402_002
 
 
 def test_e62_probe_slack_bounds_classification() -> None:
     bridge = lifecycle.RestartAwareMcpBridge(
-        _make_inner(poll_result=None, pid=1001),
-        restart_fn=lambda: _make_inner(poll_result=None, pid=2002),
+        _make_inner(poll_result=None, pid=2_147_401_001),
+        restart_fn=lambda: _make_inner(poll_result=None, pid=2_147_402_002),
         restart_policy=McpRestartPolicy(max_restarts=5, cooldown_seconds=0.0),
         run_id="test-run",
     )
@@ -277,7 +277,7 @@ def test_e62_probe_slack_bounds_classification() -> None:
 
 
 def test_e63_flapping_server_resets_consecutive_failures() -> None:
-    inner = _make_inner(poll_result=None, pid=1001)
+    inner = _make_inner(poll_result=None, pid=2_147_401_001)
     probe_results = [True, False, True, False, False, False, True]
 
     def probe_fn(endpoint: str, timeout: timedelta) -> None:
@@ -287,7 +287,7 @@ def test_e63_flapping_server_resets_consecutive_failures() -> None:
 
     bridge = lifecycle.RestartAwareMcpBridge(
         inner,
-        restart_fn=lambda: _make_inner(poll_result=None, pid=2002),
+        restart_fn=lambda: _make_inner(poll_result=None, pid=2_147_402_002),
         restart_policy=McpRestartPolicy(max_restarts=5, cooldown_seconds=0.0),
         run_id="test-run",
         probe_fn=probe_fn,
@@ -326,8 +326,8 @@ def test_e63_flapping_server_resets_consecutive_failures() -> None:
 
 def test_e64_import_time_invariants_positive() -> None:
     bridge = lifecycle.RestartAwareMcpBridge(
-        _make_inner(poll_result=None, pid=1001),
-        restart_fn=lambda: _make_inner(poll_result=None, pid=2002),
+        _make_inner(poll_result=None, pid=2_147_401_001),
+        restart_fn=lambda: _make_inner(poll_result=None, pid=2_147_402_002),
         restart_policy=McpRestartPolicy(max_restarts=5, cooldown_seconds=0.0),
         run_id="test-run",
     )
@@ -380,7 +380,7 @@ def test_e71_enospc_fail_closed_for_ledger_only(tmp_path: pathlib.Path) -> None:
 
 
 def test_e72_candidate_limit_exhaustion_keeps_old_child() -> None:
-    old_inner = _make_inner(poll_result=None, pid=1001)
+    old_inner = _make_inner(poll_result=None, pid=2_147_401_001)
 
     def limit_exceeded_spawn() -> StandaloneMcpProcess:
         raise OSError(24, "Too many open files")
@@ -394,15 +394,15 @@ def test_e72_candidate_limit_exhaustion_keeps_old_child() -> None:
 
     restarted = bridge._perform_restart(process_exited=False, probe_duration_s=1.0)
     assert restarted is False
-    assert bridge.process.pid == 1001
+    assert bridge.process.pid == 2_147_401_001
     assert old_inner.process.poll() is None
 
 
 def test_e73_contention_signal_defers_restart() -> None:
-    old_inner = _make_inner(poll_result=None, pid=1001)
+    old_inner = _make_inner(poll_result=None, pid=2_147_401_001)
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,
-        restart_fn=lambda: _make_inner(poll_result=None, pid=2002),
+        restart_fn=lambda: _make_inner(poll_result=None, pid=2_147_402_002),
         restart_policy=McpRestartPolicy(max_restarts=5, cooldown_seconds=0.0),
         run_id="test-run",
         contention_signal_producer=lambda: True,
@@ -411,10 +411,10 @@ def test_e73_contention_signal_defers_restart() -> None:
     restarted = bridge._handle_failed_probe_under_lock(
         fresh_b_signal=True,
         probe_duration_s=1.0,
-        probed_pid=1001,
+        probed_pid=2_147_401_001,
         probed_generation=0,
     )
     assert restarted is False
     assert bridge.diagnostics().deferred_probe_failures == 1
     assert bridge.restart_count == 0
-    assert bridge.process.pid == 1001
+    assert bridge.process.pid == 2_147_401_001

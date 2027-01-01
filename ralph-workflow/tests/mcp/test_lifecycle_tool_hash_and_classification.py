@@ -48,7 +48,7 @@ def test_candidate_verification_retains_tool_hash_on_success(
     tools = [{"name": "read_file", "description": "Read file", "inputSchema": {}}]
     expected_hash = compute_tool_set_hash(tools)
     bridge = lifecycle.RestartAwareMcpBridge(
-        _make_inner(poll_result=None, pid=1001),
+        _make_inner(poll_result=None, pid=2_147_401_001),
         restart_fn=_make_inner,
         restart_policy=McpRestartPolicy(max_restarts=3, cooldown_seconds=0.0),
         run_id="test-run",
@@ -58,7 +58,7 @@ def test_candidate_verification_retains_tool_hash_on_success(
     candidate = _handover_candidate(
         tmp_path,
         tools=tools,
-        pid=2002,
+        pid=2_147_402_002,
         stage_id="test-stage-1",
         label="s1",
         responders=synthetic_responders,
@@ -76,7 +76,7 @@ def test_tool_set_drift_refused_when_old_child_alive(
     tools_old = [{"name": "read_file", "description": "Read file", "inputSchema": {}}]
     tools_new = [{"name": "other_tool", "description": "Other", "inputSchema": {}}]
     bridge = lifecycle.RestartAwareMcpBridge(
-        _make_inner(poll_result=None, pid=1001),
+        _make_inner(poll_result=None, pid=2_147_401_001),
         restart_fn=_make_inner,
         restart_policy=McpRestartPolicy(max_restarts=3, cooldown_seconds=0.0),
         run_id="test-run",
@@ -86,7 +86,7 @@ def test_tool_set_drift_refused_when_old_child_alive(
     candidate = _handover_candidate(
         tmp_path,
         tools=tools_new,
-        pid=2002,
+        pid=2_147_402_002,
         stage_id="test-stage-drift",
         label="sd",
         responders=synthetic_responders,
@@ -107,7 +107,7 @@ def test_tool_set_drift_promoted_when_old_child_dead(
     tools_old = [{"name": "read_file", "description": "Read file", "inputSchema": {}}]
     tools_new = [{"name": "other_tool", "description": "Other", "inputSchema": {}}]
     bridge = lifecycle.RestartAwareMcpBridge(
-        _make_inner(poll_result=1, pid=1001),
+        _make_inner(poll_result=1, pid=2_147_401_001),
         restart_fn=_make_inner,
         restart_policy=McpRestartPolicy(max_restarts=3, cooldown_seconds=0.0),
         run_id="test-run",
@@ -118,7 +118,7 @@ def test_tool_set_drift_promoted_when_old_child_dead(
     candidate = _handover_candidate(
         tmp_path,
         tools=tools_new,
-        pid=2002,
+        pid=2_147_402_002,
         stage_id="test-stage-dead",
         label="sdead",
         responders=synthetic_responders,
@@ -139,7 +139,7 @@ def _probe_bridge(
     if clock_fn is not None:
         kwargs["clock_fn"] = clock_fn
     return lifecycle.RestartAwareMcpBridge(
-        _make_inner(poll_result=None, pid=1001),
+        _make_inner(poll_result=None, pid=2_147_401_001),
         restart_fn=_make_inner,
         restart_policy=McpRestartPolicy(max_restarts=3, cooldown_seconds=0.0),
         run_id="test-run",
@@ -259,7 +259,7 @@ def test_mcp_server_error_psutil_status_and_handover_step() -> None:
         restart_count=1,
         handover_step="spawn_candidate",
         psutil_status="sleeping",
-        child_pid=12345,
+        child_pid=2_147_412_345,
     )
     assert err.handover_step == "spawn_candidate"
     assert err.psutil_status == "sleeping"
@@ -317,7 +317,7 @@ def test_tool_registry_cap_error_carries_psutil_status_of_live_child(
 
 def test_initial_tool_hash_timeout_is_bounded() -> None:
     bridge = lifecycle.RestartAwareMcpBridge(
-        _make_inner(poll_result=None, pid=1001),
+        _make_inner(poll_result=None, pid=2_147_401_001),
         restart_fn=_make_inner,
         restart_policy=McpRestartPolicy(max_restarts=3, cooldown_seconds=0.0),
         run_id="test-run",
@@ -337,7 +337,7 @@ def test_capture_tool_hash_baseline_stores_served_hash(tmp_path: pathlib.Path) -
         seen.append((endpoint, timeout))
         return TOOLS_BASE
 
-    bridge = _bridge_with_old_child(tmp_path, old_pid=1001, tool_entries_fn=_fetch)
+    bridge = _bridge_with_old_child(tmp_path, old_pid=2_147_401_001, tool_entries_fn=_fetch)
     bridge.capture_tool_hash_baseline()
 
     assert bridge.diagnostics().tool_set_hash == compute_tool_set_hash(TOOLS_BASE)
@@ -358,7 +358,7 @@ def test_baseline_capture_failure_blocks_candidate_promotion_when_old_child_aliv
     def _boom(endpoint: str, timeout: float) -> list[dict[str, object]]:
         raise TimeoutError(f"tools/list unavailable at {endpoint}")
 
-    bridge = _bridge_with_old_child(tmp_path, old_pid=1001, tool_entries_fn=_boom)
+    bridge = _bridge_with_old_child(tmp_path, old_pid=2_147_401_001, tool_entries_fn=_boom)
     old_process_before = bridge.process
     old_inner_pid_before = bridge.process.pid
 
@@ -373,14 +373,16 @@ def test_baseline_capture_failure_blocks_candidate_promotion_when_old_child_aliv
     candidate = _handover_candidate(
         tmp_path,
         tools=TOOLS_DRIFTED,
-        pid=2002,
+        pid=2_147_402_002,
         stage_id="cand-fail-closed",
         label="failclosed",
         responders=synthetic_responders,
     )
 
     with _captured_logs() as refuse_records:
-        ok = bridge._verify_candidate_socket(candidate, candidate.handover_parent_sock, 2002)
+        ok = bridge._verify_candidate_socket(
+            candidate, candidate.handover_parent_sock, 2_147_402_002
+        )
 
     assert ok is False
     assert any(
@@ -401,7 +403,7 @@ def test_baseline_unavailable_promotes_candidate_when_old_child_dead(
         raise TimeoutError(f"tools/list unavailable at {endpoint}")
 
     bridge = lifecycle.RestartAwareMcpBridge(
-        _make_inner(poll_result=1, pid=1001),
+        _make_inner(poll_result=1, pid=2_147_401_001),
         restart_fn=_make_inner,
         restart_policy=McpRestartPolicy(max_restarts=3, cooldown_seconds=0.0),
         run_id="test-run",
@@ -416,14 +418,16 @@ def test_baseline_unavailable_promotes_candidate_when_old_child_dead(
     candidate = _handover_candidate(
         tmp_path,
         tools=TOOLS_DRIFTED,
-        pid=2003,
+        pid=2_147_402_003,
         stage_id="cand-dead-escape",
         label="deadescape",
         responders=synthetic_responders,
     )
 
     with _captured_logs() as promote_records:
-        ok = bridge._verify_candidate_socket(candidate, candidate.handover_parent_sock, 2003)
+        ok = bridge._verify_candidate_socket(
+            candidate, candidate.handover_parent_sock, 2_147_402_003
+        )
 
     assert ok is True
     assert any(
@@ -532,7 +536,7 @@ def test_tool_set_drift_logs_tool_diff_and_counts_failed_attempt(
         candidate = _handover_candidate(
             tmp_path,
             tools=TOOLS_DRIFTED,
-            pid=2002,
+            pid=2_147_402_002,
             stage_id="cand-drift",
             label="drift",
             responders=synthetic_responders,
@@ -542,7 +546,7 @@ def test_tool_set_drift_logs_tool_diff_and_counts_failed_attempt(
 
     bridge = _bridge_with_old_child(
         tmp_path,
-        old_pid=1001,
+        old_pid=2_147_401_001,
         restart_fn=_spawn_candidate,
         tool_entries_fn=lambda endpoint, timeout: list(TOOLS_BASE),
     )
@@ -553,7 +557,7 @@ def test_tool_set_drift_logs_tool_diff_and_counts_failed_attempt(
 
     assert replaced is False
     assert bridge.restart_count == 1
-    assert bridge.process.pid == 1001
+    assert bridge.process.pid == 2_147_401_001
     assert len(candidates) == 1
     assert candidates[0].process.poll() is not None
     drift_logs = [record for record in records if "tool-set drift" in record.lower()]
@@ -567,14 +571,14 @@ def test_validated_candidate_hash_replaces_baseline_for_next_candidate(
     synthetic_responders: list[_SyntheticResponder],
 ) -> None:
     bridge = _bridge_with_old_child(
-        tmp_path, old_pid=1001, tool_entries_fn=lambda endpoint, timeout: list(TOOLS_BASE)
+        tmp_path, old_pid=2_147_401_001, tool_entries_fn=lambda endpoint, timeout: list(TOOLS_BASE)
     )
     bridge.capture_tool_hash_baseline()
 
     matching = _handover_candidate(
         tmp_path,
         tools=TOOLS_BASE,
-        pid=2002,
+        pid=2_147_402_002,
         stage_id="cand-a",
         label="a",
         responders=synthetic_responders,
@@ -586,7 +590,7 @@ def test_validated_candidate_hash_replaces_baseline_for_next_candidate(
     drifted = _handover_candidate(
         tmp_path,
         tools=TOOLS_DRIFTED,
-        pid=2003,
+        pid=2_147_402_003,
         stage_id="cand-b",
         label="b",
         responders=synthetic_responders,

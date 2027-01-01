@@ -36,7 +36,7 @@ pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(30)]
 
 
 class _FakeProcess:
-    def __init__(self, poll_result: int | None = None, pid: int = 9999) -> None:
+    def __init__(self, poll_result: int | None = None, pid: int = 2_147_409_999) -> None:
         self._poll_result = poll_result
         self._pid = pid
         self.terminated = False
@@ -64,7 +64,7 @@ class _FakeProcess:
 def _make_inner(
     tmp_path: pathlib.Path,
     poll_result: int | None = None,
-    pid: int = 9999,
+    pid: int = 2_147_409_999,
     endpoint: str = "http://127.0.0.1:9100/mcp",
 ) -> StandaloneMcpProcess:
     session_file = tmp_path / f"session_{pid}.json"
@@ -441,8 +441,8 @@ def test_e32_production_bridge_client_timeout_surfaces_typed_network_error(
 def test_e34_candidate_warmup_probe_failure_keeps_healthy_old_child_alive(
     tmp_path: pathlib.Path,
 ) -> None:
-    old_inner = _make_inner(tmp_path, poll_result=None, pid=1001)
-    candidate_inner = _make_inner(tmp_path, poll_result=None, pid=2002)
+    old_inner = _make_inner(tmp_path, poll_result=None, pid=2_147_401_001)
+    candidate_inner = _make_inner(tmp_path, poll_result=None, pid=2_147_402_002)
 
     class _FailingWarmupBridge(lifecycle.RestartAwareMcpBridge):
         def _verify_candidate(self, candidate: StandaloneMcpProcess) -> bool:
@@ -466,7 +466,7 @@ def test_e34_candidate_warmup_probe_failure_keeps_healthy_old_child_alive(
     assert isinstance(old_proc, _FakeProcess)
     assert old_proc.terminated is False
     assert old_proc.poll() is None
-    assert bridge.process.pid == 1001
+    assert bridge.process.pid == 2_147_401_001
     assert bridge._inner is old_inner
 
 
@@ -737,8 +737,8 @@ def test_e41_bridge_state_transitions_cleanly_without_dropping_requests(
 def test_e61_log_level_suppression_during_expected_rotation_transient(
     tmp_path: pathlib.Path,
 ) -> None:
-    old_inner = _make_inner(tmp_path, poll_result=None, pid=1001)
-    new_inner = _make_inner(tmp_path, poll_result=None, pid=2002)
+    old_inner = _make_inner(tmp_path, poll_result=None, pid=2_147_401_001)
+    new_inner = _make_inner(tmp_path, poll_result=None, pid=2_147_402_002)
 
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,
@@ -779,8 +779,8 @@ def test_e61_clock_enforced_single_attempt_per_backoff_interval(tmp_path: pathli
     def fake_sleep(secs: float) -> None:
         cooldown_called.append(secs)
 
-    old_inner = _make_inner(tmp_path, poll_result=None, pid=1001)
-    new_inner = _make_inner(tmp_path, poll_result=None, pid=2002)
+    old_inner = _make_inner(tmp_path, poll_result=None, pid=2_147_401_001)
+    new_inner = _make_inner(tmp_path, poll_result=None, pid=2_147_402_002)
 
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,

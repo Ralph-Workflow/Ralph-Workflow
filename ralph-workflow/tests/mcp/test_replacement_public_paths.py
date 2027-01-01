@@ -24,8 +24,8 @@ from ralph.mcp.server._standalone_mcp_process import StandaloneMcpProcess
 pytestmark = pytest.mark.timeout_seconds(15)
 
 _ENDPOINT = "http://127.0.0.1:9137/mcp"
-_OLD_PID = 1001
-_CANDIDATE_PID = 2002
+_OLD_PID = 2_147_401_001
+_CANDIDATE_PID = 2_147_402_002
 _OLD_STAGE_ID = "stage-old"
 _CANDIDATE_STAGE_ID = "stage-candidate"
 

@@ -31,6 +31,9 @@ from ralph.process.manager import ProcessTerminationIssuer, SpawnOptions, get_pr
 
 pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(10)]
 
+_OLD_PID = 2**31 - 2
+_NEW_PID = 2**31 - 1
+
 _CARRIED_TOOL_ENTRIES: list[dict[str, object]] = [
     {"name": "e17_carried_tool", "description": "Carried across the child swap", "inputSchema": {}},
 ]
@@ -45,7 +48,7 @@ def _served_marker(registry: UpstreamRegistry, alias: str) -> str:
 
 
 class _FakeProcess:
-    def __init__(self, poll_result: int | None = None, pid: int = 9999) -> None:
+    def __init__(self, poll_result: int | None = None, pid: int = 2_147_409_999) -> None:
         self._poll_result = poll_result
         self._pid = pid
         self.terminated = False
@@ -76,7 +79,7 @@ class _FakeProcess:
 def _make_inner(
     tmp_path: pathlib.Path,
     poll_result: int | None = None,
-    pid: int = 9999,
+    pid: int = 2_147_409_999,
     endpoint: str = "http://127.0.0.1:9100/mcp",
 ) -> StandaloneMcpProcess:
     session_file = tmp_path / f"session_{pid}.json"
@@ -252,8 +255,8 @@ def test_e17_transport_loop_breaker_reset_clears_the_carried_streak(
 
 
 def test_e17_bridge_state_continuity_enumeration(tmp_path: pathlib.Path) -> None:
-    old_inner = _make_inner(tmp_path, poll_result=None, pid=1001)
-    new_inner = _make_inner(tmp_path, poll_result=None, pid=2002)
+    old_inner = _make_inner(tmp_path, poll_result=None, pid=_OLD_PID)
+    new_inner = _make_inner(tmp_path, poll_result=None, pid=_NEW_PID)
 
     drain_entered = threading.Event()
     drain_can_finish = threading.Event()
@@ -299,10 +302,10 @@ def test_e17_bridge_state_continuity_enumeration(tmp_path: pathlib.Path) -> None
     assert bridge.restart_count == 1
     assert bridge.diagnostics().restart_attempt_count == 1
     assert bridge.diagnostics().generation == 1
-    assert bridge.process.pid == 2002
+    assert bridge.process.pid == _NEW_PID
     assert bridge.diagnostics().broker_fingerprint is not None
 
-    assert new_inner.process.pid == 2002
+    assert new_inner.process.pid == _NEW_PID
     assert new_inner.process.poll() is None
     assert bridge.diagnostics().consecutive_probe_failures == 0
     assert bridge.diagnostics().deferred_probe_failures == 0
@@ -325,8 +328,8 @@ def test_e17_wrap_up_flags_reset_safe_across_child_swap(tmp_path: pathlib.Path) 
         session_warning_scope,
     )
 
-    old_inner = _make_inner(tmp_path, poll_result=None, pid=1001)
-    new_inner = _make_inner(tmp_path, poll_result=None, pid=2002)
+    old_inner = _make_inner(tmp_path, poll_result=None, pid=_OLD_PID)
+    new_inner = _make_inner(tmp_path, poll_result=None, pid=_NEW_PID)
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,
         restart_fn=lambda: new_inner,
@@ -362,8 +365,8 @@ def test_e17_saturation_counters_reset_safe_across_child_swap(
 ) -> None:
     import ralph.mcp.server._saturated_dispatch as saturated_dispatch
 
-    old_inner = _make_inner(tmp_path, poll_result=None, pid=1001)
-    new_inner = _make_inner(tmp_path, poll_result=None, pid=2002)
+    old_inner = _make_inner(tmp_path, poll_result=None, pid=_OLD_PID)
+    new_inner = _make_inner(tmp_path, poll_result=None, pid=_NEW_PID)
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,
         restart_fn=lambda: new_inner,
@@ -402,8 +405,8 @@ def test_e17_saturation_counters_reset_safe_across_child_swap(
 def test_e17_metrics_reset_safe_across_child_swap(tmp_path: pathlib.Path) -> None:
     from ralph.mcp.server._metrics import get_default_metrics, reset_default_metrics
 
-    old_inner = _make_inner(tmp_path, poll_result=None, pid=1001)
-    new_inner = _make_inner(tmp_path, poll_result=None, pid=2002)
+    old_inner = _make_inner(tmp_path, poll_result=None, pid=_OLD_PID)
+    new_inner = _make_inner(tmp_path, poll_result=None, pid=_NEW_PID)
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,
         restart_fn=lambda: new_inner,
@@ -441,8 +444,8 @@ def test_e17_upstream_sessions_reset_safe_across_child_swap(
     from ralph.mcp.upstream.config import UpstreamMcpServer
     from ralph.mcp.upstream.models import UpstreamTool
 
-    old_inner = _make_inner(tmp_path, poll_result=None, pid=1001)
-    new_inner = _make_inner(tmp_path, poll_result=None, pid=2002)
+    old_inner = _make_inner(tmp_path, poll_result=None, pid=_OLD_PID)
+    new_inner = _make_inner(tmp_path, poll_result=None, pid=_NEW_PID)
 
     class _OldUpstreamClient:
         server_marker = "old"
@@ -531,7 +534,7 @@ def test_e17_upstream_sessions_reset_safe_across_child_swap(
     restarted = bridge.check_health_and_restart_if_needed()
     assert restarted is True
     assert bridge.diagnostics().generation == 1
-    assert bridge.process.pid == 2002
+    assert bridge.process.pid == _NEW_PID
 
     old_tools_after = sorted(proxied.tool.name for proxied in old_registry.tool_definitions())
     new_tools_after = sorted(proxied.tool.name for proxied in new_registry.tool_definitions())
@@ -562,8 +565,8 @@ def test_e17_exec_resource_handle_reset_safe_across_child_swap(
     from ralph.mcp.tools.bridge._registry import build_ralph_tool_registry
     from ralph.workspace.memory import MemoryWorkspace
 
-    old_inner = _make_inner(tmp_path, poll_result=None, pid=1001)
-    new_inner = _make_inner(tmp_path, poll_result=None, pid=2002)
+    old_inner = _make_inner(tmp_path, poll_result=None, pid=_OLD_PID)
+    new_inner = _make_inner(tmp_path, poll_result=None, pid=_NEW_PID)
 
     old_spill_root = tmp_path / "e17_old_spills"
     old_spill_root.mkdir(parents=True, exist_ok=True)
@@ -696,8 +699,8 @@ def test_e17_repetition_tracker_carried_via_bridge_swap_with_fake_inners(
     monkeypatch.setenv(MCP_SNAPSHOT_DIR_ENV, str(_parent_owned_snapshot_dir(tmp_path)))
     signature = _loop_signature()
 
-    old_inner = _make_inner(tmp_path, poll_result=None, pid=1001)
-    new_inner = _make_inner(tmp_path, poll_result=None, pid=2002)
+    old_inner = _make_inner(tmp_path, poll_result=None, pid=_OLD_PID)
+    new_inner = _make_inner(tmp_path, poll_result=None, pid=_NEW_PID)
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,
         restart_fn=lambda: new_inner,

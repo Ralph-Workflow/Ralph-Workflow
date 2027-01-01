@@ -27,7 +27,7 @@ def _isolate_contention_signals() -> Iterator[None]:
 
 
 class _FakeProcess:
-    def __init__(self, poll_result: int | None = None, pid: int = 9999) -> None:
+    def __init__(self, poll_result: int | None = None, pid: int = 2_147_409_999) -> None:
         self._poll_result = poll_result
         self._pid = pid
 

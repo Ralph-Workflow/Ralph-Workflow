@@ -24,7 +24,7 @@ _RESPONDER_JOIN_TIMEOUT_S: float = 5.0
 
 
 class _FakeProcess:
-    def __init__(self, poll_result: int | None = None, pid: int = 9999) -> None:
+    def __init__(self, poll_result: int | None = None, pid: int = 2_147_409_999) -> None:
         self._poll_result = poll_result
         self._pid = pid
         self.terminated = False
@@ -51,7 +51,7 @@ class _FakeProcess:
 
 def _make_inner(
     poll_result: int | None = None,
-    pid: int = 9999,
+    pid: int = 2_147_409_999,
     endpoint: str = "http://127.0.0.1:9100/mcp",
     session_file: pathlib.Path | None = None,
 ) -> StandaloneMcpProcess:
@@ -203,7 +203,7 @@ def _handover_candidate(
 def _bridge_with_old_child(
     tmp_path: pathlib.Path,
     *,
-    old_pid: int = 1001,
+    old_pid: int = 2_147_401_001,
     workspace_root: pathlib.Path | None = None,
     restart_fn: object = None,
     tool_entries_fn: object = None,

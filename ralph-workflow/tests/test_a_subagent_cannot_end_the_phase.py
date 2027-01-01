@@ -329,7 +329,7 @@ def test_opencode_is_given_the_caller_plugin_after_the_users_own(opencode: _Open
 
     assert others == "their-plugin"
     assert isinstance(own, str), "older OpenCode versions accept only strings here"
-    assert Path(own.removeprefix("file://")).is_file()
+    assert Path.from_uri(own).is_file()
 
 
 def test_the_plugin_never_makes_opencode_wait_for_its_packages(opencode: _OpenCode) -> None:

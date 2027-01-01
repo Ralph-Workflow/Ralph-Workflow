@@ -39,7 +39,7 @@ pytestmark = [pytest.mark.subprocess_e2e]
 
 
 class _FakeProcess:
-    def __init__(self, poll_result: int | None = None, pid: int = 9999) -> None:
+    def __init__(self, poll_result: int | None = None, pid: int = 2_147_409_999) -> None:
         self._poll_result = poll_result
         self._pid = pid
         self.terminated = False
@@ -66,7 +66,7 @@ class _FakeProcess:
 
 def _make_inner(
     poll_result: int | None = None,
-    pid: int = 9999,
+    pid: int = 2_147_409_999,
     endpoint: str = "http://127.0.0.1:9100/mcp",
 ) -> StandaloneMcpProcess:
     session_file = pathlib.Path(tempfile.mkdtemp()) / "session.json"
@@ -346,8 +346,8 @@ def test_e13_hung_old_child_reaped_at_drain_deadline(tmp_path: pathlib.Path) -> 
 
 
 def test_e14_inflight_non_idempotent_tool_calls_no_duplicate_dispatch() -> None:
-    old_inner = _make_inner(poll_result=None, pid=1001)
-    candidate = _make_inner(poll_result=None, pid=2002)
+    old_inner = _make_inner(poll_result=None, pid=2_147_401_001)
+    candidate = _make_inner(poll_result=None, pid=2_147_402_002)
 
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,
@@ -360,8 +360,8 @@ def test_e14_inflight_non_idempotent_tool_calls_no_duplicate_dispatch() -> None:
     promoted = bridge._perform_restart(process_exited=False, probe_duration_s=1.0)
     assert promoted is True
     assert bridge._inner is candidate
-    assert bridge.process.pid == 2002
-    assert old_inner.process.pid == 1001
+    assert bridge.process.pid == 2_147_402_002
+    assert old_inner.process.pid == 2_147_401_001
 
 
 def test_e15_inflight_calls_handled_cleanly_during_drain() -> None:
@@ -370,8 +370,8 @@ def test_e15_inflight_calls_handled_cleanly_during_drain() -> None:
     def slow_drain_sleep(seconds: float) -> None:
         drain_completed.wait(timeout=2.0)
 
-    old_inner = _make_inner(poll_result=None, pid=1001)
-    candidate = _make_inner(poll_result=None, pid=2002)
+    old_inner = _make_inner(poll_result=None, pid=2_147_401_001)
+    candidate = _make_inner(poll_result=None, pid=2_147_402_002)
 
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,
@@ -461,8 +461,8 @@ def test_e19_tool_set_drift_detection() -> None:
 
 
 def test_e21_candidate_death_after_promotion_counted() -> None:
-    old_inner = _make_inner(poll_result=None, pid=1001)
-    candidate = _make_inner(poll_result=None, pid=2002)
+    old_inner = _make_inner(poll_result=None, pid=2_147_401_001)
+    candidate = _make_inner(poll_result=None, pid=2_147_402_002)
 
     bridge = lifecycle.RestartAwareMcpBridge(
         old_inner,
@@ -480,16 +480,16 @@ def test_e21_candidate_death_after_promotion_counted() -> None:
     assert isinstance(cast_proc, _FakeProcess)
     cast_proc._poll_result = 137
 
-    replacement = _make_inner(poll_result=None, pid=3003)
+    replacement = _make_inner(poll_result=None, pid=2_147_403_003)
     bridge._restart_fn = lambda: replacement
     restarted = bridge.check_health_and_restart_if_needed()
     assert restarted is True
     assert bridge.restart_count == 2
-    assert bridge.process.pid == 3003
+    assert bridge.process.pid == 2_147_403_003
 
 
 def test_e22_candidate_spawn_failure_keeps_old_child() -> None:
-    old_inner = _make_inner(poll_result=None, pid=1001)
+    old_inner = _make_inner(poll_result=None, pid=2_147_401_001)
 
     def failing_spawn() -> StandaloneMcpProcess:
         raise OSError("EMFILE: too many open files")
@@ -502,7 +502,7 @@ def test_e22_candidate_spawn_failure_keeps_old_child() -> None:
     )
 
     assert bridge._perform_restart(process_exited=False, probe_duration_s=1.0) is False
-    assert bridge.process.pid == 1001
+    assert bridge.process.pid == 2_147_401_001
     assert old_inner.process.poll() is None
 
 
@@ -559,10 +559,10 @@ def test_e26_broken_workspace_ralph_does_not_affect_candidate(tmp_path: pathlib.
 
 
 def test_e27_bridge_lock_serializes_restart() -> None:
-    inner = _make_inner(poll_result=None, pid=1001)
+    inner = _make_inner(poll_result=None, pid=2_147_401_001)
     bridge = lifecycle.RestartAwareMcpBridge(
         inner,
-        restart_fn=lambda: _make_inner(poll_result=None, pid=2002),
+        restart_fn=lambda: _make_inner(poll_result=None, pid=2_147_402_002),
         restart_policy=McpRestartPolicy(max_restarts=5, cooldown_seconds=0.0),
         run_id="test-run",
         sleep_fn=lambda s: None,

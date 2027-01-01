@@ -17,6 +17,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+pytestmark = pytest.mark.timeout_seconds(5)
+
+
 @pytest.mark.parametrize("phase", _production_phases())
 def test_three_clean_exits_without_the_artifact_cool_the_agent_in_every_phase(
     phase: str,

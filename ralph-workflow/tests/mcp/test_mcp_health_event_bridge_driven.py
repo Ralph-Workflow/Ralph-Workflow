@@ -16,7 +16,7 @@ from ralph.mcp.server._server_log import mcp_server_log_path
 
 
 class _FakeProcess:
-    def __init__(self, poll_result: int | None = None, pid: int = 9999) -> None:
+    def __init__(self, poll_result: int | None = None, pid: int = 2_147_409_999) -> None:
         self._poll_result = poll_result
         self._pid = pid
 
@@ -42,7 +42,9 @@ def _short_handover_ack_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lifecycle, "_HANDOVER_ACK_TIMEOUT_S", 0.1)
 
 
-def _make_inner(poll_result: int | None = None, pid: int = 9999) -> lifecycle.StandaloneMcpProcess:
+def _make_inner(
+    poll_result: int | None = None, pid: int = 2_147_409_999
+) -> lifecycle.StandaloneMcpProcess:
     session_file = pathlib.Path(tempfile.mkdtemp()) / "session.json"
     session_file.write_text("{}", encoding="utf-8")
     return lifecycle.StandaloneMcpProcess(

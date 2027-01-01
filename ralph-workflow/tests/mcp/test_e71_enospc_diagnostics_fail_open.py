@@ -16,7 +16,7 @@ pytestmark = pytest.mark.timeout_seconds(10)
 
 
 class _FakeManagedProcess:
-    def __init__(self, pid: int = 12345) -> None:
+    def __init__(self, pid: int = 2_147_412_345) -> None:
         self._pid = pid
         self.passed_stdout: int | None = None
         self.passed_stderr: int | None = None
@@ -226,12 +226,12 @@ def test_record_contention_deferral_does_not_leak_untyped_oserror(
     bridge = lifecycle.RestartAwareMcpBridge(
         inner=lifecycle.StandaloneMcpProcess(
             endpoint="http://127.0.0.1:9100/mcp",
-            process=_FakeManagedProcess(pid=7777),
+            process=_FakeManagedProcess(pid=2_147_407_777),
             session_file=tmp_path / "session.json",
         ),
         restart_fn=lambda **_kwargs: lifecycle.StandaloneMcpProcess(
             endpoint="http://127.0.0.1:9100/mcp",
-            process=_FakeManagedProcess(pid=8888),
+            process=_FakeManagedProcess(pid=2_147_408_888),
             session_file=tmp_path / "session-other.json",
         ),
         restart_policy=McpRestartPolicy(max_restarts=3, cooldown_seconds=0.0),
@@ -253,12 +253,12 @@ def test_record_contention_deferral_typed_failure_path_still_raises_mcp_server_e
     bridge = lifecycle.RestartAwareMcpBridge(
         inner=lifecycle.StandaloneMcpProcess(
             endpoint="http://127.0.0.1:9100/mcp",
-            process=_FakeManagedProcess(pid=9999),
+            process=_FakeManagedProcess(pid=2_147_409_999),
             session_file=tmp_path / "session-budget.json",
         ),
         restart_fn=lambda **_kwargs: lifecycle.StandaloneMcpProcess(
             endpoint="http://127.0.0.1:9100/mcp",
-            process=_FakeManagedProcess(pid=10000),
+            process=_FakeManagedProcess(pid=2_147_410_000),
             session_file=tmp_path / "session-budget-other.json",
         ),
         restart_policy=lifecycle.McpRestartPolicy(max_restarts=1, cooldown_seconds=0.0),

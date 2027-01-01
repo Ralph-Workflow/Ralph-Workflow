@@ -183,6 +183,6 @@ def test_installed_wheel_gives_opencode_a_caller_plugin_that_exists(
     )
 
     assert configured.returncode == 0, configured.stderr
-    plugin = Path(configured.stdout.strip().removeprefix("file://"))
+    plugin = Path.from_uri(configured.stdout.strip())
     assert plugin.is_relative_to(installed_wheel_python.parents[1] / "site-packages")
     assert plugin.is_file()
