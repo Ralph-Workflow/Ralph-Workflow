@@ -131,6 +131,8 @@ def test_a_suppression_hidden_by_the_declared_encoding_is_a_bypass(
         "#!/usr/bin/env python\n# coding=Latin_1\n",
         "\n# coding: shift_jis\n",
         "# coding: no-such-encoding\n",
+        "# coding: utf-8 coding: utf-7\n",
+        "# coding: utf-8\n# coding=utf-7\n",
     ],
 )
 def test_a_marker_in_a_string_counts_when_the_file_declares_another_encoding(

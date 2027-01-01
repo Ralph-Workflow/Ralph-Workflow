@@ -37,6 +37,8 @@ _PYTHON_SUFFIXES: Final[tuple[str, ...]] = (".py", ".pyi", ".pyw")
 
 _ENCODINGS_READ_AS_UTF_8: Final[frozenset[str]] = frozenset({"utf-8", "ascii"})
 
+_ENCODING_DECLARATION_RE: Final[re.Pattern[str]] = re.compile(r"coding[:=]")
+
 _LANGUAGES: Final[tuple[tuple[tuple[str, ...], str], ...]] = (
     (
         (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"),
@@ -49,7 +51,10 @@ _LANGUAGES: Final[tuple[tuple[tuple[str, ...], str], ...]] = (
     ),
     (
         _PYTHON_SUFFIXES,
-        r"#\s*noqa\b|#\s*type:\s*ignore|pyright:\s*ignore|pylint:\s*disable",
+        r"#\s*noqa\b|#\s*type:\s*ignore|pyright:\s*ignore|pylint:\s*disable"
+        r"|#\s*ruff\s*[:=]\s*noqa\b|#\s*flake8\s*[:=]\s*noqa"
+        r"|#\s*mypy:[^\n]*(?<!no[-_])\b(?:ignore[-_]errors|disable[-_]error[-_]code)\b"
+        r"(?!\s*=\s*(?:false|no|off|0)\b)",
     ),
     ((".go",), r"//\s*nolint\b"),
     ((".rs",), r"#\[allow\("),
@@ -65,6 +70,19 @@ _MARKERS_BY_SUFFIX: Final[dict[str, re.Pattern[str]]] = {
     for suffixes, markers in _LANGUAGES
     for suffix in suffixes
 }
+
+_OBEYED_INSIDE_A_PYTHON_STRING: Final[tuple[re.Pattern[str], ...]] = (
+    re.compile(
+        r"^# mypy: (?:.*,)?\s*(?:ignore[-_]errors|disable[-_]error[-_]code)\s*"
+        r"(?:=(?!\s*(?i:false|no|off|0)\b)|,|$)"
+    ),
+    re.compile(r"^\s*# flake8[:=]\s*noqa", re.IGNORECASE),
+)
+
+_STRING_NOTE: Final[str] = (
+    " (inside a string, but the tool reads raw lines, so this switches the check off for the "
+    "whole file; if it is test text, write it with \\n on one source line)"
+)
 
 _COMMENT_INTRODUCERS: Final[tuple[str, ...]] = ("#", "//", "/*", "*", "<!--", "--", "%")
 
@@ -169,11 +187,13 @@ def _files(diff_text: str) -> list[tuple[str, str, list[AddedLine], list[str]]]:
     files: list[tuple[str, str, list[AddedLine], list[str]]] = []
     old_path = ""
     number = 0
+    in_added_line = False
     for line in diff_text.split("\n"):
         if line.startswith("diff --git "):
             number = 0
         elif hunk := _HUNK_RE.match(line):
             number = int(hunk.group(1))
+            in_added_line = False
         elif not number and line.startswith("--- "):
             old_path = line[4:].strip().removeprefix("a/")
         elif not number and line.startswith("+++ "):
@@ -181,13 +201,21 @@ def _files(diff_text: str) -> list[tuple[str, str, list[AddedLine], list[str]]]:
         elif number and line.startswith("+"):
             files[-1][2].append((number, line[1:].removeprefix("\ufeff")))
             number += 1
+            in_added_line = True
         elif number and line.startswith("-"):
             files[-1][3].append(line[1:])
+            in_added_line = False
+        elif number and in_added_line and line and not line.startswith("\\"):
+            files[-1][2].append((number, line))
+            number += 1
     return files
 
 
 def _python_comments(text: str) -> dict[int, str] | None:
     if "\r" in text.replace("\r\n", "\n"):
+        return None
+    first_two_lines = "\n".join(text.split("\n")[:2])
+    if sum(1 for _ in _ENCODING_DECLARATION_RE.finditer(first_two_lines)) > 1:
         return None
     comments: dict[int, str] = {}
     try:
@@ -215,12 +243,17 @@ def _inline_suppressions(path: str, added: list[AddedLine], read_new: Read) -> l
         comments = _python_comments(text)
     found: list[str] = []
     for number, line in marked:
+        note = ""
         if comments is not None and lines[number - 1 : number] == [line.removesuffix("\r")]:
             suppresses = markers.search(comments.get(number, "")) is not None
+            if not suppresses and any(
+                obeyed.search(line) for obeyed in _OBEYED_INSIDE_A_PYTHON_STRING
+            ):
+                suppresses, note = True, _STRING_NOTE
         else:
             suppresses = _may_suppress(line, number, text, markers)
         if suppresses:
-            found.append(line.strip())
+            found.append(f"{line.strip()}{note}")
     return found
 
 
