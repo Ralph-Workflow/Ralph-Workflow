@@ -41,6 +41,10 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.timeout_seconds(30)
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "_DESTRUCTIVE_GIT_CALLS": (
+        "recreate_worktree is gone: it has changed nothing since a worktree is no longer deleted "
+        "to create it again, and the last resort could not reach it without a .git link"
+    ),
     "test_reset_capable_rung_creates_the_preserved_copy_before_the_reset": (
         "the lookup no longer falls back to a copy in the ledger, which could be weeks old, so "
         "the test reads the new copy from the ledger itself; the asserted copy is the same"
@@ -60,7 +64,6 @@ _DESTRUCTIVE_GIT_CALLS = (
     "abort_operation",
     "remove_operation_state",
     "restore_tree_to_head",
-    "recreate_worktree",
     "remove_stale_locks",
 )
 

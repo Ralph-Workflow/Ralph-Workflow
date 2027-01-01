@@ -36,9 +36,7 @@ class _FakePlumbing:
         fail_tar: bool = False,
         fail_restore: bool = False,
         fail_abort: bool = False,
-        fail_first_reset: bool = False,
         fail_reset_forever: bool = False,
-        fail_recreate: bool = False,
         land_result: LandResult = "landed",
         follow_result: FollowResult = "moved",
         fail_safe_directory: bool = False,
@@ -57,10 +55,7 @@ class _FakePlumbing:
         self.fail_tar = fail_tar
         self.fail_restore = fail_restore
         self.fail_abort = fail_abort
-        self.fail_first_reset = fail_first_reset
-        self.fail_reset_count = 0
         self.fail_reset_forever = fail_reset_forever
-        self.fail_recreate = fail_recreate
         self._land_result = land_result
         self._follow_result = follow_result
         self.fail_safe_directory = fail_safe_directory
@@ -123,17 +118,11 @@ class _FakePlumbing:
 
     def reset_hard(self, root: Path, revision: str) -> bool:
         self.calls.append(f"reset_hard:{revision}")
-        self.fail_reset_count += 1
-        failed = self.fail_reset_forever or (self.fail_first_reset and self.fail_reset_count == 1)
-        return not failed
+        return not self.fail_reset_forever
 
     def remove_stale_locks(self, root: Path) -> tuple[str, ...]:
         self.calls.append("remove_stale_locks")
         return ("index.lock",)
-
-    def recreate_worktree(self, root: Path, branch: str) -> bool:
-        self.calls.append(f"recreate_worktree:{branch}")
-        return not self.fail_recreate
 
     def set_safe_directory(self, root: Path) -> bool:
         self.calls.append("set_safe_directory")

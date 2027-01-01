@@ -921,7 +921,6 @@ def last_resort_recovery(
     clock: Clock,
     feature_tip: str | None,
     target: str,
-    branch: str,
     decided_signature: str,
     fresh_signature: str,
     paths: tuple[str, ...] = (),
@@ -1001,9 +1000,7 @@ def last_resort_recovery(
         tip = feature_tip
     else:
         tip = target
-    if not _done(lambda: git.reset_hard(root, tip)) and not (
-        git.recreate_worktree(root, branch) and _done(lambda: git.reset_hard(root, tip))
-    ):
+    if not _done(lambda: git.reset_hard(root, tip)):
         _put_changes_back(root, preservation, ledger)
         value = f"failed:reset-hard:{tip}"
         _record_evidence(ledger, key, value)
@@ -1311,7 +1308,6 @@ def run_ladder_rung(
     state_dir: Path | None = None,
     paths: tuple[str, ...] = (),
     target: str = "main",
-    branch: str = "feature",
     feature_tip: str | None = None,
     in_progress_kind: InProgressKind = InProgressKind.NONE,
     decided_signature: str = "",
@@ -1465,7 +1461,6 @@ def run_ladder_rung(
                 clock=ladder_clock,
                 feature_tip=feature_tip,
                 target=target,
-                branch=branch,
                 decided_signature=decided_signature,
                 fresh_signature=fresh_signature,
                 paths=paths,

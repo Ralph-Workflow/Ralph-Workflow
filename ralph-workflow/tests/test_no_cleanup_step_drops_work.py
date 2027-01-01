@@ -35,6 +35,13 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.subprocess_e2e
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_folder_is_not_deleted_to_create_it_again": (
+        "recreate_worktree is gone: it has changed nothing since a worktree is no longer deleted "
+        "to create it again, and the last resort could not reach it without a .git link"
+    ),
+}
+
 _OLD_COPY = "refs/ralph-backup/from-weeks-ago"
 _RUN_GIT = subprocess_runner.run_git
 
@@ -241,15 +248,6 @@ def test_commits_that_the_target_does_not_have_are_not_recorded_as_landed(folder
     )
 
     assert "landing:completion_in_place" not in ledger.read().ladder_evidence
-
-
-def test_a_folder_is_not_deleted_to_create_it_again(folder: Path) -> None:
-    _uncommitted(folder)
-    before = _state(folder)
-
-    assert not default_git_plumbing().recreate_worktree(folder, "feature")
-
-    assert _state(folder) == before
 
 
 @pytest.mark.parametrize("step", ["quarantine", "last resort"])

@@ -28,6 +28,10 @@ from tests._integration_ladder_fakes import (
 pytestmark = pytest.mark.timeout_seconds(30)
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_rung6_recreates_the_worktree_when_even_the_reset_fails": (
+        "recreate_worktree is gone: it has changed nothing since a worktree is no longer deleted "
+        "to create it again, and the last resort could not reach it without a .git link"
+    ),
     "test_rung6_without_a_blocking_signature_is_explicitly_disabled": (
         "the last-resort rung no longer reports a non-terminal failed outcome; the disabled "
         "rung now returns the terminal outcome with the terminal reason constant, so the "
@@ -64,7 +68,6 @@ def test_rung6_never_resets_when_any_precondition_is_unmet(tmp_path: Path) -> No
         clock=FakeClock(),
         feature_tip="tipsha",
         target="main",
-        branch="feature",
         decided_signature=_SIG,
         fresh_signature=_SIG,
     )
@@ -94,7 +97,6 @@ def test_rung6_healed_state_cancels_the_reset(tmp_path: Path) -> None:
         clock=FakeClock(),
         feature_tip="tipsha",
         target="main",
-        branch="feature",
         decided_signature=_SIG,
         fresh_signature="clean|clean|none|none|attached",
     )
@@ -120,7 +122,6 @@ def test_integration_ladder_regression_wu_c1_preservation_failure_fails_closed_b
         clock=FakeClock(),
         feature_tip="tipsha",
         target="main",
-        branch="feature",
         decided_signature=_SIG,
         fresh_signature=_SIG,
     )
@@ -145,7 +146,6 @@ def test_rung6_resets_only_after_all_six_preconditions_hold(tmp_path: Path) -> N
         clock=FakeClock(),
         feature_tip="tipsha",
         target="main",
-        branch="feature",
         decided_signature=_SIG,
         fresh_signature=_SIG,
         in_progress_kind=InProgressKind.REBASE,
@@ -175,7 +175,6 @@ def test_rung6_runs_preservation_immediately_before_the_reset(tmp_path: Path) ->
         clock=FakeClock(),
         feature_tip="tipsha",
         target="main",
-        branch="feature",
         decided_signature=_SIG,
         fresh_signature=_SIG,
         paths=("src/a.py",),
@@ -201,7 +200,6 @@ def test_rung6_resets_to_target_when_the_feature_tip_is_unusable(tmp_path: Path)
         clock=FakeClock(),
         feature_tip="tipsha",
         target="main",
-        branch="feature",
         decided_signature=_SIG,
         fresh_signature=_SIG,
     )
@@ -210,10 +208,10 @@ def test_rung6_resets_to_target_when_the_feature_tip_is_unusable(tmp_path: Path)
     assert "reset_hard:main" in git.calls
 
 
-def test_rung6_recreates_the_worktree_when_even_the_reset_fails(tmp_path: Path) -> None:
+def test_rung6_ends_after_one_failed_reset(tmp_path: Path) -> None:
     ledger = _ledger(tmp_path)
     _seed_all_preconditions(ledger)
-    git = _FakePlumbing(readable_refs=frozenset({"tipsha"}), fail_first_reset=True)
+    git = _FakePlumbing(readable_refs=frozenset({"tipsha"}), fail_reset_forever=True)
 
     result = last_resort_recovery(
         tmp_path,
@@ -224,14 +222,13 @@ def test_rung6_recreates_the_worktree_when_even_the_reset_fails(tmp_path: Path) 
         clock=FakeClock(),
         feature_tip="tipsha",
         target="main",
-        branch="feature",
         decided_signature=_SIG,
         fresh_signature=_SIG,
     )
 
-    assert result.outcome == "succeeded"
-    assert "recreate_worktree:feature" in git.calls
-    assert git.calls.count("reset_hard:tipsha") == 2
+    assert result.outcome == "failed"
+    assert result.reason == "failed:reset-hard:tipsha"
+    assert git.calls.count("reset_hard:tipsha") == 1
 
 
 def test_rung6_abort_failure_deletes_operation_state(tmp_path: Path) -> None:
@@ -248,7 +245,6 @@ def test_rung6_abort_failure_deletes_operation_state(tmp_path: Path) -> None:
         clock=FakeClock(),
         feature_tip="tipsha",
         target="main",
-        branch="feature",
         decided_signature=_SIG,
         fresh_signature=_SIG,
         in_progress_kind=InProgressKind.MERGE,
@@ -283,7 +279,6 @@ def test_rung6_without_a_blocking_signature_ends_in_a_terminal_state(tmp_path: P
         clock=FakeClock(),
         feature_tip="tipsha",
         target="main",
-        branch="feature",
         decided_signature="",
         fresh_signature="",
     )
@@ -309,7 +304,6 @@ def test_rung6_terminal_state_is_never_selected_again(tmp_path: Path) -> None:
         clock=FakeClock(),
         feature_tip="tipsha",
         target="main",
-        branch="feature",
         decided_signature="",
         fresh_signature="",
     )

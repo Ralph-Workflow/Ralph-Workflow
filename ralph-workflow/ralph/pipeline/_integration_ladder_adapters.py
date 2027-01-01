@@ -351,15 +351,6 @@ class _ProductionGitPlumbing:
         common_dir = self._git_common_dir(root) or git_dir
         return reap_ladder_stale_locks(git_dir, common_dir)
 
-    def recreate_worktree(self, root: Path, branch: str) -> bool:
-        logger.error(
-            "integration ladder: {} is not created again on {}, because that would delete every "
-            "file in it. Nothing in it was changed",
-            root,
-            branch,
-        )
-        return False
-
     def set_safe_directory(self, root: Path) -> bool:
         from ralph.git.subprocess_runner import run_git
 

@@ -27,6 +27,10 @@ from tests._resolver_controller import make_resolver_controller
 from tests.test_auto_integrate_record_idempotent import _RecordBackend
 
 RALPH_TEST_CHANGE_REASONS = {
+    "_DESTRUCTIVE_GIT_CALLS": (
+        "recreate_worktree is gone: it has changed nothing since a worktree is no longer deleted "
+        "to create it again, and the last resort could not reach it without a .git link"
+    ),
     "restored_gated_e6e382c62_version": (
         "4959fb143 rewrote these checks for a conflict-recovery redesign that is reverted; the file retu"
         "rns to the gated e6e382c62 version, which pins the restored behaviour"
@@ -53,7 +57,6 @@ _DESTRUCTIVE_GIT_CALLS = (
     "abort_operation",
     "remove_operation_state",
     "restore_tree_to_head",
-    "recreate_worktree",
     "remove_stale_locks",
 )
 

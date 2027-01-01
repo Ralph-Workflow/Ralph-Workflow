@@ -294,7 +294,6 @@ def test_a_rung_stops_when_the_uncommitted_changes_could_not_be_saved(
         clock=FakeClock(),
         state_dir=state_dir,
         target="main",
-        branch="main",
         paths=("blocked.txt",),
         observe=lambda: "unchanged",
     )

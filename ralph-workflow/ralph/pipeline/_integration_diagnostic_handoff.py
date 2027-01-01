@@ -485,7 +485,6 @@ def escalate_record_fact_outcome(
     clock: Clock | None = None,
     state_dir: Path | None = None,
     target: str | None = None,
-    branch: str = "feature",
     feature_tip: str | None = None,
     decided_signature: str | None = None,
     fresh_signature: str | None = None,
@@ -532,7 +531,6 @@ def escalate_record_fact_outcome(
         clock=clock,
         state_dir=state_dir,
         target=effective_target,
-        branch=branch,
         feature_tip=effective_tip,
         decided_signature=decided,
         fresh_signature=fresh,
@@ -638,7 +636,6 @@ def escalate_diagnostic_budget_to_ladder(
     clock: Clock | None = None,
     state_dir: Path | None = None,
     target: str | None = None,
-    branch: str = "feature",
     feature_tip: str | None = None,
     last_resort_wait_seconds: float = LAST_RESORT_WAIT_SECONDS,
 ) -> LadderStepResult:
@@ -654,7 +651,6 @@ def escalate_diagnostic_budget_to_ladder(
         clock=clock,
         state_dir=state_dir,
         target=target,
-        branch=branch,
         feature_tip=feature_tip,
         last_resort_wait_seconds=last_resort_wait_seconds,
     )

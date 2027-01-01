@@ -117,7 +117,6 @@ def _last_resort(root: Path, tip: str) -> str:
         clock=SystemClock(),
         feature_tip=tip,
         target="main",
-        branch="feature",
         decided_signature=_SIG,
         fresh_signature=_SIG,
     ).outcome
