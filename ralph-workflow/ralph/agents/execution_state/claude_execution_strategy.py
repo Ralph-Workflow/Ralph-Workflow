@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import TYPE_CHECKING, cast
 
 from ralph.agents.activity import AgentActivityKind, AgentActivitySignal
@@ -15,6 +16,8 @@ from .generic_execution_strategy import GenericExecutionStrategy
 from .working_children import WorkingChildren
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from ralph.process.child_liveness import ChildLivenessRegistry
     from ralph.process.monitor import SubagentPidSource
 
@@ -52,11 +55,12 @@ class ClaudeExecutionStrategy(CompletionEnforcingStrategy, GenericExecutionStrat
         label_scope: str | None = None,
         registry: ChildLivenessRegistry | None = None,
         subagent_pid_source: SubagentPidSource | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         super().__init__(
             label_scope=label_scope, registry=registry, subagent_pid_source=subagent_pid_source
         )
-        self._working_children = WorkingChildren()
+        self._working_children = WorkingChildren(clock=clock)
 
     def _observe_children(self, line: str) -> None:
         if "tool_use_id" not in line:
@@ -74,6 +78,9 @@ class ClaudeExecutionStrategy(CompletionEnforcingStrategy, GenericExecutionStrat
 
     def children_are_working(self) -> bool:
         return self._working_children.any_working()
+
+    def seconds_since_child_progress(self) -> float | None:
+        return self._working_children.seconds_since_activity()
 
     def classify_activity_line(self, line: str) -> AgentActivitySignal | None:
         stripped = line.strip()

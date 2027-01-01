@@ -34,6 +34,10 @@ class WorkingChildren:
         if self._last_active_at:
             self._last_active_at.popleft()
 
+    def seconds_since_activity(self) -> float | None:
+        active_at = [at for _, at in tuple(self._last_active_at)]
+        return max(0.0, self._clock() - max(active_at)) if active_at else None
+
     def any_working(self) -> bool:
         return self.working_count() > 0
 

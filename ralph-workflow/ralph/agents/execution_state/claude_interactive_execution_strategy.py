@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import TYPE_CHECKING
 
 from ralph.agents.activity import AgentActivityKind, AgentActivitySignal
@@ -11,6 +12,8 @@ from .claude_execution_strategy import ClaudeExecutionStrategy
 from .working_children import WorkingChildren
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from ralph.agents.parsers.interactive_transcript_event import InteractiveTranscriptEvent
     from ralph.process.liveness import LivenessProbe
 
@@ -32,9 +35,9 @@ def _interactive_tool_use_raw(event: InteractiveTranscriptEvent) -> str:
 
 
 class ClaudeInteractiveExecutionStrategy(ClaudeExecutionStrategy):
-    def __init__(self, **kwargs: object) -> None:
+    def __init__(self, *, clock: Callable[[], float] = time.monotonic, **kwargs: object) -> None:
         del kwargs
-        self._working_children = WorkingChildren()
+        self._working_children = WorkingChildren(clock=clock)
         self._transcript_parser = ClaudeInteractiveTranscriptParser()
 
     def classify_activity_line(self, line: str) -> AgentActivitySignal | None:
