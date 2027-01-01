@@ -4,6 +4,7 @@ import json
 import shlex
 import subprocess
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
@@ -96,6 +97,11 @@ _EXEC_USAGE_EXAMPLES = (
     '{"argv": ["python", "-m", "pytest"]}.'
 )
 
+_GIVEN_TWICE_NOTE = (
+    "Note: the whole command was in `command` and again in `args`. It runs only once. `args` "
+    "takes only what is missing in `command`; leave it out if nothing is."
+)
+
 _SHELL_OPERATOR_CHARS = frozenset("|&;<>\n")
 _REDIRECTION_CHARS = frozenset("<>")
 
@@ -119,6 +125,8 @@ def _reject_nul_params(params: Mapping[str, object]) -> None:
 def parse_exec_params(params: Mapping[str, object]) -> ExecParams:
     params = decode_stringified_argv(params)
     _reject_nul_params(params)
+    if _is_given_twice(params):
+        params = {name: value for name, value in params.items() if name != "args"}
     timeout_ms = parse_exec_timeout(params)
     max_runtime_ms = parse_exec_max_runtime(params)
 
@@ -146,6 +154,18 @@ def parse_exec_params(params: Mapping[str, object]) -> ExecParams:
         shell_command=lookup_source,
         max_runtime_ms=max_runtime_ms,
     )
+
+
+def _is_given_twice(params: Mapping[str, object]) -> bool:
+    try:
+        decoded = decode_stringified_argv(params)
+        words = _parse_exec_command_tokens(decoded)
+        args = _parse_exec_args(decoded.get("args"))
+    except InvalidParamsError:
+        return False
+    line = _shell_source_text(decoded.get("command"), decoded.get("argv"))
+    as_written = words if line is None else _shell_lexer(line, punctuation_chars=False)
+    return len(args) > 1 and args in (words, list(as_written))
 
 
 def parse_exec_timeout(params: Mapping[str, object]) -> int:
@@ -257,15 +277,19 @@ def _parse_shell_words(value: str, *, field_name: str) -> list[str]:
         return []
 
     try:
-        lexer = shlex.shlex(stripped, posix=True, punctuation_chars="|&;<>\n")
-        lexer.whitespace = " \t\r"
-        lexer.whitespace_split = True
-        lexer.commenters = ""
-        tokens = list(lexer)
+        tokens = list(_shell_lexer(stripped, punctuation_chars="|&;<>\n"))
     except ValueError as exc:
         raise InvalidParamsError(f"Malformed {field_name} value: {exc}") from exc
 
     return tokens
+
+
+def _shell_lexer(text: str, *, punctuation_chars: str | bool) -> shlex.shlex:
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=punctuation_chars)
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    return lexer
 
 
 def _is_operator_token(token: str) -> bool:
@@ -593,6 +617,20 @@ def handle_exec_command(
     deps: ExecRunDeps | None = None,
     *,
     registry: ExecJobRegistry | None = None,
+) -> ToolResult:
+    result = _run_exec_command(session, workspace, params, deps, registry=registry)
+    if not _is_given_twice(params):
+        return result
+    return replace(result, content=[*result.content, ToolContent.text_content(_GIVEN_TWICE_NOTE)])
+
+
+def _run_exec_command(
+    session: CoordinationSessionLike,
+    workspace: object,
+    params: Mapping[str, object],
+    deps: ExecRunDeps | None,
+    *,
+    registry: ExecJobRegistry | None,
 ) -> ToolResult:
     require_capability(session, PROCESS_EXEC_BOUNDED_CAPABILITY, "Command execution")
     parsed = parse_exec_params(params)

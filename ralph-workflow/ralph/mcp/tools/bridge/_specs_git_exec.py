@@ -387,9 +387,9 @@ def git_exec_specs() -> list[ToolSpec]:
                                 {"type": "string"},
                             ],
                             "description": (
-                                "Optional command arguments. Pass either an array of strings "
-                                "or a shell-style string "
-                                "(example values: ['-la'], '--help', ['.', '--max-depth', '2'])."
+                                "Only arguments that 'command' does not hold yet; leave out if "
+                                "'command' is the whole line. An array of strings or a "
+                                "shell-style string (example values: ['-la'], '--help')."
                             ),
                         },
                         "cwd": _exec_cwd_property(),

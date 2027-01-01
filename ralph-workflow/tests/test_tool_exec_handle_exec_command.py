@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 import threading
 import time
@@ -497,6 +498,35 @@ class TestExecJobFlowIntegration:
         output_dict = data["output"]
         assert isinstance(output_dict, dict)
         assert "partial build output" in str(output_dict["stdout"])
+
+    @pytest.mark.parametrize("command", ["sleep 30", 'bash -c "sleep 30"'])
+    def test_a_command_given_twice_goes_on_once_in_the_background(
+        self, tmp_path: Path, command: str
+    ) -> None:
+        snapshot = JobSnapshot(
+            job_id="job_fake_test_123",
+            running=True,
+            elapsed_s=45.0,
+            output={},
+            verdict=None,
+            instruction="",
+        )
+        registry = _FakeJobRegistryForExec(snapshot)
+        words = shlex.split(command)
+
+        result = handle_exec_command(
+            MockSession({"ProcessExecBounded"}),
+            MockWorkspaceRoot(tmp_path),
+            {"command": command, "args": words},
+            registry=registry,
+        )
+
+        assert registry.started_commands == [words]
+        snapshot_block, note = result.content
+        assert isinstance(snapshot_block, ToolContent)
+        assert "job_fake_test_123" in snapshot_block.text
+        assert isinstance(note, ToolContent)
+        assert "again in `args`" in note.text
 
     def test_exec_killed_by_kill_cause_renders_execution_error_without_background_advice(
         self, tmp_path: Path
