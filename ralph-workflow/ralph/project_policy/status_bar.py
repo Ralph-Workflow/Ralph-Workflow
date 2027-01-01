@@ -18,42 +18,34 @@ from ralph.project_policy.pipeline_graph import PHASE_ANALYSIS, PHASE_REMEDIATIO
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from ralph.project_policy._readiness_assessment import ReadinessAssessment
     from ralph.workspace.scope import WorkspaceScope
 
 NEUTRAL_PHASE_LABEL: str = "Running"
 
 
-def _attr_or(obj: object, name: str, default: object) -> object:
-    try:
-        value: object = object.__getattribute__(obj, name)
-    except AttributeError:
-        return default
-    return value
-
-
-def format_readiness_footer_label(assessment: object | None) -> str:
-    if assessment is None:
-        return "Policy: -- -"
-    s_attr = _attr_or(assessment, "structure_complete", default=False)
-    i_attr = _attr_or(assessment, "implementation_verified", default=False)
-    o_attr = _attr_or(assessment, "outcome_evidence_reviewed", default=False)
-    s = "S*" if bool(s_attr) else "S-"
-    i = "I*" if bool(i_attr) else "I-"
-    o = "O*" if bool(o_attr) else "O-"
-    return f"Policy: {s}/{i}/{o}"
-
-
-_format_readiness_footer_label = format_readiness_footer_label
+def readiness_footer_label(assessment: ReadinessAssessment) -> str | None:
+    if not assessment.structure_complete:
+        return "Policy files incomplete"
+    if assessment.implementation_verified is None:
+        return None
+    if not assessment.implementation_verified:
+        return "Policy ready, declared checks not confirmed"
+    if not assessment.outcome_evidence_reviewed:
+        return "Policy ready, declared checks partly confirmed"
+    return "Policy ready, declared checks confirmed"
 
 
 def push_readiness_assessment_status_bar(
     display: object,
     workspace_scope: WorkspaceScope,
-    assessment: object | None,
+    assessment: ReadinessAssessment,
     *,
     run_started_monotonic: float | None = None,
 ) -> None:
-    label = _format_readiness_footer_label(assessment)
+    label = readiness_footer_label(assessment)
+    if label is None:
+        return
     try:
         model = StatusBarModel(
             workspace_root=str(workspace_scope.root),
@@ -173,8 +165,10 @@ def remediation_status_bar_session(
 
 __all__ = [
     "NEUTRAL_PHASE_LABEL",
+    "push_readiness_assessment_status_bar",
     "push_remediation_status_bar",
     "push_resumed_pipeline_status_bar",
     "push_review_status_bar",
+    "readiness_footer_label",
     "remediation_status_bar_session",
 ]

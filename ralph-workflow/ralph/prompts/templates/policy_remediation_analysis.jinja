@@ -178,8 +178,8 @@ A hash recorded against a different tree fails closed. Omitting the section leav
 
 ## Three-state readiness (v6)
 
-Current readiness: structure_complete={{ readiness_structure_complete | default('unknown') }}, implementation_verified={{ readiness_implementation_verified | default('unknown') }}, outcome_evidence_reviewed={{ readiness_outcome_evidence_reviewed | default('unknown') }}.
-The runtime reports THREE dimensions, not two: structure complete (the validator passes), implementation verified (declared gates ran exit 0, or were proven by wiring and a bounded seed, with the current policy-content hash), and outcome evidence reviewed (every declared gate recorded in the execution evidence ledger). A structural READY is the caching gate; structural READY is NOT semantic correctness. The execution evidence you collect certifies implementation verification and outcome review, which are surfaced in the CLI emit and status bar footer as `Policy: S*/I*/O*`.
+Current readiness: structure_complete={{ readiness_structure_complete | default('not assessed') }}, implementation_verified={{ readiness_implementation_verified | default('not assessed') }}, outcome_evidence_reviewed={{ readiness_outcome_evidence_reviewed | default('not assessed') }}.
+The runtime reports THREE dimensions, not two: structure complete (the validator passes), implementation verified (declared gates ran exit 0, or were proven by wiring and a bounded seed, with the current policy-content hash), and outcome evidence reviewed (every declared gate recorded in the execution evidence ledger). A structural READY is the caching gate; structural READY is NOT semantic correctness. The execution evidence you collect certifies implementation verification and outcome review, which are surfaced in the CLI emit and status bar footer.
 
 ## Decision artifact
 

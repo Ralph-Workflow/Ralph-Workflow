@@ -8,6 +8,22 @@ from ralph.project_policy import agents_md, markers, validators
 from ralph.workspace.memory import MemoryWorkspace
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_bootstrap_migrates_outdated_ralph_ready_block_idempotently": (
+        "the tracked block names the three dimensions without their values, which differ between "
+        "the worktrees of one project"
+    ),
+    "test_condense_migrates_outdated_ralph_ready_block_idempotently": (
+        "the tracked block names the three dimensions without their values, which differ between "
+        "the worktrees of one project"
+    ),
+    "test_bootstrap_migrates_v2_ready_block_to_v3_preserving_dimensions": (
+        "the tracked block names the three dimensions without their values, which differ between "
+        "the worktrees of one project"
+    ),
+    "test_condense_migrates_v2_ready_block_to_v3_preserving_dimensions": (
+        "the tracked block names the three dimensions without their values, which differ between "
+        "the worktrees of one project"
+    ),
     "test_both_agents_templates_interpolate_canonical_dir": (
         "the same interpolation contract is asserted on the AGENTS.md text that bootstrap and "
         "condense_placeholder_block write, instead of reading the private template constants"
@@ -24,9 +40,7 @@ _V6_LOADING_ORDER = "execution-kernel.md first"
 _OUTDATED_LOADING_ORDER = "the canonical kernel file first"
 
 _READINESS_DIMENSIONS_RE = re.compile(
-    r"structure complete=[a-z]+, "
-    r"implementation verified=[a-z]+, "
-    r"outcome evidence reviewed=[a-z]+"
+    r"structure complete, implementation verified, and outcome evidence reviewed"
 )
 
 _V2_BLOCK_BEGIN = "<!-- ralph-workflow-policy:begin v2 -->"
@@ -439,9 +453,8 @@ def test_bootstrap_migrates_outdated_ralph_ready_block_idempotently() -> None:
     content = ws.read(markers.AGENTS_MD)
     assert content.startswith(user_header)
     assert "execution-kernel.md first" in content
-    assert "structure complete=true" in content
-    assert "implementation verified=false" in content
-    assert "outcome evidence reviewed=true" in content
+    assert "structure complete, implementation verified, and outcome evidence" in content
+    assert "structure complete=" not in content
 
     assert agents_md.bootstrap(ws) == []
     assert ws.read(markers.AGENTS_MD) == content
@@ -456,7 +469,8 @@ def test_condense_migrates_outdated_ralph_ready_block_idempotently() -> None:
     assert changed == [markers.AGENTS_MD]
     content = ws.read(markers.AGENTS_MD)
     assert "execution-kernel.md first" in content
-    assert "structure complete=true" in content
+    assert "structure complete, implementation verified, and outcome evidence" in content
+    assert "structure complete=" not in content
 
     assert agents_md.condense_placeholder_block(ws) == []
     assert ws.read(markers.AGENTS_MD) == content
@@ -515,9 +529,8 @@ def test_bootstrap_migrates_v2_ready_block_to_v3_preserving_dimensions() -> None
     content = ws.read(markers.AGENTS_MD)
     assert _V2_BLOCK_BEGIN not in content
     assert markers.AGENTS_BLOCK_BEGIN in content
-    assert "structure complete=true" in content
-    assert "implementation verified=false" in content
-    assert "outcome evidence reviewed=true" in content
+    assert "structure complete, implementation verified, and outcome evidence" in content
+    assert "structure complete=" not in content
 
     assert agents_md.bootstrap(ws) == []
     assert ws.read(markers.AGENTS_MD) == content
@@ -532,8 +545,8 @@ def test_condense_migrates_v2_ready_block_to_v3_preserving_dimensions() -> None:
     assert changed == [markers.AGENTS_MD]
     content = ws.read(markers.AGENTS_MD)
     assert _V2_BLOCK_BEGIN not in content
-    assert "structure complete=true" in content
-    assert "outcome evidence reviewed=false" in content
+    assert "structure complete, implementation verified, and outcome evidence" in content
+    assert "structure complete=" not in content
 
     assert agents_md.condense_placeholder_block(ws) == []
     assert ws.read(markers.AGENTS_MD) == content

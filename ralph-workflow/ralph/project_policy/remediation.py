@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from ralph.project_policy import markers, preflight, validators
 from ralph.project_policy._findings import counted
+from ralph.project_policy._readiness_assessment import prompt_answers
 from ralph.project_policy.check import READINESS_CHECK_COMMAND, write_check_launcher
 from ralph.project_policy.pipeline_graph import PHASE_REMEDIATION
 from ralph.prompts.payload_refs import sanitize_surrogates
@@ -73,16 +74,8 @@ def _render_prompt(
     feedback_lines = analysis_feedback.feedback_lines() if analysis_feedback is not None else []
     if analysis_feedback is not None and analysis_feedback.summary:
         feedback_lines.insert(0, f"- summary: {analysis_feedback.summary}")
-    if assessment is not None:
-        sc = "true" if assessment.structure_complete else "false"
-        iv = "true" if assessment.implementation_verified else "false"
-        oer = "true" if assessment.outcome_evidence_reviewed else "false"
-    else:
-        sc = iv = oer = "unknown"
     variables = {
-        "readiness_structure_complete": sc,
-        "readiness_implementation_verified": iv,
-        "readiness_outcome_evidence_reviewed": oer,
+        **prompt_answers(assessment),
         "findings_block": _serialize_findings(findings),
         "analysis_feedback_block": "\n".join(feedback_lines),
         "analysis_feedback_status": (

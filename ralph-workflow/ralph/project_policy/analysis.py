@@ -24,6 +24,7 @@ from ralph.project_policy._assessment import (
 from ralph.project_policy._assessment_error import EvidenceParseError
 from ralph.project_policy._judged_point import judged_points
 from ralph.project_policy._point_kind import TrackedFile, no_file_is_tracked
+from ralph.project_policy._readiness_assessment import prompt_answers
 from ralph.project_policy.analysis_decision import AnalysisDecision
 from ralph.project_policy.pipeline_graph import (
     DECISION_FAILED,
@@ -83,16 +84,8 @@ def _render_prompt(
     policy_content_hash: str = "unknown",
     review: ReviewScope | None = None,
 ) -> str:
-    if assessment is not None:
-        sc = "true" if assessment.structure_complete else "false"
-        iv = "true" if assessment.implementation_verified else "false"
-        oer = "true" if assessment.outcome_evidence_reviewed else "false"
-    else:
-        sc = iv = oer = "unknown"
     variables = {
-        "readiness_structure_complete": sc,
-        "readiness_implementation_verified": iv,
-        "readiness_outcome_evidence_reviewed": oer,
+        **prompt_answers(assessment),
         "landing_refusals_block": "\n".join(f"- {reason}" for reason in landing_refusals),
         **_scope_variables(workspace, review),
         "canonical_dir": markers.CANONICAL_DIR,

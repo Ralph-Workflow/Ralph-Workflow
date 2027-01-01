@@ -7,14 +7,9 @@ from ralph.project_policy import markers
 from ralph.project_policy._findings import PolicyFinding
 
 if TYPE_CHECKING:
-    from ralph.project_policy._readiness_assessment import ReadinessAssessment
     from ralph.workspace.protocol import Workspace
 
-_READINESS_DIMENSIONS_RE: Final[re.Pattern[str]] = re.compile(
-    r"structure complete=(?P<structure_complete>[a-z]+), "
-    r"implementation verified=(?P<implementation_verified>[a-z]+), "
-    r"outcome evidence reviewed=(?P<outcome_evidence_reviewed>[a-z]+)"
-)
+_READINESS_VALUES: Final[re.Pattern[str]] = re.compile(r"\bstructure complete=[a-z]+, ")
 
 
 class _ManagedBlock(NamedTuple):
@@ -66,32 +61,16 @@ _PLACEHOLDER_SENTINEL = "The remediation agent MUST, in order:"
 _RALPH_MANAGED_SIGNATURE = "Readiness reports THREE dimensions, not two:"
 
 
-class _AgentsReadyTemplate(str):
-    def format(self, *args: object, **kwargs: object) -> str:
-        values: dict[str, object] = {
-            "structure_complete": "unknown",
-            "implementation_verified": "unknown",
-            "outcome_evidence_reviewed": "unknown",
-        }
-        values.update(kwargs)
-        return str.format(self, *args, **values)
-
-    def render(self, *args: object, **kwargs: object) -> str:
-        return self.format(*args, **kwargs)
-
-
-_AGENTS_READY_TEMPLATE = _AgentsReadyTemplate(
-    """{begin}
+_AGENTS_READY_TEMPLATE = """{begin}
 Quality policies live under `{canonical_dir}`. All agent roles MUST load policies in this order: execution-kernel.md first, then their role slice, then any triggered domain policy before changing the project; load only its effective bounded policy portfolio: kernel, selected profiles, local tightening, and valid exceptions.
 Run declared RALPH-COMMAND gates; read `{canonical_dir}gate-script-policy.md` FIRST when touching a build, gate, gate script, or CI.
 Search nearest coverage before a control; record REMOVE, MERGE, REPLACE, or KEEP; use the cheapest sufficient layer and keep the default-gate budget neutral — the testing policy's B5 below-budget browser carve-out (a new browser journey under the measured `browser_budget_seconds` needs no offset elsewhere in the lane) is the only relaxation of the mandatory offset, and the aggregate ceiling plus the distinct-risk requirement still hold.
 Give non-default work an owner, trigger, lane, evidence, and review condition. Material claims need a predeclared public-surface observation tied to an immutable subject and run, preserved artifact, validated oracle, and independent verdict.
 Telemetry, provenance, private-state inspection, and agent narration are not correctness proof. These are living documents: keep facts current without amending policy intent.
 Resolve RALPH-PENDING lines whose review trigger is met, except measured times and budgets, which Ralph Workflow keeps; leaving any other resolvable item is a violation. Dead code is prohibited; remove it — rewriting later is better than retaining it.
-Readiness reports THREE dimensions, not two: structure complete={structure_complete}, implementation verified={implementation_verified}, outcome evidence reviewed={outcome_evidence_reviewed}. A structural READY is the caching gate; structural READY is NOT semantic correctness.
+Readiness reports THREE dimensions, not two: structure complete, implementation verified, and outcome evidence reviewed. Ralph Workflow shows their current state when a run starts; they describe this policy pack and are no report format for your own work. A structural READY is the caching gate; structural READY is NOT semantic correctness.
 {end}
 """
-)
 
 _CLAUDE_MINIMAL_CONTENT = (
     "# CLAUDE.md\n\n"
@@ -143,29 +122,11 @@ def _managed_block() -> str:
     )
 
 
-def _extract_readiness_dimensions(body: str) -> tuple[str, str, str]:
-    match = _READINESS_DIMENSIONS_RE.search(body)
-    if match:
-        return (
-            match.group("structure_complete"),
-            match.group("implementation_verified"),
-            match.group("outcome_evidence_reviewed"),
-        )
-    return ("unknown", "unknown", "unknown")
-
-
-def _render_ready_block(
-    structure_complete: str,
-    implementation_verified: str,
-    outcome_evidence_reviewed: str,
-) -> str:
+def _render_ready_block() -> str:
     return _AGENTS_READY_TEMPLATE.format(
         begin=markers.AGENTS_BLOCK_BEGIN,
         end=markers.AGENTS_BLOCK_END,
         canonical_dir=markers.CANONICAL_DIR,
-        structure_complete=structure_complete,
-        implementation_verified=implementation_verified,
-        outcome_evidence_reviewed=outcome_evidence_reviewed,
     ).strip()
 
 
@@ -219,8 +180,7 @@ def _maybe_migrate_ralph_block(
         return [markers.AGENTS_MD]
 
     if is_ralph_managed:
-        sc, iv, oer = _extract_readiness_dimensions(body)
-        new_block = _render_ready_block(sc, iv, oer)
+        new_block = _render_ready_block()
         workspace.write(
             markers.AGENTS_MD,
             content[: block.begin_index]
@@ -276,10 +236,7 @@ def _bootstrap_claude_md(workspace: Workspace) -> list[str]:
     return [markers.CLAUDE_MD]
 
 
-def condense_placeholder_block(
-    workspace: Workspace,
-    assessment: ReadinessAssessment | None = None,
-) -> list[str]:
+def condense_placeholder_block(workspace: Workspace, *, drop_values: bool = False) -> list[str]:
     if not workspace.exists(markers.AGENTS_MD):
         return []
     content = workspace.read(markers.AGENTS_MD)
@@ -291,26 +248,15 @@ def condense_placeholder_block(
     is_ralph_managed = _RALPH_MANAGED_SIGNATURE in body
     if not (is_placeholder or is_ralph_managed):
         return []
-    if assessment is not None:
-        sc = "true" if assessment.structure_complete else "false"
-        iv = "true" if assessment.implementation_verified else "false"
-        oer = "true" if assessment.outcome_evidence_reviewed else "false"
-    else:
-        sc, iv, oer = _extract_readiness_dimensions(body)
-
-    has_loading_order = "execution-kernel.md first" in body
-    has_current_marker = block.begin_marker == markers.AGENTS_BLOCK_BEGIN
-
-    if (
-        has_loading_order
-        and has_current_marker
-        and f"structure complete={sc}" in body
-        and f"implementation verified={iv}" in body
-        and f"outcome evidence reviewed={oer}" in body
-    ):
+    is_current = (
+        is_ralph_managed
+        and "execution-kernel.md first" in body
+        and block.begin_marker == markers.AGENTS_BLOCK_BEGIN
+    )
+    if is_current and not (drop_values and _READINESS_VALUES.search(body)):
         return []
 
-    ready_block = _render_ready_block(sc, iv, oer)
+    ready_block = _render_ready_block()
     block_end = block.end_index + len(markers.AGENTS_BLOCK_END)
     workspace.write(
         markers.AGENTS_MD,

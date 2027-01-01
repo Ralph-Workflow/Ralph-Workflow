@@ -46,10 +46,11 @@ def finalize_ready_state(
     commit_policy_updates: PolicyCommit = commit_policy_changes,
     assessment: policy_models.ReadinessAssessment | None = None,
     command_outcomes: tuple[policy_models.CommandOutcome, ...] = (),
+    after_a_round: bool = False,
 ) -> None:
     pre_contents = capture_pre_write_contents(workspace_scope.root, [AGENTS_MD])
     try:
-        policy_agents_md.condense_placeholder_block(workspace, assessment=assessment)
+        policy_agents_md.condense_placeholder_block(workspace, drop_values=after_a_round)
     except (OSError, RuntimeError, ValueError) as exc:
         logger.debug("AGENTS.md placeholder condense failed (non-fatal): {}", exc)
     try:

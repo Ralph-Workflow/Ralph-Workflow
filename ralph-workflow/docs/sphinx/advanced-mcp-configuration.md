@@ -42,8 +42,8 @@ Common fields:
 When a run starts, Ralph Workflow asks each of these servers for its tools and
 says so in one line first. It asks them again before the pipeline starts only
 if the servers' settings have changed since, if the tools of a server are not
-known, or if Ralph Workflow has started agents in between, for policy remediation or for
-the conflicts of an interrupted integration, because they may
+known, or if Ralph Workflow has started agents in between, for policy
+remediation or for the conflicts of an interrupted integration, because they may
 have changed a server or worked long enough for one to stop.
 
 > **Pi.dev has no native CLI MCP config file.** PiRuntimeResolver (in

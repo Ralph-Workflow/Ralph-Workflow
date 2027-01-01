@@ -19,11 +19,7 @@ _STATUS_KEY = "status"
 _SIGNATURE_KEY = "signature"
 _ASSESSMENT_KEY = "assessment"
 _OUTCOMES_KEY = "outcomes"
-_DEFAULT_ASSESSMENT = ReadinessAssessment()
-
-
-def _default_assessment_dict() -> dict[str, bool]:
-    return _DEFAULT_ASSESSMENT.as_dict()
+_READY_WITHOUT_A_REVIEW = ReadinessAssessment(structure_complete=True)
 
 
 def _serialize_outcome(outcome: CommandOutcome) -> dict[str, object]:
@@ -66,19 +62,24 @@ def _read_cache(workspace: Workspace) -> dict[str, object] | None:
     return as_object_dict(parsed)
 
 
+def _review_answers(raw: dict[str, object]) -> tuple[bool | None, bool | None]:
+    implementation = raw.get("implementation_verified")
+    outcomes = raw.get("outcome_evidence_reviewed")
+    if isinstance(implementation, bool) and isinstance(outcomes, bool):
+        return implementation, outcomes
+    return None, None
+
+
 def _assessment_from_cache(payload: dict[str, object]) -> ReadinessAssessment:
     raw = payload.get(_ASSESSMENT_KEY)
-    if not isinstance(raw, dict):
-        return _DEFAULT_ASSESSMENT
-    if not all(key in raw for key in _default_assessment_dict()):
-        return _DEFAULT_ASSESSMENT
-    values: list[bool] = []
-    for key in _default_assessment_dict():
-        value = raw[key]
-        if not isinstance(value, bool):
-            return _DEFAULT_ASSESSMENT
-        values.append(value)
-    return ReadinessAssessment(*values)
+    if not isinstance(raw, dict) or not payload.get(_OUTCOMES_KEY):
+        return _READY_WITHOUT_A_REVIEW
+    implementation, outcomes = _review_answers(as_object_dict(raw))
+    return ReadinessAssessment(
+        structure_complete=True,
+        implementation_verified=implementation,
+        outcome_evidence_reviewed=outcomes,
+    )
 
 
 def _outcomes_from_cache(payload: dict[str, object]) -> tuple[CommandOutcome, ...]:
@@ -114,10 +115,10 @@ def read_cached_assessment(
     workspace: Workspace, stack: ProjectStack
 ) -> tuple[ReadinessAssessment, tuple[CommandOutcome, ...]]:
     if not read_cached_ready(workspace, stack):
-        return _DEFAULT_ASSESSMENT, ()
+        return ReadinessAssessment(), ()
     payload = _read_cache(workspace)
     if payload is None:
-        return _DEFAULT_ASSESSMENT, ()
+        return ReadinessAssessment(), ()
     return _assessment_from_cache(payload), _outcomes_from_cache(payload)
 
 
@@ -134,7 +135,7 @@ def write_cache(
     payload: dict[str, object] = {
         _STATUS_KEY: status.value,
         _SIGNATURE_KEY: evidence.evidence_signature(workspace, stack),
-        _ASSESSMENT_KEY: (assessment or _DEFAULT_ASSESSMENT).as_dict(),
+        _ASSESSMENT_KEY: (assessment or _READY_WITHOUT_A_REVIEW).as_dict(),
         _OUTCOMES_KEY: _serialize_outcomes(command_outcomes),
     }
     cache_path = markers.CACHE_REL_PATH

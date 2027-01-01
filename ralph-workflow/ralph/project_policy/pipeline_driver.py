@@ -315,19 +315,14 @@ def _assess(
     outcomes: tuple[CommandOutcome, ...],
 ) -> ReadinessAssessment:
     structure_complete = not any(f.blocking for f in findings)
-    implementation_verified = False
-    if outcomes:
+    implementation_verified: bool | None = None
+    runnable = [outcome for outcome in outcomes if outcome.missing_dependency is None]
+    if runnable:
         expected_hash = _combined_policy_content_hash(workspace, stack)
-        runnable = [outcome for outcome in outcomes if outcome.missing_dependency is None]
-        implementation_verified = (
-            bool(runnable)
-            and all(
-                outcome.verified and wiring_problem(workspace, outcome) is None
-                for outcome in runnable
-            )
-            and all(outcome.policy_content_hash == expected_hash for outcome in outcomes)
-        )
-    outcome_evidence_reviewed = False
+        implementation_verified = all(
+            outcome.verified and wiring_problem(workspace, outcome) is None for outcome in runnable
+        ) and all(outcome.policy_content_hash == expected_hash for outcome in outcomes)
+    outcome_evidence_reviewed = implementation_verified
     if implementation_verified:
         recorded = {outcome.command for outcome in outcomes}
         outcome_evidence_reviewed = all(

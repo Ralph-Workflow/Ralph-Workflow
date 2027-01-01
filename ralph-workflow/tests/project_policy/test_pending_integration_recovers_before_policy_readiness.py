@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from git import GitError
 
 from ralph.config.models import UnifiedConfig
 from ralph.display.context import make_display_context
@@ -103,3 +104,28 @@ def test_the_start_tells_when_an_agent_begins_to_resolve_an_interrupted_integrat
     )
 
     assert events == ([] if stopped_by == "nothing" else ["told", "the agent works"])
+
+
+@pytest.mark.parametrize("error", [GitError("no repository"), OSError("no disk"), TypeError("no")])
+def test_a_recovery_that_breaks_does_not_stop_the_start(error: Exception) -> None:
+    def recover(_scope: WorkspaceScope, _config: UnifiedConfig) -> None:
+        raise error
+
+    readiness_ran: list[str] = []
+
+    def workspace() -> MemoryWorkspace:
+        readiness_ran.append("yes")
+        raise OSError("the readiness check ends here")
+
+    run_project_policy_readiness(
+        load_result=_load_result(),
+        display_context=make_display_context(),
+        workspace_factory=workspace,
+        emit_factory=lambda _m: None,
+        is_tty=lambda: False,
+        catchup_factory=lambda _c, _r: None,
+        recover_integration=recover,
+        land_readiness_commits=lambda *_args: None,
+    )
+
+    assert readiness_ran == ["yes"]

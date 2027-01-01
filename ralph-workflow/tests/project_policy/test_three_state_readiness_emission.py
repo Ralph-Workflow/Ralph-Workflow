@@ -10,49 +10,74 @@ from ralph.project_policy import (
     cli_integration,
     markers,
     remediation,
+    status_bar,
 )
 from ralph.project_policy._readiness_assessment import ReadinessAssessment
-from ralph.project_policy.status_bar import format_readiness_footer_label
+from ralph.project_policy.status_bar import readiness_footer_label
 from ralph.workspace.memory import MemoryWorkspace
 from ralph.workspace.scope import WorkspaceScope
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_readiness_footer_label_renders_three_states": "the footer says in plain words what the letters S, I and O stood for, and shows nothing when nothing was assessed",
+    "test_readiness_assessment_dimensions_are_all_default_false": "what no review has judged is not assessed (None) instead of false, which read like a failure",
+    "test_cli_ready_emit_threads_three_dimensions": "the report says in words what the last policy review found instead of printing true and false",
+    "test_cli_integration_module_imports_readiness_emission": "the wording moved to ReadinessAssessment.describe, whose output the emission test checks for every state",
+    "test_emit_readiness_assessment_derives_truthful_notes": "one line in words replaces the three values and their note, and not assessed is a state of its own",
+    "test_agents_md_condense_reports_dimension_values": "the tracked block names the three dimensions without their values, which differ between the worktrees of one project",
+    "test_agents_md_condense_refreshes_dimensions_after_first_call": "the tracked block holds no values any more, so a second call has nothing to refresh",
+    "test_remediation_and_analysis_prompts_render_dimension_values": "the prompts answer yes, no or not assessed",
+}
 
 
 def test_readiness_assessment_dimensions_are_all_default_false() -> None:
     a = ReadinessAssessment()
     assert a.structure_complete is False
-    assert a.implementation_verified is False
-    assert a.outcome_evidence_reviewed is False
+    assert a.implementation_verified is None
+    assert a.outcome_evidence_reviewed is None
 
 
 def test_readiness_footer_label_renders_three_states() -> None:
-    label_all_true = format_readiness_footer_label(
-        ReadinessAssessment(
-            structure_complete=True,
-            implementation_verified=True,
-            outcome_evidence_reviewed=True,
+    def label(*, implementation: bool | None, outcomes: bool | None) -> str | None:
+        return readiness_footer_label(
+            ReadinessAssessment(
+                structure_complete=True,
+                implementation_verified=implementation,
+                outcome_evidence_reviewed=outcomes,
+            )
         )
+
+    assert label(implementation=True, outcomes=True) == "Policy ready, declared checks confirmed"
+    assert (
+        label(implementation=True, outcomes=False)
+        == "Policy ready, declared checks partly confirmed"
     )
-    assert "S*" in label_all_true
-    assert "I*" in label_all_true
-    assert "O*" in label_all_true
-    assert "Policy:" in label_all_true
+    assert (
+        label(implementation=False, outcomes=False) == "Policy ready, declared checks not confirmed"
+    )
+    assert label(implementation=None, outcomes=None) is None
+    assert readiness_footer_label(ReadinessAssessment()) == "Policy files incomplete"
 
-    label_none = format_readiness_footer_label(None)
-    assert "Policy:" in label_none
-    assert "S*" not in label_none
-    assert "I*" not in label_none
-    assert "O*" not in label_none
 
-    label_mixed = format_readiness_footer_label(
-        ReadinessAssessment(
-            structure_complete=True,
-            implementation_verified=False,
-            outcome_evidence_reviewed=False,
+def test_nothing_is_shown_in_the_footer_when_nothing_was_assessed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shown: list[str] = []
+    monkeypatch.setattr(
+        status_bar, "show_phase_status", lambda _display, model: shown.append(model.phase_label)
+    )
+
+    for verified in (None, True):
+        status_bar.push_readiness_assessment_status_bar(
+            object(),
+            WorkspaceScope(Path()),
+            ReadinessAssessment(
+                structure_complete=True,
+                implementation_verified=verified,
+                outcome_evidence_reviewed=verified,
+            ),
         )
-    )
-    assert "S*" in label_mixed
-    assert "I-" in label_mixed
-    assert "O-" in label_mixed
+
+    assert shown == ["Policy ready, declared checks confirmed"]
 
 
 def test_agents_md_ready_template_names_three_dimensions() -> None:
@@ -121,9 +146,8 @@ def test_cli_ready_emit_threads_three_dimensions() -> None:
         findings=[],
     )
     report = result.to_report()
-    assert any("structure_complete=true" in line for line in report)
-    assert any("implementation_verified=false" in line for line in report)
-    assert any("outcome_evidence_reviewed=false" in line for line in report)
+    assert any("Policy files: complete." in line for line in report)
+    assert any("Declared checks: not confirmed" in line for line in report)
 
 
 def test_cli_integration_module_imports_readiness_emission() -> None:
@@ -131,87 +155,50 @@ def test_cli_integration_module_imports_readiness_emission() -> None:
 
     src = inspect.getsource(cli_integration)
     assert "readiness-assessment:" in src
-    assert "implementation_verified" in src
-    assert "outcome_evidence_reviewed" in src
-    assert "structural READY is NOT semantic" in src
     assert "push_readiness_assessment_status_bar" in src
 
 
 @pytest.mark.parametrize(
-    ("sc", "iv", "oer", "expected_dims", "expected_note_fragment", "forbidden_note_fragment"),
+    ("sc", "iv", "oer", "files", "checks"),
     [
+        (True, True, True, "complete", "Declared checks: confirmed in the last policy review."),
         (
             True,
             True,
             False,
-            "structure_complete=true, implementation_verified=true, outcome_evidence_reviewed=false",
-            "outcome evidence reviewed is still false",
-            "implementation verified",
-        ),
-        (
-            True,
-            False,
-            True,
-            "structure_complete=true, implementation_verified=false, outcome_evidence_reviewed=true",
-            "implementation verified is still false",
-            "outcome evidence reviewed",
+            "complete",
+            "Declared checks: the last policy review confirmed some, but did not try all.",
         ),
         (
             True,
             False,
             False,
-            "structure_complete=true, implementation_verified=false, outcome_evidence_reviewed=false",
-            "implementation verified and outcome evidence reviewed are still false",
-            None,
+            "complete",
+            "Declared checks: not confirmed in the last policy review.",
         ),
-        (
-            True,
-            True,
-            True,
-            "structure_complete=true, implementation_verified=true, outcome_evidence_reviewed=true",
-            None,
-            "readiness-assessment-note",
-        ),
-        (
-            False,
-            False,
-            False,
-            "structure_complete=false, implementation_verified=false, outcome_evidence_reviewed=false",
-            None,
-            "readiness-assessment-note",
-        ),
+        (True, None, None, "complete", "has not been assessed yet"),
+        (False, None, None, "incomplete", "has not been assessed yet"),
     ],
 )
 def test_emit_readiness_assessment_derives_truthful_notes(
-    sc: bool,
-    iv: bool,
-    oer: bool,
-    expected_dims: str,
-    expected_note_fragment: str | None,
-    forbidden_note_fragment: str | None,
+    *, sc: bool, iv: bool | None, oer: bool | None, files: str, checks: str
 ) -> None:
     emitted: list[str] = []
-    scope = WorkspaceScope(Path())
-    assessment = ReadinessAssessment(
-        structure_complete=sc,
-        implementation_verified=iv,
-        outcome_evidence_reviewed=oer,
-    )
     cli_integration._emit_and_push_readiness_assessment(
         emitted.append,
         display=None,
-        workspace_scope=scope,
-        assessment=assessment,
+        workspace_scope=WorkspaceScope(Path()),
+        assessment=ReadinessAssessment(
+            structure_complete=sc,
+            implementation_verified=iv,
+            outcome_evidence_reviewed=oer,
+        ),
         push_status=False,
     )
-    assert any(expected_dims in line for line in emitted)
-    if expected_note_fragment is not None:
-        note_line = next(line for line in emitted if "readiness-assessment-note:" in line)
-        assert expected_note_fragment in note_line
-        if forbidden_note_fragment is not None:
-            assert forbidden_note_fragment not in note_line
-    else:
-        assert not any("readiness-assessment-note:" in line for line in emitted)
+
+    (line,) = emitted
+    assert f"Policy files: {files}." in line
+    assert checks in line
 
 
 def test_agents_md_condense_reports_dimension_values() -> None:
@@ -219,25 +206,11 @@ def test_agents_md_condense_reports_dimension_values() -> None:
     ws.write(markers.AGENTS_MD, "# User intro\n")
     agents_md.bootstrap(ws)
 
-    assessment = ReadinessAssessment(
-        structure_complete=True,
-        implementation_verified=True,
-        outcome_evidence_reviewed=False,
-    )
-    agents_md.condense_placeholder_block(ws, assessment=assessment)
-    content = ws.read(markers.AGENTS_MD)
-    assert "structure complete=true" in content
-    assert "implementation verified=true" in content
-    assert "outcome evidence reviewed=false" in content
+    agents_md.condense_placeholder_block(ws)
 
-    ws2 = MemoryWorkspace()
-    ws2.write(markers.AGENTS_MD, "# User intro\n")
-    agents_md.bootstrap(ws2)
-    agents_md.condense_placeholder_block(ws2, assessment=None)
-    content2 = ws2.read(markers.AGENTS_MD)
-    assert "structure complete=unknown" in content2
-    assert "implementation verified=unknown" in content2
-    assert "outcome evidence reviewed=unknown" in content2
+    content = ws.read(markers.AGENTS_MD)
+    assert "structure complete, implementation verified, and outcome evidence reviewed" in content
+    assert "structure complete=" not in content
 
 
 def test_agents_md_condense_refreshes_dimensions_after_first_call() -> None:
@@ -245,46 +218,13 @@ def test_agents_md_condense_refreshes_dimensions_after_first_call() -> None:
     ws.write(markers.AGENTS_MD, "# User intro\n")
     agents_md.bootstrap(ws)
 
-    first = agents_md.condense_placeholder_block(
-        ws,
-        assessment=ReadinessAssessment(
-            structure_complete=True,
-            implementation_verified=True,
-            outcome_evidence_reviewed=True,
-        ),
-    )
+    first = agents_md.condense_placeholder_block(ws, drop_values=True)
     assert first == [markers.AGENTS_MD]
     content = ws.read(markers.AGENTS_MD)
-    assert "structure complete=true" in content
-    assert "implementation verified=true" in content
-    assert "outcome evidence reviewed=true" in content
 
-    second = agents_md.condense_placeholder_block(
-        ws,
-        assessment=ReadinessAssessment(
-            structure_complete=True,
-            implementation_verified=False,
-            outcome_evidence_reviewed=False,
-        ),
-    )
-    assert second == [markers.AGENTS_MD]
-    refreshed = ws.read(markers.AGENTS_MD)
-    assert "structure complete=true" in refreshed
-    assert "implementation verified=false" in refreshed
-    assert "outcome evidence reviewed=false" in refreshed
-    assert "implementation verified=true" not in refreshed
-    assert "outcome evidence reviewed=true" not in refreshed
-
-    third = agents_md.condense_placeholder_block(
-        ws,
-        assessment=ReadinessAssessment(
-            structure_complete=True,
-            implementation_verified=False,
-            outcome_evidence_reviewed=False,
-        ),
-    )
-    assert third == []
-    assert ws.read(markers.AGENTS_MD) == refreshed
+    second = agents_md.condense_placeholder_block(ws, drop_values=True)
+    assert second == []
+    assert ws.read(markers.AGENTS_MD) == content
 
     ws_user = MemoryWorkspace()
     custom = (
@@ -296,7 +236,7 @@ def test_agents_md_condense_refreshes_dimensions_after_first_call() -> None:
     assert (
         agents_md.condense_placeholder_block(
             ws_user,
-            assessment=ReadinessAssessment(True, False, False),
+            drop_values=True,
         )
         == []
     )
@@ -311,21 +251,21 @@ def test_remediation_and_analysis_prompts_render_dimension_values() -> None:
         outcome_evidence_reviewed=False,
     )
     rem_prompt = remediation._render_prompt([], workspace=ws, assessment=assessment)
-    assert "structure_complete=true" in rem_prompt
-    assert "implementation_verified=true" in rem_prompt
-    assert "outcome_evidence_reviewed=false" in rem_prompt
+    assert "structure_complete=yes" in rem_prompt
+    assert "implementation_verified=yes" in rem_prompt
+    assert "outcome_evidence_reviewed=no" in rem_prompt
 
     rem_prompt_none = remediation._render_prompt([], workspace=ws, assessment=None)
-    assert "structure_complete=unknown" in rem_prompt_none
-    assert "implementation_verified=unknown" in rem_prompt_none
-    assert "outcome_evidence_reviewed=unknown" in rem_prompt_none
+    assert "structure_complete=not assessed" in rem_prompt_none
+    assert "implementation_verified=not assessed" in rem_prompt_none
+    assert "outcome_evidence_reviewed=not assessed" in rem_prompt_none
 
     analysis_prompt = analysis._render_prompt(ws, assessment=assessment)
-    assert "structure_complete=true" in analysis_prompt
-    assert "implementation_verified=true" in analysis_prompt
-    assert "outcome_evidence_reviewed=false" in analysis_prompt
+    assert "structure_complete=yes" in analysis_prompt
+    assert "implementation_verified=yes" in analysis_prompt
+    assert "outcome_evidence_reviewed=no" in analysis_prompt
 
     analysis_prompt_none = analysis._render_prompt(ws, assessment=None)
-    assert "structure_complete=unknown" in analysis_prompt_none
-    assert "implementation_verified=unknown" in analysis_prompt_none
-    assert "outcome_evidence_reviewed=unknown" in analysis_prompt_none
+    assert "structure_complete=not assessed" in analysis_prompt_none
+    assert "implementation_verified=not assessed" in analysis_prompt_none
+    assert "outcome_evidence_reviewed=not assessed" in analysis_prompt_none

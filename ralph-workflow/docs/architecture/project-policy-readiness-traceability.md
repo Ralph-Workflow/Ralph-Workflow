@@ -33,10 +33,18 @@ READY is not presented as semantic correctness.
 
 | Surface | File | What the user sees |
 |---|---|---|
-| CLI emit | `ralph/project_policy/cli_integration.py` | `readiness-assessment: structure_complete=..., implementation_verified=..., outcome_evidence_reviewed=...`, plus a note naming the specific false dimensions when `structure_complete` is true but semantic verification is incomplete. |
-| Status bar | `ralph/project_policy/status_bar.py` | The footer carries the per-dimension state during the run (`Policy: S*/I*/O*` or dash variants), not a single READY/NOT-READY label. |
-| AGENTS.md managed block | `ralph/project_policy/agents_md.py` | The condensed READY block reports all three dimensions (`structure complete=..., implementation verified=..., outcome evidence reviewed=...` or `unknown`), distinguishing structural READY from semantic correctness. |
-| Remediation prompt | `ralph/project_policy/remediation.py` + `analysis.py` | The materialized prompts report the current values (`Current readiness: structure_complete=..., implementation_verified=..., outcome_evidence_reviewed=...` or `unknown`), keeping agents informed of what has been verified. |
+| CLI emit | `ralph/project_policy/cli_integration.py` | `readiness-assessment: Policy files: complete. Declared checks: confirmed in the last policy review.` The second sentence can also say that the review confirmed only some of them, that it did not confirm them, or that they have not been assessed yet. |
+| Status bar | `ralph/project_policy/status_bar.py` | The footer says `Policy ready, declared checks confirmed`, `partly confirmed` or `not confirmed`, or `Policy files incomplete`. It shows none of them when the declared checks have not been assessed. |
+| AGENTS.md managed block | `ralph/project_policy/agents_md.py` | The condensed READY block names all three dimensions and separates structural READY from semantic correctness. It holds no values: the file is tracked, and the values differ between the worktrees of one project. A block with values from an earlier version keeps them until the next policy round that ends READY. |
+| Remediation prompt | `ralph/project_policy/remediation.py` + `analysis.py` | The materialized prompts report the current values (`Current readiness: structure_complete=..., implementation_verified=..., outcome_evidence_reviewed=...`) as `yes`, `no` or `not assessed`. |
+
+`implementation_verified` and `outcome_evidence_reviewed` are **not assessed**
+while no policy review has recorded an outcome that could run. That is not a
+failure: the project became READY without a review, or its policies or its
+detected stack changed since the last one. A policy round that adds the project's
+first tests changes the stack too, so the result of its review is not kept. The
+values of the last review are saved with the READY state (`.agent/`, one per
+worktree), and a start keeps them as long as that state holds.
 
 `structural READY remains the cache gate` — a project is not READY if
 `structure_complete` is False. A project is `READY` if all three are

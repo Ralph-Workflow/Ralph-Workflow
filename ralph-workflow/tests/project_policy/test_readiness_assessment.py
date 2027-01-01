@@ -27,11 +27,13 @@ from ralph.workspace.memory import MemoryWorkspace
 from tests.project_policy.policy_corpus import recorded_points_caught, seed_complete_corpus, stack
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_readiness_assessment_defaults_are_all_false": "what no review has judged is not assessed (None) instead of false, which read like a failure",
+    "test_cache_round_trip_without_optional_fields_defaults_to_all_false": "a saved ready state has complete policy files, and without a review the declared checks are not assessed",
     "test_pipeline_ready_carries_assessment_through_to_result": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
     "test_pipeline_wrong_hash_ledger_keeps_implementation_verified_false": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
-    "test_pipeline_ready_with_no_ledger_keeps_implementation_verified_false": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
+    "test_pipeline_ready_with_no_ledger_keeps_implementation_verified_false": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged; a review that recorded no outcome has judged nothing, so the declared checks are not assessed instead of failed",
     "test_pipeline_blocked_with_ledger_reports_structure_incomplete": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged; a completed decision now closes an earlier point only by its state field, as the submission check requires; the simulated reviewer writes that item for each point recorded at that moment, and every assertion is unchanged",
-    "test_pipeline_handles_malformed_ledger_without_crashing": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
+    "test_pipeline_handles_malformed_ledger_without_crashing": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged; a review that recorded no outcome has judged nothing, so the declared checks are not assessed instead of failed",
     "test_pipeline_with_failing_ledger_keeps_implementation_verified_false": "the policy agent invoker now takes progress_check, the shared attempt path's progress criterion for an attempt that needs no artifact; the fake invoker accepts it and every assertion is unchanged",
 }
 
@@ -235,8 +237,8 @@ def test_extract_evidence_section_returns_empty_when_section_missing() -> None:
 def test_readiness_assessment_defaults_are_all_false() -> None:
     a = ReadinessAssessment()
     assert a.structure_complete is False
-    assert a.implementation_verified is False
-    assert a.outcome_evidence_reviewed is False
+    assert a.implementation_verified is None
+    assert a.outcome_evidence_reviewed is None
 
 
 def test_cache_surfaces_cached_assessment_on_subsequent_read() -> None:
@@ -278,7 +280,7 @@ def test_cache_round_trip_without_optional_fields_defaults_to_all_false() -> Non
     ws = MemoryWorkspace()
     cache.write_cache(ws, _stack(), ReadinessStatus.READY)
     cached_assessment, cached_outcomes = cache.read_cached_assessment(ws, _stack())
-    assert cached_assessment == ReadinessAssessment()
+    assert cached_assessment == ReadinessAssessment(structure_complete=True)
     assert cached_outcomes == ()
 
 
@@ -411,8 +413,8 @@ def test_pipeline_ready_with_no_ledger_keeps_implementation_verified_false() -> 
     assert result.status is ReadinessStatus.READY
     assert result.assessment is not None
     assert result.assessment.structure_complete is True
-    assert result.assessment.implementation_verified is False
-    assert result.assessment.outcome_evidence_reviewed is False
+    assert result.assessment.implementation_verified is None
+    assert result.assessment.outcome_evidence_reviewed is None
     assert result.command_outcomes == ()
 
 
@@ -444,7 +446,7 @@ def test_pipeline_handles_malformed_ledger_without_crashing() -> None:
 
     assert result.status is ReadinessStatus.READY
     assert result.assessment is not None
-    assert result.assessment.implementation_verified is False
+    assert result.assessment.implementation_verified is None
     assert result.command_outcomes == ()
 
 

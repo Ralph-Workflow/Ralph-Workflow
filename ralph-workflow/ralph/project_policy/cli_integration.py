@@ -15,6 +15,7 @@ from ralph.cli.commands._load_result import LoadResult
 from ralph.display.parallel_display import resolve_active_display
 from ralph.executor.process import ProcessRunOptions, run_process
 from ralph.git._dirty_paths import list_dirty_paths
+from ralph.git.git_call_policy import GIT_FAILURES
 from ralph.language_detector import get_project_stack
 from ralph.pipeline.agent_entry_point import AgentEntryPoint
 from ralph.pipeline.attempt_runner import (
@@ -641,6 +642,7 @@ def _dispatch_preflight_result(
             commit_policy_updates=commit_policy_updates,
             assessment=final.assessment,
             command_outcomes=final.command_outcomes,
+            after_a_round=True,
         )
         remediation_writes.forget_committed_writes(
             workspace,
@@ -714,6 +716,9 @@ def run_project_policy_readiness(
 IntegrationRecovery = Callable[["WorkspaceScope", "UnifiedConfig"], object]
 
 
+_RECOVERY_FAILURES: tuple[type[Exception], ...] = (*GIT_FAILURES, TypeError)
+
+
 def _recover_pending_integration(
     scope: WorkspaceScope,
     config: UnifiedConfig,
@@ -725,7 +730,7 @@ def _recover_pending_integration(
             recover_interrupted_integration(scope, config, on_agents_start)
         else:
             recover(scope, config)
-    except (OSError, RuntimeError, ValueError, TypeError, KeyError) as exc:
+    except _RECOVERY_FAILURES as exc:
         logger.warning("integration recovery before policy readiness failed: {}", exc)
 
 
@@ -800,26 +805,8 @@ def _emit_and_push_readiness_assessment(
     push_status: bool = True,
 ) -> None:
     if assessment is not None:
-        dims = ", ".join(
-            f"{name}={'true' if value else 'false'}" for name, value in assessment.as_dict().items()
-        )
-        emit(f"readiness-assessment: {dims}")
-        if assessment.structure_complete and not (
-            assessment.implementation_verified and assessment.outcome_evidence_reviewed
-        ):
-            false_dims: list[str] = []
-            if not assessment.implementation_verified:
-                false_dims.append("implementation verified")
-            if not assessment.outcome_evidence_reviewed:
-                false_dims.append("outcome evidence reviewed")
-            verb = "is" if len(false_dims) == 1 else "are"
-            dims_str = " and ".join(false_dims)
-            emit(
-                "readiness-assessment-note: structural READY is the "
-                "caching gate; structural READY is NOT semantic "
-                f"correctness ({dims_str} {verb} still false)"
-            )
-    if display is not None and push_status:
+        emit(f"readiness-assessment: {assessment.describe()}")
+    if assessment is not None and display is not None and push_status:
         run_started_monotonic: float | None = None
         active_display_obj: object = display
         if active_display_obj is not None:
@@ -948,6 +935,8 @@ def _run_policy_readiness(
             stack,
             pre_run_dirty,
             commit_policy_updates=commit_policy_updates,
+            assessment=result.assessment,
+            command_outcomes=result.command_outcomes,
         )
         remediation_writes.forget_committed_writes(
             workspace,

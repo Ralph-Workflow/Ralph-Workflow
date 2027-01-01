@@ -43,13 +43,7 @@ class ReadinessResult:
             return list(self.report_lines)
         lines: list[str] = [f"project-policy-readiness: {self.status.value}"]
         if self.assessment is not None:
-            lines.append(
-                "readiness-assessment: "
-                + ", ".join(
-                    f"{name}={'true' if value else 'false'}"
-                    for name, value in self.assessment.as_dict().items()
-                )
-            )
+            lines.append(f"readiness-assessment: {self.assessment.describe()}")
         if self.command_outcomes:
             lines.append(f"command_outcomes: {len(self.command_outcomes)}")
         if self.findings:
