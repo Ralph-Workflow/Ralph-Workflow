@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import errno
 import os
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import psutil
 import pytest
@@ -15,6 +17,9 @@ from ralph.agents.invoke.agent_scratch_reclaim import (
     scratch_claims,
     settle_attempt_scratch,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 _THREE_HOURS = 3 * 3600.0
 
@@ -62,6 +67,34 @@ def test_a_temp_folder_the_attempt_created_and_named_is_claimed(tmp_path: Path) 
     claimed = census.claimed_by(transcript, workspace)
 
     assert claimed == (temp_root / "unitas-test-rs",)
+
+
+@pytest.mark.parametrize("fails_at", ["the start", "the end"])
+def test_nothing_is_claimed_from_a_temp_root_that_could_not_be_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails_at: str
+) -> None:
+    temp_root, workspace = _roots(tmp_path)
+    readable = tmp_path.resolve() / "readable"
+    readable.mkdir()
+    (temp_root / "older-build").mkdir()
+    list_entries = Path.iterdir
+
+    def too_many_open_files(path: Path) -> Iterator[Path]:
+        if path == temp_root:
+            raise OSError(errno.EMFILE, "Too many open files")
+        return list_entries(path)
+
+    if fails_at == "the start":
+        monkeypatch.setattr(Path, "iterdir", too_many_open_files)
+    census = TempRootCensus.take(roots=(temp_root, readable))
+    (readable / "new-build").mkdir()
+    monkeypatch.setattr(
+        Path, "iterdir", list_entries if fails_at == "the start" else too_many_open_files
+    )
+
+    claimed = census.claimed_by(f"ls {temp_root}/older-build {readable}/new-build", workspace)
+
+    assert claimed == (readable / "new-build",)
 
 
 def test_ralphs_own_private_temp_dir_is_never_claimed(tmp_path: Path) -> None:

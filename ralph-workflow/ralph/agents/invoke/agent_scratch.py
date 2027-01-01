@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
 SCRATCH_DIR_ENV: Final[str] = "RALPH_SCRATCH_DIR"
 SCRATCH_RELPATH: Final[Path] = Path(".agent") / "scratch"
@@ -94,11 +94,11 @@ def _is_ralph_private_tmpdir(entry: Path) -> bool:
     )
 
 
-def _entries(root: Path) -> frozenset[Path]:
+def _entries(root: Path) -> frozenset[Path] | None:
     try:
         return frozenset(entry for entry in root.iterdir() if not entry.name.startswith("."))
     except OSError:
-        return frozenset()
+        return None
 
 
 def _born_at_or_after(path: Path, moment: float) -> bool:
@@ -129,24 +129,25 @@ def _named_target_dirs(transcript: str, workspace_root: Path) -> tuple[Path, ...
 class TempRootCensus:
     started_at: float
     roots: tuple[Path, ...]
-    present: frozenset[Path]
+    present: Mapping[Path, frozenset[Path]]
 
     @classmethod
     def take(
         cls, roots: tuple[Path, ...] | None = None, now: float | None = None
     ) -> TempRootCensus:
         chosen = default_temp_roots() if roots is None else roots
-        present = frozenset(entry for root in chosen for entry in _entries(root))
+        listed = ((root, _entries(root)) for root in chosen)
+        present = {root: entries for root, entries in listed if entries is not None}
         return cls(started_at=time.time() if now is None else now, roots=chosen, present=present)
 
     def claimed_by(self, transcript: str, workspace_root: Path) -> tuple[Path, ...]:
         if not transcript:
             return ()
         claimed: list[Path] = []
-        for root in self.roots:
+        for root, present in self.present.items():
             new = [
                 entry
-                for entry in sorted(_entries(root) - self.present)
+                for entry in sorted((_entries(root) or frozenset()) - present)
                 if not _is_ralph_private_tmpdir(entry)
             ]
             names = {entry.name for entry in new}
