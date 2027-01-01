@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from ralph.mcp.multimodal.resources import MediaManifest
 from ralph.mcp.server import wire_evidence_for
 from ralph.mcp.tools.client_tool_names import TOOL_NAME_PREFIX_ENV
 from ralph.mcp.tools.workspace import handle_media_capture_tool, handle_read_media
@@ -40,9 +41,14 @@ def workspace(tmp_path: Path) -> FsWorkspace:
     return workspace
 
 
-def _capture(workspace: FsWorkspace) -> tuple[bool, dict[str, object]]:
-    session = MockSessionWithManifest("media.capture", broker_secret=_SECRET)
-    result = handle_media_capture_tool(session, workspace, {"target": "/shop"})
+def _session() -> MockSessionWithManifest:
+    return MockSessionWithManifest("media.capture", broker_secret=_SECRET)
+
+
+def _capture(
+    workspace: FsWorkspace, session: MockSessionWithManifest | None = None, target: str = "/shop"
+) -> tuple[bool, dict[str, object]]:
+    result = handle_media_capture_tool(session or _session(), workspace, {"target": target})
     return result.is_error, json.loads(result.content[0].text)
 
 
@@ -105,6 +111,51 @@ def test_the_next_step_names_the_tool_as_the_client_does(
     _, reply = _capture(workspace)
 
     assert "Call mcp__ralph__media_capture once more" in reply["next_step"]
+
+
+def test_from_the_second_failure_in_a_row_the_agent_is_told_to_go_on(
+    workspace: FsWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(TOOL_NAME_PREFIX_ENV, "mcp__ralph__")
+    _fail_at(workspace, "375 default", "exit 1")
+    session = _session()
+    _capture(workspace, session)
+
+    for times in (2, 3):
+        _, reply = _capture(workspace, session)
+
+        next_step = reply["next_step"]
+        assert f"failed {times} times in a row, this time at 375x812 light default" in next_step
+        assert "Do not call mcp__ralph__media_capture again unless you have changed" in next_step
+        assert "once more" not in next_step
+        assert "name the missing ones in your result" in next_step
+        assert "must not pass" in next_step
+
+
+@pytest.mark.parametrize("in_between", ["complete set", "other target", "other session"])
+def test_only_failures_of_one_target_in_a_row_count(
+    workspace: FsWorkspace, in_between: str
+) -> None:
+    session = _session()
+    _fail_at(workspace, "375 default", "exit 1")
+    _capture(workspace, session, "/cart" if in_between == "other target" else "/shop")
+    if in_between == "complete set":
+        workspace.write("capture.sh", _CAPTURE)
+        assert not _capture(workspace, session)[0]
+        _fail_at(workspace, "375 default", "exit 1")
+
+    _, reply = _capture(workspace, _session() if in_between == "other session" else session)
+
+    assert "Call media_capture once more" in reply["next_step"]
+
+
+def test_failures_are_remembered_for_the_latest_targets_only() -> None:
+    manifest = MediaManifest(max_entries=2)
+    for target in ("a", "b", "a", "c"):
+        manifest.count_failed_capture(target)
+
+    assert manifest.count_failed_capture("a") == 3
+    assert manifest.count_failed_capture("b") == 1
 
 
 def test_a_failure_of_the_first_picture_is_explained_too(workspace: FsWorkspace) -> None:

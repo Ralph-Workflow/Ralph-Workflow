@@ -132,6 +132,18 @@ def test_a_pass_on_an_incomplete_set_is_refused_with_the_missing_pictures(
     assert "submit no design_verdict" in text
 
 
+def test_the_refusal_asks_for_one_repeat_and_not_for_more(workspace: FsWorkspace) -> None:
+    _capture(workspace, fails=True)
+    partial = _capture(workspace, fails=True)
+
+    text = _text(
+        handle_submit_md_artifact(_session(None), workspace, _verdict("pass", partial, partial))
+    )
+
+    assert "once more if you have not repeated it yet" in text
+    assert "If it failed again, submit no design_verdict" in text
+
+
 def test_a_fault_seen_in_an_incomplete_set_can_be_reported(workspace: FsWorkspace) -> None:
     partial = _capture(workspace, fails=True)
 

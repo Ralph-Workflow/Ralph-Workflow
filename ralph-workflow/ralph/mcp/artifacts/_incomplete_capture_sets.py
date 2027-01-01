@@ -34,9 +34,10 @@ def incomplete_set_diagnostics(
                 name_tools_for_connected_client(
                     f"verdict 'pass' is not possible: {uri} in {field} belongs to an incomplete "
                     f"set. Missing pictures: {gap}. Call media_capture with the same target once "
-                    "more and use the handles of the complete set. If a picture cannot be taken, "
-                    "submit no design_verdict and name the missing pictures in your result. A "
-                    "fault that you found can still be reported as 'fail' with its findings"
+                    "more if you have not repeated it yet, and use the handles of the complete "
+                    "set. If it failed again, submit no design_verdict and name the missing "
+                    "pictures in your result. A fault that you found can still be reported as "
+                    "'fail' with its findings"
                 ),
             )
             for gap, uri in gaps.items()

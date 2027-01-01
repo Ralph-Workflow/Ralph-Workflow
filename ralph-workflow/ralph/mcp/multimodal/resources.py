@@ -60,6 +60,7 @@ class MediaManifest:
     )
     _identity_index: dict[str, str] = field(default_factory=dict)
     max_entries: int = _DEFAULT_MAX_ENTRIES
+    _failed_captures: OrderedDict[str, int] = field(default_factory=OrderedDict)
 
     def add(
         self,
@@ -129,6 +130,16 @@ class MediaManifest:
 
     def is_empty(self) -> bool:
         return not self._entries
+
+    def count_failed_capture(self, target: str) -> int:
+        in_a_row = self._failed_captures.pop(target, 0) + 1
+        self._failed_captures[target] = in_a_row
+        if len(self._failed_captures) > self.max_entries:
+            self._failed_captures.popitem(last=False)
+        return in_a_row
+
+    def forget_failed_captures(self, target: str) -> None:
+        self._failed_captures.pop(target, None)
 
 
 __all__ = [

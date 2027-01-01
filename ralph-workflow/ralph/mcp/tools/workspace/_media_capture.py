@@ -391,6 +391,11 @@ def handle_media_capture_tool(
         themes=facts.themes,
         states=facts.states,
     )
+    manifest = _get_media_manifest(session)
+    if manifest is None:
+        raise InvalidParamsError(
+            "media_capture requires an active session manifest for replayable captures"
+        )
     incomplete: dict[str, object] = {}
     missing: tuple[CaptureCell, ...] = ()
     try:
@@ -408,11 +413,9 @@ def handle_media_capture_tool(
         result = exc.finished
         missing = tuple(request.matrix[len(result.cells) :])
         incomplete = _incomplete_set(failed, exc.reason, len(result.cells), len(request.matrix))
-    manifest = _get_media_manifest(session)
-    if manifest is None:
-        raise InvalidParamsError(
-            "media_capture requires an active session manifest for replayable captures"
-        )
+        incomplete["next_step"] = _next_step(failed, manifest.count_failed_capture(facts.target))
+    else:
+        manifest.forget_failed_captures(facts.target)
     register_media_capture_result(manifest, workspace=workspace, result=result, missing=missing)
     payload: dict[str, object] = {
         **incomplete,
@@ -462,13 +465,23 @@ def _incomplete_set(
             f"{finished} of {total} pictures, 1 failed, {total - finished - 1} not attempted"
         ),
         "failed_picture": {"target": failed.target, **_picture(failed), "error": reason},
-        "next_step": name_tools_for_connected_client(
-            "Call media_capture once more with the same target; it captures the whole set "
-            "again. If that fails too, go on with the pictures under `captures` and name the "
-            "missing ones in your result. This set is not complete evidence: a design_verdict "
-            "on it may report findings, but it must not pass."
-        ),
     }
+
+
+def _next_step(failed: CaptureCell, failures_in_a_row: int) -> str:
+    repeat = (
+        "Call media_capture once more with the same target; it captures the whole set again. "
+        "If that fails too, go on"
+        if failures_in_a_row == 1
+        else f"This target has failed {failures_in_a_row} times in a row, this time at "
+        f"{_picture_names([failed])}. Do not call media_capture again unless you have changed "
+        "what caused the error. Go on"
+    )
+    return name_tools_for_connected_client(
+        f"{repeat} with the pictures under `captures` and name the missing ones in your result. "
+        "This set is not complete evidence: a design_verdict on it may report findings, but it "
+        "must not pass."
+    )
 
 
 def _matrix_key_for(capture_request: CaptureRequest) -> str:
