@@ -4,6 +4,7 @@ import os
 import sys
 import threading
 from contextlib import suppress
+from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
 if sys.platform == "win32":
@@ -14,11 +15,12 @@ else:
 from ralph.workspace._watch_lock_io_error import WatchLockIOError
 
 if TYPE_CHECKING:
-    from pathlib import Path
     from typing import TextIO
 
 
 _WATCHDOG_LOCK_RELPATH = ".agent/.watchdog.lock"
+_HELD_LOCKS = Path("/proc/locks")
+_LOCK_FIELDS = 6
 
 
 class CrossProcessWatchLock:
@@ -85,6 +87,21 @@ class CrossProcessWatchLock:
         if entry is None:
             return None
         return entry[1]
+
+    @classmethod
+    def is_held(cls, workspace_root: Path, held_locks: Path = _HELD_LOCKS) -> bool:
+        lock_path = workspace_root / _WATCHDOG_LOCK_RELPATH
+        process = cls._read_holder(lock_path).partition(":")[0]
+        try:
+            inode = str(lock_path.stat().st_ino)
+            rows = [line.split() for line in held_locks.read_text().splitlines()]
+        except OSError:
+            return False
+        return any(
+            row[1] == "FLOCK" and row[4] == process and row[5].rpartition(":")[2] == inode
+            for row in rows
+            if len(row) >= _LOCK_FIELDS
+        )
 
     @classmethod
     def last_released_holder(cls, workspace_root: Path) -> str | None:

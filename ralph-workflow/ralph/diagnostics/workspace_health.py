@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ralph.agents.invoke._workspace import WorkspaceMonitor
 from ralph.diagnostics.host_pressure import read_host_pressure
+from ralph.workspace._cross_process_watch_lock import CrossProcessWatchLock
 from ralph.workspace.awareness import awareness_for_workspace
 from ralph.workspace.storage_lifecycle import inventory_storage, plan_cleanup
 
@@ -54,6 +55,24 @@ def _active_maintenance() -> dict[str, object]:
     }
 
 
+def _watch_capacity(root: Path, snapshot: dict[str, object]) -> dict[str, object]:
+    is_watched = CrossProcessWatchLock.is_held(root)
+    refusal = None if is_watched else WorkspaceMonitor(root).refusal()
+    if refusal is not None:
+        return {
+            "mode": "live_fallback",
+            "cause": refusal.cause,
+            "automatic_recovery": True,
+            "safe_next_action": refusal.explain(),
+        }
+    return {
+        "mode": snapshot.get("mode"),
+        "cause": snapshot.get("cause"),
+        "automatic_recovery": bool(snapshot.get("automatic_recovery")),
+        "safe_next_action": snapshot.get("safe_next_action"),
+    }
+
+
 def collect_workspace_health(workspace_root: Path) -> dict[str, object]:
     root = Path(workspace_root).absolute()
     snapshot = awareness_for_workspace(root).snapshot()
@@ -96,7 +115,7 @@ def collect_workspace_health(workspace_root: Path) -> dict[str, object]:
     active_cleanup["by_category"] = by_category
 
     dirty_paths = snapshot.get("dirty_paths_count", 0)
-    mode = snapshot.get("mode")
+    watch_capacity = _watch_capacity(root, snapshot)
     return {
         "workspace": str(root),
         "generated_at": time.time(),
@@ -116,16 +135,11 @@ def collect_workspace_health(workspace_root: Path) -> dict[str, object]:
         "active_refresh": [],
         "active_cleanup": active_cleanup,
         "active_recovery": [],
-        "watch_capacity": {
-            "mode": mode,
-            "cause": snapshot.get("cause"),
-            "automatic_recovery": bool(snapshot.get("automatic_recovery")),
-            "safe_next_action": snapshot.get("safe_next_action"),
-        },
+        "watch_capacity": watch_capacity,
         "host_watch_pressure": {
             "ralph_descriptor": {
                 "attribution": "certain",
-                "mode": mode,
+                "mode": watch_capacity["mode"],
                 "owner": "WorkspaceMonitor",
             },
             "host_pressure": read_host_pressure(),

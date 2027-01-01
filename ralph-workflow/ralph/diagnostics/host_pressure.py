@@ -29,8 +29,8 @@ def _linux_inotify_pressure() -> dict[str, object]:
         "instances_limit": max_instances,
         "safe_next_action": (
             "Check 'cat /proc/sys/fs/inotify/max_user_watches' and raise it "
-            "with 'fs.inotify.max_user_watches=<N>' in sysctl.conf if Ralph "
-            "reports watch-capacity degradation."
+            "with 'fs.inotify.max_user_watches=<N>' in sysctl.conf if watch_capacity "
+            "names this limit as the cause (watch_capacity_predicted)."
         ),
     }
 

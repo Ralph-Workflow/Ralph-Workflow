@@ -20,12 +20,23 @@ from ralph.agents.invoke.watchdog_observer import create_watchdog_observer
 from ralph.agents.watch_capacity import (
     inotify_watch_user_total,
     process_inotify_watch_count,
-    watch_capacity_is_predicted,
+    refusal_to_watch,
 )
 from ralph.workspace.awareness import release_workspace_awareness
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_folders_whose_events_are_dropped_do_not_count": (
+        "the call was renamed because it now returns why a project is not watched instead of "
+        "True, and None instead of False; what is refused and what is watched stays the same"
+    ),
+    "test_too_many_folders_that_matter_are_still_refused": (
+        "the call was renamed because it now returns why a project is not watched instead of "
+        "True, and None instead of False; what is refused and what is watched stays the same"
+    ),
+}
 
 _BUDGET = 12
 _DROPPED = ("tmp", "node_modules", ".git", ".venv", ".agent/tmp")
@@ -82,15 +93,15 @@ def watched(workspace: Path) -> Iterator[_Watched]:
 
 
 def test_folders_whose_events_are_dropped_do_not_count(workspace: Path) -> None:
-    assert watch_capacity_is_predicted(workspace, _BUDGET, None, 0)
-    assert not watch_capacity_is_predicted(workspace, _BUDGET, None, 0, leaves_out=_rule(workspace))
+    assert refusal_to_watch(workspace, _BUDGET, None, 0)
+    assert not refusal_to_watch(workspace, _BUDGET, None, 0, leaves_out=_rule(workspace))
 
 
 def test_too_many_folders_that_matter_are_still_refused(workspace: Path) -> None:
     for number in range(_BUDGET):
         (workspace / "src" / f"m{number}").mkdir()
 
-    assert watch_capacity_is_predicted(workspace, _BUDGET, None, 0, leaves_out=_rule(workspace))
+    assert refusal_to_watch(workspace, _BUDGET, None, 0, leaves_out=_rule(workspace))
 
 
 def test_only_folders_that_matter_get_a_watch(workspace: Path) -> None:

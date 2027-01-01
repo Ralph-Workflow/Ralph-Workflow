@@ -4,12 +4,20 @@ import os
 import platform
 import threading
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
+from dataclasses import dataclass, field
 from pathlib import Path
 from queue import Empty, Queue
 from typing import TYPE_CHECKING, Protocol
 
 from loguru import logger
+
+from ralph.agents.watch_refusal import (
+    COUNT_TOOK_TOO_LONG,
+    HOST_LIMIT_NEARLY_REACHED,
+    TOO_MANY_FOLDERS,
+    WatchRefusal,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -22,7 +30,7 @@ PREDICTION_REUSE_SECONDS = 600.0
 
 _MAX_REMEMBERED_WORKSPACES = 64
 
-_PREDICTIONS: OrderedDict[str, tuple[float, bool]] = OrderedDict()
+_PREDICTIONS: OrderedDict[str, tuple[float, WatchRefusal | None]] = OrderedDict()
 _PREDICTION_LOCK = threading.Lock()
 
 __all__ = [
@@ -32,7 +40,7 @@ __all__ = [
     "call_within_budget",
     "inotify_watch_user_total",
     "process_inotify_watch_count",
-    "watch_capacity_is_predicted",
+    "refusal_to_watch",
     "watchable_directories",
 ]
 
@@ -92,19 +100,28 @@ def watchable_directories(
                 yield directory
 
 
-def _count_watchable_directories(
-    workspace: Path,
-    cap: int,
-    deadline: float | None = None,
-    leaves_out: Callable[[str], bool] | None = None,
-) -> int | None:
+@dataclass
+class _Walk:
+    deadline: float | None = None
+    leaves_out: Callable[[str], bool] | None = None
+    ran_out_of_time: bool = False
+    per_folder: Counter[str] = field(default_factory=Counter)
+
+    def largest_folder(self) -> tuple[str, int]:
+        return next(iter(self.per_folder.most_common(1)), ("", 0))
+
+
+def _count_watchable_directories(workspace: Path, cap: int, walk: _Walk) -> int | None:
+    above = len(str(workspace)) + 1
     directory_count = 0
     try:
-        for _directory in watchable_directories(str(workspace), leaves_out):
+        for directory in watchable_directories(str(workspace), walk.leaves_out):
             directory_count += 1
+            walk.per_folder[directory[above:].partition(os.sep)[0]] += 1
             if directory_count >= cap:
                 return None
-            if deadline is not None and time.monotonic() >= deadline:
+            if walk.deadline is not None and time.monotonic() >= walk.deadline:
+                walk.ran_out_of_time = True
                 return None
     except OSError:
         return None
@@ -114,6 +131,8 @@ def _count_watchable_directories(
 CAPACITY_PROBE_BUDGET_SECONDS = 10.0
 
 PROCESS_WATCH_BUDGET = 50_000
+
+_NOT_COUNTED_IN_TIME: WatchRefusal | None = WatchRefusal(COUNT_TOOK_TOO_LONG)
 
 _PROBE_THREAD_NAME = "ralph-watch-capacity-probe"
 
@@ -143,7 +162,7 @@ def call_within_budget[T](probe: Callable[[], T], fallback: T, budget_seconds: f
     return answer
 
 
-def watch_capacity_is_predicted(
+def refusal_to_watch(
     workspace: Path,
     host_budget: int | None,
     directory_counter: DirectoryCounter | None,
@@ -151,7 +170,7 @@ def watch_capacity_is_predicted(
     budget_seconds: float = CAPACITY_PROBE_BUDGET_SECONDS,
     *,
     leaves_out: Callable[[str], bool] | None = None,
-) -> bool:
+) -> WatchRefusal | None:
     measures_host = host_budget is None and directory_counter is None and live_watch_total is None
     key = str(workspace.absolute())
     now = time.monotonic()
@@ -160,15 +179,15 @@ def watch_capacity_is_predicted(
             cached = _PREDICTIONS.get(key)
         if cached is not None and now - cached[0] < PREDICTION_REUSE_SECONDS:
             return cached[1]
-    deadline = now + budget_seconds
+    walk = _Walk(deadline=now + budget_seconds, leaves_out=leaves_out)
 
     def bounded_counter(workspace: Path, *, cap: int) -> int | None:
-        return _count_watchable_directories(workspace, cap, deadline, leaves_out)
+        return _count_watchable_directories(workspace, cap, walk)
 
     counter: DirectoryCounter = directory_counter or bounded_counter
     verdict = call_within_budget(
-        lambda: _predict_watch_capacity(workspace, host_budget, counter, live_watch_total),
-        fallback=True,
+        lambda: _why_not_to_watch(workspace, host_budget, counter, live_watch_total, walk),
+        fallback=_NOT_COUNTED_IN_TIME,
         budget_seconds=budget_seconds,
     )
     if measures_host:
@@ -180,26 +199,37 @@ def watch_capacity_is_predicted(
     return verdict
 
 
-def _predict_watch_capacity(
+def _why_not_to_watch(
     workspace: Path,
     host_budget: int | None,
-    directory_counter: DirectoryCounter | None,
+    counter: DirectoryCounter,
     live_watch_total: int | None,
-) -> bool:
+    walk: _Walk,
+) -> WatchRefusal | None:
     budget = host_budget if host_budget is not None else _read_inotify_watch_limit()
     if budget is None:
-        return False
+        return None
     wd_total = (
         live_watch_total
         if live_watch_total is not None
         else (_read_inotify_watch_user_total() or 0)
     )
-    counter = directory_counter or _count_watchable_directories
     walk_cap = min(budget, PROCESS_WATCH_BUDGET) + 1
-    counted_directories = counter(workspace, cap=walk_cap)
-    if counted_directories is None or counted_directories > PROCESS_WATCH_BUDGET:
-        return True
-    return wd_total + counted_directories >= budget
+    counted = counter(workspace, cap=walk_cap)
+    if walk.ran_out_of_time:
+        return WatchRefusal(COUNT_TOOK_TOO_LONG)
+    too_many = counted is None or counted > PROCESS_WATCH_BUDGET
+    if too_many and budget > PROCESS_WATCH_BUDGET:
+        largest, folders = walk.largest_folder()
+        return WatchRefusal(
+            TOO_MANY_FOLDERS,
+            limit=PROCESS_WATCH_BUDGET,
+            largest_folder=largest,
+            folders_in_it=folders,
+        )
+    if counted is None or wd_total + counted >= budget:
+        return WatchRefusal(HOST_LIMIT_NEARLY_REACHED, limit=budget)
+    return None
 
 
 def process_inotify_watch_count(proc_self: Path = _PROC_PATH / "self") -> int | None:

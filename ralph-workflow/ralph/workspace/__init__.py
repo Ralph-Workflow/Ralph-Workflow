@@ -4,6 +4,7 @@ from importlib import import_module
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
+    from ralph.workspace._cross_process_watch_lock import CrossProcessWatchLock
     from ralph.workspace.context import WorkspaceContext, workspace_context
     from ralph.workspace.fs import FsWorkspace
     from ralph.workspace.memory import MemoryWorkspace
@@ -12,6 +13,7 @@ if TYPE_CHECKING:
     from ralph.workspace.scope import WorkspaceScope, resolve_workspace_scope
 
 __all__ = [
+    "CrossProcessWatchLock",
     "DefaultWorkspaceChangeProbe",
     "FsWorkspace",
     "MemoryWorkspace",
@@ -25,6 +27,10 @@ __all__ = [
 ]
 
 _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
+    "CrossProcessWatchLock": (
+        "ralph.workspace._cross_process_watch_lock",
+        "CrossProcessWatchLock",
+    ),
     "DefaultWorkspaceChangeProbe": ("ralph.workspace.probe", "DefaultWorkspaceChangeProbe"),
     "FsWorkspace": ("ralph.workspace.fs", "FsWorkspace"),
     "MemoryWorkspace": ("ralph.workspace.memory", "MemoryWorkspace"),

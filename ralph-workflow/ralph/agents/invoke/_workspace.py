@@ -54,8 +54,9 @@ from ralph.agents.watch_capacity import (
     DirectoryCounter,
     call_within_budget,
     process_inotify_watch_count,
-    watch_capacity_is_predicted,
+    refusal_to_watch,
 )
+from ralph.agents.watch_refusal import WatchRefusal, say_refusal_once
 from ralph.workspace._cross_process_watch_lock import (
     CrossProcessWatchLock,
     WatchLockIOError,
@@ -242,16 +243,16 @@ class WorkspaceMonitor:
         logger.debug("Started workspace monitoring: {}", self._workspace)
 
     def _refuses_predicted_capacity(self) -> bool:
-        if not self._watch_capacity_is_predicted():
+        refusal = self.refusal()
+        if refusal is None:
             return False
-        self._activate_live_fallback("watch_capacity_predicted")
-        logger.warning(
-            "Workspace monitoring unavailable: predicted watch count exceeds host budget"
-        )
-        with suppress(OSError, RuntimeError, ValueError, AttributeError):
-            from ralph.mcp.server._mcp_health_event import record_host_contention_signal
+        self._activate_live_fallback(refusal.cause)
+        say_refusal_once(self._workspace, refusal)
+        if refusal.is_about_the_host:
+            with suppress(OSError, RuntimeError, ValueError, AttributeError):
+                from ralph.mcp.server._mcp_health_event import record_host_contention_signal
 
-            record_host_contention_signal("watch_capacity_predicted")
+                record_host_contention_signal(refusal.cause)
         return True
 
     def _attach_existing_watch(self, key: str) -> bool:
@@ -278,8 +279,8 @@ class WorkspaceMonitor:
         )
         self._awaiting_restart = False
 
-    def _watch_capacity_is_predicted(self) -> bool:
-        return watch_capacity_is_predicted(
+    def refusal(self) -> WatchRefusal | None:
+        return refusal_to_watch(
             self._workspace,
             self._host_budget,
             self._directory_counter,

@@ -2678,6 +2678,13 @@ ralph.agents.watch_capacity
    :members:
    :show-inheritance:
 
+ralph.agents.watch_refusal
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.watch_refusal
+   :members:
+   :show-inheritance:
+
 ralph.agents.watchdog_fire_reason
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
