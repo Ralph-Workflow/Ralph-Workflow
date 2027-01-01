@@ -10,7 +10,7 @@ from loguru import logger
 from ralph.config.models import UnifiedConfig
 from ralph.git import git_command_queue
 from ralph.git.git_run_result import GitRunResult
-from ralph.pipeline import auto_integrate_ff
+from ralph.pipeline import auto_integrate_ff, auto_integrate_rebase_merge
 from ralph.pipeline.auto_integrate import auto_integrate_after_commit
 from ralph.pipeline.auto_integrate_backup_refs import qualified_backup_ref
 from ralph.pipeline.auto_integrate_planning import integrate_before_planning
@@ -397,3 +397,106 @@ def test_changes_that_were_set_aside_before_the_refusal_stay_named(
     assert project.landed() == tip
     assert project.git(project.main, "show", f"{snapshot}:work.txt") == "mine"
     assert any(f"restore --source={snapshot}" in line for line in said)
+
+
+def _refused_then_conflicting(project: _Project) -> str:
+    refused = project.refused()
+    project.blocker.write_text("theirs\n", encoding="utf-8")
+    project.git(project.main, "add", "work.txt")
+    project.git(project.main, "commit", "-qm", "clash")
+    return refused
+
+
+def _attempt(project: _Project, way: str) -> RebaseState | None:
+    scope = WorkspaceScope(project.run)
+    if way == "landing":
+        return project.land()
+    if way == "planning":
+        return integrate_before_planning(
+            project.config(), scope, RebaseState(), sleep=lambda _seconds: None
+        )
+    return recover_incomplete_integration(scope, config=project.config())
+
+
+def _refs_with(project: _Project, commit: str) -> list[str]:
+    return project.git(
+        project.run, "for-each-ref", "--contains", commit, "--format=%(refname)"
+    ).splitlines()
+
+
+@pytest.mark.parametrize("way", ["landing", "planning", "restart"])
+def test_the_conflict_is_reported_and_the_work_stays_held(project: _Project, way: str) -> None:
+    refused = _refused_then_conflicting(project)
+
+    outcome = _attempt(project, way)
+
+    assert outcome is not None
+    assert outcome.last_action == "conflict"
+    assert outcome.last_reason == "rebase and endpoint merge both conflicted"
+    assert outcome.recovery_record_retained
+    record = read_record(project.run)
+    assert record is not None
+    assert record.reintegrate_pending
+    assert record.pre_feature_sha == refused
+    backup = qualified_backup_ref(str(project.run), refused)
+    assert _refs_with(project, refused) == ["refs/heads/work", backup]
+    assert project.git(project.run, "status", "--porcelain", "--untracked-files=no") == ""
+
+
+@pytest.mark.parametrize("way", ["landing", "planning"])
+def test_later_work_lands_with_it_once_the_conflict_is_gone(project: _Project, way: str) -> None:
+    _refused_then_conflicting(project)
+    _attempt(project, way)
+    project.commit(project.run, "later.txt")
+    still = _attempt(project, way)
+    assert still is not None
+    assert still.last_action == "conflict"
+
+    project.git(project.main, "revert", "--no-edit", "HEAD")
+    landed = _attempt(project, way)
+
+    assert landed is not None
+    assert landed.fast_forwarded
+    assert project.git(project.main, "show", "main:work.txt") == "work.txt"
+    assert project.git(project.main, "show", "main:later.txt") == "later.txt"
+
+
+def test_a_resolver_that_comes_back_lands_the_refused_work(project: _Project) -> None:
+    _refused_then_conflicting(project)
+    _attempt(project, "landing")
+
+    def _solve(root: Path, _target: str, _stop: object) -> bool:
+        (root / "work.txt").write_text("both\n", encoding="utf-8")
+        project.git(root, "add", "work.txt")
+        return True
+
+    landed = auto_integrate_after_commit(
+        project.config(),
+        WorkspaceScope(project.run),
+        RebaseState(),
+        rebase_stop_resolver=_solve,
+        sleep=lambda _seconds: None,
+    )
+
+    assert landed is not None
+    assert landed.fast_forwarded
+    assert project.git(project.main, "show", "main:work.txt") == "both"
+
+
+def test_a_merge_attempt_that_breaks_off_keeps_the_waiting_landing(
+    project: _Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refused = _refused_then_conflicting(project)
+    monkeypatch.setattr(
+        auto_integrate_rebase_merge, "endpoint_merge_with_resolution", lambda *_args: None
+    )
+
+    outcome = project.land()
+
+    assert outcome.last_action == "conflict"
+    assert outcome.recovery_record_retained
+    record = read_record(project.run)
+    assert record is not None
+    assert record.reintegrate_pending
+    backup = qualified_backup_ref(str(project.run), refused)
+    assert _refs_with(project, refused) == ["refs/heads/work", backup]

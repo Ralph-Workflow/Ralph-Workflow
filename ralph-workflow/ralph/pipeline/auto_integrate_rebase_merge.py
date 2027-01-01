@@ -606,6 +606,14 @@ def _bridge_merge_refusal(
     )
 
 
+def _released_or_retained(root: Path, outcome: RebaseState) -> RebaseState:
+    if _clear_record_if_no_inflight_op(root):
+        return outcome.set_recovery_record_retained(
+            StartupRetentionReason.OBSERVED_RETAINED_ON_DISK
+        )
+    return outcome
+
+
 def _endpoint_merge_result(
     root: Path,
     target: str,
@@ -614,19 +622,19 @@ def _endpoint_merge_result(
 ) -> RebaseRunResult:
     merge_result = endpoint_merge_with_resolution(root, target, conflict_resolver)
     if merge_result is None:
-        _clear_record_if_no_inflight_op(root)
         return RebaseRunResult(
             rebase_outcome=rebase_outcome,
             merge_attempted=True,
             merge_outcome=None,
-            short_circuit=(
+            short_circuit=_released_or_retained(
+                root,
                 _failed_rebase_state(rebase_outcome, target)
                 if isinstance(rebase_outcome, RebaseFailed)
                 else record_conflict(
                     reason="rebase conflict followed by merge attempt exception",
                     target=target,
                     failure_cause=ResolutionFailureCause.CONTEXT_FAILURE,
-                )
+                ),
             ),
         )
     bridged = _bridge_merge_refusal(root, target, rebase_outcome, merge_result)
@@ -644,16 +652,18 @@ def _endpoint_merge_result(
             ).set_recovery_record_retained(StartupRetentionReason.FAILED_ABORT),
         )
     if merge_result.outcome in ("conflict", RESOLUTION_FAILED):
-        _clear_record_if_no_inflight_op(root)
         return RebaseRunResult(
             rebase_outcome=rebase_outcome,
             merge_attempted=True,
             merge_outcome=merge_result,
-            short_circuit=record_rebase_outcome(
-                rebase_outcome=rebase_outcome,
-                merge_attempted=True,
-                merge_outcome=merge_result,
-                target=target,
+            short_circuit=_released_or_retained(
+                root,
+                record_rebase_outcome(
+                    rebase_outcome=rebase_outcome,
+                    merge_attempted=True,
+                    merge_outcome=merge_result,
+                    target=target,
+                ),
             ),
         )
 

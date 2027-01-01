@@ -8,7 +8,7 @@ from loguru import logger
 from ralph.git.rebase.rebase import RebaseConflicts, RebaseSuccess
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
 from ralph.pipeline.auto_integrate_outcome import record_conflict, record_resolution_exhausted
-from ralph.pipeline.auto_integrate_record import clear_record
+from ralph.pipeline.auto_integrate_record import clear_record, read_record
 from ralph.pipeline.auto_integrate_recovery import (
     TerminalStateViolationError,
     post_attempt_verify,
@@ -376,7 +376,7 @@ def _outcome_reason(outcome: StopResolutionOutcome) -> str:
 _resolve_conflicted_rebase = resolve_conflicted_rebase
 
 
-def _clear_record_if_no_inflight_op(root: Path) -> None:
+def _clear_record_if_no_inflight_op(root: Path) -> bool:
     from ralph.pipeline import auto_integrate_rebase_merge as _merge_mod
 
     try:
@@ -390,7 +390,7 @@ def _clear_record_if_no_inflight_op(root: Path) -> None:
             root,
             state_exc,
         )
-        return
+        return False
     if not clean:
         logger.warning(
             "auto_integrate: in-progress merge/rebase state remains in {}"
@@ -398,5 +398,14 @@ def _clear_record_if_no_inflight_op(root: Path) -> None:
             " startup recovery can reconcile it",
             root,
         )
-        return
+        return False
+    record = read_record(root)
+    if record is not None and record.reintegrate_pending:
+        logger.info(
+            "auto_integrate: the work in {} still waits to land on '{}'; retaining the durable record",
+            root,
+            record.target,
+        )
+        return True
     clear_record(root)
+    return False
