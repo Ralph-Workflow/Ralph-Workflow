@@ -99,6 +99,29 @@ def test_only_a_plain_make_command_names_its_target(tmp_path: Path, command: str
     assert not _check(tmp_path, f"{_TOO_SLOW}{_CLOSING}", command).only_time_failed
 
 
+@pytest.mark.parametrize(
+    "command", ["make -C sub verify", "make -Csub verify", "make --directory=sub verify"]
+)
+@pytest.mark.parametrize("other_target", ["", _OTHER_TARGET])
+def test_a_command_may_name_the_folder_of_its_makefile(
+    tmp_path: Path, command: str, other_target: str
+) -> None:
+    output = (
+        f"make: Entering directory '/work/sub'\n{_TOO_SLOW}{other_target}{_CLOSING}"
+        "make: Leaving directory '/work/sub'\n"
+    )
+
+    assert _check(tmp_path, output, command).only_time_failed is not bool(other_target)
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["make -C verify", "make -C sub lint verify", "make -C sub -k verify", "make -C a -C b verify"],
+)
+def test_a_folder_without_one_plain_target_names_no_target(tmp_path: Path, command: str) -> None:
+    assert not _check(tmp_path, f"{_TOO_SLOW}{_CLOSING}", command).only_time_failed
+
+
 @pytest.mark.parametrize("signal", ["Terminated", "Killed", "Interrupt", "Hangup"])
 @pytest.mark.parametrize("stopped_by_limit", [False, True])
 def test_a_target_stopped_by_a_signal_is_no_real_failure(

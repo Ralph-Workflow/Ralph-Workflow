@@ -13,7 +13,7 @@ from ralph.pipeline.gate_failure_lines import CORRECTNESS_FAILURE, TIME_BUDGET_M
 from ralph.pipeline.gate_listed_names import lists_a_name, shows_an_exception_below_a_step
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterable, Iterator, Sequence
 
 _SHOWN_SLOW_STEPS: Final[int] = 5
 _MOST_STEPS_KEPT: Final[int] = 60
@@ -77,7 +77,9 @@ _MAKE_STOPPED = re.compile(
     r"^\s*\S*make(?:\[\d+\])?: \*\*\* (?!Waiting for unfinished jobs)"
     r"(?!.*(?:\bError 124|\] (?:Terminated|Killed|Interrupt|Hangup))\b)"
 )
-_PLAIN_MAKE_COMMAND = re.compile(r"^\s*make\s+(?P<target>[A-Za-z_][\w.-]*)\s*$")
+_PLAIN_MAKE_COMMAND = re.compile(
+    r"^\s*make\s+(?:(?:-C\s*|--directory[=\s]\s*)(?![-=])\S+\s+)?(?P<target>[A-Za-z_][\w.-]*)\s*$"
+)
 _RAISED = re.compile(r"\b(?!Timeout)\w*(?:Error|Exception):")
 
 
@@ -149,9 +151,9 @@ def _says_something(line: str) -> bool:
     return _OTHER_FAILURE.search(line) is not None
 
 
-def _telling_lines(lines: Sequence[str]) -> Iterator[str]:
+def _telling_lines(lines: Sequence[str], then: str = "") -> Iterator[str]:
     half = _LONGEST_LINE_CHARS // 2
-    for line, following in zip_longest(lines, lines[1:], fillvalue=""):
+    for line, following in zip_longest(lines, lines[1:], fillvalue=then):
         shown = line if len(line) <= 2 * half else f"{line[:half]} {line[-half:]}"
         if _says_something(shown) and not lists_a_name(shown, following):
             yield shown
@@ -191,9 +193,9 @@ def _closing_line_of(command: str) -> re.Pattern[str] | None:
     return re.compile(rf"^make: \*\*\* \[(?:[^\]\s]+:\d+: )?{target}\] Error [12]\s*$")
 
 
-def _a_passed_step_hides_a_failure(lines: Sequence[str]) -> bool:
+def _a_passed_step_hides_a_failure(told: Iterable[str]) -> bool:
     doubtful = False
-    for line in _telling_lines(lines):
+    for line in told:
         step = _step_result(line)
         if step is None:
             doubtful = doubtful or any(
@@ -210,19 +212,20 @@ def failed_on_time_only(lines: Sequence[str], *, stopped_by_limit: bool, command
     closing = _closing_line_of(command)
     stops = [at for at, line in enumerate(lines) if "***" in line and _MAKE_STOPPED.match(line)]
     if not stops:
-        return _only_time_failed(lines, stopped_by_limit=stopped_by_limit)
+        return _only_time_failed(lines, _telling_lines(lines), stopped_by_limit=stopped_by_limit)
     if closing is None or len(stops) > 1 or not closing.match(lines[stops[0]]):
         return False
     before, after = lines[: stops[0]], lines[stops[0] + 1 :]
-    others = [*before, *after]
-    return (
-        bool(steps_that_failed(before))
-        and not _a_passed_step_hides_a_failure(others)
-        and _only_time_failed(others, stopped_by_limit=stopped_by_limit)
+    told_before = list(_telling_lines(before, after[0] if after else ""))
+    if not any(step.failed for step in _last_results(told_before).values()):
+        return False
+    told = [*told_before, *_telling_lines(after)]
+    return not _a_passed_step_hides_a_failure(told) and _only_time_failed(
+        [*before, *after], told, stopped_by_limit=stopped_by_limit
     )
 
 
-def _only_time_failed(lines: Sequence[str], *, stopped_by_limit: bool) -> bool:
+def _only_time_failed(lines: Sequence[str], told: Iterable[str], *, stopped_by_limit: bool) -> bool:
     limit: float | None = None
     failed_on_time = False
     unexplained = False
@@ -230,7 +233,7 @@ def _only_time_failed(lines: Sequence[str], *, stopped_by_limit: bool) -> bool:
     failed_tests = any(map(_has_a_failed_test_in_its_progress, lines))
     if failed_tests or shows_an_exception_below_a_step(lines):
         return False
-    for line in _telling_lines(lines):
+    for line in told:
         step = _step_result(line)
         if step is not None and not step.is_the_whole_run:
             if step.failed:
@@ -297,22 +300,22 @@ def slowest_steps(lines: Sequence[str]) -> list[str]:
     return [f"{name} ({took:.0f} s)" for name, took in slowest]
 
 
-def _last_results(lines: Sequence[str]) -> dict[str, _StepResult]:
+def _last_results(told: Iterable[str]) -> dict[str, _StepResult]:
     return {
         step.name[:_STEP_NAME_CHARS]: step
-        for step in map(_step_result, _telling_lines(lines))
+        for step in map(_step_result, told)
         if step is not None and step.name[0].isalpha() and not step.is_the_whole_run
     }
 
 
 def steps_that_passed(lines: Sequence[str]) -> list[str]:
-    return [name for name, step in _last_results(lines).items() if not step.failed]
+    return [name for name, step in _last_results(_telling_lines(lines)).items() if not step.failed]
 
 
 def steps_that_failed(lines: Sequence[str]) -> list[str]:
     return [
         f"{name} ({step.seconds:.0f} s)"
-        for name, step in _last_results(lines).items()
+        for name, step in _last_results(_telling_lines(lines)).items()
         if step.failed
     ]
 
