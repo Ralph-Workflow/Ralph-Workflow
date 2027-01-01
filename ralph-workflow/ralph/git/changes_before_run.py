@@ -82,18 +82,22 @@ def _record_path(root: Path) -> Path:
         return Path(repo.git_dir) / _RECORD_NAME
 
 
+def _store(target: Path, marks: dict[str, str]) -> None:
+    atomic_write_bytes_if_changed(
+        DEFAULT_FILE_BACKEND,
+        target,
+        json.dumps(marks).encode(),
+        tmp_path=target.with_suffix(f".{os.getpid()}.tmp"),
+    )
+
+
 def remember_changes_before_run(root: Path) -> None:
     if not (root / ".git").exists():
         return
     try:
         target = _record_path(root)
         DEFAULT_FILE_BACKEND.unlink(target, missing_ok=True)
-        atomic_write_bytes_if_changed(
-            DEFAULT_FILE_BACKEND,
-            target,
-            json.dumps(_marks(root, _changed_paths(root))).encode(),
-            tmp_path=target.with_suffix(f".{os.getpid()}.tmp"),
-        )
+        _store(target, _marks(root, _changed_paths(root)))
     except (GitError, OSError, RuntimeError, ValueError) as exc:
         logger.warning("Could not note which changes were here before the run: {}", exc)
 
@@ -108,17 +112,37 @@ def _remembered(root: Path) -> dict[str, str]:
     return {path: as_str(mark, field=path) for path, mark in fields.items()}
 
 
+def _is_unchanged(root: Path, path: str, mark: str) -> bool:
+    return mark == _mark(root, path, by_content=mark.startswith(_CONTENT))
+
+
+def forget_committed_changes(root: Path) -> tuple[str, ...]:
+    before = _remembered(root)
+    still_open = frozenset(_changed_paths(root))
+    committed = {path: mark for path, mark in before.items() if path not in still_open}
+    if committed:
+        _store(
+            _record_path(root), {path: mark for path, mark in before.items() if path in still_open}
+        )
+    return tuple(
+        sorted(path for path, mark in committed.items() if _is_unchanged(root, path, mark))
+    )
+
+
 def uncommitted_changes(root: Path) -> UncommittedChanges:
     before = _remembered(root)
     of_this_run: list[str] = []
     from_before: list[str] = []
     for path in _changed_paths(root):
         mark = before.get(path)
-        unchanged = mark is not None and mark == _mark(
-            root, path, by_content=mark.startswith(_CONTENT)
-        )
+        unchanged = mark is not None and _is_unchanged(root, path, mark)
         (from_before if unchanged else of_this_run).append(path)
     return UncommittedChanges(tuple(of_this_run), tuple(from_before))
 
 
-__all__ = ["UncommittedChanges", "remember_changes_before_run", "uncommitted_changes"]
+__all__ = [
+    "UncommittedChanges",
+    "forget_committed_changes",
+    "remember_changes_before_run",
+    "uncommitted_changes",
+]

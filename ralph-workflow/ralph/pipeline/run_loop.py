@@ -35,8 +35,11 @@ from ralph.display.parallel_display import (
 from ralph.display.status_bar import StatusBarModel
 from ralph.git._own_repository import folder_with_git, not_the_own_repository
 from ralph.git.agent_state import restore_untracked_agent_files
-from ralph.git.changes_before_run import remember_changes_before_run
-from ralph.git.proposal_seal import baseline_is_restorable, diff_tree, seal_baseline
+from ralph.git.changes_before_run import (
+    forget_committed_changes,
+    remember_changes_before_run,
+)
+from ralph.git.proposal_seal import baseline_is_restorable, seal_baseline
 from ralph.git.proposal_seal_error import ProposalSealError
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
 from ralph.git.run_start_files import finish_run_baseline, start_run_baseline
@@ -279,6 +282,7 @@ class LoopContext:
     hooks: RetryDiagnosticHooks = field(default_factory=RetryDiagnosticHooks)
     retained_hold_backoff: NoProgressHoldBackoff = field(default_factory=NoProgressHoldBackoff)
     storage_guard: StorageGuard | None = None
+    resumed_complete_run: bool = False
 
 
 _LoopContext = LoopContext
@@ -1185,20 +1189,6 @@ def _capture_rollback_baseline(state: PipelineState, root: Path | None) -> Pipel
     return state.copy_with(rollback_baseline_ref=seal.ref)
 
 
-def _run_start_protected_document_error(root: Path, baseline_ref: str | None) -> str | None:
-    if baseline_ref is None:
-        return None
-    entries = diff_tree(root, baseline_ref)
-    paths = sorted(
-        entry.path
-        for entry in entries
-        if PurePosixPath(entry.path).name in DEFAULT_PROTECTED_DOCUMENTS
-    )
-    if not paths:
-        return None
-    return "protected document already differs from HEAD: " + ", ".join(paths)
-
-
 def _reseal_unresolvable_baseline(state: PipelineState, root: Path) -> PipelineState:
     baseline_ref = state.rollback_baseline_ref
     if not baseline_ref or state.rollback_pending:
@@ -1428,15 +1418,6 @@ def _resolve_initial_state(
             )
         if workspace_root is not None:
             resumed = _reseal_unresolvable_baseline(resumed, workspace_root)
-            protected_error = _run_start_protected_document_error(
-                workspace_root, resumed.rollback_baseline_ref
-            )
-            if protected_error is not None:
-                return _runner_module.rollback_gate_failure_state(
-                    resumed,
-                    policy_bundle.pipeline,
-                    protected_error,
-                )
             resumed = _reopen_completed_run_with_leftover_work(
                 resumed, policy_bundle.pipeline, workspace_root
             )
@@ -1461,18 +1442,7 @@ def _resolve_initial_state(
         counter_overrides,
     )
     try:
-        captured = _capture_rollback_baseline(fresh_state, workspace_root)
-        if workspace_root is not None:
-            protected_error = _run_start_protected_document_error(
-                workspace_root, captured.rollback_baseline_ref
-            )
-            if protected_error is not None:
-                return _runner_module.rollback_gate_failure_state(
-                    captured,
-                    policy_bundle.pipeline,
-                    protected_error,
-                )
-        return captured
+        return _capture_rollback_baseline(fresh_state, workspace_root)
     except ProposalSealError as exc:
         return _runner_module.rollback_gate_failure_state(
             fresh_state,
@@ -2655,6 +2625,26 @@ def _settle_work_left_by_commit(
     return state
 
 
+def _name_documents_changed_before_the_run(ctx: LoopContext, resume: str) -> None:
+    root = ctx.workspace_scope.root
+    try:
+        committed = forget_committed_changes(root)
+    except (GitError, OSError, RuntimeError, ValueError) as exc:
+        logger.warning("Could not read which changes were here before the run: {}", exc)
+        return
+    named = ", ".join(
+        path if DEFAULT_FILE_BACKEND.exists(root / path) else f"{path} (deleted)"
+        for path in committed
+        if PurePosixPath(path).name in DEFAULT_PROTECTED_DOCUMENTS
+    )
+    if not named:
+        return
+    line = f"Uncommitted before this run, committed unchanged before {resume}: {named}"
+    logger.warning("{}", line)
+    with LogDisplayFaults():
+        emit_integration_warn_line(ctx.active_display, line)
+
+
 def _resume_planning_after_commit(
     state: PipelineState | int,
     ctx: LoopContext,
@@ -2692,6 +2682,7 @@ def _resume_planning_after_commit(
         integration_commit_resume_phase=None,
     )
     _save_recovered_rebase_checkpoint(state, ctx)
+    _name_documents_changed_before_the_run(ctx, resume)
     if has_uncommitted_changes(ctx.workspace_scope.root):
         return _settle_work_left_by_commit(state, ctx, resume)
     return state
@@ -4726,7 +4717,11 @@ def _report_pending_remote_publication(state: PipelineState, ctx: LoopContext) -
 
 def _announce_ending(state: PipelineState, ctx: LoopContext) -> tuple[str, ...]:
     ending = ending_of_run(
-        ctx.workspace_scope.root, state, config=ctx.config, policy=ctx.policy_bundle.pipeline
+        ctx.workspace_scope.root,
+        state,
+        config=ctx.config,
+        policy=ctx.policy_bundle.pipeline,
+        resumed_complete_run=ctx.resumed_complete_run,
     )
     ctx.active_display.emit(None, ending.headline)
     return ending.lines
@@ -5021,6 +5016,10 @@ def run(
             pipeline_deps.storage_guard_factory(workspace_scope.root)
             if pipeline_deps is not None and pipeline_deps.storage_guard_factory is not None
             else None
+        ),
+        resumed_complete_run=(
+            initial_state is not None
+            and initial_state.phase == policy_bundle.pipeline.terminal_phase
         ),
     )
     return _execute_with_cleanup(

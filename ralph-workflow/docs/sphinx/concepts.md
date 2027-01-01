@@ -221,6 +221,18 @@ run rather than being guessed at. Use `ralph --check-policy` before a run when
 you change policy. For the reducer and effect implementation, see
 [Developer Internals](developer-internals.md).
 
+### Uncommitted changes before a run
+
+Changes that are in the worktree when a run starts are reviewed and committed
+before planning. This uses none of the requested cycles. When `PROMPT.md` or
+`AGENTS.md` is among them, in any folder, one line names the files that were
+committed unchanged. This also holds for a file that was deleted or emptied
+before the run. Later in the run, a proposal that deletes or empties one of
+these files is rejected and the file is restored, with a warning. A file that
+you delete between an interruption and `ralph --resume` is treated the same way,
+because Ralph Workflow cannot tell who deleted it. A missing or empty `PROMPT.md` in the workspace root
+stops the start with an error.
+
 ### Checkpoints
 
 The runtime persists its current `PipelineState` after every step as a

@@ -7,6 +7,7 @@ import pytest
 
 from ralph.git.changes_before_run import (
     UncommittedChanges,
+    forget_committed_changes,
     remember_changes_before_run,
     uncommitted_changes,
 )
@@ -103,3 +104,26 @@ def test_very_many_bytes_are_remembered_without_reading_them(
 
     assert not any(name.startswith("large-") for name in read)
     assert len(uncommitted_changes(tmp_git_repo).from_before) == 9
+
+
+def test_a_committed_change_is_named_once_and_no_longer_counts_as_earlier(
+    tmp_git_repo: Path,
+) -> None:
+    for name in ("committed.txt", "deleted.txt", "changed.txt", "open.txt"):
+        commit_file(tmp_git_repo, name, "base\n", f"docs: {name}")
+    for name in ("committed.txt", "changed.txt", "open.txt"):
+        (tmp_git_repo / name).write_text("mine\n", encoding="utf-8")
+    (tmp_git_repo / "deleted.txt").unlink()
+    remember_changes_before_run(tmp_git_repo)
+    (tmp_git_repo / "changed.txt").write_text("of an agent\n", encoding="utf-8")
+    git(tmp_git_repo, "add", "--", "committed.txt", "deleted.txt", "changed.txt")
+    git(tmp_git_repo, "commit", "-q", "-m", "docs: before the run")
+
+    assert forget_committed_changes(tmp_git_repo) == ("committed.txt", "deleted.txt")
+    assert forget_committed_changes(tmp_git_repo) == ()
+    assert uncommitted_changes(tmp_git_repo).from_before == ("open.txt",)
+
+    git(tmp_git_repo, "revert", "--no-edit", "HEAD")
+    (tmp_git_repo / "deleted.txt").unlink()
+
+    assert uncommitted_changes(tmp_git_repo).of_this_run == ("deleted.txt",)

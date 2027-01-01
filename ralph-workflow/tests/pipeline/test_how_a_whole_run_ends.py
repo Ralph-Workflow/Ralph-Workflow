@@ -20,6 +20,14 @@ pytestmark = [
     pytest.mark.timeout_seconds(60),
 ]
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_run_that_only_committed_an_edit_of_the_user_did_not_do_the_request": (
+        "a run that starts with an edit of AGENTS.md now plans and develops, so its ending is the "
+        "one of a run that did the request; the ending of a run without planning is asserted in "
+        "tests/pipeline/test_the_end_of_a_run_says_what_is_open_e2e.py"
+    ),
+}
+
 _SUCCESS = "Pipeline completed successfully."
 _MINE = "notes-of-the-user.txt"
 
@@ -206,7 +214,7 @@ def test_a_file_of_the_user_that_ralph_leaves_out_is_open_only_when_the_run_chan
         assert f"Uncommitted since before this run: {_MINE}." in facts
 
 
-def test_a_run_that_only_committed_an_edit_of_the_user_did_not_do_the_request(
+def test_a_run_that_started_with_an_edit_of_the_user_did_the_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     soak = SoakRun(tmp_path, monkeypatch)
@@ -216,7 +224,7 @@ def test_a_run_that_only_committed_an_edit_of_the_user_did_not_do_the_request(
 
     outcome = soak.run()
 
-    assert "planning" not in outcome.phases
+    assert "planning" in outcome.phases
     headline, *facts = _ending(soak)
-    assert headline == "Pipeline completed with open work: PROMPT.md not worked on."
-    assert "PROMPT.md was not worked on: the first phase, planning, never ran." in facts
+    assert headline == _SUCCESS
+    assert "Cycles done: 1 of 1." in facts

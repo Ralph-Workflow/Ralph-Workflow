@@ -99,6 +99,7 @@ from ralph.phases._commit_review_verdict import (
     persist_unapplied_hint,
     persist_unconfirmed_rejection_hint,
 )
+from ralph.phases._documents_changed_before_run import let_changes_from_before_the_run_pass
 from ralph.phases.agent_commit_fold import fold_agent_commits
 from ralph.phases.commit_review_sent_back import (
     UNSAFE_SURVIVAL_CATEGORIES,
@@ -563,12 +564,15 @@ def run_commit_review_stage1_preflight(
         run_id,
         artifacts_policy,
     )
-    tripwire_report = evaluate_tripwires(
-        tripwire_entries,
-        tracked_count,
-        thresholds,
-        allowed_dirs=allowed_dirs,
-        approved_deletions=approved_deletions,
+    tripwire_report = let_changes_from_before_the_run_pass(
+        evaluate_tripwires(
+            tripwire_entries,
+            tracked_count,
+            thresholds,
+            allowed_dirs=allowed_dirs,
+            approved_deletions=approved_deletions,
+        ),
+        repo_root,
     )
 
     if before_the_prompt:

@@ -70,11 +70,19 @@ def _cycles(state: PipelineState, policy: PipelinePolicy) -> _Finding | None:
     )
     if counter is None or not state.get_budget_cap(counter):
         return None
-    done = state.get_outer_progress(counter)
-    return _Finding(f"Cycles done: {done} of {state.get_budget_cap(counter)}.")
+    asked = state.get_budget_cap(counter)
+    done = min(state.get_outer_progress(counter), asked)
+    return _Finding(f"Cycles done: {done} of {asked}.")
 
 
-def _request(state: PipelineState, policy: PipelinePolicy) -> _Finding | None:
+def _request(
+    state: PipelineState, policy: PipelinePolicy, *, resumed_complete_run: bool
+) -> _Finding | None:
+    if resumed_complete_run:
+        return _Finding(
+            "Nothing was planned: this run was already complete, and `--resume` only commits and "
+            "publishes what is left."
+        )
     if any(timing.phase == policy.entry_phase for timing in state.phase_timings):
         return None
     return _Finding(
@@ -217,10 +225,18 @@ def _headline(findings: list[_Finding]) -> str:
 
 
 def ending_of_run(
-    root: Path, state: PipelineState, *, config: UnifiedConfig, policy: PipelinePolicy
+    root: Path,
+    state: PipelineState,
+    *,
+    config: UnifiedConfig,
+    policy: PipelinePolicy,
+    resumed_complete_run: bool = False,
 ) -> RunEnding:
     read = (
-        _read("start of the run", lambda: _request(state, policy)),
+        _read(
+            "start of the run",
+            lambda: _request(state, policy, resumed_complete_run=resumed_complete_run),
+        ),
         _read("number of cycles", lambda: _cycles(state, policy)),
         _read("last commit", lambda: _publication(root, state, config)),
         _read("state of the checkout", lambda: _checkout(root)),

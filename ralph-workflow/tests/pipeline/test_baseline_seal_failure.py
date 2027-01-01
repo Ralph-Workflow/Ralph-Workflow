@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -14,6 +13,14 @@ from ralph.policy.loader import load_policy
 
 if TYPE_CHECKING:
     from ralph.git.proposal_seal import Seal
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_run_start_rejects_protected_document_dirty_against_head": (
+        "the refusal never stopped a run: recovery committed the edit of the user as a development "
+        "round and ended without planning, so the start now goes on and the edit is committed and "
+        "named before planning"
+    ),
+}
 
 pytestmark = pytest.mark.timeout_seconds(10)
 
@@ -80,34 +87,24 @@ def test_successful_baseline_seal_records_the_seal_ref(
     assert result.rollback_baseline_ref == "refs/ralph/baselines/fake-run"
 
 
-def test_run_start_rejects_protected_document_dirty_against_head(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+@pytest.mark.subprocess_e2e
+def test_run_start_goes_on_with_a_protected_document_changed_against_head(
+    tmp_git_repo: Path,
 ) -> None:
-    monkeypatch.setattr(
-        run_loop,
-        "seal_baseline",
-        _FakeSeal("refs/ralph/baselines/fake-run"),
-    )
-    monkeypatch.setattr(
-        run_loop,
-        "diff_tree",
-        lambda *_args: (SimpleNamespace(path="AGENTS.md"),),
-    )
-    policy_dir = Path(__file__).resolve().parents[2] / "ralph" / "policy" / "defaults"
+    (tmp_git_repo / "AGENTS.md").write_text("A note of the user.\n", encoding="utf-8")
+    policy = load_policy(Path(__file__).resolve().parents[2] / "ralph" / "policy" / "defaults")
 
     result = run_loop.resolve_initial_state(
         config=UnifiedConfig(),
-        policy_bundle=load_policy(policy_dir),
+        policy_bundle=policy,
         initial_state=None,
         counter_overrides=None,
         pipeline_deps=None,
         pro_hooks=None,
         state_factory=None,
-        workspace_root=tmp_path,
+        workspace_root=tmp_git_repo,
     )
 
-    assert result.phase == "failed_terminal"
+    assert result.phase == policy.pipeline.entry_phase
     assert result.rollback_baseline_ref is not None
-    assert result.last_error is not None
-    assert "protected document already differs from HEAD: AGENTS.md" in result.last_error
+    assert result.last_error is None

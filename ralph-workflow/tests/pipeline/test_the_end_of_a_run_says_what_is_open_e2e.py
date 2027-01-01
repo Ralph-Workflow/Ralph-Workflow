@@ -125,6 +125,14 @@ def test_a_clean_run_is_called_successful(run: Path) -> None:
     )
 
 
+def test_a_run_that_never_planned_says_that_the_request_was_not_worked_on(run: Path) -> None:
+    ending = _end(run, _state(phase_timings=()))
+
+    assert ending.headline.startswith("Pipeline completed with open work: PROMPT.md not worked on")
+    assert ending.facts[0] == ("PROMPT.md was not worked on: the first phase, planning, never ran.")
+    assert ending.facts[-1] == ("To go on, run `ralph`. It plans new cycles from PROMPT.md.")
+
+
 def test_a_red_project_check_is_named_in_the_headline_with_its_steps_and_output(run: Path) -> None:
     _check(run, _RED)
 
