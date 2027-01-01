@@ -31,6 +31,13 @@ class CycleTimeboxDecision:
     timing_started: bool = False
 
 
+def works_against_a_time_limit(phase: str, policy: PipelinePolicy) -> bool:
+    return any(
+        timebox is not None and timebox.guarded_entry == phase
+        for timebox in (policy.development_timebox, policy.cycle_timebox)
+    )
+
+
 def _concluded(
     state: PipelineState,
     *,

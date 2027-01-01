@@ -27,7 +27,7 @@ from ralph.pipeline.effect_router import agents_for_phase
 from ralph.pipeline.effects import InvokeAgentEffect, PreparePromptEffect
 from ralph.pipeline.handoffs import resolve_phase_drain
 from ralph.pipeline.previous_agents import previous_agents_note
-from ralph.prompts.last_cycle import last_cycle_note
+from ralph.prompts.last_cycle import cut_round_note_for_the_plan_analysis, last_cycle_note
 from ralph.prompts.materialize import (
     collect_media_entries_for_phase,
     materialize_prompt_for_phase,
@@ -328,10 +328,13 @@ def _handover_notes(
     required = resolve_phase_required_artifact(
         policy_bundle.pipeline, policy_bundle.artifacts, phase=phase, drain=effect.drain
     )
-    plans = required is not None and required.artifact_type == "plan"
+    artifact_type = required.artifact_type if required is not None else ""
     notes = (
         set_aside_note(workspace.root),
-        last_cycle_note(workspace, run=state.run_id) if plans else "",
+        last_cycle_note(workspace, run=state.run_id) if artifact_type == "plan" else "",
+        cut_round_note_for_the_plan_analysis(workspace, run=state.run_id)
+        if artifact_type == "planning_analysis_decision"
+        else "",
         previous_agents_note(
             workspace.root, run=state.run_id, phase=phase, agent=effect.agent_name
         ),

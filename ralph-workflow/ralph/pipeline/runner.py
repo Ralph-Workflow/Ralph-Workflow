@@ -135,6 +135,7 @@ from ralph.pipeline.cycle_timing import (
     apply_development_timebox,
     conclude_cycle_on_route_out_of_cycle,
     conclude_development_timebox_on_route_out_of_development,
+    works_against_a_time_limit,
 )
 from ralph.pipeline.effect_router import (
     determine_effect_from_policy,
@@ -237,7 +238,7 @@ from ralph.project_policy.restored_work import (
     analysis_judged_the_work,
     forget_resolved_work,
 )
-from ralph.prompts.last_cycle import settle_cut_round
+from ralph.prompts.last_cycle import record_round_started, settle_cut_round
 from ralph.prompts.master_prompt import materialize_master_prompt
 from ralph.prompts.materialize import (
     MissingPlanHandoffError,
@@ -2070,6 +2071,8 @@ def _run_fan_out_phase(
         already_begun=_ran_in_this_cycle(state, effect),
         parallel=True,
     )
+    if works_against_a_time_limit(effect.phase, policy_bundle.pipeline):
+        record_round_started(FsWorkspace(workspace_scope.root), run=state.run_id)
     _publish_fan_out_cycle_deadline(state, effect.phase, policy_bundle, routing_timing)
 
     def integrate_after_successful_fan_out(finished_state: PipelineState) -> PipelineState:

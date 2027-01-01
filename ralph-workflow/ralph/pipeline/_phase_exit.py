@@ -78,22 +78,26 @@ def _event_failed(event: Event | CommitReviewEvent | None) -> bool:
 
 
 def _time_limit_redirected(before: PipelineState, after: PipelineState) -> bool:
-    return (
-        after.cycle_timebox_redirects > before.cycle_timebox_redirects
-        or _development_limit_redirected(before, after)
-    )
+    return _cycle_limit_redirected(before, after) or _development_limit_redirected(before, after)
 
 
 def development_round_was_cut(
     before: PipelineState, after: PipelineState, policy: PipelinePolicy
 ) -> bool:
-    timebox = policy.development_timebox
-    return (
+    return any(
         timebox is not None
+        and redirected
         and before.phase in (timebox.guarded_entry, policy.recovery.failed_route)
         and after.phase == timebox.finalization_target
-        and _development_limit_redirected(before, after)
+        for timebox, redirected in (
+            (policy.development_timebox, _development_limit_redirected(before, after)),
+            (policy.cycle_timebox, _cycle_limit_redirected(before, after)),
+        )
     )
+
+
+def _cycle_limit_redirected(before: PipelineState, after: PipelineState) -> bool:
+    return after.cycle_timebox_redirects > before.cycle_timebox_redirects
 
 
 def _development_limit_redirected(before: PipelineState, after: PipelineState) -> bool:

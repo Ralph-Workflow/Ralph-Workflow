@@ -19,7 +19,7 @@ from ralph.pipeline.phase_transition import record_phase_transition_metadata
 from ralph.pipeline.run_loop import LoopContext, execute_with_cleanup
 from ralph.pipeline.state import AgentChainState, PipelineState
 from ralph.policy.loader import load_policy
-from ralph.prompts.last_cycle import round_was_cut
+from ralph.prompts.last_cycle import record_round_started, round_is_open, round_was_cut
 from ralph.recovery.connectivity import ConnectivityState
 from ralph.recovery.controller import RecoveryController, RecoveryControllerOptions
 from ralph.recovery.storage_pressure import GIB, StorageGuard
@@ -40,6 +40,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 
 _POLICY = load_policy(Path(__file__).parents[2] / "ralph" / "policy" / "defaults")
 _REVIEW = "development_commit_review"
+_RUN = "run-1"
 
 
 class _Online:
@@ -123,6 +124,7 @@ class _Run:
         )
         state = PipelineState(
             phase="development",
+            run_id=_RUN,
             phase_chains={
                 phase: AgentChainState(agents=[agent])
                 for phase, agent in (("development", "dev/one"), (_REVIEW, "review/one"))
@@ -139,6 +141,9 @@ class _Run:
             lambda: None,
             lambda: None,
         )
+
+    def a_developer_has_started(self) -> None:
+        record_round_started(FsWorkspace(self.root), run=_RUN)
 
     def shown(self) -> tuple[str, str | None]:
         model = self.display.status_bar.last_model
@@ -237,9 +242,55 @@ def test_development_with_time_left_still_runs(run: _Run) -> None:
 
 
 def test_a_round_that_ran_out_of_time_between_two_attempts_is_recorded_as_cut(run: _Run) -> None:
+    run.a_developer_has_started()
+
     run.start(lambda _state: 0)
 
     assert round_was_cut(FsWorkspace(run.root))
+
+
+def test_time_that_ran_out_before_a_developer_started_cuts_no_round(run: _Run) -> None:
+    run.start(lambda _state: 0)
+
+    assert [state.phase for state in run.steps] == [_REVIEW]
+    assert not round_was_cut(FsWorkspace(run.root))
+
+
+@pytest.mark.parametrize("before", ["development", _POLICY.pipeline.recovery.failed_route])
+@pytest.mark.parametrize("started", [True, False])
+def test_a_round_that_the_limit_of_the_cycle_ended_is_recorded_as_cut(
+    run: _Run, before: str, *, started: bool
+) -> None:
+    timebox = _POLICY.pipeline.cycle_timebox
+    assert timebox is not None
+    if started:
+        run.a_developer_has_started()
+
+    def step(state: PipelineState) -> PipelineState | int:
+        if len(run.steps) > 1:
+            return 0
+        return state.copy_with(phase=timebox.finalization_target, cycle_timebox_redirects=1)
+
+    run.start(step, elapsed=60.0, stopped_at=lambda state: state.copy_with(phase=before))
+
+    assert round_was_cut(FsWorkspace(run.root)) is started
+
+
+@pytest.mark.parametrize(
+    ("after", "still_open"),
+    [("development_analysis", False), (_POLICY.pipeline.recovery.failed_route, True)],
+)
+def test_a_round_that_ended_in_order_can_no_longer_be_cut(
+    run: _Run, after: str, *, still_open: bool
+) -> None:
+    run.a_developer_has_started()
+
+    def step(state: PipelineState) -> PipelineState | int:
+        return 0 if len(run.steps) > 1 else state.copy_with(phase=after)
+
+    run.start(step, elapsed=60.0)
+
+    assert round_is_open(FsWorkspace(run.root), run=run.steps[0].run_id) is still_open
 
 
 @pytest.mark.parametrize(
@@ -261,6 +312,7 @@ def test_only_a_round_that_the_time_limit_ended_is_recorded_as_cut(
         after = "development_commit" if before == _REVIEW else _REVIEW
         return state.copy_with(phase=after, dev_timebox_redirect_reason=reason)
 
+    run.a_developer_has_started()
     run.start(step, elapsed=60.0, stopped_at=lambda state: state.copy_with(phase=before))
 
     assert round_was_cut(FsWorkspace(run.root)) is cut

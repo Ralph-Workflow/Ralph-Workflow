@@ -105,6 +105,7 @@ from ralph.pipeline.agent_retry_intent import (
 )
 from ralph.pipeline.attempt_finalizer import AttemptFinalization, AttemptFinalizer
 from ralph.pipeline.commit_executor import clear_phase_output_artifacts
+from ralph.pipeline.cycle_timing import works_against_a_time_limit
 from ralph.pipeline.events import (
     AgentFailureEvent,
     PipelineEvent,
@@ -136,6 +137,7 @@ from ralph.policy.resolution_names import RESOLUTION_DRAIN_NAME
 from ralph.policy.validation.artifact_contract import validate_artifact_contract
 from ralph.project_policy.pipeline_graph import PHASE_ANALYSIS as PHASE_POLICY_ANALYSIS
 from ralph.project_policy.pipeline_graph import PHASE_REMEDIATION as PHASE_POLICY_REMEDIATION
+from ralph.prompts.last_cycle import record_round_started
 from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.recovery.attempt_failure_log_line import render_attempt_failure_log_line
 from ralph.recovery.classifier import SESSION_NOT_FOUND_SUBSTRINGS as _SESSION_NOT_FOUND_SUBSTRINGS
@@ -1128,6 +1130,16 @@ def _remember_stopped_agent(
         raise stop
 
 
+def _record_started_round(ctx: _AgentInvocationCtx) -> None:
+    if (
+        ctx.state is not None
+        and ctx.policy_bundle is not None
+        and not ctx.parallel_worker
+        and works_against_a_time_limit(str(ctx.effect.phase), ctx.policy_bundle.pipeline)
+    ):
+        record_round_started(FsWorkspace(ctx.workspace_scope.root), run=ctx.state.run_id)
+
+
 def _works_on_an_execution_phase(
     effect: InvokeAgentEffect, policy_bundle: PolicyBundle | None, *, parallel_worker: bool
 ) -> bool:
@@ -1563,6 +1575,7 @@ def _invoke_agent_with_recovery(
             )
             if options is None:
                 return _AttemptResult(PipelineEvent.AGENT_FAILURE, state.prompt_file, session_id)
+            _record_started_round(ctx)
             state.last_observation = None
             state.observed_session_id = None
 

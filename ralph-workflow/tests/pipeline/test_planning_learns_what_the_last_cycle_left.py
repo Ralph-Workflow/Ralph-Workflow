@@ -26,6 +26,8 @@ from ralph.prompts.last_cycle import (
     last_cycle_note,
     record_cut_round,
     record_development_commit,
+    record_round_started,
+    round_is_open,
     round_was_cut,
 )
 from ralph.workspace.fs import FsWorkspace
@@ -211,6 +213,11 @@ class _Project:
         )
         return self.workspace.read(f".agent/tmp/{phase}_prompt.md")
 
+    def plan_analysis_prompt(self, *, run: str = _RUN) -> str:
+        self.enter("planning_analysis", "planning")
+        self.workspace.write(".agent/PLAN.md", _PLAN)
+        return self.prompt(run=run, phase="planning_analysis", previous=None)
+
     def new_cycle(self) -> str:
         return self.prompt(previous="development_final_commit")
 
@@ -223,9 +230,8 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Project:
     created = _Project(tmp_path)
     for module in ("phases.execution", "phases.analysis", "pipeline.commit_executor"):
         monkeypatch.setattr(f"ralph.{module}.get_head_sha", lambda _root: created.head)
-    monkeypatch.setitem(
-        last_cycle.last_cycle_note.__kwdefaults__, "commits_since", created.commits_since
-    )
+    for note in (last_cycle.last_cycle_note, last_cycle.cut_round_note_for_the_plan_analysis):
+        monkeypatch.setitem(note.__kwdefaults__, "commits_since", created.commits_since)
     return created
 
 
@@ -296,6 +302,60 @@ def test_a_commit_of_a_cut_round_makes_the_build_the_first_work_unit(project: _P
         in handover
     )
     assert "Last development result" not in handover
+
+
+@pytest.mark.parametrize("status", ["completed", "partial"])
+def test_an_accepted_result_ends_the_round(project: _Project, status: str) -> None:
+    record_round_started(project.workspace, run=_RUN)
+    assert round_is_open(project.workspace, run=_RUN)
+
+    project.develop(status, "Fixed the fusion.")
+
+    assert not round_is_open(project.workspace, run=_RUN)
+
+
+_REPAIRED = "a later commit on this branch has already repaired it"
+
+
+def _planned_after_a_cut_round(project: _Project) -> None:
+    project.analyse("failed")
+    project.cut_round()
+    project.commit(_FIRST_FIX, "fix: the fitting")
+    project.new_cycle()
+
+
+def test_the_planner_plans_no_repair_that_has_already_landed(project: _Project) -> None:
+    _planned_after_a_cut_round(project)
+
+    for text in (project.new_cycle(), project.handover()):
+        assert f"If {_REPAIRED}, plan no second repair" in text
+        assert "a commit message alone is no evidence" in text
+
+
+def test_the_analysis_of_the_plan_is_told_about_the_cut_round(project: _Project) -> None:
+    _planned_after_a_cut_round(project)
+    project.commits[-1] = ("c" * 40, "fix: the fitting")
+
+    prompt = project.plan_analysis_prompt()
+
+    assert f"Commit `cccccccccccc` comes from a development round that {_CUT}" in prompt
+    assert "The code may not build" in prompt
+    assert f"or evidence that {_REPAIRED}" in prompt
+    assert "a commit message alone is no evidence" in prompt
+    assert "What the last analysis and development reported" not in prompt
+
+
+@pytest.mark.parametrize("run", [_RUN, "run-2"])
+def test_the_analysis_of_a_plan_hears_nothing_without_a_cut_round_of_this_run(
+    project: _Project, run: str
+) -> None:
+    if run == _RUN:
+        _failed_then_fixed_without_an_analysis(project)
+        project.new_cycle()
+    else:
+        _planned_after_a_cut_round(project)
+
+    assert _CUT not in project.plan_analysis_prompt(run=run)
 
 
 def test_the_commit_of_a_cut_round_is_not_said_to_belong_to_the_older_result(

@@ -24,10 +24,18 @@ from ralph.pipeline.effects import InvokeAgentEffect
 from ralph.pipeline.events import PipelineEvent
 from ralph.pipeline.state import PipelineState
 from ralph.policy.loader import load_policy
+from ralph.prompts.last_cycle import round_is_open
 from ralph.workspace.fs import FsWorkspace
 
 if TYPE_CHECKING:
     from pytest import MonkeyPatch
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_fan_out_phase_publishes_before_spawning_its_workers": (
+        "names its run and also checks that the parallel developers open the development round, "
+        "so that a time limit can end it as cut off; every earlier check is unchanged"
+    ),
+}
 
 _DEFAULTS_DIR = Path(__file__).resolve().parents[1] / "ralph" / "policy" / "defaults"
 _ELAPSED_SECONDS = 3600.0
@@ -397,8 +405,10 @@ def test_the_fan_out_phase_publishes_before_spawning_its_workers(
     _reserve_env(monkeypatch)
     published: list[str | None] = []
     integration_saw: list[str | None] = []
+    round_open: list[bool] = []
 
     def _fan_out(**kwargs: object) -> PipelineState:
+        round_open.append(round_is_open(FsWorkspace(tmp_path), run="run-1"))
         published.append(os.environ.get(CYCLE_DEADLINE_EPOCH_ENV))
         on_complete = kwargs["_on_successful_completion"]
         on_complete(PipelineState(phase="development"))
@@ -417,6 +427,7 @@ def test_the_fan_out_phase_publishes_before_spawning_its_workers(
         effect=FanOutEffect(phase="development", work_units=(), max_workers=1),
         state=PipelineState(
             phase="development",
+            run_id="run-1",
             cycle_timebox_active=True,
             cycle_timebox_consumed_seconds=_ELAPSED_SECONDS,
         ),
@@ -434,6 +445,7 @@ def test_the_fan_out_phase_publishes_before_spawning_its_workers(
         routing_timing=runner_module.RoutingTiming(total_elapsed_seconds=_ELAPSED_SECONDS),
     )
 
+    assert round_open == [True]
     assert len(published) == 1
     assert published[0] is not None
     assert integration_saw == [None]

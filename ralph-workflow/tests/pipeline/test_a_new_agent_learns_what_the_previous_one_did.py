@@ -39,6 +39,7 @@ from ralph.pipeline.run_loop import resolve_initial_state
 from ralph.pipeline.state import PipelineState
 from ralph.policy.loader import load_policy
 from ralph.process.session_orphan_reaper import processes_of_session
+from ralph.prompts.last_cycle import round_is_open
 from ralph.prompts.partial_development_result import remember_development_result
 from ralph.workspace.fs import FsWorkspace
 from ralph.workspace.scope import WorkspaceScope
@@ -215,6 +216,18 @@ def test_an_agent_is_told_where_uncommitted_changes_are_kept(tmp_path: Path, pha
     patch.write_text("diff\n")
 
     assert f"- `{patch.resolve()}`" in _prompt_for(tmp_path, phase, _FIRST)
+
+
+@pytest.mark.parametrize(("phase", "opened"), [("development", True), ("planning", False)])
+@pytest.mark.parametrize("fails", [True, False])
+def test_an_attempt_opens_a_development_round(
+    tmp_path: Path, phase: str, *, opened: bool, fails: bool
+) -> None:
+    assert not round_is_open(FsWorkspace(tmp_path), run=_RUN)
+
+    _run_agent(tmp_path, phase, _FIRST, fails=fails)
+
+    assert round_is_open(FsWorkspace(tmp_path), run=_RUN) is opened
 
 
 def test_the_same_agent_gets_no_note(tmp_path: Path) -> None:

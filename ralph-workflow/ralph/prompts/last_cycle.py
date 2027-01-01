@@ -30,6 +30,11 @@ LAST_CYCLE_RECORD_PATH: Final = ".agent/tmp/last_cycle.json"
 _MAX_COMMITS: Final = 40
 _MAX_SUBJECT_CHARS: Final = 120
 
+_REPAIR_EVIDENCE: Final = (
+    "Evidence is a recorded build that passed after the repair, or a later commit whose diff "
+    "restores what was missing; a commit message alone is no evidence."
+)
+
 CommitsSince = Callable[[Path, str], list[str] | None]
 
 
@@ -59,6 +64,7 @@ class _LastCycle:
     commits: list[str] = field(default_factory=list)
     cut_commits: list[str] = field(default_factory=list)
     cut_pending: bool = False
+    round_open: bool = False
 
 
 def _root(workspace: Workspace) -> Path:
@@ -79,6 +85,7 @@ def _fields(cycle: _LastCycle) -> dict[str, object]:
         "commits": cycle.commits,
         "cut_commits": cycle.cut_commits,
         "cut_pending": cycle.cut_pending,
+        "round_open": cycle.round_open,
         "verdict": None
         if verdict is None
         else {
@@ -145,6 +152,7 @@ def _load(workspace: Workspace) -> _LastCycle | None:
             commits=as_str_list(fields["commits"]),
             cut_commits=as_str_list(fields.get("cut_commits", [])),
             cut_pending=as_bool(fields.get("cut_pending", False)),
+            round_open=as_bool(fields.get("round_open", False)),
         )
     except (OSError, ValueError, TypeError, KeyError):
         return None
@@ -171,13 +179,29 @@ def record_development_result(
     text = _accepted_text(workspace, DEVELOPMENT_RESULT_ARTIFACT_TYPE, artifact_path)
     result = _LastResult(text=text, status=status, base_commit=base_commit)
     cycle = _cycle_being_worked_on(workspace, run)
-    _save(workspace, replace(cycle, result=result, cut_pending=False))
+    _save(workspace, replace(cycle, result=result, cut_pending=False, round_open=False))
+
+
+def record_round_started(workspace: Workspace, *, run: str) -> None:
+    cycle = _cycle_being_worked_on(workspace, run)
+    if not cycle.round_open:
+        _save(workspace, replace(cycle, round_open=True))
+
+
+def round_is_open(workspace: Workspace, *, run: str) -> bool:
+    return _cycle_being_worked_on(workspace, run).round_open
+
+
+def record_round_ended(workspace: Workspace) -> None:
+    cycle = _load(workspace)
+    if cycle is not None and cycle.round_open:
+        _save(workspace, replace(cycle, round_open=False))
 
 
 def record_cut_round(workspace: Workspace, *, run: str) -> None:
     cycle = _cycle_being_worked_on(workspace, run)
     result = replace(cycle.result, before_cut=True) if cycle.result is not None else None
-    _save(workspace, replace(cycle, result=result, cut_pending=True))
+    _save(workspace, replace(cycle, result=result, cut_pending=True, round_open=False))
 
 
 def round_was_cut(workspace: Workspace) -> bool:
@@ -311,7 +335,8 @@ def _unchecked(cycle: _LastCycle, others: int | None) -> str:
     return f"{said}{_arrivals(others)}"
 
 
-def _cut_round(cycle: _LastCycle, cut_commits: list[str]) -> str:
+def _cut_work(cycle: _LastCycle, own: list[str]) -> str:
+    cut_commits = _as_they_are_now(cycle.cut_commits, own)
     if cut_commits:
         ids = ", ".join(_short(commit.partition(" ")[0]) for commit in cut_commits)
         work = f"Commit {ids} comes" if len(cut_commits) == 1 else f"Commits {ids} come"
@@ -322,10 +347,18 @@ def _cut_round(cycle: _LastCycle, cut_commits: list[str]) -> str:
     return (
         f"{work} from a development round that ended at Ralph's time limit without a result. The "
         "code may not build: the round can have changed or removed a definition while other files "
-        "still use it. Make building the project the first work unit of the plan, as a unit of its "
-        "own that also repairs what does not build, before any unit that adds to the code. If the "
-        "project has no build, that unit runs the check that loads all of its code. Do not run the "
-        "build while planning, and do not conclude from reading single files that the code builds."
+        "still use it."
+    )
+
+
+def _cut_round_for_the_planner(work: str) -> str:
+    return (
+        f"{work} Make building the project the first work unit of the plan, as a unit of its own "
+        "that also repairs what does not build, before any unit that adds to the code. If the "
+        "project has no build, that unit runs the check that loads all of its code. If a later "
+        "commit on this branch has already repaired it, plan no second repair and name that commit "
+        f"and the evidence in the plan. {_REPAIR_EVIDENCE} Do not run the build while planning, and "
+        "do not conclude from reading single files that the code builds."
     )
 
 
@@ -422,27 +455,53 @@ def _forget_handover(workspace: Workspace) -> None:
         logger.warning("An old hand-over between cycles could not be removed: {}", exc)
 
 
+def _cycle_of(workspace: Workspace, run: str) -> _LastCycle | None:
+    cycle = _load(workspace)
+    task = [run, current_prompt_digest(_root(workspace)) or ""]
+    return cycle if cycle is not None and cycle.task == task else None
+
+
+def _arrived(
+    workspace: Workspace, cycle: _LastCycle, commits_since: CommitsSince
+) -> list[str] | None:
+    checked = cycle.verdict.commit if cycle.verdict is not None else None
+    return commits_since(_root(workspace), checked) if checked else None
+
+
+def cut_round_note_for_the_plan_analysis(
+    workspace: Workspace, *, run: str, commits_since: CommitsSince = commits_new_since
+) -> str:
+    cycle = _cycle_of(workspace, run)
+    if cycle is None or not (cycle.cut_commits or cycle.cut_pending):
+        return ""
+    own = _without(_arrived(workspace, cycle, commits_since) or [], cycle.commits)[1]
+    return (
+        f"## Work of a round that was cut off\n\n{_cut_work(cycle, own)} The plan needs, as its "
+        "first work unit, building the project and repairing what does not build, or evidence that "
+        f"a later commit on this branch has already repaired it. {_REPAIR_EVIDENCE} A plan with "
+        "neither does not meet the coverage criterion: return `request_changes` and propose that "
+        "unit. Do not run the build yourself."
+    )
+
+
 def last_cycle_note(
     workspace: Workspace, *, run: str, commits_since: CommitsSince = commits_new_since
 ) -> str:
-    root = _root(workspace)
-    cycle = _load(workspace)
-    if (
-        cycle is None
-        or cycle.task != [run, current_prompt_digest(root) or ""]
-        or not (cycle.verdict or cycle.result or cycle.cut_commits or cycle.cut_pending)
+    cycle = _cycle_of(workspace, run)
+    if cycle is None or not (
+        cycle.verdict or cycle.result or cycle.cut_commits or cycle.cut_pending
     ):
         _forget_handover(workspace)
         return ""
-    checked = cycle.verdict.commit if cycle.verdict is not None else None
-    arrived = commits_since(root, checked) if checked else None
+    arrived = _arrived(workspace, cycle, commits_since)
     others, own = _without(arrived or [], cycle.commits)
     said = _unchecked(cycle, len(others) if arrived is not None else None)
     if _passed_and_nothing_after(cycle):
         document = f"# Hand-over from an earlier cycle\n\n{said}\n"
         lines = [said]
     else:
-        cut = _cut_round(cycle, _as_they_are_now(cycle.cut_commits, own))
+        cut_work = _cut_work(cycle, own)
+        cut = _cut_round_for_the_planner(cut_work) if cut_work else ""
         document = _document(cycle, said, cut, _as_they_are_now(cycle.commits, own))
         lines = [
             *([f"- {cut}"] if cut else []),
@@ -469,11 +528,15 @@ __all__ = [
     "LAST_CYCLE_RECORD_PATH",
     "CommitsSince",
     "commits_new_since",
+    "cut_round_note_for_the_plan_analysis",
     "last_cycle_note",
     "record_analysis_verdict",
     "record_cut_round",
     "record_development_commit",
     "record_development_result",
+    "record_round_ended",
+    "record_round_started",
+    "round_is_open",
     "round_was_cut",
     "settle_cut_round",
 ]
