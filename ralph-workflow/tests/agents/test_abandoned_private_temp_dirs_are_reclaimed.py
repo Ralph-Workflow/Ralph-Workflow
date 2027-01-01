@@ -14,6 +14,13 @@ from ralph.agents.invoke.agent_temp_dir import (
 )
 from ralph.executor.process import ProcessRunOptions, run_process
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_an_old_unstamped_temp_dir_from_before_stamping_is_reclaimed": (
+        "a folder without a stamp may belong to a person, so only an empty one that looks like a "
+        "new private temp folder is still removed; the test now makes it with that mode"
+    ),
+}
+
 
 def _created_by_a_process_that_has_exited(root: Path) -> Path:
     code = (
@@ -54,7 +61,7 @@ def test_a_temp_dir_whose_owner_is_alive_is_kept(tmp_path: Path) -> None:
 
 def test_an_old_unstamped_temp_dir_from_before_stamping_is_reclaimed(tmp_path: Path) -> None:
     legacy = tmp_path / "ralegacy01"
-    legacy.mkdir()
+    legacy.mkdir(mode=0o700)
     recent = tmp_path / "rarecent01"
     recent.mkdir()
     old = time.time() - 13 * 3600

@@ -14,6 +14,13 @@ from tests._test_test_suites_helpers import _FakeShardProcess, _StubSpawner
 
 _SEVEN_HOURS = 7 * 60 * 60
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_killed_verification_leaves_no_shard_root_behind_on_the_next_run": (
+        "a folder without a stamp may belong to a person and keeps its files, so the folder of the "
+        "killed run now carries the stamp that every run writes"
+    ),
+}
+
 
 def _age(path: Path, seconds: int) -> None:
     stamp = time.time() - seconds
@@ -22,6 +29,7 @@ def _age(path: Path, seconds: int) -> None:
 
 def _shard_root(parent: Path, name: str) -> Path:
     root = parent / name
+    root.mkdir(mode=0o700, parents=True)
     shard = root / "shard-0"
     shard.mkdir(parents=True)
     (shard / "leftover.txt").write_text("x", encoding="utf-8")
@@ -47,6 +55,7 @@ def test_a_killed_verification_leaves_no_shard_root_behind_on_the_next_run(
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     parent = tmp_path / "ralph-pytest-shards"
     abandoned = _shard_root(parent, "verification-abandoned")
+    _stamp(abandoned, _owner_that_started(-1000.0))
     _age(abandoned / "shard-0", _SEVEN_HOURS)
     _age(abandoned, _SEVEN_HOURS)
     in_flight = _shard_root(parent, "verification-in-flight")

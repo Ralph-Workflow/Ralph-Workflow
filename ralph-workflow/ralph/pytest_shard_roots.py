@@ -21,6 +21,8 @@ from ralph.process.owner_stamp import (
     parsed_owner,
     read_owner_stamp,
     read_owner_start,
+    remove_old_empty_folder,
+    stamp_is_of_this_folder,
     stamp_owner,
     stamp_owner_namespace,
 )
@@ -77,7 +79,7 @@ def _remove_shard_root(root: Path) -> None:
         drop_owner_stamp(root)
 
 
-def _remove_shard_roots(parent: Path, unstamped_before: float | None) -> None:
+def _remove_shard_roots(parent: Path, unused_since: float | None) -> None:
     try:
         entries = list(parent.iterdir()) if _is_own_directory(parent) else []
     except OSError:
@@ -88,13 +90,15 @@ def _remove_shard_roots(parent: Path, unstamped_before: float | None) -> None:
                 drop_owner_record_of_a_vanished_dir(entry)
                 continue
             stamp = read_owner_stamp(entry)
-            if stamp is not None and owner_shares_our_process_ids(entry):
+            if stamp is None or parsed_owner(stamp) is None:
+                if unused_since is not None:
+                    remove_old_empty_folder(entry, unchanged_since=unused_since)
+                continue
+            if owner_shares_our_process_ids(entry):
                 abandoned = _belongs_to_a_dead_run(entry, stamp)
             else:
-                abandoned = (
-                    unstamped_before is not None and _newest_activity(entry) < unstamped_before
-                )
-            if abandoned:
+                abandoned = unused_since is not None and _newest_activity(entry) < unused_since
+            if abandoned and stamp_is_of_this_folder(entry):
                 _remove_shard_root(entry)
 
 

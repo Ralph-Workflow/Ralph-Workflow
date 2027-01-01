@@ -20,6 +20,8 @@ from ralph.process.owner_stamp import (
     parsed_owner,
     read_owner_stamp,
     read_owner_start,
+    remove_old_empty_folder,
+    stamp_is_of_this_folder,
     stamp_owner,
 )
 
@@ -48,18 +50,18 @@ def _default_root() -> Path:
     return system_root
 
 
-def _is_abandoned(candidate: Path, now: float) -> bool:
+def _reclaimed(candidate: Path, now: float) -> bool:
     try:
         stamp = read_owner_stamp(candidate)
-    except OSError:
+    except (OSError, UnicodeError):
         return False
     owner = parsed_owner(stamp) if stamp is not None else None
     if owner is None:
-        try:
-            return now - candidate.stat().st_mtime > _UNSTAMPED_GRACE_SECONDS
-        except OSError:
-            return False
-    return not owner_is_alive(owner, read_owner_start(candidate))
+        return remove_old_empty_folder(candidate, unchanged_since=now - _UNSTAMPED_GRACE_SECONDS)
+    if owner_is_alive(owner, read_owner_start(candidate)) or not stamp_is_of_this_folder(candidate):
+        return False
+    remove_private_tmpdir(candidate)
+    return True
 
 
 def sweep_abandoned_private_tmpdirs(root: Path | None = None, *, now: float | None = None) -> int:
@@ -72,15 +74,9 @@ def sweep_abandoned_private_tmpdirs(root: Path | None = None, *, now: float | No
         return 0
     for candidate in entries:
         drop_owner_record_of_a_vanished_dir(candidate, prefix=_PREFIX, name_length=_NAME_LENGTH)
-        if (
-            len(candidate.name) != _NAME_LENGTH
-            or not candidate.name.startswith(_PREFIX)
-            or candidate.is_symlink()
-            or not candidate.is_dir()
-        ):
+        if len(candidate.name) != _NAME_LENGTH or not candidate.name.startswith(_PREFIX):
             continue
-        if _is_abandoned(candidate, moment):
-            remove_private_tmpdir(candidate)
+        if _reclaimed(candidate, moment):
             removed += 1
     if removed:
         logger.info("reclaimed {} abandoned private temp dir(s) under {}", removed, base)

@@ -45,6 +45,13 @@ pytestmark = [pytest.mark.timeout_seconds(10), pytest.mark.required_auto_integra
 _DEFAULTS_DIR = Path(__file__).resolve().parents[2] / "ralph" / "policy" / "defaults"
 _COMMAND_LIST_ENV = "RALPH_COMMIT_COMMAND_START_FILES"
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_list_of_a_killed_commit_command_is_reclaimed_once_its_owner_is_dead": (
+        "a new record next to the folder holds its inode, so the test now overwrites only the two "
+        "records that name the owner"
+    ),
+}
+
 
 def _bundle() -> PolicyBundle:
     return load_policy(_DEFAULTS_DIR)
@@ -488,8 +495,8 @@ def test_the_list_of_a_killed_commit_command_is_reclaimed_once_its_owner_is_dead
         directory = Path(os.environ[_COMMAND_LIST_ENV]).parent
         sweep_abandoned_private_tmpdirs(directory.parent)
         kept.append(directory.exists())
-        for record in directory.parent.glob(f".{directory.name}.*"):
-            record.write_text("1 0.0", encoding="utf-8")
+        for record in ("ralph-owner", "ralph-owner-start"):
+            directory.with_name(f".{directory.name}.{record}").write_text("1 0.0", encoding="utf-8")
         sweep_abandoned_private_tmpdirs(directory.parent)
         kept.append(directory.exists())
 

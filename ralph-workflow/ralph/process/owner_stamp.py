@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import stat
 import sys
 from pathlib import Path
 from typing import Final
@@ -21,6 +22,8 @@ __all__ = [
     "pid_namespace",
     "read_owner_stamp",
     "read_owner_start",
+    "remove_old_empty_folder",
+    "stamp_is_of_this_folder",
     "stamp_owner",
     "stamp_owner_namespace",
 ]
@@ -28,6 +31,8 @@ __all__ = [
 _OWNER_STAMP: Final[str] = ".ralph-owner"
 _OWNER_START: Final[str] = ".ralph-owner-start"
 _OWNER_NAMESPACE: Final[str] = ".ralph-owner-namespace"
+_OWNER_FOLDER: Final[str] = ".ralph-owner-folder"
+_MODE_OF_A_NEW_TEMP_FOLDER: Final = 0o700
 
 
 def pid_namespace(*, platform: str = sys.platform) -> str | None:
@@ -86,6 +91,48 @@ def _owner_namespace_outside(directory: Path) -> Path:
     return directory.parent / f".{directory.name}{_OWNER_NAMESPACE}"
 
 
+def _owner_folder_outside(directory: Path) -> Path:
+    return directory.parent / f".{directory.name}{_OWNER_FOLDER}"
+
+
+def _inode_of_a_private_folder(directory: Path) -> str | None:
+    try:
+        found = directory.lstat()
+    except OSError:
+        return None
+    private = (
+        stat.S_ISDIR(found.st_mode)
+        and found.st_uid == os.getuid()
+        and found.st_mode & 0o777 == _MODE_OF_A_NEW_TEMP_FOLDER
+    )
+    return str(found.st_ino) if private else None
+
+
+def stamp_is_of_this_folder(directory: Path) -> bool:
+    inode = _inode_of_a_private_folder(directory)
+    if inode is None:
+        return False
+    try:
+        return _owner_folder_outside(directory).read_text(encoding="utf-8") == inode
+    except FileNotFoundError:
+        return True
+    except (OSError, UnicodeError):
+        return False
+
+
+def remove_old_empty_folder(directory: Path, *, unchanged_since: float) -> bool:
+    if _inode_of_a_private_folder(directory) is None:
+        return False
+    try:
+        if directory.lstat().st_mtime >= unchanged_since:
+            return False
+        directory.rmdir()
+    except OSError:
+        return False
+    drop_owner_stamp(directory)
+    return True
+
+
 def stamp_owner_namespace(directory: Path) -> None:
     namespace = pid_namespace()
     if namespace is not None:
@@ -123,6 +170,9 @@ def stamp_owner(directory: Path) -> None:
         write_text_if_changed(
             DEFAULT_FILE_BACKEND, _owner_start_outside(directory), f"{pid} {ticks}"
         )
+    write_text_if_changed(
+        DEFAULT_FILE_BACKEND, _owner_folder_outside(directory), str(directory.lstat().st_ino)
+    )
     write_text_if_changed(DEFAULT_FILE_BACKEND, _owner_stamp_outside(directory), _own_stamp(pid))
 
 
@@ -130,13 +180,14 @@ def drop_owner_stamp(directory: Path) -> None:
     _owner_stamp_outside(directory).unlink(missing_ok=True)
     _owner_start_outside(directory).unlink(missing_ok=True)
     _owner_namespace_outside(directory).unlink(missing_ok=True)
+    _owner_folder_outside(directory).unlink(missing_ok=True)
 
 
 def drop_owner_record_of_a_vanished_dir(
     entry: Path, *, prefix: str = "", name_length: int | None = None
 ) -> None:
     name = entry.name
-    suffixes = (_OWNER_STAMP, _OWNER_START, _OWNER_NAMESPACE)
+    suffixes = (_OWNER_STAMP, _OWNER_START, _OWNER_NAMESPACE, _OWNER_FOLDER)
     suffix = next((end for end in suffixes if name.endswith(end)), None)
     if suffix is None or not name.startswith(f".{prefix}"):
         return
