@@ -41,6 +41,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "ralph.testing.shard_weights wrote the table again from one full parallel run after new "
         "test files landed; the three pinned weights became the measured 273, 464 and 293"
     ),
+    "test_dynamic_test_file_weight_overrides_map_to_existing_test_files batch 28 table": (
+        "ralph.testing.shard_weights wrote the table again from one full parallel run after new "
+        "test files landed; the three pinned weights became the measured 217, 452 and 275"
+    ),
     "test_dynamic_test_file_weight_overrides_map_to_existing_test_files batch 27 table": (
         "ralph.testing.shard_weights wrote the table again from one full parallel run after new "
         "test files landed; the three pinned weights became the measured 221, 463 and 273"
@@ -451,9 +455,9 @@ def test_dynamic_test_file_weight_overrides_map_to_existing_test_files() -> None
         relative_path for relative_path in overrides if not (package_root / relative_path).is_file()
     )
     assert missing == []
-    assert overrides["tests/scenarios/test_run_soak_resume_recovery.py"] == 221
-    assert overrides["tests/recovery/test_no_agent_runs_four_times_without_a_cooldown.py"] == 463
-    assert overrides["tests/scenarios/test_lifecycle_concurrent_worktrees.py"] == 273
+    assert overrides["tests/scenarios/test_run_soak_resume_recovery.py"] == 217
+    assert overrides["tests/recovery/test_no_agent_runs_four_times_without_a_cooldown.py"] == 452
+    assert overrides["tests/scenarios/test_lifecycle_concurrent_worktrees.py"] == 275
 
 
 def test_static_discovery_populates_weight_cache_for_retained_files(
