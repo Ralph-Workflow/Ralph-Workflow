@@ -345,10 +345,15 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "refuse, without changing anything; reclaim-compare-with-head reads HEAD "
         "into the index, and any non-zero exit there means that git could not finish"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.changes_are_compared_by_content": (
+        "integration-preservation:list-content labels diff-index and ls-files now, and file-mode, "
+        "hash-files, hash-link and submodule-commit compare files with the saved diff; a non-zero "
+        "exit of any of them is a real error, and then the changes do not count as saved or back"
+    ),
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "70799f3f20f0c042da0d8ead039ab3ec9c9433f4672990b6093f36417dabd0ef"
+    "8bd77dbdd13bdf3e6bf55a50fc649604bbd46a447b0f26398d285c8bb4ddebce"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds own-skill-commit (rev-parse, rev-list and diff-tree of the commit "

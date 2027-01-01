@@ -11,6 +11,7 @@ from loguru import logger
 
 from ralph.config.general_config import LAST_RESORT_WAIT_SECONDS
 from ralph.git._own_repository import folder_with_git
+from ralph.git.git_call_policy import GIT_FAILURES
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed, write_text_if_changed
 from ralph.pipeline._auto_integrate_config import configured_last_resort_wait_seconds
@@ -42,6 +43,7 @@ from ralph.pipeline.integration_decision import (
 from ralph.pipeline.integration_observation import InProgressKind
 from ralph.pipeline.integration_preservation_bundle import (
     carry_preserved_commits,
+    mark_changes_as_taken_out,
     preserve_integration_state,
     reapply_preserved_progress,
 )
@@ -423,6 +425,14 @@ def preserve_via_temp_index(
     return LadderStepResult(rung, "failed", value, evidence={key: value})
 
 
+def _done(step: Callable[[], bool]) -> bool:
+    try:
+        return step()
+    except GIT_FAILURES as exc:
+        logger.warning("integration ladder: git could not finish: {}", exc)
+        return False
+
+
 def _put_changes_back(
     root: Path, bundle: IntegrationPreservationBundle, ledger: AttemptLedger
 ) -> bool:
@@ -478,7 +488,10 @@ def quarantine_and_restore(
         return LadderStepResult(
             rung, "failed", value, quarantined_paths=tuple(quarantined), evidence={key: value}
         )
-    if not git.restore_tree_to_head(root):
+    marked = progress is None or mark_changes_as_taken_out(progress)
+    if not marked or not _done(lambda: git.restore_tree_to_head(root)):
+        if progress is not None:
+            _put_changes_back(root, progress, ledger)
         value = "failed:restore-tree-to-head"
         _record_evidence(ledger, key, value)
         return LadderStepResult(
@@ -822,6 +835,8 @@ def _complete_preservation_bundle(
     preservation = preserve_integration_state(root, state_dir=state_dir, target=target)
     if preservation is None:
         return None, "failed:no-complete-preservation-bundle"
+    if not mark_changes_as_taken_out(preservation):
+        return None, "failed:mark-saved-changes"
     return preservation, None
 
 
@@ -977,8 +992,8 @@ def last_resort_recovery(
         return LadderStepResult(rung, "failed", value, evidence=preconditions)
     _record_evidence(ledger, "preserved:bundle", preservation.manifest_path)
 
-    if in_progress_kind is not InProgressKind.NONE and not git.abort_operation(
-        root, in_progress_kind
+    if in_progress_kind is not InProgressKind.NONE and not _done(
+        lambda: git.abort_operation(root, in_progress_kind)
     ):
         git.remove_operation_state(root, in_progress_kind)
 
@@ -986,9 +1001,10 @@ def last_resort_recovery(
         tip = feature_tip
     else:
         tip = target
-    if not git.reset_hard(root, tip) and not (
-        git.recreate_worktree(root, branch) and git.reset_hard(root, tip)
+    if not _done(lambda: git.reset_hard(root, tip)) and not (
+        git.recreate_worktree(root, branch) and _done(lambda: git.reset_hard(root, tip))
     ):
+        _put_changes_back(root, preservation, ledger)
         value = f"failed:reset-hard:{tip}"
         _record_evidence(ledger, key, value)
         _write_last_resort_defect(
@@ -1001,7 +1017,11 @@ def last_resort_recovery(
             tried=tried,
         )
         return LadderStepResult(rung, "failed", value, evidence=preconditions)
-    carried, carry_failures = carry_preserved_commits(root, preservation)
+    carried: tuple[str, ...] = ()
+    try:
+        carried, carry_failures = carry_preserved_commits(root, preservation)
+    except GIT_FAILURES as exc:
+        carry_failures = (f"commits could not be replayed ({exc})",)
     if not _put_changes_back(root, preservation, ledger):
         carry_failures += (f"uncommitted changes, saved in {preservation.work_diff}",)
     carry_record = {

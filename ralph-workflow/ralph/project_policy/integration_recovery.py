@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from ralph.git.saved_local_files import name_saved_files
 from ralph.pipeline.auto_integrate_recovery import build_recovery_context
+from ralph.pipeline.integration_preservation_bundle import name_changes_that_are_not_back
 from ralph.pipeline.run_loop import run_auto_integrate_recovery_preamble
 from ralph.pipeline.stalled_retained_hold import release_superseded_record
 from ralph.project_policy.development_set_aside import warn_of_work_left_in_a_stash
@@ -25,6 +26,7 @@ def recover_interrupted_integration(
     root = Path(scope.root)
     warn_of_work_left_in_a_stash(root)
     name_saved_files(root)
+    name_changes_that_are_not_back(root, root / ".agent")
     release_superseded_record(root)
     on_conflict, on_rebase_stop, controller = build_recovery_context(scope, config)
     return run_auto_integrate_recovery_preamble(

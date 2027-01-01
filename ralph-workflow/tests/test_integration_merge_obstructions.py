@@ -103,6 +103,29 @@ def test_identical_untracked_obstruction_is_removed_and_local_work_is_kept(
     assert (tmp_path / "scratch.txt").exists()
 
 
+def test_an_obstruction_edited_after_git_compared_it_stays(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _obstruction_repo(tmp_path)
+    same = tmp_path / "docs" / "same.md"
+
+    compared: list[tuple[str, ...]] = []
+
+    def _edited_meanwhile(argv: tuple[str, ...]) -> tuple[int, str, str]:
+        answer = _obstruction_git(argv)
+        if argv[0] == "hash-object":
+            compared.append(argv)
+        if len(compared) == 2:
+            same.write_text("edited meanwhile\n", encoding="utf-8")
+        return answer
+
+    _stub_git(monkeypatch, _edited_meanwhile)
+
+    assert clear_untracked_merge_obstructions(tmp_path, "main") == ()
+    assert same.read_text(encoding="utf-8") == "edited meanwhile\n"
+    assert sorted(path.name for path in same.parent.iterdir()) == ["edited.md", "same.md"]
+
+
 def test_unreadable_target_tree_removes_nothing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

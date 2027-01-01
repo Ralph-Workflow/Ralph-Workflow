@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -47,14 +49,47 @@ _LS_TREE_META_FIELDS = 3
 PATHS_PER_CALL = 500
 
 
-def _untracked_paths_identical_to(root: Path, target: str) -> list[str]:
+def _untracked_files_identical_to(root: Path, target: str) -> dict[str, str]:
     untracked = run_git(
         ("ls-files", "--others", "--exclude-standard", "-z"),
         cwd=root,
         label="git-untracked-obstructions",
     )
     candidates = _nul_fields(untracked.stdout) if untracked.returncode == 0 else []
-    return paths_identical_to(root, target, candidates)
+    before = {
+        path: digest
+        for path in paths_identical_to(root, target, candidates)
+        if (digest := _digest(root / path))
+    }
+    return {path: before[path] for path in paths_identical_to(root, target, list(before))}
+
+
+def _digest(file: Path) -> str:
+    if file.is_symlink() or not file.is_file():
+        return ""
+    try:
+        with file.open("rb") as content:
+            return hashlib.file_digest(content, "sha256").hexdigest()
+    except OSError:
+        return ""
+
+
+def _removed_unless_changed(file: Path, before: str) -> bool:
+    aside = file.with_name(f"{file.name}.ralph-{uuid.uuid4().hex}")
+    file.rename(aside)
+    if _digest(aside) == before:
+        aside.unlink()
+        return True
+    try:
+        file.hardlink_to(aside)
+    except FileExistsError:
+        logger.warning("{} changed twice meanwhile; the earlier version is in {}", file, aside)
+        return False
+    except OSError:
+        aside.rename(file)
+        return False
+    aside.unlink()
+    return False
 
 
 def paths_identical_to(root: Path, target: str, candidates: Sequence[str]) -> list[str]:
@@ -90,16 +125,14 @@ def _identical_in_one_call(root: Path, target: str, candidates: Sequence[str]) -
 
 def clear_untracked_merge_obstructions(repo_root: Path | str, target: str) -> tuple[str, ...]:
     root = Path(repo_root)
-    identical = _untracked_paths_identical_to(root, target)
+    identical = _untracked_files_identical_to(root, target)
     removed: list[str] = []
-    for path in identical:
-        candidate = root / path
+    for path, before in identical.items():
         try:
-            candidate.unlink()
+            if _removed_unless_changed(root / path, before):
+                removed.append(path)
         except OSError as exc:
             logger.warning("could not remove merge obstruction {}: {}", path, exc)
-            continue
-        removed.append(path)
     if removed:
         logger.warning(
             "removed {} untracked file(s) identical to '{}' that would block the merge: {}",

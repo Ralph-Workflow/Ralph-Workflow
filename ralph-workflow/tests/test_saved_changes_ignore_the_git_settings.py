@@ -27,6 +27,8 @@ from tests._fake_git_clock import FakeClock
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from ralph.git.subprocess_runner import GitRunOptions
+
 pytestmark = pytest.mark.subprocess_e2e
 
 _SETTINGS = {
@@ -92,10 +94,12 @@ def test_saved_changes_can_be_put_back(
 def test_changes_that_could_not_be_saved_are_not_reported_as_saved(
     changed: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def failing(args: tuple[str, ...], *, cwd: Path, label: str) -> GitRunResult:
+    def failing(
+        args: tuple[str, ...], *, cwd: Path, label: str, **more: GitRunOptions
+    ) -> GitRunResult:
         if label == "integration-preservation:work-diff":
             return GitRunResult(args=("git", *args), returncode=124, stdout="", stderr="slow")
-        return run_git(args, cwd=cwd, label=label)
+        return run_git(args, cwd=cwd, label=label, **more)
 
     monkeypatch.setattr(integration_preservation_bundle, "run_git", failing)
 
@@ -200,11 +204,13 @@ class _OneFailure:
     def __init__(self, number: int) -> None:
         self.left = number
 
-    def __call__(self, args: tuple[str, ...], *, cwd: Path, label: str) -> GitRunResult:
+    def __call__(
+        self, args: tuple[str, ...], *, cwd: Path, label: str, **more: GitRunOptions
+    ) -> GitRunResult:
         self.left -= 1
         if self.left == 0:
             return GitRunResult(args=("git", *args), returncode=128, stdout="", stderr="no answer")
-        return run_git(args, cwd=cwd, label=label)
+        return run_git(args, cwd=cwd, label=label, **more)
 
 
 def test_no_single_failed_git_call_makes_incomplete_changes_count_as_saved(
@@ -254,9 +260,11 @@ def test_no_single_failed_git_call_makes_missing_changes_count_as_back(
 def test_a_diff_that_lacks_a_change_is_not_accepted(
     project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def shorter(args: tuple[str, ...], *, cwd: Path, label: str) -> GitRunResult:
+    def shorter(
+        args: tuple[str, ...], *, cwd: Path, label: str, **more: GitRunOptions
+    ) -> GitRunResult:
         only = ("--", "app.txt") if label == "integration-preservation:work-diff" else ()
-        return run_git((*args, *only), cwd=cwd, label=label)
+        return run_git((*args, *only), cwd=cwd, label=label, **more)
 
     monkeypatch.setattr(integration_preservation_bundle, "run_git", shorter)
 
