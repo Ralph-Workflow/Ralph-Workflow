@@ -4007,7 +4007,7 @@ def _handle_cooldown_delay(
             )
         return state
     except BaseException as e:
-        if isinstance(e, KeyboardInterrupt):
+        if not isinstance(e, Exception):
             raise
         chain = state.chain_for_phase(state.phase)
         current_idx = chain.current_index if chain is not None else None
