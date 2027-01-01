@@ -23,3 +23,14 @@ def test_the_author_of_a_held_back_commit_rests_briefly(workspace_changed: bool 
 
     assert controller.record_rejected_proposal("development", _AUTHOR) == 60_000
     assert not controller.agent_eligibility("development", _AUTHOR).is_eligible
+
+
+def test_a_pool_resting_only_for_refused_work_counts_as_making_no_progress() -> None:
+    controller = RecoveryController(options=RecoveryControllerOptions(clock=FakeClock(start=0.0)))
+    agents = [_AUTHOR, "opencode/zai"]
+
+    controller.record_rejected_proposal("development", agents[0])
+    assert not controller.every_agent_cooling_for_no_progress("development", agents)
+
+    controller.record_rejected_proposal("development", agents[1])
+    assert controller.every_agent_cooling_for_no_progress("development", agents)
