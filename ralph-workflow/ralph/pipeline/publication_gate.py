@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -10,6 +11,8 @@ from loguru import logger
 
 from ralph.checked_accessors import as_bool, as_int, as_mapping, as_str
 from ralph.failure_digest import without_passing_reports
+from ralph.git.git_call_policy import GIT_FAILURES
+from ralph.git.operations import has_uncommitted_changes
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
@@ -131,6 +134,8 @@ class PublicationGateResult:
     steps_cut_off: tuple[str, ...] = ()
     scenarios_ended_by_the_stop: int = 0
     told_development: bool = False
+    finished_at: float = field(default=0.0, compare=False)
+    checked_exact_tree: bool = False
 
     @property
     def failure_evidence(self) -> str:
@@ -370,6 +375,7 @@ class PublicationGateResult:
         return hang_hint(self)
 
 
+TreeCheck = Callable[[Path, str], bool]
 TreeLookup = Callable[[Path, str], str]
 
 
@@ -446,6 +452,8 @@ def _load_record(root: Path) -> PublicationGateResult | None:
                 fields.get("passed_on_ancestor", False), field="passed_on_ancestor"
             ),
             elapsed_seconds=_as_seconds(fields.get("elapsed_seconds", 0.0)),
+            finished_at=_as_seconds(fields.get("finished_at", 0.0)),
+            checked_exact_tree=fields.get("checked_exact_tree") is True,
             limit_seconds=_as_seconds(fields.get("limit_seconds", 0.0)),
             only_time_failed=as_bool(
                 fields.get("only_time_failed", False), field="only_time_failed"
@@ -501,6 +509,8 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "pass_command": result.pass_command,
         "passed_on_ancestor": result.passed_on_ancestor,
         "elapsed_seconds": result.elapsed_seconds,
+        "finished_at": result.finished_at,
+        "checked_exact_tree": result.checked_exact_tree,
         "limit_seconds": result.limit_seconds,
         "only_time_failed": result.only_time_failed,
         "slowest_steps": result.slowest_steps,
@@ -575,6 +585,7 @@ def check_publication_gate(
     runner: GateRunner | None = None,
     tree_of: TreeLookup | None = None,
     load_share: float | None = None,
+    holds_tree: TreeCheck | None = None,
 ) -> PublicationGateResult | None:
     declaration = resolve_publication_gate(root)
     if declaration is None:
@@ -605,6 +616,8 @@ def check_publication_gate(
         tree_sha,
         timeout_seconds,
     )
+    holds_tree = holds_tree or checkout_holds_tree
+    exact_before = holds_tree(root, tree_sha)
     with checkout_lease(root):
         run = run_declared_gate(command, root, timeout_seconds, runner)
     if run is None:
@@ -637,7 +650,7 @@ def check_publication_gate(
         exit_code=run.exit_code,
         timed_out=run.timed_out,
         output_tail=run.output[-_OUTPUT_TAIL_CHARS:],
-        failure_digest=digest_with_fallout(report),
+        failure_digest=digest_with_fallout(report) if run.exit_code != 0 or run.timed_out else "",
         failure_excerpt=excerpt_of_failures(report) if run.exit_code != 0 else "",
         output_file=keep_gate_output(
             root,
@@ -645,6 +658,8 @@ def check_publication_gate(
             run.output,
         ),
         elapsed_seconds=run.elapsed_seconds,
+        finished_at=time.time(),
+        checked_exact_tree=exact_before and holds_tree(root, tree_sha),
         limit_seconds=timeout_seconds,
         cpu_pressure_percent=run.cpu_pressure_percent,
         memory_stall=run.memory_stall,
@@ -865,6 +880,18 @@ def commit_tree(root: Path, commit: str) -> str:
     return _tree_of(root, commit)
 
 
+def checkout_holds_tree(root: Path, tree_sha: str) -> bool:
+    try:
+        return (
+            bool(tree_sha)
+            and _tree_of(root, "HEAD") == tree_sha
+            and not has_uncommitted_changes(root)
+        )
+    except GIT_FAILURES as exc:
+        logger.warning("Cannot tell whether {} holds exactly tree {}: {}", root, tree_sha, exc)
+        return False
+
+
 def run_advisory_publication_gate(
     root: Path, feature_sha: str, *, published_tree: str = ""
 ) -> PublicationGateResult | None:
@@ -944,8 +971,10 @@ __all__ = [
     "PublicationGateFailed",
     "PublicationGateResult",
     "PublicationGateRun",
+    "TreeCheck",
     "TreeLookup",
     "check_publication_gate",
+    "checkout_holds_tree",
     "commit_tree",
     "declared_publication_gate",
     "gate_timeout_seconds",

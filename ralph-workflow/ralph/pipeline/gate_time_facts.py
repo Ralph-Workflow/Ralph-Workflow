@@ -17,7 +17,7 @@ _AFTER_RUNNING_THEM_ALONE: Final[str] = (
     "or ports. Change code only if the cause lies in it: Ralph runs the full command again itself. "
     "If a step does not pass alone,"
 )
-_UNPROVEN: Final[str] = (
+UNPROVEN_FACT: Final[str] = (
     "It did not pass, and Ralph cannot tell from its output whether a check failed or the run "
     "only ended too early."
 )
@@ -80,7 +80,7 @@ TOO_SLOW_TASK: Final[str] = (
     "not finish in time and make that step faster; do not raise a limit and do not drop a check."
 )
 UNPROVEN_TASK: Final[str] = (
-    f"{_UNPROVEN} {CUT_OFF_STEP_RULE} {_AFTER_RUNNING_THEM_ALONE} or if none was cut off, look in "
+    f"{UNPROVEN_FACT} {CUT_OFF_STEP_RULE} {_AFTER_RUNNING_THEM_ALONE} or if none was cut off, look in "
     "the output for a failed check and fix it, or find out why the command did not finish; do not "
     "raise a limit and do not drop a check."
 )
@@ -98,7 +98,7 @@ def too_slow_notice(what_ran: str, details: str) -> str:
 def unproven_notice(what_ran: str, details: str) -> str:
     return (
         "## THE RESULT OF THE VERIFY COMMAND IS UNPROVEN\n\n"
-        f"{what_ran}. {_UNPROVEN} The commits already landed and nothing is blocked. Plan finding "
+        f"{what_ran}. {UNPROVEN_FACT} The commits already landed and nothing is blocked. Plan finding "
         "out which it was as an early unit unless another unit already covers it; do not raise a "
         f"limit and do not drop a check.\n{details}"
     )
@@ -107,6 +107,7 @@ def unproven_notice(what_ran: str, details: str) -> str:
 __all__ = [
     "CUT_OFF_STEP_RULE",
     "TOO_SLOW_TASK",
+    "UNPROVEN_FACT",
     "UNPROVEN_TASK",
     "hang_hint",
     "points_to_a_hang",

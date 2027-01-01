@@ -84,6 +84,7 @@ def _land(
         "HEAD",
         runner=lambda *_: PublicationGateRun(exit_code, output, timed_out=exit_code == 124),
         tree_of=lambda *_: f"{tree:040x}",
+        holds_tree=lambda *_: True,
     )
     assert result is not None
     return result

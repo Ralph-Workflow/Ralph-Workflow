@@ -36,6 +36,7 @@ from ralph.phases.required_artifacts import (
 )
 from ralph.pipeline.accepted_conflict_deletions import accepted_deletions_notice
 from ralph.pipeline.design_review_notice import design_review_analysis_notice
+from ralph.pipeline.gate_analysis_notice import gate_notice_for_analysis
 from ralph.pipeline.memory_stall import memory_watch_command
 from ralph.pipeline.phase_entry_cleaner import (
     clear_phase_entry_drains as _clear_phase_entry_drains,
@@ -809,6 +810,7 @@ def _render_template_based_prompt(
         tmpl_ctx.partials,
     )
     if template_name.endswith("development_analysis.jinja"):
+        rendered = _append_notice(rendered, gate_notice_for_analysis(workspace_root))
         rendered = _append_notice(rendered, design_review_analysis_notice(workspace_root))
         rendered = _append_notice(rendered, before_set_notice(workspace))
         rendered = _append_notice(

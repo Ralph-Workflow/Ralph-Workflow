@@ -1949,6 +1949,13 @@ ralph.project_policy.verify_command
    :members:
    :show-inheritance:
 
+ralph.pipeline.gate_analysis_notice
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_analysis_notice
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_declaration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

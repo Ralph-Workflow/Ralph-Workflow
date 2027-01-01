@@ -513,6 +513,14 @@ command changes, the count restarts and the new command counts as not passed
 yet. A new Ralph Workflow run with the same command continues the count.
 While rounds are left, a planning prompt says in a few lines that the gate is red
 and why only if the checked-out tree is the one the gate found red.
+The development analysis is told the gate's last result if the gate ran on exactly
+the tree under review, with no changed or untracked files before and after the
+run (ignored files do not count) and none now: passed, failed, ended at a time
+limit without a failed check, or not passed for an unclear reason, with the
+duration, the named failures and the output file. After a pass it is asked not to repeat the full command, and that a
+repeat cut off by a time limit alone is no reason to request changes. Otherwise
+the prompt says that there is no confirmed result for this tree; without a readable record
+it says nothing. The analysis still decides by itself.
 A project whose policy declares no resolved verify command publishes the same
 way, and policy readiness says once at the start of the run that there is no
 project check; a value of `none` or `RALPH-PENDING` counts as undeclared. A
