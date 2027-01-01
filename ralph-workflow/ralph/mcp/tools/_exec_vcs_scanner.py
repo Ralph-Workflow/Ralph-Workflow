@@ -82,7 +82,10 @@ _GIT_DIFF_EXTERNAL_HELPER_FLAGS: tuple[str, ...] = (
     "--textconv",
     "--convience-diff",
 )
-_GIT_BRANCH_LIST_MODE_FLAG = re.compile(r"--(?:show-current|list|contains(?:=.*)?)")
+_GIT_BRANCH_LIST_MODE_FLAG = re.compile(
+    r"--(?:show-current|list|(?:(?:no-)?(?:contains|merged)|points-at)(?:=.*)?)"
+)
+_UP_TO_THE_NEXT_COMMAND = re.compile(r"(?:[^\"'\\`(;|&)\n]|(?<=[<>])[|&]|&(?=>))++(?=[;|&)`\n])")
 _GIT_BRANCH_DISPLAY_FLAG = re.compile(r"--(?:all|remotes|verbose)|-v{0,2}[ar]v{0,2}|-v{1,2}")
 _HARMLESS_REDIRECT = re.compile(
     r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\""""
@@ -295,7 +298,8 @@ def _only_lists_branches(args_text: str) -> bool:
     if args_text.startswith((";", "|", "&", ")", "`")):
         return True
     list_mode = False
-    for token in args_text.split():
+    of_this_command = _UP_TO_THE_NEXT_COMMAND.match(args_text)
+    for token in (of_this_command.group() if of_this_command else args_text).split():
         parts: list[str] = _COMMAND_END.split(token.lstrip("\"'\\$"), maxsplit=1)
         flag = parts[0]
         if not flag.startswith("-"):
@@ -371,9 +375,9 @@ def _scan_text_for_vcs_violation(text: str, *, anywhere: bool = True) -> str | N
             ):
                 return (
                     "git branch may only list branches via `exec`: git branch "
-                    "--show-current, or git branch --list with -a, -r, -vv, "
-                    "--contains <commit> or a pattern. Ralph Workflow creates, "
-                    "moves and deletes branches itself."
+                    "--show-current, git branch --contains, --merged or --points-at "
+                    "<commit>, or git branch --list <pattern>, each also with -a, -r or "
+                    "-vv. Ralph Workflow creates, moves and deletes branches itself."
                 )
         elif subcommand in _GIT_BLOCKED_SUBCOMMANDS and not _only_reads(
             text, match.start(), subcommand, args_text

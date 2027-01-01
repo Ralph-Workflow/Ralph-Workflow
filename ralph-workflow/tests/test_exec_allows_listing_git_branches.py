@@ -38,6 +38,11 @@ class _Finished:
         ["--contains", "HEAD~2"],
         ["-r", "--contains=abc123"],
         ["--list", "-vv", "2"],
+        ["--no-contains", "HEAD~2"],
+        ["--merged"],
+        ["--merged", "main", "-a"],
+        ["--no-merged=main"],
+        ["--points-at", "HEAD", "wt/*"],
     ],
 )
 def test_reading_branches_is_allowed(args: list[str]) -> None:
@@ -74,6 +79,13 @@ def test_reading_branches_is_allowed(args: list[str]) -> None:
         ["-a", "topic"],
         ["-vv", "2>&1"],
         ["-a", "2"],
+        ["--points-at", "HEAD", "--no-points-at", "topic"],
+        ["--merged", "main", "-d", "topic"],
+        ["--mergedmain", "topic"],
+        *[
+            ["--list", word, "--no-list", "topic"]
+            for word in (";", "|", "&&", ")", "`", "\n", "a;")
+        ],
     ],
 )
 def test_changing_branches_is_refused_and_names_the_allowed_forms(args: list[str]) -> None:
@@ -104,6 +116,10 @@ def test_changing_branches_is_refused_and_names_the_allowed_forms(args: list[str
         'echo "on $(git branch --show-current)"',
         "current=$(git branch --show-current 2>/dev/null); echo $current",
         "sh -c 'git branch -a; git status'",
+        'bash -c "git log -3 | wc -l; git branch --contains 06789ecd 2>&1 | cat | head -3"',
+        'bash -c "git branch --contains 06789ecd | cat; echo ---; git log 06789ecd -3 | cat"',
+        "git branch --merged main | head -3",
+        "git branch --list 'wt/*' && ls -l",
     ],
 )
 def test_a_branch_listing_runs_inside_a_shell_command(tmp_path: Path, command: str) -> None:
@@ -140,6 +156,22 @@ def test_a_branch_listing_runs_inside_a_shell_command(tmp_path: Path, command: s
         "sh -c 'git branch -a; git branch -D topic'",
         """sh -c 'git branch -r "-d" origin/topic'""",
         """sh -c 'git branch --list "--no-list" topic'""",
+        """my-wrapper "run git branch --list ';' --no-list topic" """,
+        """my-wrapper "run git branch --list \\\\; --no-list topic" """,
+        "my-wrapper 'run git branch --list >&log --no-list topic'",
+        "my-wrapper 'run git branch --list 2>&1 --no-list topic; ls'",
+        "my-wrapper 'run git branch --list &>log --no-list topic; ls'",
+        "my-wrapper 'run git branch --list >| log --no-list topic; ls'",
+        "git branch --list ';' --no-list topic",
+        r"git branch --list \; --no-list topic",
+        "git branch --list 2>&1 --no-list topic",
+        "git branch --list >| log --no-list topic",
+        "git branch --list $(ls) --no-list topic",
+        "git branch --contains HEAD | cat; git branch topic",
+        "git branch --contains HEAD -3 | cat",
+        "git branch -a topic | cat",
+        """sh -c 'git branch --list ";" --no-list topic'""",
+        """bash -c "git branch --list '|' --no-list topic" """,
         'echo "$(git branch topic)"',
     ],
 )
@@ -225,3 +257,27 @@ def test_a_search_given_as_an_argument_list_may_name_a_git_command(tmp_path: Pat
 def test_a_git_command_that_a_search_would_run_is_refused(tmp_path: Path, command: str) -> None:
     with pytest.raises(CapabilityDeniedError, match="push"):
         _run_exec(tmp_path, command)
+
+
+@pytest.mark.parametrize(
+    ("line", "changes"),
+    [
+        ("git branch --list | head -3", False),
+        ("git branch --merged main 2>&1 | head -3", False),
+        ("git branch --list &>log; ls -l", False),
+        ("git branch --list >| log; ls -l", False),
+        ("git branch --list ';' --no-list topic", True),
+        ("git branch --list 2>&1 --no-list topic", True),
+        ("git branch --list &>log --no-list topic; ls", True),
+        ("git branch --list >| log --no-list topic; ls", True),
+        ("git branch --list $(ls) --no-list topic", True),
+    ],
+)
+def test_a_script_is_named_only_if_it_changes_branches(
+    tmp_path: Path, line: str, *, changes: bool
+) -> None:
+    (tmp_path / "branches.sh").write_text(f"#!/bin/sh\n{line}\n")
+
+    answer = str(_run_exec(tmp_path, "sh branches.sh"))
+
+    assert ("contains version-control commands" in answer) is changes

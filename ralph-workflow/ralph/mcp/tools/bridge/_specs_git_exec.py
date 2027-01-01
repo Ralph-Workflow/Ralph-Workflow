@@ -359,7 +359,7 @@ def git_exec_specs() -> list[ToolSpec]:
                                 "(push, stash, checkout, commit, reset, apply, tag, "
                                 "...) are denied. Git worktree is allowed, and git "
                                 "branch only lists (--show-current, --list, -a, -r, "
-                                "-vv, --contains). Executed "
+                                "-vv, --contains, --merged). Executed "
                                 "scripts containing a blocked operation run with a "
                                 "warning. For "
                                 "repository-state reads, prefer the dedicated "
