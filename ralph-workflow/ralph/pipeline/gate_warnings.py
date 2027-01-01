@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 def warn_gate_failed(result: PublicationGateResult) -> None:
     logger.warning(
         "Publication gate `{}` {} on tree {} (exit {}, {:.0f}s, timed out: {}{}); the gate is "
-        "advisory, so the commits land and {}{}",
+        "advisory, so the commits land and {}{}{}",
         result.command,
         _how_it_ended(result),
         result.tree_sha,
@@ -24,6 +24,9 @@ def warn_gate_failed(result: PublicationGateResult) -> None:
         "its declaration must be repaired"
         if result.invocation_error
         else _what_happens_next(result),
+        f".{result.names_the_skill_update.removesuffix('.')}"
+        if result.names_the_skill_update
+        else "",
         f". {notice}" if (notice := memory_notice(result)) else "",
     )
 

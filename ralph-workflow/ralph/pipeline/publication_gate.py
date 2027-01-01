@@ -19,7 +19,7 @@ from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
 from ralph.pipeline.cpu_pressure import shown_cpu_pressure
 from ralph.pipeline.events.publication_gate_failed_event import PublicationGateFailed
 from ralph.pipeline.gate_declaration import GateDeclaration
-from ralph.pipeline.gate_ending import GateEnding, ending_of
+from ralph.pipeline.gate_ending import ending_of
 from ralph.pipeline.gate_execution import GateRunner, checkout_lease, run_declared_gate
 from ralph.pipeline.gate_failure_lines import (
     CANCELLED_MARKER,
@@ -68,6 +68,11 @@ from ralph.pipeline.gate_time_limit import (
 )
 from ralph.pipeline.gate_warnings import warn_gate_failed, why_only_told
 from ralph.pipeline.memory_stall import MemoryStall
+from ralph.pipeline.own_skill_commit import (
+    SKILL_UPDATE_IS_AMONG_THE_CHANGES,
+    forget_unchecked_skill_commit,
+    has_unchecked_skill_commit,
+)
 from ralph.pipeline.planner_gate_notice import remember_planner_notice
 from ralph.pipeline.publication_block import PublicationBlock
 from ralph.pipeline.publication_gate_run import PublicationGateRun
@@ -134,6 +139,7 @@ class PublicationGateResult:
     steps_cut_off: tuple[str, ...] = ()
     scenarios_ended_by_the_stop: int = 0
     told_development: bool = False
+    skill_update_unchecked: bool = False
     finished_at: float = field(default=0.0, compare=False)
     checked_exact_tree: bool = False
     has_run: bool = True
@@ -221,7 +227,8 @@ class PublicationGateResult:
         memory = f"\n{memory}" if memory else ""
         return (
             f"{GATE_FEEDBACK_START}{self.command}` {self._verdict} on tree {self.tree_sha}; the "
-            f"run's commits already landed. {task}{self._newer_than_a_pass}{named}"
+            f"run's commits already landed. {task}{self._newer_than_a_pass}"
+            f"{self.names_the_skill_update}{named}"
             f"{self._hang_hint}{memory}\n"
             f"{summary}{excerpt}{self._output_location}\n\nOutput tail:\n{self.output_tail}"
         )
@@ -235,6 +242,10 @@ class PublicationGateResult:
             "in another worktree, so either the commits since then broke it or this checkout "
             "lacks something, such as an installed package."
         )
+
+    @property
+    def names_the_skill_update(self) -> str:
+        return SKILL_UPDATE_IS_AMONG_THE_CHANGES if self.skill_update_unchecked else ""
 
     def planning_notice(self) -> GateNotice:
         memory = memory_notice(self)
@@ -287,6 +298,7 @@ class PublicationGateResult:
                 what_ran, f"{why}{self._slow_steps}{self._output_location}{self._failures_before}"
             )
         before = f"{self._failures_before}\n{_NO_MASS_CLEAN_UP}" if self._failures_before else ""
+        before = f"{self.names_the_skill_update}{before}"
         return (
             "## THE VERIFY COMMAND IS RED\n\n"
             f"`{self.command}` {self._verdict} {self._checked_tree}. The commits "
@@ -473,6 +485,7 @@ def _load_record(root: Path) -> PublicationGateResult | None:
                 fields.get("scenarios_ended_by_the_stop", 0), field="scenarios_ended_by_the_stop"
             ),
             told_development=fields.get("told_development") is True,
+            skill_update_unchecked=fields.get("skill_update_unchecked") is True,
         )
     except (KeyError, TypeError, ValueError):
         return None
@@ -528,6 +541,7 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "steps_cut_off": list(result.steps_cut_off),
         "scenarios_ended_by_the_stop": result.scenarios_ended_by_the_stop,
         "told_development": result.told_development,
+        "skill_update_unchecked": result.skill_update_unchecked,
     }
 
 
@@ -722,11 +736,13 @@ def check_publication_gate(
         consecutive_failures=failures,
         route_backs=0 if result.passed else _route_backs_of(previous),
         invocation_error=invocation_error,
+        skill_update_unchecked=not result.passed and has_unchecked_skill_commit(root),
     )
     if not result.passed:
         warn_gate_failed(result)
     _save_record(root, result)
     if result.passed:
+        forget_unchecked_skill_commit(root)
         take_back_gate_feedback(root)
     return result
 
@@ -899,23 +915,6 @@ def checkout_holds_tree(root: Path, tree_sha: str) -> bool:
         return False
 
 
-def run_advisory_publication_gate(
-    root: Path, feature_sha: str, *, published_tree: str = ""
-) -> GateEnding | None:
-    try:
-        if published_tree and _tree_of(root, feature_sha) == published_tree:
-            logger.info(
-                "Publication gate skipped: {} adds nothing to the tree its target already published",
-                feature_sha,
-            )
-            return None
-        result = check_publication_gate(root, feature_sha)
-    except (OSError, RuntimeError, ValueError) as exc:
-        logger.warning("Publication gate could not run on {}: {}", feature_sha, exc)
-        return GateEnding.NOT_RUN
-    return ending_of(result) if result is not None else None
-
-
 def publication_gate_feedback(
     root: Path, policy: PipelinePolicy, commit_phase: str
 ) -> PublicationGateFailed | None:
@@ -994,5 +993,4 @@ __all__ = [
     "red_publication_gate",
     "renew_publication_gate_feedback",
     "resolve_publication_gate",
-    "run_advisory_publication_gate",
 ]

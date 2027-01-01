@@ -69,6 +69,7 @@ def sync_shipped_skills(
             capture_pre_write_contents,
             snapshot_dirty_paths_strict,
         )
+        from ralph.pipeline.own_skill_commit import note_own_skill_commit
         from ralph.skills._auto_commit import commit_skill_writes
         from ralph.skills._installer import _skill_sync_written_paths
         from ralph.skills._installer_candidates import (
@@ -104,6 +105,7 @@ def sync_shipped_skills(
                             create_commit_fn=create_commit,
                         )
                         if result.status is ScopedCommitStatus.CREATED and result.sha:
+                            note_own_skill_commit(target_root, result.sha)
                             logger.info("Auto-committed skill updates: {}", result.sha[:8])
                         elif result.status is ScopedCommitStatus.FAILED:
                             dependencies.emit_warning(

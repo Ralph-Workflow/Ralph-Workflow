@@ -78,6 +78,11 @@ _NEW_ANSWER_LABELS = (
 )
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_every_emitted_label_has_an_exit_code_decision.own_skill_commit": (
+        "the reviewed inventory gains own-skill-commit, which asks git about the skill commit that "
+        "Ralph Workflow has just made; every failure stays a reported error, so only the pinned "
+        "digest and the review text change"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.cleanup_steps_keep_work": (
         "the cleanup ladder no longer builds a temporary worktree, carries a commit into it, "
         "resets the original folder to it or deletes a folder to create it again, which drops six "
@@ -337,9 +342,12 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "ca651cf86a2fe9f9d42ac121a2ba4a4c5eb58a62893553aaf5b19b4cd6cf035d"
+    "7368cb905287e924c60c91da745815e8680d805a660146c649edf0b8bbafd75e"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
+    "The reviewed inventory adds own-skill-commit (rev-parse, rev-list and diff-tree of the commit "
+    "that Ralph Workflow has just made; that commit exists, so a failure is a real error, and the "
+    "project check then runs). "
     "The reviewed inventory drops hooks-config, whose only caller, ralph.git.wrapper, was unused. "
     "The reviewed inventory adds git-capture-state (status before and after the pictures of a "
     "capture; rc=128 is the answer of a folder without git, and the whole set is then taken again). "

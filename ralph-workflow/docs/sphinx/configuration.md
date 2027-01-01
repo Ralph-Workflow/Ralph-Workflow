@@ -486,7 +486,14 @@ a new tree runs it again. The complete output, without colour codes and with
 recognised credentials redacted, is kept in `.agent/publication_gate/output.log`
 (at most 10 MiB; a longer output loses its middle, which is marked). That
 directory ignores itself in Git, so the output never enters a commit. A landing
-made while the worktree has uncommitted changes does not run the gate. A red gate, or a timeout, routes the run back to
+made while the worktree has uncommitted changes does not run the gate.
+A landing that contains nothing but the skill update Ralph Workflow committed at
+the start of the run leaves the gate out for now, if the same command last passed
+on exactly the files before that update. An INFO line says so. The gate record
+stays as it is, so nothing counts as passed on the new files, and the gate runs
+after the next landing, also if that is another skill update. If it is red then,
+its message names the skill update as one of the changes since the last pass.
+A red gate, or a timeout, routes the run back to
 the development loop with the gate output as its retry feedback, through the
 analysis loopback the policy already declares, at most five times until the gate
 passes again, whatever fails in between.

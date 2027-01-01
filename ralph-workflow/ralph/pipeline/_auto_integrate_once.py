@@ -8,6 +8,7 @@ from ralph.pipeline import _dirty_landing as dirty_landing
 from ralph.pipeline import _terminal_emitter as terminal_emitter
 from ralph.pipeline._commit_completion_authority import complete_commit
 from ralph.pipeline._target_reconciliation_handoff import scheduled_landing
+from ralph.pipeline.advisory_gate import run_advisory_publication_gate
 from ralph.pipeline.auto_integrate_context import current_branch_or_detached_marker, record_refresh
 from ralph.pipeline.auto_integrate_ff import is_retryable_fast_forward_failure
 from ralph.pipeline.auto_integrate_outcome import record_skip as _record_skip
@@ -37,7 +38,7 @@ from ralph.pipeline.landing_past_checkout import (
     newer_remote_target,
     release_pushed_landing,
 )
-from ralph.pipeline.publication_gate import commit_tree, run_advisory_publication_gate
+from ralph.pipeline.publication_gate import commit_tree
 
 if TYPE_CHECKING:
     from pathlib import Path

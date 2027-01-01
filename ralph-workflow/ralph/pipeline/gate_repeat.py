@@ -6,12 +6,12 @@ from loguru import logger
 
 from ralph.git.git_call_policy import GIT_FAILURES
 from ralph.git.operations import get_head_sha, has_uncommitted_changes
+from ralph.pipeline.advisory_gate import run_advisory_publication_gate
 from ralph.pipeline.gate_ending import GateEnding
 from ralph.pipeline.publication_gate import (
     commit_tree,
     declared_publication_gate,
     last_publication_gate_result,
-    run_advisory_publication_gate,
 )
 
 if TYPE_CHECKING:

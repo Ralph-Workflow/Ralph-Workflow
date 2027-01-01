@@ -1921,6 +1921,20 @@ ralph.pipeline.planner_gate_notice
    :members:
    :show-inheritance:
 
+ralph.pipeline.advisory_gate
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.advisory_gate
+   :members:
+   :show-inheritance:
+
+ralph.pipeline.own_skill_commit
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.own_skill_commit
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.publication_gate
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
