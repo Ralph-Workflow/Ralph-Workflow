@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from ralph.agents.invoke import broker_secret_scope, parent_broker_secret
 from ralph.mcp.server import process_protection
 
 if TYPE_CHECKING:
@@ -26,6 +25,8 @@ _HARMLESS_HANDLER = "ralph.cli.main.ensure_cli_terminal_restore."
 
 
 def _held_broker_secret() -> str | None:
+    from ralph.agents.invoke import parent_broker_secret
+
     return parent_broker_secret(ambient=lambda _name: None)
 
 
@@ -96,5 +97,7 @@ def _keep_the_test_process_readable() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _fail_the_test_that_leaves_ralph_state_behind() -> Iterator[None]:
+    from ralph.agents.invoke import broker_secret_scope
+
     with broker_secret_scope(), no_ralph_state_left_behind():
         yield

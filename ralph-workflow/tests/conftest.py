@@ -65,7 +65,6 @@ from ralph.pipeline.agent_retry_intent import (
     cleared_agent_retry_intent,
     set_last_captured_retry_intent,
 )
-from ralph.pipeline.effect_executor import clear_agent_effect_dependencies
 from ralph.pipeline.integration_actions import clear_executors
 from ralph.process import reset_process_manager
 from ralph.test_suite_registry import REQUIRED_AUTO_INTEGRATE_E2E_FILES
@@ -375,6 +374,13 @@ def _apply_fake_claude_cli_mcp_probe(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(claude_caller_plugin, "claude_version_reader", lambda _program: None)
 
 
+def _clear_pipeline_executors() -> None:
+    from ralph.pipeline.effect_executor import clear_agent_effect_dependencies
+
+    clear_agent_effect_dependencies()
+    clear_executors()
+
+
 def _is_xdist_session(config: pytest.Config) -> bool:
     if os.environ.get("PYTEST_XDIST_WORKER"):
         return True
@@ -394,11 +400,9 @@ def pytest_configure(config: pytest.Config) -> None:
     from pygments.lexers import get_lexer_by_name
 
     get_lexer_by_name("python")
-    from ralph.pipeline.effect_executor import clear_agent_effect_dependencies
-    from ralph.pipeline.integration_actions import clear_executors
-
-    clear_agent_effect_dependencies()
-    clear_executors()
+    if _is_xdist_session(config) and not hasattr(config, "workerinput"):
+        return
+    _clear_pipeline_executors()
 
 
 _MACOS_GIT_SHIM = "/usr/bin/git"
@@ -534,8 +538,7 @@ def _autouse_home_base(tmp_path_factory: pytest.TempPathFactory) -> str:
 def _apply_isolate_pipeline_thread_locals() -> None:
     set_last_captured_session_id(None)
     set_last_captured_retry_intent(cleared_agent_retry_intent())
-    clear_agent_effect_dependencies()
-    clear_executors()
+    _clear_pipeline_executors()
 
 
 def _configure_repo_identity(repo: Repo) -> None:

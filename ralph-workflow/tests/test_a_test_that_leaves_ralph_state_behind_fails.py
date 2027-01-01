@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from ralph.agents.invoke import broker_secret_scope
 from ralph.cli import main as cli_main
 from tests._ralph_state_leak_guard import no_ralph_state_left_behind
 
@@ -49,6 +50,22 @@ def test_a_broker_secret_that_stays_held_is_reported_without_its_value() -> None
         no_ralph_state_left_behind(lambda: next(held)),
     ):
         pass
+
+    assert "confidential" not in str(failure.value)
+
+
+def test_a_broker_secret_that_this_process_really_holds_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("RALPH_BROKER_SECRET", "confidential")
+    held = broker_secret_scope()
+
+    with (
+        pytest.raises(pytest.fail.Exception, match="held broker secret") as failure,
+        no_ralph_state_left_behind(),
+    ):
+        held.__enter__()
+    held.__exit__(None, None, None)
 
     assert "confidential" not in str(failure.value)
 
