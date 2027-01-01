@@ -378,7 +378,7 @@ def _file_states(root: Path, paths: Iterable[str]) -> dict[str, _FileState]:
         except (OSError, ValueError):
             continue
         if S_ISREG(found.st_mode):
-            states[path] = (_fingerprint(found.st_size, found.st_mtime), found.st_mtime_ns)
+            states[path] = (_fingerprint(found.st_size, found.st_mtime), found.st_ctime_ns)
     return states
 
 
@@ -452,7 +452,8 @@ class DefaultWorkspaceChangeProbe:
     def __init__(self, *, max_files: int = DEFAULT_MAX_SNAPSHOT_FILES) -> None:
         self._baselines: dict[str, _Baseline] = {}
         self._max_files = max_files
-        _probes.add(self)
+        with _moves:
+            _probes.add(self)
 
     def baselines_of(self, root: Path) -> list[_Baseline]:
         return [baseline for baseline in self._baselines.values() if baseline.root == root]

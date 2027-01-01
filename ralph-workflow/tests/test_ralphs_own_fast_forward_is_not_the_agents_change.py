@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from typing import TYPE_CHECKING
 
 import pytest
@@ -15,6 +16,7 @@ from ralph.pipeline.auto_integrate_catchup import (
 from ralph.pipeline.auto_integrate_ff import fast_forward_target
 from ralph.workspace.fs import FsWorkspace
 from ralph.workspace.probe import DefaultWorkspaceChangeProbe
+from tests._file_clock import let_the_file_clock_move_on
 from tests.test_catchup_fast_forwards_during_agent_phases import (
     _commit,
     _config,
@@ -178,6 +180,78 @@ def test_files_that_only_come_into_view_are_not_a_change(tmp_path: Path, works: 
             (feature / f"{name}.log").write_text("the agent's\n", encoding="utf-8")
 
     assert probe.has_changed(_PHASE, workspace) is works
+
+
+def _old_file(path: Path) -> Path:
+    path.write_text("made long ago\n", encoding="utf-8")
+    os.utime(path, (1, 1))
+    return path
+
+
+def _copy_in(source: Path, target: Path) -> None:
+    shutil.copy2(source, target)
+
+
+def _move_in(source: Path, target: Path) -> None:
+    source.rename(target)
+
+
+@pytest.mark.parametrize("bring", [_copy_in, _move_in])
+def test_a_new_file_with_an_old_date_is_the_agents_change(
+    tmp_path: Path, bring: Callable[[Path, Path], None]
+) -> None:
+    feature, _repo, _newest = _feature_behind_main(tmp_path)
+    source = _old_file(tmp_path / "elsewhere.txt")
+    probe, workspace = _observed(feature)
+
+    assert _catch_up(feature) == CATCHUP_FAST_FORWARDED
+    bring(source, feature / "brought.txt")
+
+    assert probe.has_changed(_PHASE, workspace) is True
+
+
+@pytest.mark.parametrize("works", [False, True])
+def test_a_checkout_that_was_just_copied_has_no_change_of_its_own(
+    tmp_path: Path, works: bool
+) -> None:
+    feature, _repo, _newest = _feature_behind_main(tmp_path)
+    names = ("one", "two", "three")
+    for name in names:
+        _old_file(feature / f"{name}.log")
+    main_root = feature.parent / "project"
+    for number in range(6):
+        (main_root / f"a{number}.txt").write_text("from main\n", encoding="utf-8")
+    _commit(Repo(main_root), "main adds files")
+    copy = tmp_path / "copy"
+    shutil.copytree(feature, copy, symlinks=True)
+    shutil.rmtree(feature)
+    copy.rename(feature)
+    let_the_file_clock_move_on(feature, tmp_path / "marker")
+    probe, workspace = _observed(feature, max_files=3)
+
+    assert _catch_up(feature) == CATCHUP_FAST_FORWARDED
+    if works:
+        for name in names:
+            (feature / f"{name}.log").write_text("the agent's\n", encoding="utf-8")
+
+    assert probe.has_changed(_PHASE, workspace) is works
+
+
+def test_an_ignored_old_file_that_main_stops_ignoring_is_not_a_change(tmp_path: Path) -> None:
+    feature, _repo, _newest = _feature_behind_main(tmp_path)
+    main_root = feature.parent / "project"
+    (main_root / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    _commit(Repo(main_root), "main ignores logs")
+    assert _catch_up(feature) == CATCHUP_FAST_FORWARDED
+    _old_file(feature / "build.log")
+    let_the_file_clock_move_on(feature, tmp_path / "marker")
+    probe, workspace = _observed(feature)
+    (main_root / ".gitignore").write_text("*.tmp\n", encoding="utf-8")
+    _commit(Repo(main_root), "main ignores logs no longer")
+
+    assert _catch_up(feature) == CATCHUP_FAST_FORWARDED
+
+    assert probe.has_changed(_PHASE, workspace) is False
 
 
 def test_a_run_on_the_target_branch_is_covered_too(tmp_path: Path) -> None:
