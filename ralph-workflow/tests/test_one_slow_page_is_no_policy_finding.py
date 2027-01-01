@@ -223,7 +223,9 @@ def test_a_round_that_repairs_nothing_keeps_the_finding(workspace: FsWorkspace) 
     assert "was not ready after 12 s" in finding.missing_evidence
 
 
-def _start(workspace: FsWorkspace) -> tuple[list[str], list[str]]:
+def _start(
+    workspace: FsWorkspace, on_agents_start: Callable[[], None] = lambda: None
+) -> tuple[list[str], list[str]]:
     said: list[str] = []
     rounds: list[str] = []
 
@@ -249,6 +251,7 @@ def _start(workspace: FsWorkspace) -> tuple[list[str], list[str]]:
         invoke_remediation_agent_factory=lambda _workspace: agent,
         working_tree_snapshot=lambda _scope: frozenset(),
         land_policy_round=lambda *_args: (),
+        on_agents_start=on_agents_start,
     )
     return said, rounds
 
@@ -303,8 +306,25 @@ def test_the_start_tries_the_command_once_before_it_starts_a_round(
 
     assert rounds == []
     assert any("took a picture" in line for line in said)
+    (announced,) = [at for at, line in enumerate(said) if "trying the capture command" in line]
+    assert "took a picture" in said[announced + 1]
     assert not any("the declared capture command" in line for line in said)
     assert _asked(workspace) == [_FIRST]
+
+
+def test_the_trial_picture_is_announced_before_the_command_runs(workspace: FsWorkspace) -> None:
+    workspace.write(_FAILS, "")
+    _old_record(workspace, "the page was not ready")
+    said: list[tuple[str, bool]] = []
+
+    for _start_of_a_run in range(2):
+        probe_rejected_capture(
+            workspace, lambda line: said.append((line, workspace.exists("asked")))
+        )
+
+    ((line, already_asked),) = said
+    assert "trying the capture command with one picture" in line
+    assert not already_asked
 
 
 @pytest.mark.usefixtures("_only_capture_findings")
@@ -317,6 +337,21 @@ def test_the_start_names_the_failure_when_the_command_still_fails(workspace: FsW
     assert _asked(workspace) == [_FIRST] * (1 + rounds.count(PHASE_REMEDIATION))
     assert PHASE_REMEDIATION in rounds
     assert any("failed when tried with one picture" in line for line in said)
+
+
+@pytest.mark.usefixtures("_only_capture_findings")
+@pytest.mark.parametrize(("failing", "told"), [("", 0), ("all", 1)])
+def test_the_start_tells_when_agents_begin_to_work(
+    workspace: FsWorkspace, failing: str, told: int
+) -> None:
+    workspace.write(_FAILS, failing)
+    _old_record(workspace, "the page was not ready")
+    calls: list[None] = []
+
+    _said, rounds = _start(workspace, lambda: calls.append(None))
+
+    assert len(calls) == told
+    assert bool(rounds) is bool(told)
 
 
 def test_a_tool_that_is_missing_leaves_the_record_and_says_so(

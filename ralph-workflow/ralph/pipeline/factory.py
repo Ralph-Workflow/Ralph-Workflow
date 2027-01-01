@@ -515,6 +515,7 @@ def build_default_pipeline_deps(
     policy_bundle: PolicyBundle | None = None,
     recovery_sleep: Callable[[float], None] | None = None,
     pro_hooks: ProPipelineHooks | None = None,
+    validate_custom_mcp_servers_fn: Callable[[Path], int] | None = None,
 ) -> PipelineDeps:
     core = build_minimal_pipeline_core(
         config,
@@ -526,6 +527,7 @@ def build_default_pipeline_deps(
         policy_bundle=policy_bundle,
         recovery_sleep=recovery_sleep,
         storage_guard_factory=default_storage_guard,
+        validate_custom_mcp_servers_fn=validate_custom_mcp_servers_fn,
     )
     if pro_hooks is None:
         return deps
@@ -542,6 +544,7 @@ class DefaultPipelineFactory:
         policy_bundle: PolicyBundle | None = None,
         recovery_sleep: Callable[[float], None] | None = None,
         pro_hooks: ProPipelineHooks | None = None,
+        validate_custom_mcp_servers_fn: Callable[[Path], int] | None = None,
     ) -> PipelineDeps:
         return build_default_pipeline_deps(
             config,
@@ -550,6 +553,7 @@ class DefaultPipelineFactory:
             policy_bundle=policy_bundle,
             recovery_sleep=recovery_sleep,
             pro_hooks=pro_hooks,
+            validate_custom_mcp_servers_fn=validate_custom_mcp_servers_fn,
         )
 
 

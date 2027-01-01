@@ -4,6 +4,7 @@ import os
 import shutil
 import uuid
 from contextlib import ExitStack
+from functools import partial
 from importlib import import_module
 from inspect import signature
 from pathlib import Path
@@ -36,6 +37,10 @@ from ralph.phases.agent_commit_fold import (
     resume_agent_work,
 )
 from ralph.pipeline import checkpoint as ckpt
+from ralph.pipeline._runner_mcp_validation import (
+    effective_session_mcp_servers,
+    validate_changed_mcp_servers,
+)
 from ralph.pipeline.auto_integrate_catchup import resolve_integration_target
 from ralph.pipeline.factory import DefaultPipelineFactory
 from ralph.pipeline.parallel.worker_runtime import run_parallel_worker_from_manifest
@@ -468,6 +473,15 @@ def _build_runner_kwargs(
             model_identity=request.model_identity,
             policy_bundle=request.policy_bundle,
             pro_hooks=request.pro_hooks,
+            validate_custom_mcp_servers_fn=(
+                None
+                if request.validated_mcp_servers is None
+                else partial(
+                    validate_changed_mcp_servers,
+                    validated=request.validated_mcp_servers,
+                    validate=validate_custom_mcp_servers,
+                )
+            ),
         )
     if "pro_hooks" in runner_params:
         kwargs["pro_hooks"] = request.pro_hooks
@@ -667,6 +681,7 @@ def _run_project_policy_readiness(
     workspace_factory: Callable[[], Workspace] | None = None,
     emit_factory: Callable[[str], None] | None = None,
     invoke_remediation_agent_factory: Callable[[Workspace], InvokePolicyAgent] | None = None,
+    on_agents_start: Callable[[], None] = lambda: None,
 ) -> int:
     try:
         from ralph.project_policy.cli_integration import (
@@ -681,6 +696,7 @@ def _run_project_policy_readiness(
             workspace_factory=workspace_factory,
             emit_factory=emit_factory,
             invoke_remediation_agent_factory=invoke_remediation_agent_factory,
+            on_agents_start=on_agents_start,
         )
     except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError):
         logger.opt(exception=True).warning(
@@ -766,7 +782,14 @@ def run_pipeline(
     if preflight_result != _EXIT_SUCCESS:
         return preflight_result
 
+    validated_mcp_servers = None
+
+    def _validate_the_servers_again() -> None:
+        nonlocal validated_mcp_servers
+        validated_mcp_servers = None
+
     if load_result.workspace_scope is not None:
+        validated_mcp_servers = effective_session_mcp_servers(load_result.workspace_scope.root)
         if load_result.initial_state is not None:
             root = load_result.workspace_scope.root
             target = resolve_integration_target(load_result.config, root)
@@ -791,6 +814,7 @@ def run_pipeline(
                 display_context=ctx,
                 display=active_display,
                 mode=effective_request.policy_mode,
+                on_agents_start=_validate_the_servers_again,
             )
         load_result = load_result._replace(initial_state=uncharged.state)
         if effective_request.policy_mode.exits_after():
@@ -827,6 +851,7 @@ def run_pipeline(
                     parallel_worker_manifest=effective_request.parallel_worker_manifest,
                     pro_hooks=effective_request.pro_hooks,
                     model_identity=effective_request.model_identity,
+                    validated_mcp_servers=validated_mcp_servers,
                 ),
                 display_context=ctx,
                 display=active_display,

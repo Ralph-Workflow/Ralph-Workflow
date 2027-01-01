@@ -1928,6 +1928,13 @@ ralph.project_policy.development_set_aside
    :members:
    :show-inheritance:
 
+ralph.project_policy.integration_recovery
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.integration_recovery
+   :members:
+   :show-inheritance:
+
 ralph.project_policy.resumed_development
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

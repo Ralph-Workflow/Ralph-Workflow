@@ -15,7 +15,6 @@ from ralph.cli.commands._load_result import LoadResult
 from ralph.display.parallel_display import resolve_active_display
 from ralph.executor.process import ProcessRunOptions, run_process
 from ralph.git._dirty_paths import list_dirty_paths
-from ralph.git.saved_local_files import name_saved_files
 from ralph.language_detector import get_project_stack
 from ralph.pipeline.agent_entry_point import AgentEntryPoint
 from ralph.pipeline.attempt_runner import (
@@ -32,8 +31,6 @@ from ralph.pipeline.attempt_runner_deps import (
 from ralph.pipeline.effects import InvokeAgentEffect
 from ralph.pipeline.factory import DefaultPipelineFactory, PipelineDeps
 from ralph.pipeline.rebase_state import RebaseState
-from ralph.pipeline.run_loop import run_auto_integrate_recovery_preamble
-from ralph.pipeline.stalled_retained_hold import release_superseded_record
 from ralph.pipeline.state import PipelineState
 from ralph.project_policy import _prompt_ui
 from ralph.project_policy import _remediation_writes as remediation_writes
@@ -46,7 +43,7 @@ from ralph.project_policy import models as policy_models
 from ralph.project_policy import remediation as policy_remediation
 from ralph.project_policy import validators as policy_validators
 from ralph.project_policy.capture_probe import probe_rejected_capture
-from ralph.project_policy.development_set_aside import warn_of_work_left_in_a_stash
+from ralph.project_policy.integration_recovery import recover_interrupted_integration
 from ralph.project_policy.open_points import review_waits
 from ralph.project_policy.pipeline_capture import pipeline_capture_kept
 from ralph.project_policy.pipeline_driver import run_policy_pipeline
@@ -492,6 +489,7 @@ def _dispatch_preflight_result(
     commit_policy_updates: PolicyCommit,
     land_policy_round: PolicyRoundLanding | None,
     landing_refusals: Sequence[str] = (),
+    on_agents_start: Callable[[], None],
 ) -> int:
     only_points = result.has_open_points() and not mode.is_explicit()
     waits = only_points and review_waits(workspace, load_result.initial_state, emit)
@@ -520,6 +518,7 @@ def _dispatch_preflight_result(
     why = why_remediation_starts(result, workspace)
     if why:
         emit(f"project-policy-readiness: policy remediation starts: {why}")
+    on_agents_start()
     pipeline_deps = _build_pipeline_deps_for_remediation(load_result, display_context)
     active_display = resolve_active_display(display, display_context)
     if invoke_remediation_agent_factory is not None:
@@ -615,7 +614,7 @@ def _dispatch_preflight_result(
                     on_review_attempt=_on_review_attempt,
                     on_remediation_round_end=_on_remediation_round_end,
                     landing_refusals=landing_refusals,
-                    probe_capture=probe_rejected_capture,
+                    probe_capture=partial(probe_rejected_capture, announce=emit),
                 )
         finally:
             recorder.close()
@@ -683,10 +682,11 @@ def run_project_policy_readiness(
     recover_integration: IntegrationRecovery | None = None,
     land_policy_round: PolicyRoundLanding | None = None,
     land_readiness_commits: ReadinessLanding | None = None,
+    on_agents_start: Callable[[], None] = lambda: None,
 ) -> int:
     if load_result.workspace_scope is not None:
         _recover_pending_integration(
-            load_result.workspace_scope, load_result.config, recover_integration
+            load_result.workspace_scope, load_result.config, recover_integration, on_agents_start
         )
     with catchup_during_readiness(load_result.config, load_result.workspace_scope, catchup_factory):
         exit_code = _guarded_policy_readiness(
@@ -702,6 +702,7 @@ def run_project_policy_readiness(
             working_tree_snapshot=working_tree_snapshot,
             commit_policy_updates=commit_policy_updates,
             land_policy_round=land_policy_round,
+            on_agents_start=on_agents_start,
         )
     if load_result.workspace_scope is not None:
         (land_readiness_commits or default_land_readiness_commits)(
@@ -713,20 +714,17 @@ def run_project_policy_readiness(
 IntegrationRecovery = Callable[["WorkspaceScope", "UnifiedConfig"], object]
 
 
-def _default_integration_recovery(scope: WorkspaceScope, config: UnifiedConfig) -> object:
-    warn_of_work_left_in_a_stash(Path(scope.root))
-    name_saved_files(Path(scope.root))
-    release_superseded_record(Path(scope.root))
-    return run_auto_integrate_recovery_preamble(scope, config)
-
-
 def _recover_pending_integration(
     scope: WorkspaceScope,
     config: UnifiedConfig,
     recover: IntegrationRecovery | None,
+    on_agents_start: Callable[[], None],
 ) -> None:
     try:
-        (recover or _default_integration_recovery)(scope, config)
+        if recover is None:
+            recover_interrupted_integration(scope, config, on_agents_start)
+        else:
+            recover(scope, config)
     except (OSError, RuntimeError, ValueError, TypeError, KeyError) as exc:
         logger.warning("integration recovery before policy readiness failed: {}", exc)
 
@@ -754,6 +752,7 @@ def _guarded_policy_readiness(
     working_tree_snapshot: WorkingTreeSnapshot,
     commit_policy_updates: PolicyCommit,
     land_policy_round: PolicyRoundLanding | None,
+    on_agents_start: Callable[[], None],
 ) -> int:
     scope = load_result.workspace_scope
     if scope is not None:
@@ -773,6 +772,7 @@ def _guarded_policy_readiness(
             working_tree_snapshot=working_tree_snapshot,
             commit_policy_updates=commit_policy_updates,
             land_policy_round=land_policy_round,
+            on_agents_start=on_agents_start,
         )
     except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError) as exc:
         logger.opt(exception=True).warning(
@@ -865,6 +865,7 @@ def _run_policy_readiness(
     working_tree_snapshot: WorkingTreeSnapshot,
     commit_policy_updates: PolicyCommit,
     land_policy_round: PolicyRoundLanding | None,
+    on_agents_start: Callable[[], None],
 ) -> int:
     workspace_scope = load_result.workspace_scope
     if workspace_scope is None:
@@ -873,7 +874,7 @@ def _run_policy_readiness(
     emit = _build_emit(display_context, emit_factory)
     workspace = _build_workspace(load_result, workspace_factory)
     if not mode.resets_policy() and not policy_agents_md.is_opted_out(workspace):
-        tried = probe_rejected_capture(workspace)
+        tried = probe_rejected_capture(workspace, emit)
         if tried:
             emit(f"project-policy-readiness: {tried}")
     pre_run_dirty = remediation_writes.without_ralph_authored(
@@ -971,6 +972,7 @@ def _run_policy_readiness(
         commit_policy_updates=commit_policy_updates,
         land_policy_round=land_policy_round,
         landing_refusals=refusals,
+        on_agents_start=on_agents_start,
     )
 
 

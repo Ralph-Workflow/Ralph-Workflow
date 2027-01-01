@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from ralph.config.enums import Verbosity
     from ralph.config.models import UnifiedConfig
     from ralph.mcp.multimodal.capabilities import MultimodalModelIdentity
+    from ralph.mcp.upstream.config import UpstreamMcpServer
     from ralph.pipeline.state import PipelineState
     from ralph.policy.models import PolicyBundle
     from ralph.pro_support.hooks import ProPipelineHooks
@@ -24,6 +25,7 @@ class _ExecutePipelineRequest(NamedTuple):
     parallel_worker_manifest: Path | None = None
     pro_hooks: ProPipelineHooks | None = None
     model_identity: MultimodalModelIdentity | None = None
+    validated_mcp_servers: tuple[UpstreamMcpServer, ...] | None = None
 
 
 __all__ = ["_ExecutePipelineRequest"]

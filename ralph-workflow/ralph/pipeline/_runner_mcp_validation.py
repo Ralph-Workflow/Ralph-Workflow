@@ -14,6 +14,7 @@ from ralph.mcp.upstream.tool_catalog_cache import (
     cache_tool_catalog,
     clear_tool_catalog,
     collect_tool_catalog,
+    get_tool_catalog,
 )
 from ralph.mcp.upstream.validation import (
     UpstreamValidationError,
@@ -22,7 +23,7 @@ from ralph.mcp.upstream.validation import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
     from pathlib import Path
     from typing import Protocol
 
@@ -56,7 +57,7 @@ def default_probe_agent_transports(
     return probe_agent_transports(servers, workspace_path=workspace_path)
 
 
-def _effective_session_mcp_servers_for_runner_validation(
+def effective_session_mcp_servers(
     workspace_root: Path,
 ) -> tuple[UpstreamMcpServer, ...]:
     effective_mcp = effective_session_mcp_plan_from_servers(
@@ -69,16 +70,29 @@ def _effective_session_mcp_servers_for_runner_validation(
     return effective_mcp.effective_servers
 
 
+def validate_changed_mcp_servers(
+    workspace_root: Path,
+    validated: tuple[UpstreamMcpServer, ...],
+    validate: Callable[[Path], int],
+) -> int:
+    if effective_session_mcp_servers(workspace_root) == validated:
+        listed = get_tool_catalog(workspace_root)
+        if all(server.name in listed for server in validated):
+            return 0
+    return validate(workspace_root)
+
+
 def run_custom_mcp_validation(
     workspace_root: Path,
     validate_fn: _ValidateMcpFn,
     probe_fn: _ProbeTransportsFn,
 ) -> int:
-    upstreams = _effective_session_mcp_servers_for_runner_validation(workspace_root)
+    upstreams = effective_session_mcp_servers(workspace_root)
     if not upstreams:
         clear_tool_catalog(workspace_root)
         return 0
 
+    logger.info("Checking {} MCP server(s): asking each one for its tools.", len(upstreams))
     strict = strict_mode_from_env()
     try:
         upstream_report = validate_fn(upstreams, strict=strict)

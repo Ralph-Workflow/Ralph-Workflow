@@ -122,8 +122,9 @@ def _build_handback_run_pipeline_stubs_for_git_root(
         workspace_factory: Callable[[], Workspace] | None = None,
         emit_factory: Callable[[str], None] | None = None,
         invoke_remediation_agent_factory: Callable[[Workspace], object] | None = None,
+        on_agents_start: Callable[[], None] = lambda: None,
     ) -> int:
-        del mode, invoke_remediation_agent_factory
+        del mode, invoke_remediation_agent_factory, on_agents_start
         preflight_order.append("run_project_policy_readiness")
         return cli_integration.run_project_policy_readiness(
             load_result=load_result,
