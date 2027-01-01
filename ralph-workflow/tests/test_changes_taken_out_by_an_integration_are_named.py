@@ -352,3 +352,59 @@ def test_windows_line_endings_that_git_leaves_alone_raise_no_alarm(
     assert windows.read_bytes() == b"one\r\nmine\r\n"
     assert [line for line in shown if "uncommitted changes are missing" in line] == []
     assert _told(shown, project) == []
+
+
+@pytest.mark.parametrize("meanwhile", ["lost", "only line endings"])
+def test_a_lost_edit_that_git_does_not_show_is_named_with_its_copy(
+    project: Path, monkeypatch: pytest.MonkeyPatch, shown: list[str], meanwhile: str
+) -> None:
+    other = project / "other.txt"
+    _git(project, "update-index", "--assume-unchanged", "other.txt")
+    other.write_bytes(b"only here\n")
+    replaced = b"committed\n" if meanwhile == "lost" else b"only here\r\n"
+    _after_the_reset(monkeypatch, lambda: other.write_bytes(replaced) and None)
+
+    _last_resort(project)
+
+    assert (project / "work.txt").read_text(encoding="utf-8") == _MINE
+    at_once = [line for line in shown if "uncommitted changes are missing" in line]
+    at_start = _told(shown, project)
+    if meanwhile != "lost":
+        assert at_once == at_start == []
+        return
+    assert len(at_once) == len(at_start) == 1
+    for (message,) in (at_once, at_start):
+        assert "(1): other.txt" in message
+        command = message.partition("If they do not fit, ")[2].partition(" <file>")[0]
+        subprocess.run([*shlex.split(command), "other.txt"], check=True, timeout=20)
+        assert other.read_bytes() == b"only here\n"
+    assert _told(shown, project) == []
+
+
+def test_a_hidden_edit_is_named_although_nothing_else_was_changed(
+    project: Path, shown: list[str]
+) -> None:
+    (project / "work.txt").write_text("committed\n", encoding="utf-8")
+    _git(project, "update-index", "--assume-unchanged", "other.txt")
+    (project / "other.txt").write_bytes(b"only in this folder\n")
+
+    _last_resort(project)
+
+    at_once = [line for line in shown if "uncommitted changes are missing" in line]
+    at_start = _told(shown, project)
+    assert (project / "other.txt").read_bytes() == b"committed\n"
+    assert len(at_once) == len(at_start) == 1
+    assert all("(1): other.txt" in message for message in (*at_once, *at_start))
+
+
+def test_a_touched_file_is_not_taken_for_a_hidden_edit(
+    project: Path, monkeypatch: pytest.MonkeyPatch, shown: list[str]
+) -> None:
+    other = project / "other.txt"
+    os.utime(other, (1, 1))
+    _after_the_reset(monkeypatch, lambda: other.write_bytes(b"from the target\n") and None)
+
+    _last_resort(project)
+
+    assert [line for line in shown if "uncommitted changes are missing" in line] == []
+    assert _told(shown, project) == []

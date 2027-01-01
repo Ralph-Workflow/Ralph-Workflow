@@ -25,7 +25,7 @@ from ralph.git._own_repository import folder_with_git, not_the_own_repository
 from ralph.git.git_call_policy import GIT_FAILURES
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
-from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.mcp.artifacts.idempotent_write import write_bytes_if_changed, write_text_if_changed
 
 __all__ = [
     "PRESERVATION_BUNDLE_RETENTION_SECONDS",
@@ -42,14 +42,17 @@ PRESERVATION_BUNDLE_RETENTION_SECONDS: Final[float] = 24 * 60 * 60
 _NOT_BACK_RETENTION_SECONDS: Final[float] = 90 * 24 * 60 * 60
 _BUNDLES: Final = "integration-preservation"
 _WORK_DIFF: Final = "work.diff"
+_NOT_SHOWN: Final = "files-git-does-not-show"
 _ARCHIVE: Final = "worktree.tar"
 _TAKEN_OUT: Final = "changes-taken-out"
 _SHOWN_FILES: Final = 10
 _NO_SUCH_REVISION: Final = 1
 _NOT_COUNTED: Final = "-"
-_NOT_SHOWN_TAGS: Final = frozenset({"?", "S"})
+_NEW: Final = "?"
+_SKIPPED: Final = "S"
 _WILDCARD: Final = re.compile(r"[*?\[\\]")
 _AS_IT_IS: Final = r"\\\g<0>"
+_ID_KEYWORD: Final = re.compile(rb"\$Id:[^$\n]*\$")
 _LINK: Final = "120000"
 _SUBMODULE: Final = "160000"
 _HASHED_AT_ONCE: Final = 500
@@ -102,7 +105,7 @@ def _resolutions_of(root: Path, label: str) -> Path:
     return Path(git_dir.removesuffix("\n")) / "rr-cache"
 
 
-def _worktree_content(root: Path) -> tuple[str, ...]:
+def _worktree_content(root: Path) -> tuple[tuple[str, ...], frozenset[str]]:
     touched = ("diff-index", *EVERY_STATUS_ARGS, "--no-renames", "--name-only", "--relative", "-z")
     listed = _answer(
         root,
@@ -116,19 +119,20 @@ def _worktree_content(root: Path) -> tuple[str, ...]:
         label="integration-preservation:list-content",
         options=_EXACT_NAMES,
     )
-    listed += "\0".join(
-        row[2:] for row in tagged.split("\0") if row[:1] in _NOT_SHOWN_TAGS or row[:1].islower()
-    )
+    rows = tagged.split("\0")
+    new = [row[2:] for row in rows if row[:1] == _NEW]
+    flagged = [row[2:] for row in rows if row[:1] == _SKIPPED or row[:1].islower()]
+    tracked = frozenset((*listed.split("\0"), *flagged))
     names: list[str] = []
     seen: set[str] = set()
-    for name in listed.split("\0"):
+    for name in (*sorted(tracked), *new):
         if not name or name in seen or name in {".git", ".agent"}:
             continue
         if name.startswith((".git/", ".agent/")):
             continue
         seen.add(name)
         names.append(name)
-    return tuple(names)
+    return tuple(names), tracked.intersection(names)
 
 
 def prune_expired_preservation_bundles(
@@ -169,7 +173,7 @@ def _deleted_at(folder: Path) -> float:
 def mark_changes_as_taken_out(bundle: IntegrationPreservationBundle) -> bool:
     diff_path = Path(bundle.work_diff)
     try:
-        if DEFAULT_FILE_BACKEND.read_bytes(diff_path) != b"":
+        if DEFAULT_FILE_BACKEND.read_bytes(diff_path) != b"" or _not_shown_in(diff_path.parent):
             write_text_if_changed(DEFAULT_FILE_BACKEND, diff_path.with_name(_TAKEN_OUT), "")
     except OSError as exc:
         logger.error(
@@ -200,7 +204,7 @@ def name_changes_that_are_not_back(root: Path, state_dir: Path) -> None:
         logger.warning("The saved changes of {} could not be checked: {}", root, exc)
         return
     for folder in folders:
-        if _all_are_back(top, folder):
+        if _all_are_back(root, top, folder):
             _changes_are_back(folder)
             continue
         logger.warning(
@@ -212,9 +216,13 @@ def name_changes_that_are_not_back(root: Path, state_dir: Path) -> None:
         )
 
 
-def _all_are_back(top: Path | None, folder: Path) -> bool:
+def _all_are_back(root: Path, top: Path | None, folder: Path) -> bool:
     try:
-        return top is not None and not _not_as_saved(top, _saved_files(top, folder / _WORK_DIFF))
+        return (
+            top is not None
+            and not _not_as_saved(top, _saved_files(top, folder / _WORK_DIFF))
+            and not _other_than_the_copy(root, folder)
+        )
     except GIT_FAILURES as exc:
         logger.warning("The saved changes in {} could not be compared: {}", folder, exc)
     except _NoAnswerError as exc:
@@ -287,6 +295,8 @@ def _only(option: str, name: str) -> str:
 
 
 def _saved_files(top: Path, diff_path: Path) -> dict[str, _SavedFile]:
+    if DEFAULT_FILE_BACKEND.read_bytes(diff_path) == b"":
+        return {}
     args = ("apply", "--numstat", "-z", *APPLY_PATCH_ARGS, str(diff_path.resolve()))
     listed = _answer(top, args, "integration-preservation:list-work-diff", _EXACT_NAMES)
     names = [row.split("\t", 2)[2] for row in listed.split("\0") if row]
@@ -402,7 +412,7 @@ def _is_in_place(top: Path, diff_path: Path) -> bool:
     )
 
 
-def _save_work_diff(root: Path, diff_path: Path) -> None:
+def _save_work_diff(root: Path, diff_path: Path) -> frozenset[str]:
     top = _top_folder(root)
     if top is None:
         raise _NoAnswerError("git did not say to which repository the folder belongs")
@@ -415,17 +425,54 @@ def _save_work_diff(root: Path, diff_path: Path) -> None:
         root,
         ("diff", *EVERY_CHANGE_ARGS, "--no-renames", "--numstat", "-z", "HEAD"),
         label="integration-preservation:changed-lines",
+        options=_EXACT_NAMES,
     )
     saved = _saved_lines(top, diff_path)
     if not _holds_all(saved, now) or (saved and not _is_in_place(top, diff_path)):
         raise _NoAnswerError(f"{diff_path} does not hold all of them")
+    here = root.resolve().relative_to(top.resolve()).as_posix()
+    above = "" if here == "." else f"{here}/"
+    return frozenset(name.removeprefix(above) for name in saved if name.startswith(above))
+
+
+def _remember_what_git_does_not_show(
+    root: Path, folder: Path, tracked: frozenset[str], shown: frozenset[str]
+) -> None:
+    names = [name for name in sorted(tracked - shown) if _is_a_file(root / name)]
+    names = sorted(set(names) - _as_committed(root, names))
+    if names:
+        write_bytes_if_changed(
+            DEFAULT_FILE_BACKEND, folder / _NOT_SHOWN, os.fsencode("\0".join(names))
+        )
+
+
+def _as_committed(root: Path, names: list[str]) -> set[str]:
+    files = [name for name in names if not (root / name).is_symlink()]
+    committed: dict[str, str] = {}
+    for start in range(0, len(files), _HASHED_AT_ONCE):
+        listed = _answer(
+            root,
+            ("ls-tree", "-z", "HEAD", "--", *files[start : start + _HASHED_AT_ONCE]),
+            label="integration-preservation:list-committed",
+            options=_EXACT_NAMES,
+        )
+        rows = (row.partition("\t") for row in listed.split("\0") if row)
+        committed.update((name, described.split()[2]) for described, _, name in rows)
+    found = _hashes(root, files, "--no-filters")
+    return {name for name in files if committed.get(name) == found[name]}
+
+
+def _is_a_file(place: Path) -> bool:
+    return place.is_symlink() or place.is_file()
 
 
 def _saved_lines(top: Path, diff_path: Path) -> dict[str, tuple[int, int] | None]:
     if DEFAULT_FILE_BACKEND.read_bytes(diff_path) == b"":
         return {}
     args = ("apply", "--numstat", "-z", *APPLY_PATCH_ARGS, str(diff_path.resolve()))
-    return _changed_lines(_answer(top, args, label="integration-preservation:list-work-diff"))
+    return _changed_lines(
+        _answer(top, args, "integration-preservation:list-work-diff", _EXACT_NAMES)
+    )
 
 
 def _carryable_commits(root: Path, target: str) -> tuple[tuple[str, ...], str, tuple[str, ...]]:
@@ -474,11 +521,12 @@ def preserve_integration_state(
             diff_path.write_text("", encoding="utf-8")
         else:
             backup_refs = _back_up_tips(root, token)
-            names = _worktree_content(root)
+            names, tracked = _worktree_content(root)
             index_source = _index_of(root, label="integration-preservation:index-path")
             if index_source.is_file():
                 copied_index = str(shutil.copy2(index_source, bundle_dir / "index"))
-            _save_work_diff(root, diff_path)
+            shown = _save_work_diff(root, diff_path)
+            _remember_what_git_does_not_show(root, bundle_dir, tracked, shown)
             rr_cache = _resolutions_of(root, label="integration-preservation:git-dir")
             if rr_cache.is_dir():
                 resolution_copy = str(
@@ -575,6 +623,37 @@ def _archived_names(archive_path: Path) -> frozenset[str]:
         return frozenset()
 
 
+def _not_shown_in(folder: Path) -> tuple[str, ...]:
+    if not DEFAULT_FILE_BACKEND.exists(folder / _NOT_SHOWN):
+        return ()
+    return tuple(os.fsdecode(DEFAULT_FILE_BACKEND.read_bytes(folder / _NOT_SHOWN)).split("\0"))
+
+
+def _other_than_the_copy(root: Path, folder: Path) -> tuple[str, ...]:
+    names = _not_shown_in(folder)
+    if not names:
+        return ()
+    try:
+        with tarfile.open(name=folder / _ARCHIVE, mode="r") as archive:
+            return tuple(name for name in names if not _is_the_copy(archive, name, root / name))
+    except (OSError, KeyError, tarfile.TarError) as exc:
+        raise _NoAnswerError(f"the copies in {folder / _ARCHIVE} could not be read: {exc}") from exc
+
+
+def _is_the_copy(archive: tarfile.TarFile, name: str, place: Path) -> bool:
+    member = archive.getmember(name)
+    if member.issym() or place.is_symlink():
+        return member.issym() and place.is_symlink() and str(place.readlink()) == member.linkname
+    saved = archive.extractfile(member)
+    if saved is None or not place.is_file():
+        return False
+    return _as_git_may_write_it(saved.read()) == _as_git_may_write_it(place.read_bytes())
+
+
+def _as_git_may_write_it(content: bytes) -> bytes:
+    return _ID_KEYWORD.sub(b"$Id$", content.replace(b"\r\n", b"\n"))
+
+
 def _where_the_changes_are(root: Path, top: Path | None, folder: Path) -> str:
     command = shlex.join(("git", "apply", *APPLY_PATCH_ARGS, str(folder / _WORK_DIFF)))
     one_file = shlex.join(("tar", "-xf", str(folder / _ARCHIVE), "-C", str(root)))
@@ -583,13 +662,26 @@ def _where_the_changes_are(root: Path, top: Path | None, folder: Path) -> str:
         f"The changes are in {folder / _WORK_DIFF}; to put them back, run in "
         f"{top or 'the top folder of the repository'}: {command}. If they do not fit, {one_file} "
         f"<file>, with the name in quotes, overwrites one file with its complete copy. {_which_files(root, top, folder)} "
-        f"Both are deleted on {deleted_on}"
+        f"{_which_are_not_shown(root, folder)}Both are deleted on {deleted_on}"
     )
 
 
 def _shown(names: list[str]) -> str:
     joined = ", ".join(names[:_SHOWN_FILES]) or "none"
     return os.fsencode(joined).decode("utf-8", "replace")
+
+
+def _which_are_not_shown(root: Path, folder: Path) -> str:
+    try:
+        names = _other_than_the_copy(root, folder)
+    except _NoAnswerError as exc:
+        return f"Changes that git does not show could not be checked ({exc}). "
+    if not names:
+        return ""
+    return (
+        f"Git does not show changes in these files, so only {folder / _ARCHIVE} has them, and they "
+        f"are not put back by themselves ({len(names)}): {_shown(list(names))}. "
+    )
 
 
 def _which_files(root: Path, top: Path | None, folder: Path) -> str:
@@ -630,14 +722,21 @@ def _put_back(top: Path | None, diff_path: Path) -> bool:
 
 def _reapply_work_diff(root: Path, bundle: IntegrationPreservationBundle) -> bool:
     diff_path = Path(bundle.work_diff)
-    if DEFAULT_FILE_BACKEND.exists(diff_path) and DEFAULT_FILE_BACKEND.read_bytes(diff_path) == b"":
-        return True
     top = _top_folder(root)
     try:
-        if _put_back(top, diff_path):
+        if DEFAULT_FILE_BACKEND.read_bytes(diff_path) == b"" and not _not_shown_in(
+            diff_path.parent
+        ):
+            return True
+        back = _put_back(top, diff_path)
+        if back and not _other_than_the_copy(root, diff_path.parent):
             _changes_are_back(diff_path.parent)
             return True
-        reason = "it is not certain that all of them are back"
+        reason = (
+            "git does not show some of them"
+            if back
+            else "it is not certain that all of them are back"
+        )
     except _NoAnswerError as exc:
         reason = str(exc)
     except GIT_FAILURES as exc:
