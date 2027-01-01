@@ -16,12 +16,17 @@ from ralph.git.conflict_stage_entries import (
 from ralph.git.errors import GitOperationError
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
 from ralph.git.ignored_local_files import LocalFileNotSavedError, save_ignored_files
-from ralph.git.merge_obstructions import clear_untracked_merge_obstructions, merge_refusal
+from ralph.git.merge_obstructions import (
+    clear_untracked_merge_obstructions,
+    listed_paths,
+    merge_refusal,
+)
 from ralph.git.operations import _read_ref_from_disk, _resolve_gitdir_paths
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.pipeline import _terminal_emitter as terminal_emitter
 from ralph.workspace.fs import FsWorkspace
+from ralph.workspace.probe import watch_a_checkout_move
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -532,17 +537,28 @@ def reset_keep(repo_root: Path | str, sha: str) -> None:
         raise GitOperationError("reset_keep", (result.stderr or result.stdout).strip())
 
 
+def _paths_the_fast_forward_writes(root: Path, feature_sha: str) -> list[str]:
+    compare = ("diff-tree", "-r", "--name-only", "--no-renames", "-z")
+    try:
+        return listed_paths(root, "moved", *compare, "HEAD", feature_sha)
+    except (subprocess.SubprocessError, OSError, RuntimeError, ValueError):
+        return []
+
+
 def fast_forward_via_worktree(worktree_root: Path | str, feature_sha: str) -> bool:
     worktree_root_path = Path(worktree_root)
     unsaved = save_ignored_files(worktree_root_path, feature_sha)
     if unsaved:
         raise LocalFileNotSavedError(unsaved)
-    result = run_git(
-        (*COMMIT_PIN_CONFIG_ARGS, "merge", "--ff-only", feature_sha),
-        cwd=worktree_root_path,
-        label="git-merge-ff-only",
-        call_class="mutation",
-    )
+    with watch_a_checkout_move(
+        worktree_root_path, lambda: _paths_the_fast_forward_writes(worktree_root_path, feature_sha)
+    ):
+        result = run_git(
+            (*COMMIT_PIN_CONFIG_ARGS, "merge", "--ff-only", feature_sha),
+            cwd=worktree_root_path,
+            label="git-merge-ff-only",
+            call_class="mutation",
+        )
     return result.returncode == 0
 
 

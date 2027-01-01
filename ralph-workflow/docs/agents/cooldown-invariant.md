@@ -161,6 +161,7 @@ An attempt is unproductive when it ends without a valid artifact.
 - `[general] agent_max_consecutive_unproductive` (default `3`): that many
   consecutive unproductive attempts in one phase start an
   `unproductive_limit` cooldown. A workspace change resets only this count.
+  Files that Ralph Workflow's own fast-forward moved are not such a change.
   Only a write counts as a workspace change: the workspace watcher reports
   file opens and read-only closes as agent activity, never as a change, so
   an agent that only reads files keeps counting toward the limit.

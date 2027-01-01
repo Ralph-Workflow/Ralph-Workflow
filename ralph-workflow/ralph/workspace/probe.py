@@ -1,15 +1,20 @@
 from __future__ import annotations
 
 import hashlib
-from contextlib import suppress
+import threading
+import time
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from pathlib import Path
+from stat import S_ISREG
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from weakref import WeakSet
 
 from ralph.git.ignored_paths import gitignored_paths
 from ralph.workspace.awareness import _awareness_by_workspace, _awareness_lock
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable, Iterator, Sequence
 
     from ralph.workspace.protocol import Workspace
 
@@ -19,6 +24,7 @@ __all__ = [
     "DefaultWorkspaceChangeProbe",
     "WorkspaceChangeProbe",
     "take_workspace_snapshot",
+    "watch_a_checkout_move",
 ]
 
 DEFAULT_MAX_SNAPSHOT_FILES: int = 1000
@@ -242,6 +248,10 @@ def _collect_file_paths(workspace: Workspace, limit: int) -> list[str]:
         return []
 
 
+def _fingerprint(size: object, mtime: object) -> str:
+    return f"{size}:{mtime}"
+
+
 def _fingerprint_file(workspace: Workspace, path: str) -> str | None:
     try:
         st = workspace.stat(path)
@@ -252,7 +262,7 @@ def _fingerprint_file(workspace: Workspace, path: str) -> str | None:
     mtime = st.get("modified_unix")
     size = st.get("size_bytes", 0)
     if mtime is not None:
-        return f"{size}:{mtime}"
+        return _fingerprint(size, mtime)
     try:
         content = workspace.read(path)
     except (OSError, RuntimeError, ValueError, AttributeError):
@@ -347,40 +357,123 @@ class _WorkspaceChangeProbe(Protocol):
 WorkspaceChangeProbe = _WorkspaceChangeProbe
 
 
+type _FileState = tuple[str, float]
+
+
+def _file_states(root: Path, paths: Iterable[str]) -> dict[str, _FileState]:
+    states: dict[str, _FileState] = {}
+    for path in paths:
+        try:
+            found = (root / path).stat()
+        except (OSError, ValueError):
+            continue
+        if S_ISREG(found.st_mode):
+            states[path] = (_fingerprint(found.st_size, found.st_mtime), found.st_mtime)
+    return states
+
+
+@dataclass
+class _Baseline:
+    root: Path | None
+    began: float
+    version: str | None
+    walked: dict[str, str]
+    tracked: dict[str, str]
+    checkout_moved: bool = False
+    changed: bool = False
+
+    def note_changes_before_the_move(
+        self, paths: Sequence[str], found: dict[str, _FileState]
+    ) -> None:
+        self.changed = self.changed or any(self._differs(path, found.get(path)) for path in paths)
+
+    def _differs(self, path: str, found: _FileState | None) -> bool:
+        known = self.tracked.get(path, self.walked.get(path))
+        if known is None:
+            return found is not None and found[1] >= self.began
+        return known != (_DELETED_FINGERPRINT if found is None else found[0])
+
+    def take_over_moved_files(self, paths: Sequence[str], found: dict[str, _FileState]) -> None:
+        self.checkout_moved = True
+        for path in paths:
+            self.walked.pop(path, None)
+            self.tracked.pop(path, None)
+            if path in found:
+                self.walked[path] = found[path][0]
+
+    def differs_from_now(self, walked_now: dict[str, str]) -> bool:
+        if self.root is None or not self.checkout_moved:
+            return walked_now != self.walked
+        paths = [path for path in self.walked.keys() | walked_now.keys() if path != _VERSION_KEY]
+        found = _file_states(self.root, paths)
+        return any(self._differs(path, found.get(path)) for path in paths)
+
+
+def _root_of(workspace: Workspace) -> Path | None:
+    root = workspace.root if isinstance(workspace, _HasRoot) else None
+    return Path(root).resolve() if isinstance(root, (Path, str)) else None
+
+
+_moves = threading.RLock()
+_probes: WeakSet[DefaultWorkspaceChangeProbe] = WeakSet()
+
+
+@contextmanager
+def watch_a_checkout_move(
+    root: Path, incoming_paths: Callable[[], Iterable[str]]
+) -> Iterator[None]:
+    with _moves:
+        place = root.resolve()
+        baselines = [each for probe in _probes for each in probe.baselines_of(place)]
+        if not baselines:
+            yield
+            return
+        paths = [path for path in incoming_paths() if not _is_ignored_workspace_path(path)]
+        found = _file_states(place, paths)
+        for baseline in baselines:
+            baseline.note_changes_before_the_move(paths, found)
+        yield
+        written = _file_states(place, paths)
+        for baseline in baselines:
+            baseline.take_over_moved_files(paths, written)
+
+
 class DefaultWorkspaceChangeProbe:
     def __init__(self, *, max_files: int = DEFAULT_MAX_SNAPSHOT_FILES) -> None:
-        self._baselines: dict[str, dict[str, str]] = {}
-        self._tracked_baselines: dict[str, dict[str, str]] = {}
-        self._version_baselines: dict[str, str | None] = {}
+        self._baselines: dict[str, _Baseline] = {}
         self._max_files = max_files
+        _probes.add(self)
+
+    def baselines_of(self, root: Path) -> list[_Baseline]:
+        return [baseline for baseline in self._baselines.values() if baseline.root == root]
 
     def observe_before(self, phase: str, workspace: Workspace) -> None:
-        ver = _extract_workspace_version(workspace)
-        if ver is not None:
-            self._version_baselines[phase] = ver
-        self._baselines[phase] = _walk_snapshot(workspace, max_files=self._max_files)
-        tracked = _extract_tracked_dirty_paths(workspace)
-        if tracked is None:
-            self._tracked_baselines.pop(phase, None)
-        else:
-            self._tracked_baselines[phase] = _tracked_fingerprints(
-                workspace, tracked, max_files=self._max_files
+        with _moves:
+            began = time.time()
+            tracked = _extract_tracked_dirty_paths(workspace) or []
+            self._baselines[phase] = _Baseline(
+                root=_root_of(workspace),
+                began=began,
+                version=_extract_workspace_version(workspace),
+                walked=_walk_snapshot(workspace, max_files=self._max_files),
+                tracked=_tracked_fingerprints(workspace, tracked, max_files=self._max_files),
             )
 
     def has_changed(self, phase: str, workspace: Workspace) -> bool:
-        before_ver = self._version_baselines.pop(phase, None)
-        if before_ver is not None:
-            current_ver = _extract_workspace_version(workspace)
-            if current_ver is not None and current_ver != before_ver:
-                self._baselines.pop(phase, None)
-                self._tracked_baselines.pop(phase, None)
+        with _moves:
+            before = self._baselines.pop(phase, None)
+            if before is None:
+                return False
+            version = _extract_workspace_version(workspace)
+            if before.version is not None and version not in {None, before.version}:
                 return True
-        before = self._baselines.pop(phase, None)
-        tracked_before = self._tracked_baselines.pop(phase, {})
-        if before is None:
-            return False
-        if before != _walk_snapshot(workspace, max_files=self._max_files):
-            return True
-        return _tracked_paths_changed(
-            workspace, tracked_before, walked_before=before, max_files=self._max_files
-        )
+            if before.changed or before.differs_from_now(
+                _walk_snapshot(workspace, max_files=self._max_files)
+            ):
+                return True
+            return _tracked_paths_changed(
+                workspace,
+                before.tracked,
+                walked_before=before.walked,
+                max_files=self._max_files,
+            )
