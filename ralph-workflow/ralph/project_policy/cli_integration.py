@@ -581,7 +581,7 @@ def _dispatch_preflight_result(
             push_review_status_bar(
                 active_display,
                 workspace_scope,
-                DEFAULT_ANALYSIS_CAP,
+                attempt if only_points else DEFAULT_ANALYSIS_CAP,
                 attempt=attempt,
                 run_started_monotonic=started_monotonic,
             )

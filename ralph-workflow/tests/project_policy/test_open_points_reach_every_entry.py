@@ -127,6 +127,33 @@ def test_a_start_reviews_open_points_once_for_each_committed_tree(
     assert len(open_points.load(workspace).points) == 1
 
 
+@pytest.mark.parametrize(("mode", "allowed"), [(PolicyMode.NORMAL, 1), (PolicyMode.RUN_AGENTS, 3)])
+def test_the_status_bar_counts_only_the_reviews_that_can_run(
+    monkeypatch: pytest.MonkeyPatch, mode: PolicyMode, allowed: int
+) -> None:
+    shown: list[tuple[int, int]] = []
+
+    def push(
+        _display: object,
+        _scope: WorkspaceScope,
+        max_attempts: int,
+        *,
+        attempt: int,
+        run_started_monotonic: float | None,
+    ) -> None:
+        del run_started_monotonic
+        shown.append((attempt, max_attempts))
+
+    monkeypatch.setattr(cli_integration, "push_review_status_bar", push)
+    workspace = MemoryWorkspace()
+    seed_complete_corpus(workspace)
+    _with_an_open_point(workspace)
+
+    _start(workspace, mode)
+
+    assert shown[0] == (1, allowed)
+
+
 def test_a_run_resumed_in_the_middle_reviews_its_points_at_the_next_planning_start(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
