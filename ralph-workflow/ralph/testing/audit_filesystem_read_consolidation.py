@@ -34,7 +34,7 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
             "raw_path_read_text",
         ),
         ("ralph/agents/invoke/missed_workspace_changes.py", "find_missed_changes", "raw_scandir"),
-        ("ralph/agents/watch_capacity.py", "_count_watchable_directories", "raw_walk"),
+        ("ralph/agents/watch_capacity.py", "watchable_directories", "raw_walk"),
         (
             "ralph/agents/watch_capacity.py",
             "_read_inotify_watch_limit",
@@ -42,7 +42,7 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
         ),
         (
             "ralph/agents/watch_capacity.py",
-            "_read_inotify_watch_user_total",
+            "inotify_watch_user_total",
             "raw_path_iterdir",
         ),
         (

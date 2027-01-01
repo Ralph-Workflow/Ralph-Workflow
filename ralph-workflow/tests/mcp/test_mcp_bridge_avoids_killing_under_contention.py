@@ -13,6 +13,7 @@ from ralph.mcp.server import (
     McpRestartPolicy,
     clear_host_contention_signals,
     configure_bridge_sink,
+    current_host_is_contended,
     lifecycle,
     read_durable_sink,
     record_host_contention_signal,
@@ -383,3 +384,28 @@ def test_sustained_contention_ceiling_trips_replacement_at_30() -> None:
     assert all(0.0 < t <= 29.0 for t in observed_timeouts), (
         f"observed probe timeout out of bounds: {observed_timeouts}"
     )
+
+
+@pytest.mark.parametrize(
+    ("watches", "checks_until_restart"),
+    [(2_104, 3), (891_289, 3), (891_290, 31), (1_048_576, 31)],
+    ids=["normal computer", "just below the share", "at the share", "full"],
+)
+def test_watches_in_use_delay_a_needed_restart_only_near_the_limit(
+    watches: int, checks_until_restart: int
+) -> None:
+    def always_fail_probe(endpoint: str, timeout: timedelta) -> None:
+        raise RuntimeError("probe failed")
+
+    def contended() -> bool:
+        return current_host_is_contended(
+            watch_limit_reader=lambda: 1_048_576, watch_user_total_reader=lambda: watches
+        )
+
+    bridge = _make_bridge(always_fail_probe, contention_producer=contended)
+    checks = 0
+    while bridge.restart_count == 0 and checks < 40:
+        bridge.check_health_and_restart_if_needed()
+        checks += 1
+
+    assert checks == checks_until_restart

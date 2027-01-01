@@ -22,6 +22,9 @@ from ralph.agents.invoke._callback_arity import (
     VALID_CALLBACK_ARITIES,
     callback_arity,
 )
+from ralph.agents.invoke._observer_that_leaves_folders_out import (
+    ObserverThatLeavesFoldersOut,
+)
 from ralph.agents.invoke._shared_awareness_publisher import ThrottledSidecarPublisher
 from ralph.agents.invoke._workspace_change_coalescer import WorkspaceChangeCoalescer
 from ralph.agents.invoke._workspace_seams import (
@@ -40,6 +43,7 @@ from ralph.agents.invoke.watchdog_observer import (
     MAX_OBSERVER_RESTARTS,
     OBSERVER_HEALTH_INTERVAL_SECONDS,
     _WatchObserverProtocol,
+    can_leave_folders_out,
     create_watchdog_observer,
     observer_has_dead_thread,
     observer_restart_delay_seconds,
@@ -281,6 +285,13 @@ class WorkspaceMonitor:
             self._directory_counter,
             self._live_watch_total,
             self._probe_budget_seconds,
+            leaves_out=self._rule_for_dropped_directories() if can_leave_folders_out() else None,
+        )
+
+    def _rule_for_dropped_directories(self) -> Callable[[str], bool]:
+        return partial(
+            self._classifier.drops_tree,
+            workspace_root=PurePosixPath(self._workspace.absolute().as_posix()),
         )
 
     def _activate_live_fallback(self, reason: str) -> None:
@@ -298,15 +309,14 @@ class WorkspaceMonitor:
             self._workspace,
             partial(WorkspaceMonitor._record_event_for_key, key),
             partial(WorkspaceMonitor._record_access_for_key, key),
-            ignores_directory=partial(
-                self._classifier.drops_tree,
-                workspace_root=PurePosixPath(self._workspace.absolute().as_posix()),
-            ),
+            ignores_directory=self._rule_for_dropped_directories(),
             rescan=partial(WorkspaceMonitor._find_lost_changes, key, self._workspace, self._seams),
             seams=self._seams,
         )
         self._handler = tracker
         bind_observer_queue(observer, tracker)
+        if isinstance(observer, ObserverThatLeavesFoldersOut):
+            observer.leave_out(self._rule_for_dropped_directories())
 
     def _start_observer_within_budget(self, observer: _WatchObserverProtocol) -> bool:
         failure: list[BaseException] = []

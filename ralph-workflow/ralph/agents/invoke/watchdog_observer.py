@@ -72,6 +72,10 @@ def _load_move_safe_observer_class() -> Callable[[], ObserverProtocol] | None:
 _move_safe_observer_class = lru_cache(maxsize=1)(_load_move_safe_observer_class)
 
 
+def can_leave_folders_out() -> bool:
+    return hasattr(_move_safe_observer_class(), "leave_out")
+
+
 def _is_not_an_overflow_line(record: logging.LogRecord) -> bool:
     return not record.getMessage().startswith("Inotify queue overflowed")
 

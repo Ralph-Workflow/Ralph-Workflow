@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Protocol
 from loguru import logger
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 _WATCH_LIMIT_PATH = Path("/proc/sys/fs/inotify/max_user_watches")
 
@@ -30,8 +30,10 @@ __all__ = [
     "PREDICTION_REUSE_SECONDS",
     "DirectoryCounter",
     "call_within_budget",
+    "inotify_watch_user_total",
     "process_inotify_watch_count",
     "watch_capacity_is_predicted",
+    "watchable_directories",
 ]
 
 
@@ -55,33 +57,55 @@ def _read_inotify_watch_limit() -> int | None:
 
 def _read_inotify_watch_user_total() -> int | None:
     if _is_linux_host():
-        try:
-            user_id = os.getuid()
-            watch_total = 0
-            for process in _PROC_PATH.iterdir():
-                if not process.name.isdigit() or process.stat().st_uid != user_id:
-                    continue
-                for fdinfo in (process / "fdinfo").iterdir():
-                    with fdinfo.open() as stream:
-                        watch_total += sum(line.startswith("wd:") for line in stream)
-        except OSError:
-            return None
-        return watch_total
+        return inotify_watch_user_total()
     return None
 
 
+def inotify_watch_user_total(proc: Path = _PROC_PATH) -> int | None:
+    user_id = os.getuid()
+    total = 0
+    try:
+        processes = [entry for entry in proc.iterdir() if entry.name.isdigit()]
+    except OSError:
+        return None
+    for process in processes:
+        try:
+            if process.stat().st_uid != user_id:
+                continue
+        except OSError:
+            continue
+        total += _inotify_watches_of(process) or 0
+    return total
+
+
+def watchable_directories(
+    top: str, leaves_out: Callable[[str], bool] | None = None
+) -> Iterator[str]:
+    yield top
+    for root, names, _files in os.walk(top):
+        if leaves_out is not None:
+            names[:] = [name for name in names if not leaves_out(f"{root}/{name}")]
+        names.sort()
+        for name in names:
+            directory = f"{root}/{name}"
+            if not Path(directory).is_symlink():
+                yield directory
+
+
 def _count_watchable_directories(
-    workspace: Path, cap: int, deadline: float | None = None
+    workspace: Path,
+    cap: int,
+    deadline: float | None = None,
+    leaves_out: Callable[[str], bool] | None = None,
 ) -> int | None:
     directory_count = 0
     try:
-        for _root, directories, _files in os.walk(workspace):
+        for _directory in watchable_directories(str(workspace), leaves_out):
             directory_count += 1
             if directory_count >= cap:
                 return None
             if deadline is not None and time.monotonic() >= deadline:
                 return None
-            directories.sort()
     except OSError:
         return None
     return directory_count
@@ -125,6 +149,8 @@ def watch_capacity_is_predicted(
     directory_counter: DirectoryCounter | None,
     live_watch_total: int | None,
     budget_seconds: float = CAPACITY_PROBE_BUDGET_SECONDS,
+    *,
+    leaves_out: Callable[[str], bool] | None = None,
 ) -> bool:
     measures_host = host_budget is None and directory_counter is None and live_watch_total is None
     key = str(workspace.absolute())
@@ -137,7 +163,7 @@ def watch_capacity_is_predicted(
     deadline = now + budget_seconds
 
     def bounded_counter(workspace: Path, *, cap: int) -> int | None:
-        return _count_watchable_directories(workspace, cap, deadline)
+        return _count_watchable_directories(workspace, cap, deadline, leaves_out)
 
     counter: DirectoryCounter = directory_counter or bounded_counter
     verdict = call_within_budget(
@@ -177,18 +203,20 @@ def _predict_watch_capacity(
 
 
 def process_inotify_watch_count(proc_self: Path = _PROC_PATH / "self") -> int | None:
-    if not _is_linux_host():
-        return None
+    return _inotify_watches_of(proc_self) if _is_linux_host() else None
+
+
+def _inotify_watches_of(process: Path) -> int | None:
     total = 0
     try:
-        descriptors = list((proc_self / "fd").iterdir())
+        descriptors = list((process / "fd").iterdir())
     except OSError:
         return None
     for descriptor in descriptors:
         try:
             if str(descriptor.readlink()) != "anon_inode:inotify":
                 continue
-            info = (proc_self / "fdinfo" / descriptor.name).read_text()
+            info = (process / "fdinfo" / descriptor.name).read_text()
         except OSError:
             continue
         total += sum(1 for line in info.splitlines() if line.startswith("inotify "))
