@@ -70,9 +70,9 @@ def observed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Observed:
 
     def lifecycle(
         *, invoke_agent: Callable[[], PipelineEvent], **_k: object
-    ) -> tuple[PipelineEvent, None, None]:
+    ) -> tuple[PipelineEvent, None, Callable[[], None]]:
         seen.captures += 1
-        return invoke_agent(), None, None
+        return invoke_agent(), None, lambda: None
 
     def record(*, role: str, **_k: object) -> None:
         seen.roles.append(role)

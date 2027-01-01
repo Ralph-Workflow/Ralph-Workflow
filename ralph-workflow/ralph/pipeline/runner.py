@@ -716,7 +716,7 @@ def run_visual_capture_lifecycle(
     keep_before: Callable[[], Mapping[str, str]] = dict,
     commit: str = "",
     may_capture_before: bool = True,
-) -> tuple[Event | CommitReviewEvent, CaptureSet | None, CaptureSet]:
+) -> tuple[Event | CommitReviewEvent, CaptureSet | None, Callable[[], CaptureSet]]:
     before = lifecycle.get_retained_before_set(target=target, matrix_key=matrix_key)
     if before is None and may_capture_before:
         before = capture()
@@ -728,15 +728,27 @@ def run_visual_capture_lifecycle(
             uris=keep_before(),
             commit=commit,
         )
-    agent_result = invoke_agent()
-    after = capture()
-    if before is None:
-        return agent_result, before, after
-    if after.run_id == before.run_id:
-        raise ValueError("visual after capture must be fresh, not the retained baseline run")
-    if after.target != before.target or after.cell_ids != before.cell_ids:
-        raise ValueError("visual after capture must have identical matrix coverage to before")
-    return agent_result, before, after
+
+    def take_after() -> CaptureSet:
+        after = capture()
+        if before is not None and after.run_id == before.run_id:
+            raise ValueError("visual after capture must be fresh, not the retained baseline run")
+        if before is not None and (
+            after.target != before.target or after.cell_ids != before.cell_ids
+        ):
+            raise ValueError("visual after capture must have identical matrix coverage to before")
+        return after
+
+    return invoke_agent(), before, take_after
+
+
+def _take_now(take_pictures: Callable[[], None]) -> None:
+    take_pictures()
+
+
+def _take_waiting_pictures(waiting: list[Callable[[], None]], *, over: bool) -> None:
+    while over and waiting:
+        waiting.pop()()
 
 
 def _resolve_policy_capture_plan(
@@ -786,6 +798,7 @@ def _run_policy_declared_visual_capture(
     run_id: str | None,
     new_set_id: str | None,
     invoke_agent: Callable[[], Event | CommitReviewEvent],
+    after_pictures: Callable[[Callable[[], None]], None] = _take_now,
     display: ParallelDisplay | None = None,
     env_getter: EnvGetter | None = None,
 ) -> Event | CommitReviewEvent:
@@ -874,6 +887,12 @@ def _run_policy_declared_visual_capture(
         )
         return {cell.cell.cell_id: cell.uri for cell in latest.cells}
 
+    def note_missing_pictures(exc: Exception) -> None:
+        if isinstance(exc, MediaCaptureError):
+            settle_failed_capture(workspace_root, facts.design_capture_command, request, exc)
+        else:
+            logger.warning("visual-review blocked: {}", exc)
+
     def invoke_and_remember() -> Event | CommitReviewEvent:
         nonlocal agent_result
         agent_result = invoke_agent()
@@ -882,7 +901,7 @@ def _run_policy_declared_visual_capture(
     try:
         started = load_development_start(workspace_root)
         set_id = run_id if started is None else started.set_id
-        result, _before, _after = run_visual_capture_lifecycle(
+        result, _before, take_after = run_visual_capture_lifecycle(
             lifecycle=before_set_lifecycle(workspace_root, set_id),
             target=facts.target,
             matrix_key=matrix_key,
@@ -894,14 +913,17 @@ def _run_policy_declared_visual_capture(
             may_capture_before=new_set_id is not None,
         )
     except (MediaCaptureError, BaselineError, ValueError) as exc:
-        if isinstance(exc, MediaCaptureError):
-            settle_failed_capture(workspace_root, facts.design_capture_command, request, exc)
-        else:
-            logger.warning("visual-review blocked: {}", exc)
-        if agent_result is not None:
-            return agent_result
+        note_missing_pictures(exc)
         explain(exc.reason if isinstance(exc, MediaCaptureError) else str(exc))
         return invoke_agent()
+
+    def take_after_pictures() -> None:
+        try:
+            take_after()
+        except (MediaCaptureError, BaselineError, OSError, ValueError) as exc:
+            note_missing_pictures(exc)
+
+    after_pictures(take_after_pictures)
     return result
 
 
@@ -920,6 +942,7 @@ def _invoke_execute_effect_with_optional_display(
     pre_phase_role: str | None = None,
     pre_phase_drain: str | None = None,
     run_id: str | None = None,
+    after_pictures: Callable[[Callable[[], None]], None] = _take_now,
 ) -> Event | CommitReviewEvent:
     from ralph.mcp.explore.lifecycle import (
         after_agent_refresh,
@@ -976,6 +999,7 @@ def _invoke_execute_effect_with_optional_display(
                     already_begun=_ran_in_this_cycle(state, effect),
                 ),
                 invoke_agent=invoke_with_before_pictures,
+                after_pictures=after_pictures,
                 display=display,
             )
         return invoke_agent()
@@ -1710,6 +1734,59 @@ def _finalize_agent_invocation(
             config=config,
         )
     return state, event
+
+
+def _run_agent_attempt(
+    *,
+    effect: Effect,
+    state: PipelineState,
+    config: UnifiedConfig,
+    policy_bundle: PolicyBundle,
+    workspace: FsWorkspace,
+    workspace_scope: WorkspaceScope,
+    display: ParallelDisplay,
+    display_context: DisplayContext,
+    verbosity: Verbosity,
+    pipeline_deps: PipelineDeps | None,
+    recovery_controller: RecoveryController | None,
+    phase_role: str | None,
+    phase_drain: str | None,
+) -> tuple[PipelineState, Event | CommitReviewEvent, list[Callable[[], None]]]:
+    state = with_proposal_author(with_agent_invoked(state), effect, policy_bundle.pipeline)
+    run_id = str(uuid.uuid4())
+    waiting_pictures: list[Callable[[], None]] = []
+    event = invoke_execute_effect_with_optional_display(
+        effect,
+        config,
+        workspace_scope,
+        display=display,
+        display_context=display_context,
+        verbosity=verbosity,
+        state=state,
+        policy_bundle=policy_bundle,
+        pipeline_deps=pipeline_deps,
+        pre_workspace=workspace,
+        pre_phase_role=phase_role,
+        pre_phase_drain=phase_drain,
+        run_id=run_id,
+        after_pictures=waiting_pictures.append,
+    )
+    state, event = _finalize_agent_invocation(
+        effect=effect,
+        event=event,
+        state=state,
+        config=config,
+        policy_bundle=policy_bundle,
+        workspace=workspace,
+        workspace_scope=workspace_scope,
+        display=display,
+        display_context=display_context,
+        verbosity=verbosity,
+        recovery_controller=recovery_controller,
+        run_id=run_id,
+    )
+    _take_waiting_pictures(waiting_pictures, over=_coarse_outcome_for_event(event) == "success")
+    return state, event, waiting_pictures
 
 
 def _sample_cycle_timing(
@@ -2549,26 +2626,8 @@ def _run_pipeline_step(
                     ),
                     _phase_timer,
                 )
-            state = with_proposal_author(with_agent_invoked(state), effect, policy_bundle.pipeline)
-            run_id = str(uuid.uuid4())
-            event = invoke_execute_effect_with_optional_display(
-                effect,
-                config,
-                workspace_scope,
-                display=display,
-                display_context=display_context,
-                verbosity=verbosity,
-                state=state,
-                policy_bundle=policy_bundle,
-                pipeline_deps=pipeline_deps,
-                pre_workspace=workspace,
-                pre_phase_role=_phase_role,
-                pre_phase_drain=_phase_drain,
-                run_id=run_id,
-            )
-            state, event = _finalize_agent_invocation(
+            state, event, waiting_pictures = _run_agent_attempt(
                 effect=effect,
-                event=event,
                 state=state,
                 config=config,
                 policy_bundle=policy_bundle,
@@ -2577,8 +2636,10 @@ def _run_pipeline_step(
                 display=display,
                 display_context=display_context,
                 verbosity=verbosity,
+                pipeline_deps=pipeline_deps,
                 recovery_controller=recovery_controller,
-                run_id=run_id,
+                phase_role=_phase_role,
+                phase_drain=_phase_drain,
             )
 
         _commit_phase_def = policy_bundle.pipeline.phases.get(state.phase)
@@ -2651,6 +2712,7 @@ def _run_pipeline_step(
             _auto_integrate_outcome,
             config=config,
         )
+        _take_waiting_pictures(waiting_pictures, over=next_state.phase != state.phase)
         skipped_phases = record_phase_transition_metadata(
             display,
             state,

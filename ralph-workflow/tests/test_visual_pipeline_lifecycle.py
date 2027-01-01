@@ -8,6 +8,10 @@ from ralph.visual.capture_request import CaptureRequest
 from ralph.visual.capture_set import CaptureSet
 from ralph.visual.policy_facts import DEFAULT_THEMES, REQUIRED_STATES, Viewport
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_visual_lifecycle_regression_runner_retains_before_and_recaptures_after": "after pictures are now taken by the caller once development really ended, so the lifecycle hands back the function that takes them instead of the pictures; the test calls it and still gets the same fresh set",
+}
+
 
 def _capture_set(*, target: str, run_id: str) -> CaptureSet:
     request = CaptureRequest.build(
@@ -40,10 +44,10 @@ def test_visual_lifecycle_regression_runner_retains_before_and_recaptures_after(
         invoke_agent=lambda: "agent result",
     )
 
-    agent_result, retained_before, fresh_after = result
+    agent_result, retained_before, take_after = result
     assert agent_result == "agent result"
     assert retained_before is before
-    assert fresh_after is after
+    assert take_after() is after
     assert (
         lifecycle.require_before_set(target=target, matrix_key="a" * 64).cell_ids == before.cell_ids
     )
