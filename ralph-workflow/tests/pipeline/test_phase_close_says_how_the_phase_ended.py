@@ -21,6 +21,7 @@ from ralph.pipeline.events import (
     PipelineEvent,
     PublicationGateFailed,
 )
+from ralph.pipeline.gate_ending import GateEnding
 from ralph.pipeline.phase_transition import (
     emit_phase_transition_if_changed,
     record_phase_exit,
@@ -128,7 +129,9 @@ _AGENT_FAILURE = AgentFailureEvent(phase="development", agent="pi/minimax")
         pytest.param(
             _COMMIT,
             _DEVELOPMENT,
-            PublicationGateFailed(phase="development_commit", detail="no verdict", timed_out=True),
+            PublicationGateFailed(
+                phase="development_commit", detail="no verdict", ending=GateEnding.TIMED_OUT
+            ),
             "landed, publication gate timed out",
             id="timed-out-publication-gate",
         ),
@@ -222,6 +225,23 @@ def test_a_rejection_without_a_known_reason_says_so() -> None:
     output = _close(_REVIEW, _DEVELOPMENT, CommitReviewRejected(reason="bug", ref="r"))
 
     assert "no reason was recorded" in output
+
+
+@pytest.mark.parametrize("ending", [ending for ending in GateEnding if ending != "passed"])
+def test_every_gate_without_a_pass_after_the_landing_is_a_warning(
+    ending: GateEnding,
+) -> None:
+    output = _close(
+        _COMMIT,
+        _DEVELOPMENT,
+        PublicationGateFailed(phase="development_commit", detail="no pass", ending=ending),
+        "sha=abc",
+    )
+
+    assert "⚠ Development Commit" in output
+    assert f"exit=landed, publication gate {ending} (" in output
+    assert "exit=failed" not in output
+    assert "✓" not in output
 
 
 def test_a_delivered_artifact_is_produced() -> None:

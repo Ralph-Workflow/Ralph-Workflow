@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import dataclasses
+import subprocess
 from io import StringIO
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 from unittest.mock import MagicMock
 
 import pytest
@@ -39,6 +40,11 @@ _CONFIG = UnifiedConfig.model_validate(
 _PASSED = PublicationGateRun(exit_code=0, output="")
 _RED = PublicationGateRun(exit_code=1, output="lint failed\n")
 _TIMED_OUT = PublicationGateRun(exit_code=124, output="still testing\n", timed_out=True)
+_TIME_ONLY = PublicationGateRun(
+    exit_code=2, output="Lint exceeded its 60 second timeout\n❌ Lint failed in 60.2s\n"
+)
+_UNPROVEN = PublicationGateRun(exit_code=2, output="test budget exhausted — wall clock exceeded\n")
+_INTERRUPTED = PublicationGateRun(exit_code=-15, output="")
 _NOT_STARTED = PublicationGateRun(exit_code=127, output="/bin/sh: 1: make: not found\n")
 
 
@@ -125,8 +131,10 @@ def _close_line(
         verbosity=Verbosity.NORMAL,
         pipeline_policy=_BUNDLE.pipeline,
     )
-    lines = stream.getvalue().splitlines()
-    return next(line for line in lines if "phase=development_commit" in line), committed[0]
+    output = stream.getvalue()
+    line = next(line for line in output.splitlines() if "phase=development_commit" in line)
+    assert ("⚠ Development Commit" in output) is ("exit=landed" in line)
+    return line, committed[0]
 
 
 def _remote(tmp_path: Path, main: Path, *, refuses: bool) -> Path:
@@ -178,6 +186,9 @@ def test_a_change_that_main_already_has_is_not_named_as_the_new_commit(
         pytest.param(_RED, "red", id="red"),
         pytest.param(_TIMED_OUT, "timed out", id="timed-out"),
         pytest.param(_NOT_STARTED, "could not start", id="not-started"),
+        pytest.param(_TIME_ONLY, "failed on time only", id="time-only"),
+        pytest.param(_INTERRUPTED, "interrupted", id="interrupted"),
+        pytest.param(_UNPROVEN, "failed, cause unproven", id="unproven"),
     ],
 )
 @pytest.mark.parametrize("passed_before", [False, True])
@@ -231,6 +242,25 @@ def test_a_refused_push_is_not_shown_as_landed(
 
     assert (git(origin, "rev-parse", "main")[:8] == committed) is not refuses
     assert f"sha={committed} exit={word} (" in line
+
+
+def test_a_refused_push_is_named_even_when_git_does_not_say_what_the_gate_checked(
+    run: Path, tmp_git_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _remote(tmp_path, tmp_git_repo, refuses=True)
+
+    def no_answer(*_: object) -> NoReturn:
+        raise subprocess.TimeoutExpired("git rev-parse", 30)
+
+    def integrate() -> RebaseState:
+        outcome = _land(run)
+        _check_gate(run, _RED)
+        monkeypatch.setattr("ralph.pipeline.landed_commit.commit_tree", no_answer)
+        return outcome
+
+    line, _ = _close_line(run, monkeypatch, integrate)
+
+    assert "exit=landed locally, not pushed (" in line
 
 
 def test_a_remote_that_cannot_be_reached_is_not_shown_as_pushed(

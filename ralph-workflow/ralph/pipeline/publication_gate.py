@@ -24,6 +24,7 @@ from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
 from ralph.pipeline.cpu_pressure import CpuPressure, shown_cpu_pressure
 from ralph.pipeline.events.publication_gate_failed_event import PublicationGateFailed
 from ralph.pipeline.gate_declaration import GateDeclaration
+from ralph.pipeline.gate_ending import ending_of
 from ralph.pipeline.gate_failure_lines import (
     CANCELLED_MARKER,
     TIME_BUDGET_MARKER,
@@ -931,7 +932,7 @@ def publication_gate_feedback(
     _save_record(root, result.sent_back())
     write_loop_feedback(root, policy, loop_phase, result.feedback())
     return PublicationGateFailed(
-        phase=commit_phase, detail=result.feedback(), timed_out=result.timed_out
+        phase=commit_phase, detail=result.feedback(), ending=ending_of(result)
     )
 
 

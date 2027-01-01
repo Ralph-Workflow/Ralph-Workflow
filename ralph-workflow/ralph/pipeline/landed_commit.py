@@ -7,13 +7,17 @@ from loguru import logger
 
 from ralph.display._phase_exit_word import PhaseExitWord
 from ralph.display.fault_log import LogDisplayFaults
-from ralph.git.git_call_policy import GIT_CALL_FAILURES
+from ralph.git.git_call_policy import GIT_CALL_FAILURES, GIT_FAILURES
 from ralph.git.merge import is_ancestor
 from ralph.git.operations import get_head_sha
 from ralph.pipeline.auto_integrate_remote_sync import remote_sync_enabled, remote_target_name
 from ralph.pipeline.events import PipelineEvent
-from ralph.pipeline.publication_block import PublicationBlock
-from ralph.pipeline.publication_gate import red_publication_gate
+from ralph.pipeline.gate_ending import GateEnding, ending_of
+from ralph.pipeline.publication_gate import (
+    commit_tree,
+    declared_publication_gate,
+    last_publication_gate_result,
+)
 from ralph.pipeline.rebase_state import RebaseState
 
 if TYPE_CHECKING:
@@ -22,16 +26,6 @@ if TYPE_CHECKING:
 
     from ralph.config.models import UnifiedConfig
     from ralph.display.parallel_display import ParallelDisplay
-
-_WORDS: dict[tuple[bool, PhaseExitWord | None], PhaseExitWord] = {
-    (True, None): PhaseExitWord.NOT_PUSHED,
-    (True, PhaseExitWord.GATE_RED): PhaseExitWord.NOT_PUSHED_GATE_RED,
-    (True, PhaseExitWord.GATE_TIMED_OUT): PhaseExitWord.NOT_PUSHED_GATE_TIMED_OUT,
-    (True, PhaseExitWord.GATE_NOT_STARTED): PhaseExitWord.NOT_PUSHED_GATE_NOT_STARTED,
-    (False, PhaseExitWord.GATE_RED): PhaseExitWord.GATE_RED,
-    (False, PhaseExitWord.GATE_TIMED_OUT): PhaseExitWord.GATE_TIMED_OUT,
-    (False, PhaseExitWord.GATE_NOT_STARTED): PhaseExitWord.GATE_NOT_STARTED,
-}
 
 
 def integrate_and_name_the_landed_commit(
@@ -52,7 +46,10 @@ def integrate_and_name_the_landed_commit(
         summary = _landed_summary(root, committed, landed, outcome.last_target)
         if summary is not None:
             display.record_artifact_outcome(summary)
-        word = _WORDS.get((_missing_on_the_remote(root, config, landed, outcome), _gate_word(root)))
+        word = _exit_word(
+            missing_on_the_remote=_missing_on_the_remote(root, config, landed, outcome),
+            ending=_gate_ending(root, landed),
+        )
         if word is not None:
             display.record_phase_exit_word(phase, word)
     return outcome
@@ -99,15 +96,23 @@ def _missing_on_the_remote(
     return tracked is None or not is_ancestor(root, landed, tracked)
 
 
-def _gate_word(root: Path) -> PhaseExitWord | None:
-    red = red_publication_gate(root)
-    if red is None:
+def _gate_ending(root: Path, landed: str) -> GateEnding | None:
+    result = last_publication_gate_result(root)
+    if result is None or declared_publication_gate(root) != result.command:
         return None
-    if red.invocation_error:
-        return PhaseExitWord.GATE_NOT_STARTED
-    if red.block is PublicationBlock.GATE_TIMED_OUT:
-        return PhaseExitWord.GATE_TIMED_OUT
-    return PhaseExitWord.GATE_RED
+    try:
+        checked = bool(result.tree_sha) and commit_tree(root, landed) == result.tree_sha
+    except GIT_FAILURES as exc:
+        logger.debug("The tree of the landed commit could not be read: {}", exc)
+        return None
+    return ending_of(result) if checked else None
+
+
+def _exit_word(*, missing_on_the_remote: bool, ending: GateEnding | None) -> PhaseExitWord | None:
+    place = PhaseExitWord.NOT_PUSHED if missing_on_the_remote else "landed"
+    if ending in (None, GateEnding.PASSED):
+        return PhaseExitWord.NOT_PUSHED if missing_on_the_remote else None
+    return PhaseExitWord(f"{place}, publication gate {ending}")
 
 
 __all__ = ["integrate_and_name_the_landed_commit"]

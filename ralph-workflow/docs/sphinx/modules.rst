@@ -6586,6 +6586,13 @@ ralph.pipeline.ladder_transition
    :members:
    :show-inheritance:
 
+ralph.pipeline.gate_ending
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_ending
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.landed_commit
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

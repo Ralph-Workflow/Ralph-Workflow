@@ -42,7 +42,7 @@ def phase_exit_word(
     if before.phase == failed_route:
         return PhaseExitWord.RECOVERING
     if isinstance(event, PublicationGateFailed):
-        return PhaseExitWord.GATE_TIMED_OUT if event.timed_out else PhaseExitWord.GATE_RED
+        return PhaseExitWord(f"landed, publication gate {event.ending}")
     failed = _event_failed(event)
     if (failed or event is None) and _time_limit_redirected(before, after):
         return PhaseExitWord.TIME_LIMIT
