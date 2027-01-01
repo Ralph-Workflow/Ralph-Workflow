@@ -127,10 +127,6 @@ class _FakePlumbing:
         failed = self.fail_reset_forever or (self.fail_first_reset and self.fail_reset_count == 1)
         return not failed
 
-    def clean_untracked(self, root: Path, paths: tuple[str, ...]) -> bool:
-        self.calls.append("clean_untracked")
-        return True
-
     def remove_stale_locks(self, root: Path) -> tuple[str, ...]:
         self.calls.append("remove_stale_locks")
         return ("index.lock",)

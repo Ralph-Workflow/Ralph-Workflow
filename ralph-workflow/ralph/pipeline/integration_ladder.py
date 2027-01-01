@@ -910,7 +910,6 @@ def last_resort_recovery(
     decided_signature: str,
     fresh_signature: str,
     paths: tuple[str, ...] = (),
-    untracked_paths: tuple[str, ...] = (),
     in_progress_kind: InProgressKind = InProgressKind.NONE,
     is_landed: Callable[[str], bool] | None = None,
     budget: int = LADDER_ATTEMPT_BUDGET,
@@ -1016,7 +1015,6 @@ def last_resort_recovery(
         DEFAULT_FILE_BACKEND, carry_path, json.dumps(carry_record, indent=2), encoding="utf-8"
     )
     _record_evidence(ledger, "preserved:planning-handoff", str(carry_path))
-    git.clean_untracked(root, untracked_paths)
     removed_locks = git.remove_stale_locks(root)
     value = f"succeeded:reset-hard-to={tip}:locks-removed={len(removed_locks)}"
     _record_evidence(ledger, key, value)
@@ -1030,8 +1028,8 @@ def last_resort_recovery(
         tried=tried,
     )
     logger.warning(
-        "integration ladder rung 6 (last resort): reset --hard to {}; blocking "
-        "untracked paths cleaned; preserved refs and sidecars untouched",
+        "integration ladder rung 6 (last resort): reset --hard to {}; untracked "
+        "files are not cleaned; preserved refs and sidecars untouched",
         tip,
     )
     return LadderStepResult(rung, "succeeded", value, evidence=preconditions)
@@ -1292,7 +1290,6 @@ def run_ladder_rung(
     clock: Clock | None = None,
     state_dir: Path | None = None,
     paths: tuple[str, ...] = (),
-    untracked_paths: tuple[str, ...] = (),
     target: str = "main",
     branch: str = "feature",
     feature_tip: str | None = None,
@@ -1452,7 +1449,6 @@ def run_ladder_rung(
                 decided_signature=decided_signature,
                 fresh_signature=fresh_signature,
                 paths=paths,
-                untracked_paths=untracked_paths,
                 in_progress_kind=in_progress_kind,
                 is_landed=is_landed,
                 budget=budget,

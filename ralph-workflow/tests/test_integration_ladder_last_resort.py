@@ -33,6 +33,15 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "rung now returns the terminal outcome with the terminal reason constant, so the "
         "assertions were updated to pin the terminal contract"
     ),
+    "test_integration_ladder_regression_wu_c1_preservation_failure_fails_closed_before_destructive_reset": (
+        "the git clean step is gone and the fake has no clean_untracked any more, so there is no "
+        "call to rule out; the test still pins that no reset runs without a saved copy"
+    ),
+    "test_rung6_resets_only_after_all_six_preconditions_hold": (
+        "the last resort cleaned the whole worktree with git clean -fd and deleted files that were "
+        "not committed yet; the step is gone, so the fake has no clean_untracked to look for, and "
+        "tests/scenarios/test_last_resort_recovery.py pins with real git that the files stay"
+    ),
 }
 
 
@@ -119,7 +128,6 @@ def test_integration_ladder_regression_wu_c1_preservation_failure_fails_closed_b
     assert result.outcome == "failed"
     assert result.reason == "failed:no-preserved-copy:failed:no-durable-copy"
     assert not any(call.startswith("reset_hard") for call in git.calls)
-    assert "clean_untracked" not in git.calls
     assert _evidence(tmp_path)["rung:preserve_via_temp_index"] == "failed:no-durable-copy"
 
 
@@ -140,14 +148,12 @@ def test_rung6_resets_only_after_all_six_preconditions_hold(tmp_path: Path) -> N
         branch="feature",
         decided_signature=_SIG,
         fresh_signature=_SIG,
-        untracked_paths=("scratch.txt",),
         in_progress_kind=InProgressKind.REBASE,
     )
 
     assert result.outcome == "succeeded"
     assert "abort_operation:rebase" in git.calls
     assert "reset_hard:tipsha" in git.calls
-    assert "clean_untracked" in git.calls
     assert "remove_stale_locks" in git.calls
     assert "prune_landed_backup_refs" not in git.calls
     evidence = _evidence(tmp_path)

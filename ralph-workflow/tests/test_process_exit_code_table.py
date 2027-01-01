@@ -330,10 +330,14 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "reviewed commit, so the label-site digest is refreshed; a non-zero exit is a real error "
         "and counts as no proof, so the finding starts no round"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.last_resort_cleans_nothing": (
+        "the last resort no longer runs git clean, which deleted files that were not committed "
+        "yet, so the label of that call leaves the inventory and the digest is refreshed"
+    ),
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "43c94798ba6c4be8c690fc2922c1c5009f28d5f64458c7420bd02ffef7aacc07"
+    "ca651cf86a2fe9f9d42ac121a2ba4a4c5eb58a62893553aaf5b19b4cd6cf035d"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory drops hooks-config, whose only caller, ralph.git.wrapper, was unused. "

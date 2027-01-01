@@ -57,7 +57,6 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 
 _DESTRUCTIVE_GIT_CALLS = (
     "reset_hard",
-    "clean_untracked",
     "abort_operation",
     "remove_operation_state",
     "restore_tree_to_head",

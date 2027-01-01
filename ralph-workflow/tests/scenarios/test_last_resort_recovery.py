@@ -4,12 +4,14 @@ import json
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
 import pytest
 
 from ralph.config.general_config import GeneralConfig
 from ralph.config.models import UnifiedConfig
+from ralph.git import git_command_queue
 from ralph.git.subprocess_runner import run_git
 from ralph.pipeline import build_integration_status
 from ralph.pipeline.auto_integrate_record import IntegrationRecord, read_record, write_record
@@ -66,6 +68,9 @@ from tests._integration_ladder_fakes import (
     _seed_salvage,
     _seed_terminal_rungs,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_agent_eligibility_wait_proof_contract": (
@@ -712,6 +717,66 @@ def test_last_resort_use_writes_one_durable_defect_record_per_use(tmp_path: Path
 
     assert second.outcome == "succeeded"
     assert len(_defect_entries(state_dir)) == 2
+
+
+@pytest.mark.parametrize("ralph_folder_is_ignored", [True, False])
+def test_last_resort_keeps_files_that_are_not_committed_yet(
+    tmp_path: Path, ralph_folder_is_ignored: bool
+) -> None:
+    root, state_dir, ledger, initial_sha = _last_resort_repo(tmp_path)
+    if not ralph_folder_is_ignored:
+        (root / ".gitignore").write_text("", encoding="utf-8")
+    new_files = {"new.txt": "new\n", "folder/also new.txt": "also new\n"}
+    (root / "folder").mkdir()
+    for name, text in new_files.items():
+        (root / name).write_text(text, encoding="utf-8")
+
+    step = run_ladder_rung(
+        CleanupLadderRung.LAST_RESORT,
+        root=root,
+        ledger=ledger,
+        state_dir=state_dir,
+        feature_tip=initial_sha,
+        decided_signature=_SIG,
+        fresh_signature=_SIG,
+    )
+
+    assert step.outcome == "succeeded", step.reason
+    for name, text in new_files.items():
+        assert (root / name).read_text(encoding="utf-8") == text
+    assert (root / "work.txt").read_text(encoding="utf-8") == "work in progress\n"
+    bundle = json.loads(
+        Path(ledger.read().ladder_evidence["preserved:planning-handoff"]).read_text("utf-8")
+    )["bundle"]
+    assert Path(bundle).is_file()
+
+
+def test_last_resort_keeps_a_file_written_after_the_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, state_dir, ledger, initial_sha = _last_resort_repo(tmp_path)
+    late = root / "late.txt"
+    route = git_command_queue.route_run_git
+
+    def write_before_the_reset(args: Sequence[str], **kwargs: object) -> object:
+        if kwargs["label"] == "integration-ladder:reset-hard":
+            late.write_text("late\n", encoding="utf-8")
+        return route(args, **kwargs)
+
+    monkeypatch.setattr(git_command_queue, "route_run_git", write_before_the_reset)
+
+    step = run_ladder_rung(
+        CleanupLadderRung.LAST_RESORT,
+        root=root,
+        ledger=ledger,
+        state_dir=state_dir,
+        feature_tip=initial_sha,
+        decided_signature=_SIG,
+        fresh_signature=_SIG,
+    )
+
+    assert step.outcome == "succeeded", step.reason
+    assert late.read_text(encoding="utf-8") == "late\n"
 
 
 def test_uncommitted_changes_that_were_not_put_back_are_named_in_the_handoff(

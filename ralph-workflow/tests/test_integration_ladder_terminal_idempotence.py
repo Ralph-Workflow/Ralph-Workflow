@@ -50,7 +50,6 @@ _TERMINAL_STATUS_MARKER = "Integration ladder terminal state:"
 
 _DESTRUCTIVE_GIT_CALLS = (
     "reset_hard",
-    "clean_untracked",
     "abort_operation",
     "remove_operation_state",
     "restore_tree_to_head",
