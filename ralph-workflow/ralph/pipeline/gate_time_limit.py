@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 from ralph.failure_digest import FAILURE_WORDS
 from ralph.pipeline.gate_failure_lines import CORRECTNESS_FAILURE, TIME_BUDGET_MARKER
 from ralph.pipeline.gate_listed_names import lists_a_name, shows_an_exception_below_a_step
+from ralph.pipeline.gate_wrapper_exits import without_wrapper_exits_at_a_limit
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
@@ -209,7 +210,13 @@ def _a_passed_step_hides_a_failure(told: Iterable[str]) -> bool:
     return False
 
 
+def _name_and_failure(line: str) -> tuple[str, bool] | None:
+    step = _step_result(line)
+    return None if step is None else (step.name, step.failed)
+
+
 def failed_on_time_only(lines: Sequence[str], *, stopped_by_limit: bool, command: str = "") -> bool:
+    lines = without_wrapper_exits_at_a_limit(lines, _name_and_failure)
     closing = _closing_line_of(command)
     stops = [at for at, line in enumerate(lines) if "***" in line and _MAKE_STOPPED.match(line)]
     if not stops:

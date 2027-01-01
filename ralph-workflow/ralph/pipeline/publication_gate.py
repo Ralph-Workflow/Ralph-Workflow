@@ -771,6 +771,7 @@ def _with_the_time_facts(
     return replace(
         result,
         only_time_failed=too_slow,
+        failure_excerpt="" if too_slow and failed else result.failure_excerpt,
         unproven=not too_slow,
         slowest_steps=", ".join(slowest_steps(told)),
         unreported_steps=missing,

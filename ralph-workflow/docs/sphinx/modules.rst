@@ -2096,6 +2096,13 @@ ralph.pipeline.gate_time_facts
    :members:
    :show-inheritance:
 
+ralph.pipeline.gate_wrapper_exits
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_wrapper_exits
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_time_limit
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
