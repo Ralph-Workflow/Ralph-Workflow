@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import shutil
 from functools import partial
 from itertools import groupby
@@ -8,23 +9,25 @@ from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
 import pytest
+from loguru import logger
 
 from ralph.config.enums import Verbosity
 from ralph.config.models import UnifiedConfig
 from ralph.display.context import make_display_context
 from ralph.executor.process import ProcessResult, ProcessRunOptions
 from ralph.mcp.tools.workspace import handle_media_capture
-from ralph.pipeline import runner
+from ralph.pipeline import checkpoint, runner
 from ralph.pipeline.effects import InvokeAgentEffect
 from ralph.pipeline.events import AgentFailureEvent, PipelineEvent
 from ralph.pipeline.state import PipelineState
 from ralph.policy.loader import cached_default_policy_bundle
-from ralph.workspace import WorkspaceScope
+from ralph.visual.before_set import before_set_notice
+from ralph.workspace import FsWorkspace, WorkspaceScope
 from tests._capture_project import project_whose_capture_writes_a_folder
 from tests._pipeline_deps_factory import make_test_pipeline_deps
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterator, Sequence
 
 _SET = 10
 _FAILED = AgentFailureEvent(phase="development", agent="dev", reason="usage limit reached")
@@ -109,6 +112,14 @@ def step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Step:
     return found
 
 
+@pytest.fixture
+def warnings() -> Iterator[list[str]]:
+    seen: list[str] = []
+    sink = logger.add(lambda message: seen.append(str(message)), level="WARNING")
+    yield seen
+    logger.remove(sink)
+
+
 def test_a_failed_attempt_takes_no_after_pictures_while_development_goes_on(step: _Step) -> None:
     step.agent_event = _FAILED
 
@@ -143,3 +154,84 @@ def test_a_failed_picture_after_development_stops_nothing(step: _Step) -> None:
     step.capture_fails_after = "next step chosen"
 
     assert step.run() == [f"{_SET} pictures", "agent", "next step chosen", "1 pictures"]
+
+
+def _block_the_ledger(step: _Step) -> Path:
+    fingerprint = hashlib.sha256(b"secret").hexdigest()[:32]
+    ledger = step.root / f".agent/tmp/mcp-wire-ledger-{fingerprint}.jsonl"
+    ledger.unlink(missing_ok=True)
+    ledger.mkdir(parents=True)
+    return ledger
+
+
+def _saved_phase(step: _Step) -> str | None:
+    saved = checkpoint.load_for_resume(step.root)
+    return None if saved is None else saved.phase
+
+
+def test_a_ledger_that_cannot_be_written_does_not_end_the_run(
+    step: _Step, warnings: list[str]
+) -> None:
+    ledger = _block_the_ledger(step)
+
+    runs = [step.run() for _attempt in range(2)]
+
+    assert runs[0] == [f"{_SET} pictures", "agent", "next step chosen"]
+    assert runs[1] == ["agent", f"{_SET} pictures", "next step chosen"]
+    (line,) = (line for line in warnings if "ledger" in line)
+    assert str(ledger) in line and "Is a directory" in line
+    assert "ledger" in before_set_notice(FsWorkspace(step.root))
+
+
+def test_a_ledger_that_breaks_after_the_last_attempt_keeps_the_chosen_next_step(
+    step: _Step, warnings: list[str]
+) -> None:
+    step.agent_event = _FAILED
+    step.run()
+    step.next_phase = "development_commit_review"
+    ledger = _block_the_ledger(step)
+
+    assert step.run() == ["agent", "next step chosen", f"{_SET} pictures"]
+    assert _saved_phase(step) == "development_commit_review"
+    assert any(str(ledger) in line for line in warnings)
+
+
+def test_the_next_step_is_saved_before_the_late_pictures_are_taken(
+    step: _Step, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    step.agent_event = _FAILED
+    step.run()
+    step.next_phase = "development_commit_review"
+    saved: list[str | None] = []
+
+    def render(*args: object, **options: object) -> ProcessResult:
+        del args, options
+        saved.append(_saved_phase(step))
+        return ProcessResult(("capture",), 1, "", "too slow")
+
+    monkeypatch.setattr(
+        "ralph.mcp.tools.workspace._media_capture.handle_media_capture",
+        partial(handle_media_capture, executor=render),
+    )
+    step.run()
+
+    assert saved == ["development_commit_review"]
+
+
+def test_a_run_that_is_over_takes_no_pictures(step: _Step) -> None:
+    step.agent_event = _FAILED
+    step.run()
+    step.next_phase = "failed_terminal"
+
+    assert step.run() == ["agent", "next step chosen"]
+
+
+def test_a_ledger_error_that_comes_back_is_named_again(step: _Step, warnings: list[str]) -> None:
+    ledger = _block_the_ledger(step)
+    step.run()
+    ledger.rmdir()
+    step.run()
+    _block_the_ledger(step)
+    step.run()
+
+    assert len([line for line in warnings if str(ledger) in line]) == 2

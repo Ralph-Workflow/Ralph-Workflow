@@ -499,6 +499,23 @@ def test_a_wrong_target_is_a_finding_although_the_command_took_pictures(
     assert "design_target" in finding.required_outcome
 
 
+@pytest.mark.parametrize(
+    ("renderer", "reason"), [(_is_missing, "renderer invocation raised"), (_hangs, "timed out")]
+)
+def test_the_finding_names_the_new_target_when_its_trial_cannot_finish(
+    workspace: FsWorkspace, monkeypatch: pytest.MonkeyPatch, renderer: Renderer, reason: str
+) -> None:
+    _develop(workspace, "all")
+    _declare(workspace, "design_target: /shop", "design_target: /cart")
+    _render_with(monkeypatch, renderer)
+
+    probe_rejected_capture(workspace)
+
+    (finding,) = check_recorded_capture_failure(workspace)
+    assert "`/cart`" in finding.missing_evidence
+    assert reason in finding.missing_evidence
+
+
 def test_a_slow_page_of_another_target_is_no_longer_named(workspace: FsWorkspace) -> None:
     _develop(workspace, _SLOW)
     _declare(workspace, "design_target: /shop", "design_target: /cart")

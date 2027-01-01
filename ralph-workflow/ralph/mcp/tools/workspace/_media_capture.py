@@ -20,7 +20,7 @@ from ralph.mcp.multimodal.resources import (
     build_media_uri,
     new_artifact_id,
 )
-from ralph.mcp.server._wire_ledger import append_wire_record
+from ralph.mcp.server._wire_ledger import WireLedgerIOError, append_wire_record
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.mcp.tools.workspace._capture_output import CaptureOutputFolder
 from ralph.mcp.tools.workspace._media_io import (
@@ -272,23 +272,27 @@ def handle_media_capture(
         results.append(cell_result)
         pending_ledger.append(ledger_params)
 
+    captured = MediaCaptureResult(target=target, matrix_key=matrix_key, cells=tuple(results))
     ledger_deadline = clock() + per_cell_timeout_seconds
-    for params in () if trial_picture else pending_ledger:
-        append_wire_record(
-            workspace_root,
-            method="tools/call",
-            tool_name="media_capture",
-            params=params,
-            run_id=run_id,
-            secret=secret,
-            lock_timeout_s=max(0.0, ledger_deadline - clock()),
-        )
-
-    return MediaCaptureResult(
-        target=target,
-        matrix_key=matrix_key,
-        cells=tuple(results),
-    )
+    try:
+        for params in () if trial_picture else pending_ledger:
+            append_wire_record(
+                workspace_root,
+                method="tools/call",
+                tool_name="media_capture",
+                params=params,
+                run_id=run_id,
+                secret=secret,
+                lock_timeout_s=max(0.0, ledger_deadline - clock()),
+            )
+    except WireLedgerIOError as exc:
+        raise MediaCaptureError(
+            target=target,
+            cell_id="<ledger>",
+            reason=f"the pictures could not be recorded as evidence: {exc}",
+            finished=captured,
+        ) from exc
+    return captured
 
 
 def register_media_capture_result(

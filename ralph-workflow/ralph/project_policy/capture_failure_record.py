@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from typing import TYPE_CHECKING, Final, cast
 
 from loguru import logger
 
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.mcp.explore._bounded_state import BoundedKeyValueStore
 from ralph.project_policy import markers
 from ralph.project_policy._findings import PolicyFinding
 from ralph.visual.policy_facts import (
@@ -52,6 +54,10 @@ _REQUIRED_OUTCOME: Final[str] = (
     "review refuses it. A page that is only slow is work for "
     "development, not for this round"
 )
+
+
+_WARNED_LOCK = threading.Lock()
+_WARNED: BoundedKeyValueStore[tuple[str, str], bool] = BoundedKeyValueStore()
 
 
 def _digest(text: str) -> str:
@@ -180,16 +186,21 @@ def _remember_pictures(
     return True
 
 
+def capture_failure_stands(workspace: Workspace, command: str, request: CaptureRequest) -> bool:
+    record = _recorded(workspace)
+    return (
+        record is not None
+        and record["command"] == command
+        and record["target"] in ("", request.target)
+    )
+
+
 def _still_failed(
     workspace: Workspace, command: str, request: CaptureRequest, taken: Sequence[CaptureCell]
 ) -> dict[str, str]:
     known = dict(_known_pictures(workspace, (command, request.target)) or {})
     record = _recorded(workspace)
-    if (
-        record is not None
-        and record["command"] == command
-        and record["target"] in ("", request.target)
-    ):
+    if record is not None and capture_failure_stands(workspace, command, request):
         known.setdefault(record["picture"] or _UNNAMED_PICTURE, record["reason"])
     declared = {_picture_name(cell) for cell in request.matrix}
     waiting = declared - {_picture_name(cell) for cell in taken}
@@ -206,6 +217,26 @@ def settle_captured_pictures(
     workspace = FsWorkspace(workspace_root)
     failed = _still_failed(workspace, command, request, taken)
     _remember_pictures(workspace_root, (command, request.target), failed)
+    _forget_warnings(workspace_root)
+
+
+def _forget_warnings(workspace_root: Path) -> None:
+    with _WARNED_LOCK:
+        for key in [key for key in _WARNED if key[0] == str(workspace_root)]:
+            del _WARNED[key]
+
+
+def _warn_once(workspace_root: Path, reason: str) -> None:
+    key = (str(workspace_root), reason)
+    with _WARNED_LOCK:
+        if key in _WARNED:
+            return
+        _WARNED[key] = True
+    logger.warning(
+        "visual-review blocked: {}. Ralph Workflow carries on without these pictures; this is "
+        "not repeated until the reason changes.",
+        reason,
+    )
 
 
 def settle_failed_capture(
@@ -240,7 +271,7 @@ def settle_failed_capture(
                 )
             return
     if not error.returncode:
-        logger.warning("visual-review blocked: {}", error)
+        _warn_once(workspace_root, error.reason)
         return
     report_capture_failure(workspace_root, command, error.reason, cell=cell)
 
@@ -345,6 +376,7 @@ __all__ = [
     "capture_block_notice",
     "capture_failure_cause",
     "capture_failure_is_unproven",
+    "capture_failure_stands",
     "check_recorded_capture_failure",
     "forget_capture_failure",
     "record_capture_failure",

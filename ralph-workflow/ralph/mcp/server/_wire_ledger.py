@@ -394,7 +394,7 @@ def append_wire_record(
                 handle.write(record.to_json_line() + "\n")
         except OSError as e:
             raise WireLedgerIOError(
-                f"wire_ledger_io_error: failed to append wire ledger record: {e}"
+                f"wire_ledger_io_error: failed to append to the wire ledger {ledger_path}: {e}"
             ) from e
     finally:
         with contextlib.suppress(OSError, ValueError):

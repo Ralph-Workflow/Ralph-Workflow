@@ -749,6 +749,12 @@ def _take_now(take_pictures: Callable[[], None]) -> None:
     take_pictures()
 
 
+def _moves_on(state: PipelineState, next_state: PipelineState, pipeline: PipelinePolicy) -> bool:
+    following = pipeline.phases.get(next_state.phase)
+    run_is_over = following is not None and following.role == "terminal"
+    return next_state.phase != state.phase and not run_is_over
+
+
 def _take_waiting_pictures(waiting: list[Callable[[], None]], *, over: bool) -> None:
     while over and waiting:
         waiting.pop()()
@@ -2718,7 +2724,6 @@ def _run_pipeline_step(
             _auto_integrate_outcome,
             config=config,
         )
-        _take_waiting_pictures(waiting_pictures, over=next_state.phase != state.phase)
         skipped_phases = record_phase_transition_metadata(
             display,
             state,
@@ -2735,6 +2740,9 @@ def _run_pipeline_step(
                 "Checkpoint save failed in phase={phase}: {err} -- continuing without checkpoint"
             ),
             path=_checkpoint_path(workspace_scope),
+        )
+        _take_waiting_pictures(
+            waiting_pictures, over=_moves_on(state, next_state, policy_bundle.pipeline)
         )
         return _with_phase_step_timing(next_state, _phase_timer)
     except KeyboardInterrupt:

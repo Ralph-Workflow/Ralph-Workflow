@@ -9,7 +9,7 @@ from ralph.mcp.tools.workspace import _media_capture
 from ralph.project_policy.capture_failure_record import (
     capture_failure_cause,
     capture_failure_is_unproven,
-    check_recorded_capture_failure,
+    capture_failure_stands,
     report_capture_failure,
     settle_captured_pictures,
 )
@@ -54,7 +54,7 @@ def probe_rejected_capture(workspace: Workspace) -> str:
         )
     except _media_capture.MediaCaptureError as exc:
         cause = capture_failure_cause(exc.reason)
-        if exc.returncode is None and check_recorded_capture_failure(workspace):
+        if exc.returncode is None and capture_failure_stands(workspace, command, request):
             return f"the capture command could not be tried ({cause}); the recorded failure stands"
         report_capture_failure(workspace_root, command, exc.reason, cell=request.matrix[0])
         return f"the capture command failed when tried with one picture: {cause}"
