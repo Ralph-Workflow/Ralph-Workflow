@@ -163,6 +163,7 @@ if TYPE_CHECKING:
     from ralph.display.context import DisplayContext
 
 
+@pytest.mark.usefixtures("away_from_the_checkout")
 @pytest.mark.timeout_seconds(10)
 def test_blocked_handback_leaves_no_policy_scope_path_dirty(
     tmp_git_repo: Path,
@@ -250,6 +251,7 @@ def test_blocked_handback_leaves_no_policy_scope_path_dirty(
     )
 
 
+@pytest.mark.usefixtures("away_from_the_checkout")
 @pytest.mark.timeout_seconds(10)
 def test_post_remediation_ready_handback_leaves_no_policy_scope_path_dirty(
     tmp_git_repo: Path,

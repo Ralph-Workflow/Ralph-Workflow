@@ -1184,6 +1184,13 @@ ralph.pipeline.phase_entry_cleaner
    :members:
    :show-inheritance:
 
+ralph.pipeline.one_run_per_folder
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.one_run_per_folder
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.orchestrator
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -4947,6 +4954,13 @@ ralph.process.liveness
 ~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.process.liveness
+   :members:
+   :show-inheritance:
+
+ralph.process.lock_file
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.process.lock_file
    :members:
    :show-inheritance:
 

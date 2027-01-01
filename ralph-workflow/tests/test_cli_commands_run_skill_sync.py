@@ -677,6 +677,7 @@ def test_run_pipeline_threads_canonical_run_id_to_sweep(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     canonical_run_id = "canonical-pipeline-run-id-deadbeef"
     monkeypatch.delenv("RALPH_BROKER_SECRET", raising=False)
     agent_dir = tmp_path / ".agent"

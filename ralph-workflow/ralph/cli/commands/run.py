@@ -24,11 +24,13 @@ from ralph.cli.commands._run_start_setup import (
     run_start_retention_sweep,
     sync_shipped_skills,
 )
+from ralph.config.enums import Verbosity
 from ralph.config.loader import load_config
 from ralph.display.context import make_display_context
 from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.parallel_display import ParallelDisplay, resolve_active_display
 from ralph.git._own_repository import not_the_own_repository, remember_repository
+from ralph.interrupt import handle_keyboard_interrupt_at_cli
 from ralph.mcp.protocol.env import RALPH_PARALLEL_WORKER_MANIFEST_ENV
 from ralph.mcp.server._process_secrecy import broker_secret_scope, mint_and_protect_broker_secret
 from ralph.onboarding import GETTING_STARTED_DOC, fresh_workspace_next_steps
@@ -43,6 +45,7 @@ from ralph.pipeline._runner_mcp_validation import (
 )
 from ralph.pipeline.auto_integrate_catchup import resolve_integration_target
 from ralph.pipeline.factory import DefaultPipelineFactory
+from ralph.pipeline.one_run_per_folder import EXIT_FOLDER_IN_USE, only_run_in
 from ralph.pipeline.parallel.worker_runtime import run_parallel_worker_from_manifest
 from ralph.pipeline.uncharged_time import UnchargedTime
 from ralph.policy.loader import (
@@ -79,7 +82,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from ralph.cli.commands._legacy_run_pipeline_kwargs import _LegacyRunPipelineKwargs
-    from ralph.config.enums import Verbosity
     from ralph.config.models import UnifiedConfig
     from ralph.display.context import DisplayContext
     from ralph.mcp.multimodal.capabilities import MultimodalModelIdentity
@@ -527,7 +529,7 @@ def _execute_pipeline(
         except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError):
             logger.warning("Interrupt dispatcher failed during CLI catch", exc_info=True)
         if request.initial_state is not None:
-            save_interrupt_checkpoint(_interrupt_checkpoint_root(), request.initial_state)
+            save_interrupt_checkpoint(_run_folder(), request.initial_state)
         return _EXIT_INTERRUPT
     except CheckpointPolicyMismatchError as e:
         _dirty_scheduler.on_workflow_restart()
@@ -547,7 +549,7 @@ def _execute_pipeline(
         return result
 
 
-def _interrupt_checkpoint_root() -> Path:
+def _run_folder() -> Path:
     try:
         return resolve_workspace_scope().root
     except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError):
@@ -759,6 +761,30 @@ def run_pipeline(
             pro_hooks=effective_request.pro_hooks,
         )
 
+    def say(text: str) -> None:
+        if effective_request.verbosity is Verbosity.QUIET:
+            logger.error(text)
+        else:
+            resolve_active_display(None, ctx).emit_warning(text)
+
+    with only_run_in(_run_folder(), say) as free:
+        if not free:
+            return EXIT_FOLDER_IN_USE
+        try:
+            return _run_in_folder(effective_request, effective_counter_overrides, ctx)
+        except KeyboardInterrupt:
+            try:
+                handle_keyboard_interrupt_at_cli()
+            except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError):
+                logger.warning("Could not stop every agent after Ctrl+C", exc_info=True)
+            raise
+
+
+def _run_in_folder(
+    effective_request: RunPipelineRequest,
+    effective_counter_overrides: dict[str, int],
+    ctx: DisplayContext,
+) -> int:
     load_result = _load_configuration(
         effective_request.config_path,
         effective_request.cli_overrides or {},

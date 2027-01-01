@@ -54,6 +54,7 @@ def _make_display_context() -> DisplayContext:
 
 
 class TestInjectedDisplayContextIsHonored:
+    @pytest.mark.usefixtures("away_from_the_checkout")
     @pytest.mark.timeout_seconds(3)
     def test_run_pipeline_keyboard_interrupt_uses_injected_context(self) -> None:
         ctx = _make_display_context()

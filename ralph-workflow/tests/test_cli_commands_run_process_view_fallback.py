@@ -19,6 +19,7 @@ def _run_cli(
     *,
     expected_process_dir: Path | None,
 ) -> tuple[int, list[str | None]]:
+    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv(_PROCESS_VIEW_ENV, raising=False)
     observed_process_dirs: list[str | None] = []
 

@@ -23,6 +23,7 @@ import httpx
 
 from ralph.checked_accessors import as_mapping, as_str_dict, optional_str
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
+from ralph.process.lock_file import open_lock_file
 from ralph.skills._agent_paths import (
     agent_skill_roots,
     canonical_agent_skill_root,
@@ -347,7 +348,7 @@ def _reserve_attempt(cache_path: Path, now: datetime) -> bool:
 @contextmanager
 def _advisory_lock(lock_path: Path) -> Iterator[None]:
     lock_path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = _open_lock_descriptor(lock_path, os.O_CREAT | os.O_RDWR | _NOFOLLOW_FLAG)
+    descriptor = open_lock_file(lock_path, os.O_CREAT | os.O_RDWR | _NOFOLLOW_FLAG)
     try:
         release = _acquire_platform_lock(descriptor)
         if release is not None:
@@ -360,10 +361,6 @@ def _advisory_lock(lock_path: Path) -> Iterator[None]:
             yield
     finally:
         os.close(descriptor)
-
-
-def _open_lock_descriptor(path: Path, flags: int) -> int:
-    return os.open(path, flags, 0o600)
 
 
 def _acquire_platform_lock(descriptor: int) -> Callable[[], None] | None:
@@ -387,7 +384,7 @@ def _claim_lock(lock_path: Path) -> Iterator[None]:
     deadline = time.monotonic() + LOCK_WAIT_SECONDS
     while True:
         try:
-            descriptor = _open_lock_descriptor(claim_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            descriptor = open_lock_file(claim_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
             if _claim_is_stale(claim_path) or time.monotonic() >= deadline:
                 DEFAULT_FILE_BACKEND.unlink(claim_path, missing_ok=True)

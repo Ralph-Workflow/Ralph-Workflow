@@ -113,6 +113,18 @@ cannot be combined with one another. Each one overrides an explicit `-D`.
 | `--dry-run` | | `False` | Run the pipeline structure without invoking agents |
 | `--unsafe-mode` | | `False` | Merge Ralph Workflow MCP config into the agent's existing MCP config instead of overwriting it |
 
+### One run per folder
+
+Only one run can work in a worktree folder at a time (this needs a git repository). A second start in the same folder waits up to
+10 seconds for the first run to end. If it is still running then, the second one stops with exit
+code 3, changes nothing and names the process that holds the folder. This applies to normal runs,
+`--resume`, `--dry-run`, `--policy-only`, `--redo-policy`, `--run-policy-agents` and
+`--retry-integration`. Commands that only read, and `--generate-commit`, work next to a run. So do
+`--init`, `--regenerate-config` and `--force-init-skills`, which can change files that a run is
+using. The lock ends with its process, also after a crash or `kill -9`. A run that you have just
+stopped may need longer than 10 seconds to shut down; then start again in a moment. To work in
+parallel, start each run in its own worktree (`git worktree add`).
+
 > **Note:** Verbosity defaults to `verbose` so the run looks visibly alive by default. Use `--quiet` in CI when you only want errors.
 
 ## Commit-message helpers

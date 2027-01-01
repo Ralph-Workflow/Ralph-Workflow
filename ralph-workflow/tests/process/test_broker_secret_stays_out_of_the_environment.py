@@ -45,7 +45,7 @@ def _observe_smoke(
 
 
 def _observe_run(
-    monkeypatch: pytest.MonkeyPatch, _root: Path, observe: Callable[[], object]
+    monkeypatch: pytest.MonkeyPatch, root: Path, observe: Callable[[], object]
 ) -> object:
     seen: list[object] = []
 
@@ -53,6 +53,7 @@ def _observe_run(
         seen.append(observe())
         raise click.Abort
 
+    monkeypatch.chdir(root)
     monkeypatch.setattr(run_module, "load_config", load_config)
     with contextlib.suppress(click.Abort):
         run_module.run_pipeline(dry_run=True)

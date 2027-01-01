@@ -430,6 +430,7 @@ def _patch_run_pipeline_collaborators(
     return stubs
 
 
+@pytest.mark.usefixtures("away_from_the_checkout")
 def test_run_pipeline_invokes_readiness_before_execution() -> None:
     _ensure_run_func_state_unset()
     runners = _RecordingRunners()
@@ -470,6 +471,7 @@ def test_run_pipeline_invokes_readiness_before_execution() -> None:
     assert runners.calls == expected
 
 
+@pytest.mark.usefixtures("away_from_the_checkout")
 def test_run_pipeline_nonzero_readiness_still_reaches_dry_run_and_execute() -> None:
     _ensure_run_func_state_unset()
     runners = _RecordingRunners()
@@ -511,6 +513,7 @@ def test_run_pipeline_nonzero_readiness_still_reaches_dry_run_and_execute() -> N
     )
 
 
+@pytest.mark.usefixtures("away_from_the_checkout")
 def test_run_pipeline_dry_run_invokes_printer_after_ready() -> None:
     _ensure_run_func_state_unset()
     runners = _RecordingRunners()

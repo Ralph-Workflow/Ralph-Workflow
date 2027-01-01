@@ -622,6 +622,11 @@ def _link_git_objects_or_copy(src: str, dst: str) -> None:
 
 
 @pytest.fixture
+def away_from_the_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+
+
+@pytest.fixture
 def tmp_git_repo(tmp_path: Path, _git_repo_template: Path) -> Path:
     repo_path = tmp_path / "repo"
     shutil.copytree(_git_repo_template, repo_path, copy_function=_link_git_objects_or_copy)

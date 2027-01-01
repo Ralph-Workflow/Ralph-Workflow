@@ -522,9 +522,17 @@ def _dispatch_maintenance_flags(
         raise typer.Exit()
 
     if retry_integration:
-        exit_code = _handle_retry_integration(
-            config=_config_path(config), display_context=display_context
-        )
+        from ralph.pipeline.one_run_per_folder import EXIT_FOLDER_IN_USE, only_run_in
+
+        say = resolve_active_display(None, display_context).emit_warning
+        with only_run_in(RuntimePath.cwd(), say) as free:
+            exit_code = (
+                _handle_retry_integration(
+                    config=_config_path(config), display_context=display_context
+                )
+                if free
+                else EXIT_FOLDER_IN_USE
+            )
         raise typer.Exit(code=exit_code)
 
 
