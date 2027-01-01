@@ -12,7 +12,7 @@ from ralph.mcp.artifacts.markdown.registry import get_spec
 from ralph.mcp.tools.artifact import ArtifactHandlerDeps
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from ralph.mcp.artifacts.markdown import Diagnostic
@@ -27,6 +27,7 @@ _MAX_REDIRECT_REASON_CHARACTERS = 200
 _MAX_FIXED_POINT_ELAPSED_CHARACTERS = 24
 _MAX_DIRECT_COUNT_BITS = 64
 _MAX_DEGRADED_REASON_CHARACTERS = 500
+_MAX_ENDING_LINE_CHARACTERS = 200
 
 
 class _RunTimeReportValidationError(ValueError):
@@ -152,6 +153,16 @@ def _false_cooldown_line(state: PipelineState) -> str:
     return f"- [SG-4] False cooldowns: {_format_count(count)}{detail}.\n"
 
 
+def _ending_section(ending: list[str]) -> str:
+    if not ending:
+        return ""
+    lines = [
+        f"- [E-{index}] {' '.join(line.split())[:_MAX_ENDING_LINE_CHARACTERS].rstrip()}"
+        for index, line in enumerate(ending, start=1)
+    ]
+    return "## Ending\n" + "\n".join(lines) + "\n\n"
+
+
 def render_run_time_report(
     *,
     state: PipelineState,
@@ -160,12 +171,14 @@ def render_run_time_report(
     getenv: Callable[[str], str | None] = _env.getenv,
     cycle_timebox: CycleTimeboxPolicy | None = None,
     development_timebox: DevelopmentTimeboxPolicy | None = None,
+    ending: Sequence[str] = (),
 ) -> str:
     safe_phase = _safe_text(state.phase)
     elapsed = max(0.0, elapsed_seconds)
     elapsed_text = _format_elapsed(elapsed)
     reported_phases, dropped_for_cap = _slowest_phases(state)
     memory_findings, memory_findings_capped = _memory_findings(getenv)
+    reported_ending = list(ending)
     truncated = False
     memory_findings_truncated = False
     while True:
@@ -203,7 +216,8 @@ def render_run_time_report(
             "---\n\n"
             "## Summary\n"
             f"- [SUM-1] {_safe_text(outcome)}; total wall-clock time was {elapsed_text}s.\n\n"
-            "## Timing\n"
+            + _ending_section(reported_ending)
+            + "## Timing\n"
             f"- [T-1] Total wall-clock time: {elapsed_text}s.\n"
             "- [T-2] Agent-controlled time: unavailable; the runtime does not yet classify it.\n"
             "- [T-3] Imposed time: unavailable; the runtime does not yet classify waits.\n"
@@ -295,6 +309,9 @@ def render_run_time_report(
         if memory_findings:
             memory_findings.pop()
             memory_findings_truncated = True
+            continue
+        if reported_ending:
+            reported_ending.pop()
             continue
         raise RuntimeError("run_time_report fixed content exceeds its reporting budget")
 
@@ -496,6 +513,7 @@ def emit_run_time_report(
     getenv: Callable[[str], str | None] = _env.getenv,
     cycle_timebox: CycleTimeboxPolicy | None = None,
     development_timebox: DevelopmentTimeboxPolicy | None = None,
+    ending: Sequence[str] = (),
 ) -> None:
     markdown = render_run_time_report(
         state=state,
@@ -504,6 +522,7 @@ def emit_run_time_report(
         getenv=getenv,
         cycle_timebox=cycle_timebox,
         development_timebox=development_timebox,
+        ending=ending,
     )
     if len(markdown) > _REPORTING_BUDGET_CHARACTERS:
         raise ValueError("run_time_report exceeds its reporting budget")
@@ -519,6 +538,7 @@ def emit_run_time_report_safely(
     getenv: Callable[[str], str | None] = _env.getenv,
     cycle_timebox: CycleTimeboxPolicy | None = None,
     development_timebox: DevelopmentTimeboxPolicy | None = None,
+    ending: Sequence[str] = (),
 ) -> None:
     try:
         emit_run_time_report(
@@ -529,6 +549,7 @@ def emit_run_time_report_safely(
             getenv=getenv,
             cycle_timebox=cycle_timebox,
             development_timebox=development_timebox,
+            ending=ending,
         )
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         logger.error("run_time_report emission failed: {}", exc)

@@ -51,6 +51,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "launching an agent now counts it, so the reducer receives the planning state with one "
         "agent call recorded; the whole state is still compared, not only its identity"
     ),
+    "TestPipelineRunnerLoop.test_save_checkpoint_effect_triggers_checkpoint_and_returns_success": (
+        "the folder of this test has no git repository, so its commit and state cannot be checked; the "
+        "ending has to say so instead of calling the run successful, and the whole line and exit "
+        "code 0 are asserted"
+    ),
 }
 
 
@@ -272,7 +277,9 @@ class TestPipelineRunnerLoop:
         ckpt_save.assert_called_once_with(state, ANY)
         assert reducer_events == [PipelineEvent.CHECKPOINT_SAVED]
         printed = captured_console.export_text()
-        assert "Pipeline completed successfully" in printed
+        assert (
+            "Pipeline ended. Could not be checked: last commit; state of the checkout."
+        ) in printed
 
     def test_exit_failure_effect_enters_recovery(self, monkeypatch: pytest.MonkeyPatch) -> None:
         state = PipelineState(phase="planning")

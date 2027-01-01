@@ -746,7 +746,7 @@ tests/test_rfc013_db_close_best_effort.py|0,4,0
 tests/test_run_loop_configured_cap.py|12,0,9
 tests/test_run_loop_decision_delegation.py|0,1,3
 tests/test_run_loop_failed_ladder_terminal.py|12,2,13
-tests/test_run_loop_pro_integration.py|30,3,11
+tests/test_run_loop_pro_integration.py|29,3,11
 tests/test_run_loop_resolver_cooldown_wait.py|6,2,4
 tests/test_run_loop_resolver_ledger.py|0,0,3
 tests/test_run_loop_setters_only.py|1,0,1

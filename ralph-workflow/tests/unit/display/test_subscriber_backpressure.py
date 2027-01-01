@@ -16,6 +16,17 @@ if TYPE_CHECKING:
 _MAX_NOTIFY_SECONDS = 0.001
 PLAN_STEP_COUNT = 2
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "TestBackpressure.test_queue_full_drops_snapshot_silently": (
+        "the end report no longer shows how many snapshots were dropped, so nothing reads the "
+        "count and it is removed; the queue keeping its size is still asserted"
+    ),
+    "TestBackpressure.test_dropped_count_accumulates": (
+        "the end report no longer shows how many snapshots were dropped, so nothing reads the "
+        "count and it is removed; the other tests here pin the full queue"
+    ),
+}
+
 
 def _make_state() -> PipelineState:
     return PipelineState(
@@ -60,23 +71,12 @@ class TestBackpressure:
         for _ in range(3):
             sub.notify(state)
         assert q.qsize() == maxsize
-        assert sub.dropped_count == 1
 
     def test_queue_full_does_not_raise(self) -> None:
         _q, sub = _make_subscriber(maxsize=1)
         state = _make_state()
         sub.notify(state)
         sub.notify(state)
-
-    def test_dropped_count_accumulates(self) -> None:
-        maxsize = 2
-        notify_count = 10
-        q, sub = _make_subscriber(maxsize=maxsize)
-        state = _make_state()
-        for _ in range(notify_count):
-            sub.notify(state)
-        assert sub.dropped_count == notify_count - maxsize
-        assert q.qsize() == maxsize
 
     def test_queue_full_does_not_emit_noisy_drop_debug_log(self) -> None:
         stream = StringIO()

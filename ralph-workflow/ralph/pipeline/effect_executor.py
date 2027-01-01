@@ -1138,7 +1138,11 @@ def _record_started_round(ctx: _AgentInvocationCtx) -> None:
         and not ctx.parallel_worker
         and works_against_a_time_limit(str(ctx.effect.phase), ctx.policy_bundle.pipeline)
     ):
-        record_round_started(FsWorkspace(ctx.workspace_scope.root), run=ctx.state.run_id)
+        record_round_started(
+            FsWorkspace(ctx.workspace_scope.root),
+            run=ctx.state.run_id,
+            cycle=ctx.state.counted_cycles,
+        )
 
 
 def _works_on_an_execution_phase(

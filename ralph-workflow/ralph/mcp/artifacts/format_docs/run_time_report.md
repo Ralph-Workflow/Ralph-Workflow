@@ -7,7 +7,10 @@ A runtime-generated summary of one pipeline run. It is written to
 The report has frontmatter `type: run_time_report`, `outcome:`,
 `elapsed_seconds:`, and `final_phase:`, plus these sections: `Summary`,
 `Timing`, `Phases`, `Slowest Steps`, `Signals`, and the optional
-`Memory Findings` and `Cycle Timebox` sections.
+`Ending`, `Memory Findings`, `Development Timebox`, and `Cycle Timebox`
+sections. A completed run adds `Ending`: whether it ended with open work, the
+last commit and where it is published, the result of the project check on that
+commit, the last analysis, and the command that goes on.
 Each section has stable-ID list items. Its fixed shape makes runs comparable
 without reading logs. A non-completed run whose
 `last_failure_category` is `artifact_validation` adds the `SG-2` validation
@@ -49,7 +52,9 @@ final_phase: development
 
 The reporting budget is 1,600 characters. Per-phase values use the maximum
 elapsed time for each phase across iterations; only the six slowest phases are
-listed. Unavailable telemetry is stated rather than guessed. The optional
+listed. Phases are dropped before lines of `Ending` when the report would not
+fit. The counts in `SG-1` cover the whole run since it first began, and the
+elapsed time covers the last start. Unavailable telemetry is stated rather than guessed. The optional
 `Memory Findings` section is populated only from newline-delimited
 `RALPH_RUN_TIME_REPORT_MEMORY_FINDINGS`; blank entries are dropped and at most
 eight findings are retained. Leave it unset for the normal fixed report.

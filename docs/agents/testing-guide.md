@@ -446,7 +446,7 @@ a ledger row is a defect, and so is a ledger row without a retained entry.
 The ratchet and the whole-tree reconciliation are what keep the table honest.
 
 | cluster | files | setattr_private | private_import | private_attr | total | owner |
-| root | 464 | 393 | 845 | 853 | 2091 | follow-up: backlog white-box conversion unit |
+| root | 464 | 392 | 845 | 853 | 2090 | follow-up: backlog white-box conversion unit |
 | mcp-bridge | 82 | 23 | 265 | 137 | 425 | follow-up: mcp public-seam unit |
 | agents | 100 | 34 | 281 | 100 | 415 | follow-up: agent public-seam unit |
 | auto-integrate | 41 | 162 | 38 | 54 | 254 | follow-up: auto-integrate public-seam unit |
@@ -1241,7 +1241,7 @@ file; `sa` = `setattr_private`, `pi` = `private_import`, `pa` = `private_attr`.
 | `tests/test_run_loop_configured_cap.py` | 12 | 0 | 9 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: run-loop public-seam unit |
 | `tests/test_run_loop_decision_delegation.py` | 0 | 1 | 3 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: run-loop public-seam unit |
 | `tests/test_run_loop_failed_ladder_terminal.py` | 12 | 2 | 13 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: run-loop public-seam unit |
-| `tests/test_run_loop_pro_integration.py` | 30 | 3 | 11 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: run-loop public-seam unit |
+| `tests/test_run_loop_pro_integration.py` | 29 | 3 | 11 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: run-loop public-seam unit |
 | `tests/test_run_loop_resolver_cooldown_wait.py` | 6 | 2 | 4 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: run-loop public-seam unit |
 | `tests/test_run_loop_resolver_ledger.py` | 0 | 0 | 3 | root | private-attribute-assert | assert the public result instead of the private attribute | follow-up: run-loop public-seam unit |
 | `tests/test_run_loop_setters_only.py` | 1 | 0 | 1 | root | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: run-loop public-seam unit |

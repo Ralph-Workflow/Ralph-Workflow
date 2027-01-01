@@ -619,7 +619,17 @@ A completed run emits two durable closing surfaces. ``[run-end]`` is the
 compact operational recap; ``[run-completion]`` is the standalone final summary
 and remains visible in ``--quiet`` mode. Both success and failure use the same
 rule-delimited family and canonical ``key=value`` values. The summary leads with
-its outcome and exit trigger. On failure it then shows ``failed_phase=<name>``
+its outcome and exit trigger. A completed run then names what it left open: the
+cycles done, the last commit and whether it is published, the result of the
+project check on that commit with its failed steps and output file, uncommitted
+changes, the last analysis with later commits it did not see or a development
+round that was cut off, open points of the policy review, and the command that
+goes on. Changes from before the run, and commits of rounds that the policy
+leaves without an analysis because they were short, are named but do not count
+as open. The run is called successful only when nothing is open and everything
+could be read; otherwise its first line names what is open and what could not
+be checked. Each group of numbers says whether it counts since the run began or
+since the last start. On failure it then shows ``failed_phase=<name>``
 and the labelled error cause before elapsed time, metrics, decisions, review,
 activity, and any ``raw_overflow=`` recovery destination. Explicit labels keep
 warnings and failures distinguishable when colour is disabled.

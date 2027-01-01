@@ -31,6 +31,14 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.timeout_seconds(5)
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_single_agent_visual_parity": (
+        "the folder of this test has no git repository, so its commit and state cannot be checked; the "
+        "ending has to say so instead of calling the run successful, and the whole line and exit "
+        "code 0 are asserted"
+    ),
+}
+
 
 def _load_default_policy_bundle() -> object:
     defaults_dir = Path(__file__).resolve().parents[1] / "ralph" / "policy" / "defaults"
@@ -327,7 +335,10 @@ def test_single_agent_visual_parity(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "[phase] ◆ development" in output
     assert "[phase] development_analysis" in output
     assert "[phase] complete" in output
-    assert "Pipeline completed successfully." in output
+    assert (
+        "Pipeline completed with open work: PROMPT.md not worked on. "
+        "Could not be checked: last commit; state of the checkout."
+    ) in output
 
 
 def test_run_notifies_dashboard_subscriber_after_reduce(monkeypatch: pytest.MonkeyPatch) -> None:

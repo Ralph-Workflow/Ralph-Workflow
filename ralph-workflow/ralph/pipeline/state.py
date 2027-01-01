@@ -545,6 +545,10 @@ class PipelineState(_FrozenPipelineStateModel):
     def get_budget_cap(self, counter_name: str) -> int:
         return self.budget_caps.get(counter_name, 0)
 
+    @property
+    def counted_cycles(self) -> int:
+        return sum(self.outer_progress.values())
+
     def get_outer_progress(self, counter_name: str) -> int:
         return self.outer_progress.get(counter_name, 0)
 

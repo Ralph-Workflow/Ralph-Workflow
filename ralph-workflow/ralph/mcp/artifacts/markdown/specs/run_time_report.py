@@ -15,6 +15,7 @@ RUN_TIME_REPORT_SPEC = MdArtifactSpec(
     closed_frontmatter={"type": FrontmatterVocabulary(("run_time_report",), "RTR001")},
     sections={
         "Summary": SectionRule(require_items=True, max_items=1, allow_body=True),
+        "Ending": SectionRule(required=False, require_items=True, allow_body=False),
         "Timing": SectionRule(require_items=True, allow_body=True),
         "Phases": SectionRule(require_items=True, allow_body=True),
         "Slowest Steps": SectionRule(require_items=True, allow_body=True),

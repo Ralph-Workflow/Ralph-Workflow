@@ -49,19 +49,14 @@ def emit_final_summary(
     subscriber: PipelineSubscriber | None = None,
     display: ParallelDisplay | None = None,
     display_context: DisplayContext,
+    ending: tuple[str, ...] = (),
 ) -> None:
     try:
         snapshot_from_state = _snapshot_from_state_func()
 
-        dropped_count = 0
         snapshot: PipelineSnapshot | None = None
         if subscriber is not None:
             try:
-                try:
-                    dropped_count_raw: object = object.__getattribute__(subscriber, "dropped_count")
-                except AttributeError:
-                    dropped_count_raw = 0
-                dropped_count = dropped_count_raw if isinstance(dropped_count_raw, int) else 0
                 snapshot = subscriber.build_snapshot(state)
             except (AttributeError, OSError, RuntimeError, ValueError, KeyError):
                 logger.debug(
@@ -86,7 +81,7 @@ def emit_final_summary(
             elapsed_seconds = None
         cs_opts = CompletionSummaryOptions(
             workspace_root=workspace_root,
-            dropped_count=dropped_count,
+            ending=ending,
             include_context_sections=not state.interrupted_by_user,
             content_block_count=content_block_count,
             thinking_block_count=thinking_block_count,

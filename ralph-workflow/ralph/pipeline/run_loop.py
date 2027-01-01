@@ -30,10 +30,12 @@ from ralph.display.parallel_display import (
     emit_activity_line,
     phase_style_for_phase,
     status_text,
+    subscriber_for_display,
 )
 from ralph.display.status_bar import StatusBarModel
 from ralph.git._own_repository import folder_with_git, not_the_own_repository
 from ralph.git.agent_state import restore_untracked_agent_files
+from ralph.git.changes_before_run import remember_changes_before_run
 from ralph.git.proposal_seal import baseline_is_restorable, diff_tree, seal_baseline
 from ralph.git.proposal_seal_error import ProposalSealError
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
@@ -124,6 +126,7 @@ from ralph.pipeline.rebase_state import (
     StartupRetentionReason,
 )
 from ralph.pipeline.retry_diagnostic import RetryDiagnosticHooks
+from ralph.pipeline.run_ending import ending_of_run
 from ralph.pipeline.run_time_report import emit_run_time_report_safely
 from ralph.pipeline.stalled_retained_hold import (
     end_stalled_retained_hold,
@@ -135,10 +138,16 @@ from ralph.pipeline.status_bar_authority import (
     show_phase_status,
     status_bar_authority,
 )
+from ralph.pipeline.unneeded_analysis import analysis_was_not_needed
 from ralph.process.manager import get_process_manager
 from ralph.program_name import check_config_hint, started_command
 from ralph.project_policy.put_back_facts import forget_put_back_facts
-from ralph.prompts.last_cycle import record_cut_round, record_round_ended, round_is_open
+from ralph.prompts.last_cycle import (
+    record_analysis_not_needed,
+    record_cut_round,
+    record_round_ended,
+    round_is_open,
+)
 from ralph.prompts.partial_development_result import discard_partial_development_result
 from ralph.recovery.connectivity import ConnectivityEvent, ConnectivityMonitor, ConnectivityState
 from ralph.recovery.controller import RecoveryController
@@ -533,6 +542,9 @@ def _setup_active_display(
 
     if display is not None:
         active: ParallelDisplay = display
+        subscriber = subscriber_for_display(active)
+        if subscriber is not None:
+            subscriber.use_policy(policy_bundle.pipeline)
     else:
         active = build_default_display_legacy_bridge(
             workspace_scope.root,
@@ -1439,6 +1451,7 @@ def _resolve_initial_state(
         forget_put_back_facts(workspace_root)
         restore_untracked_agent_files(workspace_root)
         start_run_baseline(workspace_root)
+        remember_changes_before_run(workspace_root)
     fresh_state = _create_initial_state(
         config,
         policy_bundle,
@@ -4068,6 +4081,8 @@ def _record_how_the_round_ended(
     ):
         return
     workspace = FsWorkspace(ctx.workspace_scope.root)
+    if analysis_was_not_needed(before, after, policy):
+        record_analysis_not_needed(workspace, cycle=before.counted_cycles)
     if not round_is_open(workspace, run=after.run_id):
         return
     if development_round_was_cut(before, after, policy):
@@ -4346,12 +4361,6 @@ def _emit_post_loop_result(
                 exit_trigger=_exit_trigger,
                 outer_dev_iteration=_outer_dev,
             )
-            if exit_code == 0:
-                with LogDisplayFaults():
-                    active_display.emit(
-                        unit_id="run",
-                        line=f"\n{RUN_COMPLETION_STAR_CTA}",
-                    )
 
 
 def _effect_executor_seam_injected() -> bool:
@@ -4644,6 +4653,7 @@ def _cleanup_pipeline(
     unsubscribe_display: Callable[[], None],
     display_stop: Callable[[], None],
     state: PipelineState,
+    ending: tuple[str, ...] = (),
 ) -> None:
     _run_cleanup_step("unsubscribe_bus", "unsubscribe", unsubscribe_bus)
     _run_cleanup_step("unsubscribe_display", "unsubscribe", unsubscribe_display)
@@ -4671,6 +4681,7 @@ def _cleanup_pipeline(
             subscriber=cast("PipelineSubscriber | None", loop_ctx.effective_pipeline_subscriber),
             display=loop_ctx.active_display,
             display_context=loop_ctx.display_context,
+            ending=ending,
         )
 
     _run_cleanup_step("final_summary", "emit", _emit_summary)
@@ -4713,6 +4724,14 @@ def _report_pending_remote_publication(state: PipelineState, ctx: LoopContext) -
     )
 
 
+def _announce_ending(state: PipelineState, ctx: LoopContext) -> tuple[str, ...]:
+    ending = ending_of_run(
+        ctx.workspace_scope.root, state, config=ctx.config, policy=ctx.policy_bundle.pipeline
+    )
+    ctx.active_display.emit(None, ending.headline)
+    return ending.lines
+
+
 def _execute_with_cleanup(
     initial_state: PipelineState,
     loop_ctx: LoopContext,
@@ -4725,6 +4744,7 @@ def _execute_with_cleanup(
 ) -> int:
     exit_code = 0
     completed = False
+    ending: tuple[str, ...] = ()
     state = initial_state
     started_at = time.monotonic()
     try:
@@ -4749,6 +4769,8 @@ def _execute_with_cleanup(
                 state, prev_phase, early_exit = _run_inner_loop(state, loop_ctx, prev_phase)
                 if early_exit is not None:
                     exit_code = early_exit
+                    if exit_code == 0:
+                        ending = _announce_ending(state, loop_ctx)
                     return exit_code
             except KeyboardInterrupt:
                 state = loop_ctx.latest_state[0]
@@ -4778,13 +4800,11 @@ def _execute_with_cleanup(
                 loop_ctx.latest_state[:] = [state]
                 try:
                     state = _report_pending_remote_publication(state, loop_ctx)
+                    ending = _announce_ending(state, loop_ctx)
                 except KeyboardInterrupt:
                     exit_code = _handle_keyboard_interrupt(state, loop_ctx)
                     state = state.copy_with(interrupted_by_user=True)
                     return exit_code
-                loop_ctx.active_display.emit(
-                    "run", "[green]Pipeline completed successfully.[/green]"
-                )
                 completed = True
             else:
                 state = state.copy_with(
@@ -4816,8 +4836,14 @@ def _execute_with_cleanup(
             elapsed_seconds=time.monotonic() - started_at,
             cycle_timebox=loop_ctx.policy_bundle.pipeline.cycle_timebox,
             development_timebox=loop_ctx.policy_bundle.pipeline.development_timebox,
+            ending=ending,
         )
-        _cleanup_pipeline(loop_ctx, unsubscribe_bus, unsubscribe_display, display_stop, state)
+        _cleanup_pipeline(
+            loop_ctx, unsubscribe_bus, unsubscribe_display, display_stop, state, ending
+        )
+        if ending:
+            with LogDisplayFaults():
+                loop_ctx.active_display.emit(None, RUN_COMPLETION_STAR_CTA)
         finish_run_baseline(loop_ctx.workspace_scope.root, completed=completed and exit_code == 0)
     return exit_code
 

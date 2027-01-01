@@ -47,7 +47,7 @@ def integrate_and_name_the_landed_commit(
         if summary is not None:
             display.record_artifact_outcome(summary)
         word = _exit_word(
-            missing_on_the_remote=_missing_on_the_remote(root, config, landed, outcome),
+            missing_on_the_remote=remote_has_commit(root, config, landed, outcome) is False,
             ending=GateEnding.NOT_RUN if outcome.gate_did_not_run else _gate_ending(root, landed),
         )
         if word is not None:
@@ -79,21 +79,23 @@ def _authorship(root: Path, sha: str) -> tuple[str | None, str | None, int]:
         return commit.author.name, commit.author.email, commit.authored_date
 
 
-def _missing_on_the_remote(
+def remote_has_commit(
     root: Path, config: UnifiedConfig, landed: str, outcome: RebaseState
-) -> bool:
-    if not remote_sync_enabled(config) or outcome.last_pushed_sha == landed:
-        return False
+) -> bool | None:
+    if not remote_sync_enabled(config):
+        return None
+    if outcome.last_pushed_sha == landed:
+        return True
     name = remote_target_name(config)
     with Repo(root) as repo:
         remote = next((remote for remote in repo.remotes if remote.name == name), None)
         if remote is None or outcome.last_target is None:
-            return False
+            return None
         tracked = next(
             (ref.commit.hexsha for ref in remote.refs if ref.remote_head == outcome.last_target),
             None,
         )
-    return tracked is None or not is_ancestor(root, landed, tracked)
+    return tracked is not None and is_ancestor(root, landed, tracked)
 
 
 def _gate_ending(root: Path, landed: str) -> GateEnding | None:
@@ -115,4 +117,4 @@ def _exit_word(*, missing_on_the_remote: bool, ending: GateEnding | None) -> Pha
     return PhaseExitWord(f"{place}, publication gate {ending}")
 
 
-__all__ = ["integrate_and_name_the_landed_commit"]
+__all__ = ["integrate_and_name_the_landed_commit", "remote_has_commit"]

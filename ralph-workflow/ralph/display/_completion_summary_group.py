@@ -12,7 +12,6 @@ from ralph.display.completion_summary import (
     _analysis_decision_summary,
     _commit_message_lines,
     _debug_breadcrumb_lines,
-    _dropped_count_line,
     _exit_trigger_label,
     _has_iteration_context,
     _iteration_context_lines,
@@ -20,6 +19,7 @@ from ralph.display.completion_summary import (
     analysis_decision_badge,
     has_active_artifact_validation_failure,
     make_badge_text,
+    metrics_text,
     style_for_role,
     style_for_terminal_failure,
 )
@@ -60,19 +60,8 @@ def _analysis_items(snapshot: PipelineSnapshot) -> list[Text]:
     return items
 
 
-def _tail_items(
-    snapshot: PipelineSnapshot,
-    workspace_root: Path | None,
-    pipeline_policy: PipelinePolicy | None,
-    dropped_count: int,
-    *,
-    include_context_sections: bool,
-    style: str,
-) -> list[Text | Rule]:
+def _tail_items(snapshot: PipelineSnapshot, *, style: str) -> list[Text | Rule]:
     items: list[Text | Rule] = []
-    dropped_line = _dropped_count_line(dropped_count)
-    if dropped_line:
-        items.append(Text(f"  {dropped_line}", style=style))
     breadcrumb_lines = _debug_breadcrumb_lines(snapshot)
     if breadcrumb_lines:
         items.append(Rule("Debug", style="theme.text.muted"))
@@ -137,7 +126,6 @@ def _activity_section(
     style: str,
 ) -> list[Text | Rule]:
     activity_parts: list[str] = [
-        f"agent_calls={snapshot.total_agent_calls}",
         f"content_blocks={options.content_block_count}",
         f"thinking_blocks={options.thinking_block_count}",
         f"tool_calls={options.tool_call_count}",
@@ -147,7 +135,7 @@ def _activity_section(
         activity_parts.append(f"raw_overflow={options.overflow_path}")
     items: list[Text | Rule] = [
         Rule("Activity", style=style),
-        Text("  " + " ".join(activity_parts), style=style),
+        Text(f"  {' '.join(activity_parts)} (since the last start)", style=style),
     ]
     return items
 
@@ -202,13 +190,18 @@ def render_completion_summary_group(
 
     renderables: list[Rule | Text] = [Rule(title, style=style)]
     renderables.append(Text(f"  exit={_exit_trigger_label(snapshot)}", style=style))
+    renderables.extend(Text(f"  {line}", style=style) for line in options.ending)
     if failed:
         renderables.append(Text(f"  failed_phase={snapshot.phase}", style=style))
         renderables.append(Rule("Error Cause", style=style))
         renderables.append(Text(f"  {snapshot.last_error or 'unknown failure'}", style=style))
     if options.elapsed_seconds is not None:
         renderables.append(
-            Text(f"  elapsed={format_elapsed_seconds(options.elapsed_seconds)}", style=style)
+            Text(
+                f"  elapsed={format_elapsed_seconds(options.elapsed_seconds)}"
+                " (since the last start)",
+                style=style,
+            )
         )
 
     renderables.extend(
@@ -220,16 +213,7 @@ def render_completion_summary_group(
         )
     )
     renderables.append(Rule("Metrics", style=style))
-    renderables.append(
-        Text(
-            f"  agent_calls={snapshot.total_agent_calls} "
-            f"continuations={snapshot.total_continuations} "
-            f"fallbacks={snapshot.total_fallbacks} "
-            f"retries={snapshot.total_retries} "
-            f"pushes={snapshot.push_count} (since the run began)",
-            style=style,
-        )
-    )
+    renderables.append(Text(f"  {metrics_text(snapshot)}", style=style))
     renderables.extend(_decisions_section(snapshot, style))
     renderables.extend(_review_section(snapshot, options.pipeline_policy))
     renderables.extend(_analysis_section(snapshot, options.pipeline_policy, style))
@@ -245,15 +229,6 @@ def render_completion_summary_group(
         _commit_section(options.workspace_root, options.pipeline_policy, snapshot.pr_url)
     )
     renderables.extend(_auto_integrate_items(snapshot, style))
-    renderables.extend(
-        _tail_items(
-            snapshot,
-            options.workspace_root,
-            options.pipeline_policy,
-            options.dropped_count,
-            include_context_sections=options.include_context_sections,
-            style=style,
-        )
-    )
+    renderables.extend(_tail_items(snapshot, style=style))
     renderables.append(Rule(style=style))
     return Group(*renderables)

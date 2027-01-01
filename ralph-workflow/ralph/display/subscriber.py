@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from queue import Full, Queue
@@ -77,7 +78,6 @@ class PipelineSubscriber:
         self._queue = queue
         self._run_id = run_id
         self._workspace_root = workspace_root
-        self._dropped_count = 0
         self._lock = threading.Lock()
         self._on_snapshot = on_snapshot
         self._pipeline_policy: PipelinePolicy | None = pipeline_policy
@@ -121,10 +121,6 @@ class PipelineSubscriber:
         self._snapshot_cache = None
 
     @property
-    def dropped_count(self) -> int:
-        return self._dropped_count
-
-    @property
     def decision_log(self) -> tuple[tuple[str, str, str, str], ...]:
         with self._lock:
             return tuple(self._decision_log)
@@ -146,6 +142,11 @@ class PipelineSubscriber:
     @property
     def pipeline_policy(self) -> PipelinePolicy | None:
         return self._pipeline_policy
+
+    def use_policy(self, policy: PipelinePolicy) -> None:
+        with self._lock:
+            self._pipeline_policy = policy
+            self._invalidate_snapshot_cache_locked()
 
     @property
     def last_tool_name(self) -> str | None:
@@ -418,12 +419,12 @@ class PipelineSubscriber:
             return
 
         policy = self._pipeline_policy
-        prev_role = policy.phases[prev].role if policy and prev in policy.phases else None
+        prev_def = policy.phases[prev] if policy and prev in policy.phases else None
+        prev_role = prev_def.role if prev_def is not None else None
         cur_role = policy.phases[cur].role if policy and cur in policy.phases else None
 
-        if prev_role == "analysis":
-            commit_role = "commit"
-            decision = "proceed" if cur_role == commit_role else "revise"
+        if prev_def is not None and prev_role == "analysis":
+            decision = "proceed" if cur == prev_def.transitions.on_success else "revise"
             self._append_decision_log_locked(
                 phase=prev,
                 decision=decision,
@@ -569,10 +570,8 @@ class PipelineSubscriber:
         self._enqueue(snapshot)
 
     def _enqueue(self, snapshot: PipelineSnapshot) -> None:
-        try:
+        with suppress(Full):
             self._queue.put_nowait(snapshot)
-        except Full:
-            self._dropped_count += 1
 
 
 __all__ = ["PipelineSubscriber"]

@@ -39,6 +39,14 @@ if TYPE_CHECKING:
     from ralph.config.models import UnifiedConfig
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_runner_exit_success_blocked_by_unreadable_record": (
+        "the runner no longer prints that the run was successful, so there is no such function to "
+        "replace; the refusal itself, exit code 1, is still asserted"
+    ),
+}
+
+
 def _load_run_loop() -> ModuleType:
     return importlib.import_module("ralph.pipeline.run_loop")
 
@@ -700,9 +708,7 @@ def test_retained_integration_reason_unreadable_blocks_dispatch(tmp_path: Path) 
     assert retained_integration_reason(tmp_path) is not None
 
 
-def test_runner_exit_success_blocked_by_unreadable_record(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_runner_exit_success_blocked_by_unreadable_record(tmp_path: Path) -> None:
     import types
 
     from ralph.pipeline.auto_integrate_record import record_path
@@ -712,12 +718,6 @@ def test_runner_exit_success_blocked_by_unreadable_record(
     record_path(tmp_path).parent.mkdir(parents=True, exist_ok=True)
     record_path(tmp_path).write_text("{corrupt", encoding="utf-8")
     state = PipelineState(phase="complete")
-    emitted: list[str] = []
-    monkeypatch.setattr(
-        runner_module,
-        "_emit_success_exit",
-        lambda _display, _getenv: emitted.append("success") or 0,
-    )
     code = runner_module._handle_inline_effect(
         effect=ExitSuccessEffect(),
         state=state,
@@ -735,7 +735,6 @@ def test_runner_exit_success_blocked_by_unreadable_record(
         recovery_controller=None,
     )
     assert code == 1
-    assert emitted == []
 
 
 def _wu_b_ctx(tmp_path: Path, state: PipelineState) -> object:

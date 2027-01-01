@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import os
 import time
 import uuid
 from inspect import signature
@@ -41,7 +40,6 @@ from ralph.mcp.server.lifecycle import (
     start_mcp_server,
 )
 from ralph.mcp.session_plan import build_session_mcp_plan
-from ralph.onboarding import github_star_cta
 from ralph.phases import handle_phase, register_role_handlers
 from ralph.phases._commit_review_events import (
     CommitReviewEvent,
@@ -2080,7 +2078,9 @@ def _run_fan_out_phase(
         parallel=True,
     )
     if works_against_a_time_limit(effect.phase, policy_bundle.pipeline):
-        record_round_started(FsWorkspace(workspace_scope.root), run=state.run_id)
+        record_round_started(
+            FsWorkspace(workspace_scope.root), run=state.run_id, cycle=state.counted_cycles
+        )
     _publish_fan_out_cycle_deadline(state, effect.phase, policy_bundle, routing_timing)
 
     def integrate_after_successful_fan_out(finished_state: PipelineState) -> PipelineState:
@@ -2969,7 +2969,7 @@ def _handle_inline_effect(
     if isinstance(effect, ExitSuccessEffect):
         record = read_record(workspace_scope.root)
         return (
-            _emit_success_exit(display, os.getenv)
+            0
             if is_terminal_success_eligible(state, record, state.rebase)
             and (record is not None or retained_integration_reason(workspace_scope.root) is None)
             else 1
@@ -3002,17 +3002,6 @@ def _handle_inline_effect(
         return recovered_state
 
     return None
-
-
-def _emit_success_exit(
-    display: ParallelDisplay | None,
-    getenv: EnvGetter,
-) -> int:
-    emit_activity_line(display, None, "[green]Pipeline completed successfully.[/green]")
-    show_cta = (hash(str(os.getpid()) + str(getenv("USER") or "")) % 2) == 0
-    if show_cta:
-        emit_activity_line(display, None, f"[bold yellow]{github_star_cta()}[/bold yellow]")
-    return 0
 
 
 def _call_determine_effect_from_policy(

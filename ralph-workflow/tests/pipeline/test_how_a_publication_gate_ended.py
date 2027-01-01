@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from ralph.pipeline.gate_ending import GateEnding, ending_of
+from ralph.pipeline.gate_failure_lines import failed_steps
 from ralph.pipeline.publication_gate import (
     MAX_INCONCLUSIVE_GATE_RUNS,
     PublicationGateResult,
@@ -65,6 +66,8 @@ def _recorded(root: Path) -> PublicationGateResult:
         (-11, "Segmentation fault\n", False, GateEnding.RED),
         (-11, "", False, GateEnding.RED),
         (124, "FAILED tests/a.py::b\n", True, GateEnding.RED),
+        (1, "FAILED (failures=1)\n", False, GateEnding.RED),
+        (124, "FAILED (failures=1)\n", True, GateEnding.RED),
         (124, "lint failed\n", True, GateEnding.TIMED_OUT),
         (2, f"{_BUDGET}❌ Types failed in 120.6s\n", False, GateEnding.RED),
     ],
@@ -79,6 +82,10 @@ def test_the_record_says_how_the_gate_ended(
     assert ending_of(result) is ending
     assert result.passed is (ending is GateEnding.PASSED)
     assert result.never_passed is (ending is not GateEnding.PASSED)
+
+
+def test_a_count_of_failures_is_not_named_as_a_failed_step() -> None:
+    assert failed_steps("FAILED (failures=1)\nFAILED tests/a.py::b\n") == ["tests/a.py::b"]
 
 
 @pytest.mark.parametrize(

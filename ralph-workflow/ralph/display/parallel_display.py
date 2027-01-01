@@ -2934,7 +2934,7 @@ class ParallelDisplay:
             )
             t.append("Ralph Workflow run end", style="theme.banner.title")
             self._console.print(t, markup=False, highlight=False, no_wrap=True)
-            phase_elapsed = f"[run-end] phase={phase} elapsed={elapsed_str}"
+            phase_elapsed = f"[run-end] phase={phase} elapsed={elapsed_str} (since the last start)"
             if exit_trigger is not None:
                 phase_elapsed += f" exit={exit_trigger}"
             if outer_dev_iteration is not None:
@@ -2945,21 +2945,19 @@ class ParallelDisplay:
                 highlight=False,
                 no_wrap=True,
             )
-            self._console.print(
-                self._build_line(
-                    timestamp,
-                    "INFO",
-                    "META",
-                    f"[run-end] agent_calls={total_agent_calls}"
-                    f" content_blocks={self._run_counters.content_blocks}"
-                    f" thinking_blocks={self._run_counters.thinking_blocks}"
-                    f" tool_calls={self._run_counters.tool_calls}"
-                    f" errors={self._run_counters.errors}",
-                ),
-                markup=False,
-                highlight=False,
-                no_wrap=True,
-            )
+            for counted in (
+                f"agent_calls={total_agent_calls} (since the run began)",
+                f"content_blocks={self._run_counters.content_blocks}"
+                f" thinking_blocks={self._run_counters.thinking_blocks}"
+                f" tool_calls={self._run_counters.tool_calls}"
+                f" errors={self._run_counters.errors} (since the last start)",
+            ):
+                self._console.print(
+                    self._build_line(timestamp, "INFO", "META", f"[run-end] {counted}"),
+                    markup=False,
+                    highlight=False,
+                    no_wrap=True,
+                )
             if pr_url is not None:
                 self._console.print(
                     self._build_line(
@@ -3000,6 +2998,8 @@ class ParallelDisplay:
                 heading = Text()
                 heading.append(title, style=style)
                 self._console.print(heading)
+                for line in resolved_options.ending:
+                    self._console.print(Text(f"  {line}", style=style))
                 self._console.print(
                     Text(
                         f"  exit={_exit_trigger_label(snapshot)}"

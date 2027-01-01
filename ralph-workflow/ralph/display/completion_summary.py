@@ -56,7 +56,7 @@ _BADGE_THEME_KEYS: dict[str, str] = {
 @dataclass(frozen=True)
 class CompletionSummaryOptions:
     workspace_root: Path | None = None
-    dropped_count: int = 0
+    ending: tuple[str, ...] = ()
     content_block_count: int = 0
     thinking_block_count: int = 0
     tool_call_count: int = 0
@@ -98,10 +98,14 @@ def _debug_breadcrumb_lines(snapshot: PipelineSnapshot) -> list[str]:
     return lines
 
 
-def _dropped_count_line(dropped: int) -> str:
-    if dropped <= 0:
-        return ""
-    return f"Snapshots dropped: {dropped}"
+def metrics_text(snapshot: PipelineSnapshot) -> str:
+    return (
+        f"agent_calls={snapshot.total_agent_calls} "
+        f"continuations={snapshot.total_continuations} "
+        f"fallbacks={snapshot.total_fallbacks} "
+        f"retries={snapshot.total_retries} "
+        f"pushes={snapshot.push_count} (since the run began)"
+    )
 
 
 def _review_summary_line(snapshot: PipelineSnapshot) -> tuple[str, str] | None:
@@ -221,7 +225,6 @@ def _plain_analysis_lines(snapshot: PipelineSnapshot) -> list[str]:
 def _plain_tail_lines(
     snapshot: PipelineSnapshot,
     workspace_root: Path | None,
-    dropped_count: int,
 ) -> list[str]:
     lines: list[str] = []
     lines.extend(_commit_message_lines(workspace_root))
@@ -236,9 +239,6 @@ def _plain_tail_lines(
     if debug_lines:
         lines.append("Debug:")
         lines.extend(f"  {ln}" for ln in debug_lines)
-    dropped_line = _dropped_count_line(dropped_count)
-    if dropped_line:
-        lines.append(dropped_line)
     if snapshot.auto_integrate_action is not None:
         lines.append(
             "Auto-integrate: "
@@ -269,26 +269,22 @@ def render_completion_summary(
     ]
 
     lines.append(f"Exit: {_exit_trigger_label(snapshot)}")
+    lines.extend(opts.ending)
     if failed:
         lines.append(f"failed_phase={snapshot.phase}")
         lines.append(f"Error: {snapshot.last_error or 'unknown failure'}")
 
     if opts.elapsed_seconds is not None:
-        lines.append(f"Elapsed: {format_elapsed_seconds(opts.elapsed_seconds)}")
+        lines.append(
+            f"Elapsed: {format_elapsed_seconds(opts.elapsed_seconds)} (since the last start)"
+        )
 
     if snapshot.plan_summary:
         lines.append(f"Plan: {snapshot.plan_summary}")
     if snapshot.plan_scope_items:
         lines.append(f"Scope: {len(snapshot.plan_scope_items)} item(s)")
 
-    lines.append(
-        "Metrics: "
-        f"agent_calls={snapshot.total_agent_calls} "
-        f"continuations={snapshot.total_continuations} "
-        f"fallbacks={snapshot.total_fallbacks} "
-        f"retries={snapshot.total_retries} "
-        f"pushes={snapshot.push_count} (since the run began)"
-    )
+    lines.append(f"Metrics: {metrics_text(snapshot)}")
 
     activity_parts: list[str] = []
     if opts.elapsed_seconds is not None:
@@ -299,7 +295,7 @@ def render_completion_summary(
     activity_parts.append(f"errors={opts.error_count}")
     if opts.overflow_path is not None:
         activity_parts.append(f"raw_overflow={opts.overflow_path}")
-    lines.append("Activity: " + " ".join(activity_parts))
+    lines.append(f"Activity: {' '.join(activity_parts)} (since the last start)")
 
     lines.extend(_plain_decision_lines(snapshot))
 
@@ -316,7 +312,7 @@ def render_completion_summary(
         lines.extend(f"  {ln}" for ln in iter_lines)
 
     tail_snapshot = snapshot if not failed else _snapshot_without_error(snapshot)
-    lines.extend(_plain_tail_lines(tail_snapshot, opts.workspace_root, opts.dropped_count))
+    lines.extend(_plain_tail_lines(tail_snapshot, opts.workspace_root))
 
     return Text("\n".join(lines))
 
@@ -369,6 +365,7 @@ __all__ = [
     "emit_completion_summary",
     "has_active_artifact_validation_failure",
     "make_badge_text",
+    "metrics_text",
     "render_completion_summary",
     "render_completion_summary_group",
     "style_for_role",

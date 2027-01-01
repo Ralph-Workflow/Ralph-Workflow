@@ -14,6 +14,7 @@ from ralph.checked_accessors import (
     as_str,
     as_str_list,
     loads_json,
+    optional_int,
     optional_str,
 )
 from ralph.git.git_operation_error import GitOperationError
@@ -36,6 +37,17 @@ _REPAIR_EVIDENCE: Final = (
 )
 
 CommitsSince = Callable[[Path, str], list[str] | None]
+
+
+@dataclass(frozen=True)
+class LastAnalysis:
+    status: str
+    passed: bool
+    commit: str | None
+    commits_after: int
+    commits_let_through: int
+    round_cut: bool
+    of_this_prompt: bool
 
 
 @dataclass(frozen=True)
@@ -65,6 +77,9 @@ class _LastCycle:
     cut_commits: list[str] = field(default_factory=list)
     cut_pending: bool = False
     round_open: bool = False
+    cycle: int | None = None
+    cycle_commits: list[str] = field(default_factory=list)
+    let_through: list[str] = field(default_factory=list)
 
 
 def _root(workspace: Workspace) -> Path:
@@ -86,6 +101,9 @@ def _fields(cycle: _LastCycle) -> dict[str, object]:
         "cut_commits": cycle.cut_commits,
         "cut_pending": cycle.cut_pending,
         "round_open": cycle.round_open,
+        "cycle": cycle.cycle,
+        "cycle_commits": cycle.cycle_commits,
+        "let_through": cycle.let_through,
         "verdict": None
         if verdict is None
         else {
@@ -140,20 +158,27 @@ def _result_of(value: object) -> _LastResult | None:
     )
 
 
+def _recorded(workspace: Workspace) -> _LastCycle | None:
+    if not workspace.exists(LAST_CYCLE_RECORD_PATH):
+        return None
+    fields = as_object_dict(loads_json(workspace.read(LAST_CYCLE_RECORD_PATH)))
+    return _LastCycle(
+        task=as_str_list(fields["task"]),
+        verdict=_verdict_of(fields["verdict"]),
+        result=_result_of(fields["result"]),
+        commits=as_str_list(fields["commits"]),
+        cut_commits=as_str_list(fields.get("cut_commits", [])),
+        cut_pending=as_bool(fields.get("cut_pending", False)),
+        round_open=as_bool(fields.get("round_open", False)),
+        cycle=optional_int(fields.get("cycle")),
+        cycle_commits=as_str_list(fields.get("cycle_commits", [])),
+        let_through=as_str_list(fields.get("let_through", [])),
+    )
+
+
 def _load(workspace: Workspace) -> _LastCycle | None:
     try:
-        if not workspace.exists(LAST_CYCLE_RECORD_PATH):
-            return None
-        fields = as_object_dict(loads_json(workspace.read(LAST_CYCLE_RECORD_PATH)))
-        return _LastCycle(
-            task=as_str_list(fields["task"]),
-            verdict=_verdict_of(fields["verdict"]),
-            result=_result_of(fields["result"]),
-            commits=as_str_list(fields["commits"]),
-            cut_commits=as_str_list(fields.get("cut_commits", [])),
-            cut_pending=as_bool(fields.get("cut_pending", False)),
-            round_open=as_bool(fields.get("round_open", False)),
-        )
+        return _recorded(workspace)
     except (OSError, ValueError, TypeError, KeyError):
         return None
 
@@ -182,10 +207,12 @@ def record_development_result(
     _save(workspace, replace(cycle, result=result, cut_pending=False, round_open=False))
 
 
-def record_round_started(workspace: Workspace, *, run: str) -> None:
-    cycle = _cycle_being_worked_on(workspace, run)
-    if not cycle.round_open:
-        _save(workspace, replace(cycle, round_open=True))
+def record_round_started(workspace: Workspace, *, run: str, cycle: int = 0) -> None:
+    recorded = _cycle_being_worked_on(workspace, run)
+    own_commits = recorded.cycle_commits if recorded.cycle == cycle else []
+    started = replace(recorded, round_open=True, cycle=cycle, cycle_commits=own_commits)
+    if started != recorded:
+        _save(workspace, started)
 
 
 def round_is_open(workspace: Workspace, *, run: str) -> bool:
@@ -202,6 +229,14 @@ def record_cut_round(workspace: Workspace, *, run: str) -> None:
     cycle = _cycle_being_worked_on(workspace, run)
     result = replace(cycle.result, before_cut=True) if cycle.result is not None else None
     _save(workspace, replace(cycle, result=result, cut_pending=True, round_open=False))
+
+
+def record_analysis_not_needed(workspace: Workspace, *, cycle: int = 0) -> None:
+    recorded = _load(workspace)
+    if recorded is not None and recorded.cycle == cycle:
+        known = recorded.let_through
+        later = [commit for commit in recorded.cycle_commits if commit not in known]
+        _save(workspace, replace(recorded, let_through=[*later, *known]))
 
 
 def round_was_cut(workspace: Workspace) -> bool:
@@ -226,7 +261,16 @@ def record_development_commit(workspace: Workspace, sha: str, message: str) -> N
     commit = f"{sha} {subject}"
     cut_commits = [commit, *cycle.cut_commits] if cycle.cut_pending else cycle.cut_commits
     commits = [commit, *cycle.commits]
-    _save(workspace, replace(cycle, result=result, commits=commits, cut_commits=cut_commits))
+    _save(
+        workspace,
+        replace(
+            cycle,
+            result=result,
+            commits=commits,
+            cycle_commits=[commit, *cycle.cycle_commits],
+            cut_commits=cut_commits,
+        ),
+    )
 
 
 def record_analysis_verdict(
@@ -246,7 +290,14 @@ def record_analysis_verdict(
     _save(
         workspace,
         replace(
-            cycle, verdict=verdict, result=result, commits=[], cut_commits=[], cut_pending=False
+            cycle,
+            verdict=verdict,
+            result=result,
+            commits=[],
+            cut_commits=[],
+            cut_pending=False,
+            cycle_commits=[],
+            let_through=[],
         ),
     )
 
@@ -455,10 +506,13 @@ def _forget_handover(workspace: Workspace) -> None:
         logger.warning("An old hand-over between cycles could not be removed: {}", exc)
 
 
+def _task_now(workspace: Workspace, run: str) -> list[str]:
+    return [run, current_prompt_digest(_root(workspace)) or ""]
+
+
 def _cycle_of(workspace: Workspace, run: str) -> _LastCycle | None:
     cycle = _load(workspace)
-    task = [run, current_prompt_digest(_root(workspace)) or ""]
-    return cycle if cycle is not None and cycle.task == task else None
+    return cycle if cycle is not None and cycle.task == _task_now(workspace, run) else None
 
 
 def _arrived(
@@ -523,13 +577,33 @@ def last_cycle_note(
     return "\n".join(("## The last cycle", "", *lines))
 
 
+def last_analysis(workspace: Workspace, *, run: str) -> LastAnalysis | None:
+    cycle = _recorded(workspace)
+    if cycle is None or cycle.task[:1] != [run]:
+        return None
+    last_cycle_note(workspace, run=run)
+    verdict = cycle.verdict
+    return LastAnalysis(
+        status=verdict.status if verdict is not None else "",
+        passed=verdict is not None and verdict.passed,
+        commit=verdict.commit if verdict is not None else None,
+        commits_after=len(cycle.commits) - len(cycle.let_through),
+        commits_let_through=len(cycle.let_through),
+        round_cut=cycle.cut_pending or bool(cycle.cut_commits),
+        of_this_prompt=cycle.task == _task_now(workspace, run),
+    )
+
+
 __all__ = [
     "LAST_CYCLE_PATH",
     "LAST_CYCLE_RECORD_PATH",
     "CommitsSince",
+    "LastAnalysis",
     "commits_new_since",
     "cut_round_note_for_the_plan_analysis",
+    "last_analysis",
     "last_cycle_note",
+    "record_analysis_not_needed",
     "record_analysis_verdict",
     "record_cut_round",
     "record_development_commit",

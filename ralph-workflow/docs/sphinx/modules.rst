@@ -4657,6 +4657,13 @@ ralph.git.shared_config_guard
    :members:
    :show-inheritance:
 
+ralph.git.changes_before_run
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.changes_before_run
+   :members:
+   :show-inheritance:
+
 ralph.git.run_start_files
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -6870,6 +6877,20 @@ ralph.pipeline.gate_ending
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.pipeline.gate_ending
+   :members:
+   :show-inheritance:
+
+ralph.pipeline.run_ending
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.run_ending
+   :members:
+   :show-inheritance:
+
+ralph.pipeline.unneeded_analysis
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.unneeded_analysis
    :members:
    :show-inheritance:
 

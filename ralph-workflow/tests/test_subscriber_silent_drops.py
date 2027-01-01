@@ -16,6 +16,17 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.timeout_seconds(5)
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_dropped_count_increments_on_queue_full": (
+        "the end report no longer shows how many snapshots were dropped, so nothing reads the "
+        "count and it is removed; the test now pins that a full queue keeps its content"
+    ),
+    "test_dropped_count_accessible": (
+        "the end report no longer shows how many snapshots were dropped, so nothing reads the "
+        "count and it is removed; the full queue is pinned by the test above"
+    ),
+}
+
 
 @pytest.fixture
 def subscriber(tmp_path: Path) -> PipelineSubscriber:
@@ -27,7 +38,7 @@ def subscriber(tmp_path: Path) -> PipelineSubscriber:
     )
 
 
-def test_dropped_count_increments_on_queue_full(subscriber: PipelineSubscriber) -> None:
+def test_a_full_queue_keeps_what_it_has_and_raises_nothing(subscriber: PipelineSubscriber) -> None:
     state = MagicMock()
     state.phase = "planning"
     state.budget_caps = {"iteration": 1}
@@ -49,12 +60,12 @@ def test_dropped_count_increments_on_queue_full(subscriber: PipelineSubscriber) 
     for _ in range(2):
         subscriber.notify(state)
 
-    initial_drops = subscriber.dropped_count
+    kept = list(subscriber.queue.queue)
 
     for _ in range(5):
         subscriber.notify(state)
 
-    assert subscriber.dropped_count > initial_drops
+    assert list(subscriber.queue.queue) == kept
 
 
 def test_no_loguru_debug_on_drop(
@@ -95,8 +106,3 @@ def test_no_loguru_debug_on_drop(
         assert "snapshot dropped" not in record.message.lower(), (
             f"Unexpected 'snapshot dropped' log found: {record.message}"
         )
-
-
-def test_dropped_count_accessible(subscriber: PipelineSubscriber) -> None:
-    assert isinstance(subscriber.dropped_count, int)
-    assert subscriber.dropped_count >= 0

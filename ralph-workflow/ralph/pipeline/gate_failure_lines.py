@@ -13,7 +13,7 @@ from ralph.failure_digest import (
 
 FAILED_STEP_MARKERS = (
     re.compile(r"^[^\S\n]*\[verify\]\s+FAILED:\s*(.+?)\s*$", re.MULTILINE),
-    re.compile(r"^FAILED\s+(\S+)", re.MULTILINE),
+    re.compile(r"^FAILED[^\S\n]+([^\s(]\S*)", re.MULTILINE),
     re.compile(r"failed while running:\s*(.+?)\s*$", re.MULTILINE),
     re.compile(r"^[^\S\n]*[❌✗✘✖✕\u00d7]\s+(.+?) failed (?:in|after) \d", re.MULTILINE),
 )

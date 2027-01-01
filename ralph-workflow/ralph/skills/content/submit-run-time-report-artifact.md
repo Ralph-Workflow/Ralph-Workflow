@@ -26,7 +26,7 @@ Frontmatter: `type: run_time_report`, `outcome:`, `elapsed_seconds:`, and
 `final_phase:`.
 
 Sections: `Summary`, `Timing`, `Phases`, `Slowest Steps`, and `Signals`,
-plus the optional `Memory Findings` and `Cycle Timebox` sections. Each
+plus the optional `Ending`, `Memory Findings`, `Development Timebox`, and `Cycle Timebox` sections. Each
 section carries stable-ID list items, so runs stay comparable without
 reading logs.
 
