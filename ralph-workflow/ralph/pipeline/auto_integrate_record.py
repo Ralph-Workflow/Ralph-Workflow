@@ -111,6 +111,7 @@ class IntegrationRecord(RalphBaseModel):
     ) = None
     integrated_strategy: str | None = None
     integrated_strategy_reason: str | None = None
+    feature_branch: str | None = None
 
     @property
     def is_integrated(self) -> bool:

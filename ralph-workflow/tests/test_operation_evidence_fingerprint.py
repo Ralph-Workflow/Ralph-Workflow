@@ -287,6 +287,7 @@ def test_fingerprint_schema_immunity_and_defaulted_fields() -> None:
         "integrated_feature_sha": "z" * 40,
         "integrated_strategy": "rebase",
         "integrated_strategy_reason": "strategy_reason",
+        "feature_branch": "work",
         "resolving_rebase": True,
         "rebase_continue_pending": True,
         "rebase_continue_metadata": (("meta", "data"),),

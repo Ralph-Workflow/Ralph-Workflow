@@ -74,6 +74,7 @@ START_INTEGRATING = Transition(
         "pre_feature_sha": "pre_feature_sha",
         "pre_target_sha": "pre_target_sha",
         "integrated_feature_sha": "integrated_feature_sha",
+        "feature_branch": "feature_branch",
         "operation_kind": "operation_kind",
         "owning_worktree": "owning_worktree",
         "initiating_feature_sha": "initiating_feature_sha",

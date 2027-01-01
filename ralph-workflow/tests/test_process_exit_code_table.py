@@ -292,6 +292,8 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "the scan only records run_git calls, and a module whose source does not contain run_git cannot hold one, so skipping it before ast.parse yields the same answer-code table while cutting about 3 s of collection"
     ),
     "test_every_emitted_label_has_an_exit_code_decision": (
+        "the reviewed inventory gains recovery:recorded-branch, a for-each-ref that exits 0 "
+        "whether or not the branch exists; before that, "
         "the reviewed inventory gains the three labels for a conflict file that a resolver "
         "deleted; before that, "
         "the reviewed inventory gains recovery:feature-tip-exists, a cat-file -e probe whose "
@@ -313,7 +315,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "5fe9b3e1a61e3a6e2d26db3ffe515142b0220bf793a45db7b6a6cd7b81f08a75"
+    "4b08f0c2d178d316145b8928ebaff6924653a4c5a6b8b27007c30b58fca3e2ce"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds git-conflict-project-files (ls-files when a conflict begins; a "
@@ -389,7 +391,10 @@ _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "whose nonzero exits are not answers keep the loud default. git-rebase:set-aside-{step} "
     "saves, compares, takes out and puts back uncommitted changes around a rebase continuation "
     "(stash create, diff, apply, checkout, restore); a failure of any of them is a real error. git-split-commit covers "
-    "required Git commands during split recovery, so nonzero exits stay loud."
+    "required Git commands during split recovery, so nonzero exits stay loud. "
+    "recovery:recorded-branch asks for-each-ref whether the branch of a waiting landing still "
+    "exists; it exits 0 either way, so a nonzero exit means that git gave no answer, and the "
+    "landing is withheld."
 )
 
 _GIT_SUBCOMMANDS: Final[frozenset[str]] = frozenset(

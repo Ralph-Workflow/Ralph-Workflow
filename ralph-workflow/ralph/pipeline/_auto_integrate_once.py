@@ -8,7 +8,7 @@ from ralph.pipeline import _dirty_landing as dirty_landing
 from ralph.pipeline import _terminal_emitter as terminal_emitter
 from ralph.pipeline._commit_completion_authority import complete_commit
 from ralph.pipeline._target_reconciliation_handoff import scheduled_landing
-from ralph.pipeline.auto_integrate_context import record_refresh
+from ralph.pipeline.auto_integrate_context import current_branch_or_detached_marker, record_refresh
 from ralph.pipeline.auto_integrate_ff import is_retryable_fast_forward_failure
 from ralph.pipeline.auto_integrate_outcome import record_skip as _record_skip
 from ralph.pipeline.auto_integrate_rebase_merge import with_skip_reason
@@ -178,6 +178,7 @@ def _integrate_once_owned(
             ),
             target=target,
         ), False
+    feature_branch = current_branch_or_detached_marker(root)
     attempt_record = (
         owned_record.with_transition(
             START_INTEGRATING,
@@ -185,6 +186,7 @@ def _integrate_once_owned(
             pre_feature_sha=pre_feature_sha,
             pre_target_sha=pre_target_sha,
             integrated_feature_sha=None,
+            feature_branch=feature_branch,
         )
         if owned_record is not None
         else IntegrationRecord(
@@ -192,6 +194,7 @@ def _integrate_once_owned(
             target=target,
             pre_feature_sha=pre_feature_sha,
             pre_target_sha=pre_target_sha,
+            feature_branch=feature_branch,
         )
     )
     _ai._write_record_probe(root, attempt_record)

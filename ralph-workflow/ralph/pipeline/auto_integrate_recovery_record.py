@@ -52,12 +52,14 @@ from ralph.pipeline._retry_later_outcome import RetryLaterOutcome
 from ralph.pipeline._terminal_emitter import critical
 from ralph.pipeline.auto_integrate_backup_refs import qualified_backup_ref
 from ralph.pipeline.auto_integrate_context import (
+    current_branch_or_detached_marker,
     record_refresh,
     refresh_outcome_is_healthy,
 )
 from ralph.pipeline.auto_integrate_record import (
     MARK_REINTEGRATE_PENDING,
     RELEASE_DIAGNOSTIC_EVIDENCE,
+    START_INTEGRATING,
     IntegrationRecord,
     RecordBusyError,
     RecordReadOutcomeDisposition,
@@ -251,7 +253,17 @@ def _continue_fast_forward_from_record(
 ) -> RebaseState:
     feature_sha = record.integrated_feature_sha
     if feature_sha is None or not _head_matches_sha(workspace_root, feature_sha):
-        return _withheld_landing(workspace_root, record, config)
+        later_sha = _tip_with_later_commits(workspace_root, record)
+        if later_sha is None:
+            return _withheld_landing(workspace_root, record, config)
+        reopened = record.with_transition(
+            START_INTEGRATING,
+            phase="integrating",
+            feature_branch=current_branch_or_detached_marker(workspace_root),
+        )
+        record = reopened.with_completion_advanced(later_sha)
+        write_record(workspace_root, record)
+        feature_sha = later_sha
     refresh, pointer_is_fresh = _refresh_before_verdict(config, workspace_root, record.target)
     if not pointer_is_fresh:
         return record_refresh(
@@ -321,12 +333,63 @@ def _withheld_landing(
     ) or recorded_landing_is_contained_in_target(workspace_root, record):
         return _release_verifiably_landed_record(workspace_root, record, config)
     else:
-        reason = "recovery: feature tip changed or unreadable; landing withheld"
+        reason = _why_withheld(workspace_root, record)
     return _record_skip(
         reason=reason,
         target=record.target,
         retention_reason=StartupRetentionReason.OWNED_TARGET_PRECONDITION_FAILED,
         record_retained=True,
+    )
+
+
+def _recorded_branch_waits(root: Path, record: IntegrationRecord, branch: str) -> bool | None:
+    if record.feature_branch in {None, branch}:
+        return False
+    recorded = f"refs/heads/{record.feature_branch}"
+    found = run_git(
+        ("for-each-ref", "--format=%(refname)", recorded),
+        cwd=root,
+        label="recovery:recorded-branch",
+    )
+    return recorded in found.stdout.splitlines() if found.returncode == 0 else None
+
+
+def _tip_with_later_commits(root: Path, record: IntegrationRecord) -> str | None:
+    recorded = record.integrated_feature_sha
+    branch = current_branch_or_detached_marker(root)
+    if (
+        recorded is None
+        or record.operation_kind != "feature_integrate"
+        or record.owning_worktree not in {None, str(root)}
+        or branch is None
+        or _recorded_branch_waits(root, record, branch) is not False
+        or not git_operation_is_settled(root)
+        or recorded_landing_is_contained_in_target(root, record)
+    ):
+        return None
+    head = _read_head_sha_or_none(root)
+    return head if head and ancestry_state(root, recorded, head) is True else None
+
+
+def _why_withheld(root: Path, record: IntegrationRecord) -> str:
+    recorded = record.integrated_feature_sha
+    branch = current_branch_or_detached_marker(root)
+    if branch is not None and _recorded_branch_waits(root, record, branch):
+        return (
+            f"recovery: the commits of branch {record.feature_branch} wait to land on {record.target}, but branch "
+            f"{branch} is checked out in {root}; landing withheld. The next landing continues after "
+            f"`git switch {record.feature_branch}`"
+        )
+    head = _read_head_sha_or_none(root)
+    if head is None or recorded is None or ancestry_state(root, recorded, head) is not False:
+        return "recovery: feature tip changed or unreadable; landing withheld"
+    return (
+        f"recovery: commit {recorded} was about to land on {record.target}, but the branch in {root} "
+        f"no longer contains it; landing withheld. `git diff {recorded} HEAD` shows the difference. "
+        f"If the commit was replaced on purpose and its content is not wanted, run "
+        f"`git merge -s ours {recorded}`: your files stay as they are. If both are wanted, run "
+        f"`git merge {recorded}`. The commit stays in the history either way, and "
+        f"`git cherry-pick {recorded}` can still bring its changes back"
     )
 
 
