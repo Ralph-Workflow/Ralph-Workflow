@@ -2,7 +2,7 @@
 
 > **New to Ralph Workflow?** Start with the [Getting Started](getting-started.md) walkthrough — it explains the same flow with more context.
 
-Use this page when a run does not behave the way you expect. It is organized around symptoms, likely causes, and the next command or file to check.
+Use this page when a run does not behave the way you expect. It is organized around symptoms, likely causes, and the next command or file to check. Open bugs and their workarounds are in [Known issues](known-issues.md).
 
 ## I just installed Ralph Workflow and don't know what to do
 

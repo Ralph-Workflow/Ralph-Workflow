@@ -5,6 +5,13 @@ For what Ralph Workflow is and whether it fits, start with
 question and need the one maintained doc that answers it. Each section is one
 reader job; pick the first link that matches, then stop.
 
+## I want to know what is broken or what to work on next (status)
+
+- [Project status](status/README.md) — open bugs, open decisions, and how
+  to work on an entry; written for AI agents and contributors
+- [Known issues](../ralph-workflow/docs/sphinx/known-issues.md) — symptoms
+  and workarounds for users
+
 ## I want a successful first run (tutorial)
 
 - [`START_HERE.md`](../START_HERE.md) — shortest runnable path
@@ -72,8 +79,14 @@ reader job; pick the first link that matches, then stop.
 ## I am contributing code or docs (internals)
 
 - [`CONTRIBUTING.md`](../CONTRIBUTING.md)
+- [`AGENTS.md`](../AGENTS.md) — the rules an AI agent follows in this
+  repository
+- [Verification](agents/verification.md) — the checks a change has to pass
+- [Testing guide](agents/testing-guide.md) — read before any test work
 - [`docs/agents/`](agents/README.md) — the agent subsystem: adding,
   updating, and removing an agent, and how it is structured
+- [`docs/ralph-workflow-policy/`](ralph-workflow-policy/execution-kernel.md) —
+  the quality policies, starting with the one to read first
 - [`docs/code-style/`](code-style/index.md) — the maintained Python
   style guide (`documentation-rubric.md` and `index.md`)
 

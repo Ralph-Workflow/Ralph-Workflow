@@ -26,7 +26,7 @@ Where to go next
 - Understand: :doc:`concepts` (glossary and Ralph loop),
   :doc:`mcp-architecture`, :doc:`artifacts`, :doc:`recovery`,
   :doc:`operator-states`
-- Operate: :doc:`diagnostics`, :doc:`troubleshooting`,
+- Operate: :doc:`diagnostics`, :doc:`troubleshooting`, :doc:`known-issues`,
   :doc:`agent-compatibility`, :doc:`mcp-tools`, :doc:`mcp-tool-restriction`,
   :doc:`mcp-restart-decisions`, :doc:`versioning`, :doc:`pro-support`
 - Develop: :doc:`developer-internals`, :doc:`agents`
@@ -73,6 +73,7 @@ Where to go next
 
    diagnostics
    troubleshooting
+   known-issues
    agent-compatibility
    mcp-tools
    mcp-tool-restriction

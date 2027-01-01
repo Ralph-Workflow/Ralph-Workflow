@@ -21,6 +21,8 @@ Note: the root `PROMPT.md` is the canonical project brief, while
 `ralph-workflow/PROMPT.md` is the starter task template seeded into
 your project by `ralph --init` — do not conflate the two.
 
+For open bugs, pending decisions and what to work on next, see `docs/status/README.md`.
+
 If instructions conflict, follow the stricter one.
 
 The canonical quality policies — testing, type-checking, linting,
