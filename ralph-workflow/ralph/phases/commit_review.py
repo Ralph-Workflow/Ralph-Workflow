@@ -120,6 +120,7 @@ if TYPE_CHECKING:
     from ralph.mcp.artifacts.markdown._document import ParsedDocument
     from ralph.mcp.artifacts.markdown._parsed_section import ParsedSection
     from ralph.phases import PhaseContext
+    from ralph.project_policy import LintBypass
 
 COMMIT_REVIEW_ARTIFACT_PATH = ".agent/artifacts/commit_review.md"
 _IDENTITY_STATE_PATH = ".agent/tmp/commit_review_identity.json"
@@ -676,7 +677,7 @@ def _evaluate_verdict(
     ctx: PhaseContext,
     *,
     repo_root: Path,
-    bypasses: tuple[str, ...] = (),
+    bypasses: tuple[LintBypass, ...] = (),
     churn: tuple[str, ...] = (),
     reverts: tuple[str, ...] = (),
 ) -> list[Event | CommitReviewEvent]:

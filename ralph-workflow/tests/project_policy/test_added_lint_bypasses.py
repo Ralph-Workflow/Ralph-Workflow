@@ -28,7 +28,8 @@ def _found(path: str, old: str | None, new: str, **others: str) -> list[str]:
         (old or "").splitlines(), new.splitlines(), f"a/{path}", f"b/{path}", n=0, lineterm=""
     )
     diff = "\n".join([f"diff --git a/{path} b/{path}", *changed])
-    return added_lint_bypasses(diff, before.get, {**others, path: new}.get)
+    found = added_lint_bypasses(diff, before.get, {**others, path: new}.get)
+    return [f"{bypass.path}: {bypass.text}" for bypass in found]
 
 
 @pytest.mark.parametrize(

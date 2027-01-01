@@ -8,6 +8,12 @@ _RUFF = "#" + " ruff: noqa"
 _FLAKE8 = "#" + " flake8: noqa"
 _MYPY = "#" + " mypy: "
 _NOQA = "#" + " noqa"
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_marker_behind_a_lone_carriage_return_is_a_bypass": (
+        "a bypass is now an object with file, line and text instead of a string; the test reads "
+        "file and text from it and still expects the same value"
+    ),
+}
 
 
 def _diff(path: str, first: int, *added: str) -> str:
@@ -16,8 +22,13 @@ def _diff(path: str, first: int, *added: str) -> str:
     return "\n".join([*header, hunk, *(f"+{line}" for line in added), ""])
 
 
+def _shown(diff: str, path: str, text: str) -> list[str]:
+    found = added_lint_bypasses(diff, {}.get, {path: text}.get)
+    return [f"{bypass.path}: {bypass.text}" for bypass in found]
+
+
 def _found(path: str, line: str) -> list[str]:
-    return added_lint_bypasses(_diff(path, 1, line), {}.get, {path: f"{line}\n"}.get)
+    return _shown(_diff(path, 1, line), path, f"{line}\n")
 
 
 @pytest.mark.parametrize(
@@ -68,9 +79,7 @@ def test_a_file_that_already_holds_such_a_marker_can_still_be_changed() -> None:
 def test_a_marker_behind_a_lone_carriage_return_is_a_bypass(path: str, marker: str) -> None:
     diff = _diff(path, 1, f"x = 1\ny = 2  {marker}")
 
-    assert added_lint_bypasses(diff, {}.get, {path: f"x = 1\ny = 2  {marker}\n"}.get) == [
-        f"{path}: y = 2  {marker}"
-    ]
+    assert _shown(diff, path, f"x = 1\ny = 2  {marker}\n") == [f"{path}: y = 2  {marker}"]
 
 
 def test_the_rest_of_a_removed_line_and_the_next_file_are_not_added_lines() -> None:
@@ -93,7 +102,7 @@ def test_the_rest_of_a_removed_line_and_the_next_file_are_not_added_lines() -> N
 
 def _found_inside_a_string(path: str, line: str) -> list[str]:
     text = f'planted = """\n{line}\n"""\n'
-    return added_lint_bypasses(_diff(path, 2, line), {}.get, {path: text}.get)
+    return _shown(_diff(path, 2, line), path, text)
 
 
 @pytest.mark.parametrize("path", ["tests/test_a.py", "a.pyi"])
@@ -103,6 +112,7 @@ def _found_inside_a_string(path: str, line: str) -> list[str]:
         f"{_MYPY}ignore-errors",
         f"{_MYPY}strict, ignore_errors = True",
         f'{_MYPY}disable-error-code="attr-defined"',
+        f"{_MYPY}Ignore-Errors",
         _FLAKE8,
         f"    {_FLAKE8}: E501, W291",
         f"{_FLAKE8} is refused",

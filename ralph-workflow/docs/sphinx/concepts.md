@@ -376,6 +376,9 @@ To ensure review and commit operate on a consistent snapshot rather than an unco
 When the reviewer approves a proposal but the engine finds itemised defects in it (an added lint or type-check
 suppression, unsafe content, policy churn, or reverted landed work), nothing is rolled back: the work stays in the
 working tree and the workflow returns to `development` with the reason, so only the cited defects need fixing.
+For lint and type-check suppressions the reason names the first 300 by file and line, the first 40 of them with their
+text (shortened to 240 characters). Beyond 300 it gives the number per file, for up to 50 files. A marker counts only where its tool obeys it, and
+saved data (`.jsonl`, `.ndjson`, `.csv`, `.tsv`, `.log`) is not searched.
 
 When the reviewer or a hard tripwire rejects a proposal:
 - **Preflight check:** Confirms `git rev-parse HEAD` and the proposal ref resolve.

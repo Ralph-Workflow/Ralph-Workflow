@@ -4,15 +4,17 @@ from typing import TYPE_CHECKING, Final
 
 from ralph.display.line_sanitizer import sanitize_display_line
 from ralph.phases._commit_review_events import CommitReviewRejected
-from ralph.phases._commit_review_lint_bypasses import render_lint_bypass_reason
 from ralph.phases._commit_review_tripwires import Finding
 from ralph.phases.landed_revert_review import render_landed_revert_reason
+from ralph.phases.lint_bypass_reason import render_lint_bypass_reason
 from ralph.phases.policy_churn_review import render_policy_churn_reason
 from ralph.policy.loader import effective_pipeline_file
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
+
+    from ralph.project_policy import LintBypass
 
 _CREDENTIAL_WAY_OUT: Final[str] = (
     "Remove a real credential from the file, revoke it, and read it from the environment or "
@@ -56,7 +58,7 @@ def surviving_unsafe_reason(findings: tuple[Finding, ...]) -> str:
 
 def engine_rejection(
     surviving: tuple[Finding, ...],
-    bypasses: tuple[str, ...],
+    bypasses: tuple[LintBypass, ...],
     churn: tuple[str, ...],
     reverts: tuple[str, ...],
     *,
@@ -67,7 +69,10 @@ def engine_rejection(
     other_defects = [
         (reason, defect)
         for reason, defect in (
-            (render_lint_bypass_reason(bypasses) if bypasses else "", "adds lint suppressions"),
+            (
+                render_lint_bypass_reason(bypasses, repo_root) if bypasses else "",
+                "adds lint suppressions",
+            ),
             (
                 render_policy_churn_reason(churn) if churn else "",
                 "weakens or churns the policy documents",

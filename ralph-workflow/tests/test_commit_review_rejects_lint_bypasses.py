@@ -21,6 +21,14 @@ from ralph.workspace.fs import FsWorkspace
 pytestmark = [pytest.mark.timeout_seconds(5), pytest.mark.subprocess_e2e]
 
 _ARTIFACT_PATH = ".agent/artifacts/commit_review.md"
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_an_approved_proposal_that_adds_an_inline_suppression_is_rejected": (
+        "the refusal now names the line number too, so the expected text contains it"
+    ),
+    "test_one_rejection_names_every_reason": (
+        "the refusal now names the line number too, so the expected text contains it"
+    ),
+}
 
 
 def _approve(repo_root: Path) -> None:
@@ -82,7 +90,7 @@ def test_an_approved_proposal_that_adds_an_inline_suppression_is_rejected(
     assert isinstance(event, CommitReviewRejected)
     assert event.hard is True
     assert event.fixable_in_place is True
-    assert "src/app.ts: // @ts-ignore" in event.reason
+    assert "src/app.ts:1: // @ts-ignore" in event.reason
     assert "generated" in event.reason
     assert event.note == "adds lint suppressions"
 
@@ -139,4 +147,4 @@ def test_one_rejection_names_every_reason(tmp_git_repo: Path) -> None:
 
     assert isinstance(event, CommitReviewRejected)
     assert "secret at 'src/keys.py'" in event.reason
-    assert "src/app.ts: // @ts-ignore" in event.reason
+    assert "src/app.ts:1: // @ts-ignore" in event.reason

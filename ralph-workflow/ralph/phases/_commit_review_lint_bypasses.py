@@ -11,11 +11,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from ralph.git.proposal_seal import Seal
+    from ralph.project_policy import LintBypass
 
-_SHOWN_BYPASSES = 10
 
-
-def proposal_lint_bypasses(repo_root: Path, base: str, seal: Seal) -> tuple[str, ...]:
+def proposal_lint_bypasses(repo_root: Path, base: str, seal: Seal) -> tuple[LintBypass, ...]:
     result = run_git(
         (
             "-c",
@@ -42,17 +41,3 @@ def proposal_lint_bypasses(repo_root: Path, base: str, seal: Seal) -> tuple[str,
         return read
 
     return tuple(added_lint_bypasses(result.stdout, reader(base), reader(seal.tree_sha)))
-
-
-def render_lint_bypass_reason(bypasses: tuple[str, ...]) -> str:
-    shown = "; ".join(bypasses[:_SHOWN_BYPASSES])
-    more = len(bypasses) - _SHOWN_BYPASSES
-    suffix = f"; and {more} more" if more > 0 else ""
-    return (
-        f"The proposal adds {len(bypasses)} lint or type-check bypass(es): {shown}{suffix}. "
-        "Inline suppressions are forbidden, and a lint or type-check rule is disabled, "
-        "narrowed, or suppressed only for code the project does not own and cannot change, "
-        "generated code, or the narrow boundary to a foreign API with no type information "
-        "(FFI). Remove each bypass and fix the code the rule reports; never lower a rule, "
-        "raise a threshold, or add an exclusion to make a check pass."
-    )

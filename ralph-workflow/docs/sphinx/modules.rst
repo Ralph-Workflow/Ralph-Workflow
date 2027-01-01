@@ -2451,6 +2451,13 @@ ralph.phases.commit_review_sent_back
    :members:
    :show-inheritance:
 
+ralph.phases.lint_bypass_reason
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.phases.lint_bypass_reason
+   :members:
+   :show-inheritance:
+
 ralph.phases.oversized_binary_notice
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

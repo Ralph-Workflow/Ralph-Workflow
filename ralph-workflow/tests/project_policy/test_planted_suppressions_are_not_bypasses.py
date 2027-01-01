@@ -16,7 +16,8 @@ def _diff(path: str, text: str) -> str:
 
 
 def _found(path: str, text: str) -> list[str]:
-    return added_lint_bypasses(_diff(path, text), {}.get, {path: text}.get)
+    found = added_lint_bypasses(_diff(path, text), {}.get, {path: text}.get)
+    return [f"{bypass.path}: {bypass.text}" for bypass in found]
 
 
 def test_a_violation_that_a_python_test_plants_for_a_guard_rail_is_not_a_bypass() -> None:
