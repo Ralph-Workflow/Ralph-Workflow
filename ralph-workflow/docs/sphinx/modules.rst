@@ -1998,6 +1998,13 @@ ralph.pipeline.gate_memory_facts
    :members:
    :show-inheritance:
 
+ralph.pipeline.gate_killed_scenarios
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_killed_scenarios
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_listed_names
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

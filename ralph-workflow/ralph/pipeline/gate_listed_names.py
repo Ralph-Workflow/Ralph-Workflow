@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-_GHERKIN_STEP = re.compile(
+GHERKIN_STEP = re.compile(
     r"^\s{2,}(?:Given|When|Then|And|But|\*)\s.*\s#\s(?!\S+\.feature:)\S+:\d+(?:\s+\d+\.\d+s)?\s*$"
 )
 _GHERKIN_HEADING = re.compile(
@@ -25,12 +25,12 @@ _EXCEPTION_BELOW = re.compile(
 _STOPPED_BY_A_SIGNAL = "(SignalException)"
 
 
-def _indent(line: str) -> int:
+def indent_of(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
 def _is_below(line: str, step: str) -> bool:
-    return bool(line.strip()) and _indent(line) > _indent(step)
+    return bool(line.strip()) and indent_of(line) > indent_of(step)
 
 
 def _lines_below(lines: Sequence[str], at: int) -> list[str]:
@@ -41,7 +41,7 @@ def _lines_below(lines: Sequence[str], at: int) -> list[str]:
 
 
 def lists_a_name(line: str, following: str) -> bool:
-    if _GHERKIN_STEP.match(line):
+    if GHERKIN_STEP.match(line):
         return not _is_below(following, line)
     return any(form.match(line) for form in (_GHERKIN_HEADING, _PASSED_TEST))
 
@@ -50,7 +50,7 @@ def shows_an_exception_below_a_step(lines: Sequence[str]) -> bool:
     for at, line in enumerate(lines[:-1]):
         if " # " not in line or not _is_below(lines[at + 1], line):
             continue
-        if not _GHERKIN_STEP.match(line):
+        if not GHERKIN_STEP.match(line):
             continue
         below = _lines_below(lines, at)
         stopped = any(_STOPPED_BY_A_SIGNAL in text for text in below)
@@ -59,4 +59,9 @@ def shows_an_exception_below_a_step(lines: Sequence[str]) -> bool:
     return False
 
 
-__all__ = ["lists_a_name", "shows_an_exception_below_a_step"]
+__all__ = [
+    "GHERKIN_STEP",
+    "indent_of",
+    "lists_a_name",
+    "shows_an_exception_below_a_step",
+]

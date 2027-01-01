@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 from ralph.pipeline.cpu_pressure import shown_cpu_pressure
+from ralph.pipeline.gate_killed_scenarios import killed_scenarios_fact
 
 if TYPE_CHECKING:
     from ralph.pipeline.publication_gate import PublicationGateResult
@@ -68,6 +69,8 @@ def time_facts(result: PublicationGateResult) -> str:
             "had one in the last pass; now they may have been cut off, skipped, cached or timed "
             "out: look for them in the output."
         )
+    if result.scenarios_ended_by_the_stop:
+        facts.append(killed_scenarios_fact(result.scenarios_ended_by_the_stop))
     return "".join(f"\n{fact}" for fact in facts)
 
 

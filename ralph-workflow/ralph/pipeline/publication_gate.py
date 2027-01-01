@@ -28,6 +28,10 @@ from ralph.pipeline.gate_failure_lines import (
     why_it_never_started,
 )
 from ralph.pipeline.gate_fallout import digest_with_fallout
+from ralph.pipeline.gate_killed_scenarios import (
+    killed_scenarios_fact,
+    without_killed_scenarios,
+)
 from ralph.pipeline.gate_loop_phase import (
     GATE_FEEDBACK_START,
     publication_gate_loop_phase,
@@ -125,6 +129,7 @@ class PublicationGateResult:
     unproven: bool = False
     steps_passed: tuple[str, ...] = ()
     steps_cut_off: tuple[str, ...] = ()
+    scenarios_ended_by_the_stop: int = 0
     told_development: bool = False
 
     @property
@@ -329,7 +334,9 @@ class PublicationGateResult:
 
     @property
     def _slow_steps(self) -> str:
-        return f"\nSlowest steps: {self.slowest_steps}." if self.slowest_steps else ""
+        slowest = f"\nSlowest steps: {self.slowest_steps}." if self.slowest_steps else ""
+        ended = killed_scenarios_fact(self.scenarios_ended_by_the_stop)
+        return f"{slowest}\n{ended}".rstrip()
 
     @property
     def _output_location(self) -> str:
@@ -453,6 +460,9 @@ def _load_record(root: Path) -> PublicationGateResult | None:
             unproven=fields.get("unproven") is True or fields.get("time_only") is True,
             steps_passed=_as_names(fields.get("steps_passed")),
             steps_cut_off=_as_names(fields.get("steps_cut_off")),
+            scenarios_ended_by_the_stop=as_int(
+                fields.get("scenarios_ended_by_the_stop", 0), field="scenarios_ended_by_the_stop"
+            ),
             told_development=fields.get("told_development") is True,
         )
     except (KeyError, TypeError, ValueError):
@@ -505,6 +515,7 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "unproven": result.unproven,
         "steps_passed": list(result.steps_passed),
         "steps_cut_off": list(result.steps_cut_off),
+        "scenarios_ended_by_the_stop": result.scenarios_ended_by_the_stop,
         "told_development": result.told_development,
     }
 
@@ -703,7 +714,10 @@ def _with_the_time_facts(
 ) -> PublicationGateResult:
     told = telling_lines(lines)
     missing = unreported_steps(result.pass_steps, reported_steps(told))
-    cut_off = failed_on_time_only(lines, stopped_by_limit=result.timed_out, command=result.command)
+    checked, killed = without_killed_scenarios(lines)
+    cut_off = failed_on_time_only(
+        checked, stopped_by_limit=result.timed_out, command=result.command
+    )
     too_slow = cut_off and (result.timed_out or not missing)
     passed, failed = steps_that_passed(told), steps_that_failed(told)
     output = "\n".join(lines)
@@ -725,6 +739,7 @@ def _with_the_time_facts(
         unreported_steps=missing,
         steps_passed=tuple(passed),
         steps_cut_off=tuple(failed) if cut_off else (),
+        scenarios_ended_by_the_stop=killed if cut_off else 0,
     )
 
 
