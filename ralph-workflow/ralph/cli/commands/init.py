@@ -26,6 +26,8 @@ from ralph.config.bootstrap import (
     resolve_global_config_dir,
 )
 from ralph.config.welcome import emit_first_run_welcome
+from ralph.git._own_repository import not_the_own_repository
+from ralph.git.subfolder_project import why_a_project_cannot_run_in
 from ralph.onboarding import (
     STARTER_PROMPT_SENTINEL as _STARTER_PROMPT_SENTINEL,
 )
@@ -101,6 +103,10 @@ def init_command(
     ctx = display_context if display_context is not None else make_display_context()
     display = resolve_active_display(None, ctx)
     target = Path.cwd()
+    refused = not_the_own_repository(target) or why_a_project_cannot_run_in(target)
+    if refused:
+        display.emit_warning(f"Nothing was set up. {refused}")
+        raise typer.Exit(code=2)
 
     prompt_path = target / "PROMPT.md"
     if not prompt_path.exists():

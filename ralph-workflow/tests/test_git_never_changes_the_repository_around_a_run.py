@@ -45,6 +45,13 @@ pytestmark = pytest.mark.subprocess_e2e
 
 _NOTE = ".agent/repository-of-the-run"
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_note_is_not_replaced_when_git_is_lost_right_after_the_check": (
+        "the start now has a second check, which also refuses a folder whose .git is gone; the "
+        "test lets both checks pass, so it still reaches the code that must not replace the note"
+    ),
+}
+
 
 def _git(root: Path, *args: str) -> str:
     return subprocess.run(
@@ -274,6 +281,7 @@ def test_a_note_is_not_replaced_when_git_is_lost_right_after_the_check(
     broken = outer.parent / "broken.toml"
     broken.write_text("[general\n", encoding="utf-8")
     monkeypatch.setattr("ralph.cli.commands.run.not_the_own_repository", lambda _folder: "")
+    monkeypatch.setattr("ralph.cli.commands.run.why_a_project_cannot_run_in", lambda _folder: "")
 
     assert _start(folder, monkeypatch, broken)[0] == 1
 

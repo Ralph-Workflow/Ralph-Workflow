@@ -30,6 +30,7 @@ from ralph.display.context import make_display_context
 from ralph.display.fault_log import LogDisplayFaults
 from ralph.display.parallel_display import ParallelDisplay, resolve_active_display
 from ralph.git._own_repository import not_the_own_repository, remember_repository
+from ralph.git.subfolder_project import why_a_project_cannot_run_in
 from ralph.interrupt import handle_keyboard_interrupt_at_cli
 from ralph.mcp.protocol.env import RALPH_PARALLEL_WORKER_MANIFEST_ENV
 from ralph.mcp.server._process_secrecy import broker_secret_scope, mint_and_protect_broker_secret
@@ -239,9 +240,9 @@ def _load_configuration(
     display = resolve_active_display(None, display_context)
     try:
         here = resolve_workspace_scope()
-        foreign = not_the_own_repository(here.root)
-        if foreign:
-            display.emit_warning(_preflight_error_text(foreign).plain)
+        refused = not_the_own_repository(here.root) or why_a_project_cannot_run_in(here.root)
+        if refused:
+            display.emit_warning(_preflight_error_text(refused).plain)
             return _EXIT_PREFLIGHT
         if _is_set_up(here.root):
             remember_repository(here.root)

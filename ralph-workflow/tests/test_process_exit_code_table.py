@@ -335,6 +335,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "reviewed commit, so the label-site digest is refreshed; a non-zero exit is a real error "
         "and counts as no proof, so the finding starts no round"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.subfolder_project": (
+        "git-subfolder-project asks whether a repository has a commit and whether the repository "
+        "around it tracks files of that folder; a non-zero exit is a real error and refuses "
+        "nothing, so the label-site digest is refreshed"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.capture_state_has_two_users": (
         "the call labelled git-capture-state moves unchanged into pictured_project.py, because the "
         "record of the pictured version needs it too, so the label-site digest is refreshed"
@@ -357,9 +362,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "1fcdd76ce6095659b98233f1c186fd764cf982e51d33b4f987648a123bb02573"
+    "422054f0e1bbd813db91e99ec4df5e1460464eae03226aca7f6f660464282384"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
+    "The reviewed inventory adds git-subfolder-project (rev-list and ls-files before a start; a "
+    "failure is a real error, and the start is then not refused). "
     "The reviewed inventory adds own-skill-commit (rev-parse, rev-list and diff-tree of the commit "
     "that Ralph Workflow has just made; that commit exists, so a failure is a real error, and the "
     "project check then runs). "

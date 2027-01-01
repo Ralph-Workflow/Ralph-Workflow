@@ -18,7 +18,8 @@ Have these ready before you start:
 
 - Python 3.12+
 - One supported agent CLI already installed **and authenticated** (see [Agent CLI lifecycle](agents.md))
-- One real git repo you care about
+- One real git repo you care about. Run `ralph --init` in its top folder; a
+  project in a subfolder of a repository is not supported yet
 - One backlog task with a clear finish line (see [Pick the right first task](#pick-the-right-first-task))
 
 If you are installing from this source checkout rather than from a published

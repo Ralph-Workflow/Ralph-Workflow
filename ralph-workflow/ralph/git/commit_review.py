@@ -13,6 +13,7 @@ from loguru import logger
 from ralph._typed_attrs import attr_or_none, is_callable_obj
 from ralph.checked_accessors import type_as_object_type
 from ralph.git._diff_options import EVERY_STATUS_ARGS
+from ralph.git._own_repository import folder_with_git
 from ralph.git.agent_state import (
     WITHOUT_AGENT_STATE,
     is_agent_state,
@@ -52,6 +53,11 @@ def ensure_git_initialized(repo_root: Path | str) -> None:
         repo = Repo(repo_root, search_parent_directories=False)
         repo.close()
         return
+    around = folder_with_git(Path(repo_root).resolve().parent)
+    if around is not None:
+        raise RuntimeError(
+            f"{repo_root} is inside the git repository {around}, so no repository is created there"
+        )
     repo_cls = type_as_object_type(cast("object", Repo))
     init_fn = attr_or_none(repo_cls, "init")
     if not is_callable_obj(init_fn):

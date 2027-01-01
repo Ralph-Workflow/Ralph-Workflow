@@ -4671,6 +4671,13 @@ ralph.git.run_start_files
    :members:
    :show-inheritance:
 
+ralph.git.subfolder_project
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.subfolder_project
+   :members:
+   :show-inheritance:
+
 ralph.git.subprocess_runner
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
