@@ -128,8 +128,7 @@ def _remote_ref_sha(repo_root: Path, remote: str, branch: str) -> str | None:
     return None
 
 
-def _ref_answer(porcelain: str, branch: str) -> tuple[str, str]:
-    refs = f"refs/heads/{branch}:refs/heads/{branch}"
+def _ref_answer(porcelain: str, refs: str) -> tuple[str, str]:
     for line in porcelain.splitlines():
         flag, _tab, rest = line.partition("\t")
         pushed, _tab, answer = rest.partition("\t")
@@ -139,8 +138,9 @@ def _ref_answer(porcelain: str, branch: str) -> tuple[str, str]:
 
 
 def _push_to_remote(
-    repo_root: Path, remote: str, branch: str, *, timeout_seconds: float = PUSH_TIMEOUT_SECONDS
+    repo_root: Path, remote: str, branch: str, source: str, *, timeout_seconds: float
 ) -> PushResult:
+    refs = f"{source}:refs/heads/{branch}"
     try:
         result = run_git(
             (
@@ -150,7 +150,7 @@ def _push_to_remote(
                 "--porcelain",
                 "--",
                 remote,
-                f"refs/heads/{branch}:refs/heads/{branch}",
+                refs,
             ),
             cwd=repo_root,
             label=f"git-push-to-{remote}",
@@ -159,7 +159,7 @@ def _push_to_remote(
     except (OSError, RuntimeError, ValueError, TypeError, AttributeError) as exc:
         detail = f"{type(exc).__name__}: {exc}"
         return PushResult(_classify_failure(detail), remote, branch, detail)
-    flag, answer = _ref_answer(result.stdout or "", branch)
+    flag, answer = _ref_answer(result.stdout or "", refs)
     detail = " ".join([answer, *(result.stderr or "").split()]).strip()
     if result.returncode == 0:
         status = PushStatus.CREATED if flag == "*" else PushStatus.PUSHED
@@ -188,18 +188,20 @@ def push_branch_to_single_remote(
     *,
     remote: str,
     timeout_seconds: float = PUSH_TIMEOUT_SECONDS,
+    commit: str | None = None,
 ) -> PushResult:
     if not isinstance(remote, str) or not remote.strip() or remote not in _list_remotes(repo_root):
         return PushResult(
             PushStatus.MISSING_REMOTE, remote if isinstance(remote, str) else "", branch
         )
     remote_sha = _remote_ref_sha(repo_root, remote, branch)
-    if remote_sha is not None and remote_sha == branch_sha(repo_root, branch):
+    if remote_sha is not None and remote_sha == (commit or branch_sha(repo_root, branch)):
         logger.debug(
             "auto_integrate_push: '{}' already published to '{}'; push skipped", branch, remote
         )
         return PushResult(PushStatus.PUSHED, remote, branch, UP_TO_DATE_DETAIL)
-    result = _push_to_remote(repo_root, remote, branch, timeout_seconds=timeout_seconds)
+    source = commit or f"refs/heads/{branch}"
+    result = _push_to_remote(repo_root, remote, branch, source, timeout_seconds=timeout_seconds)
     if result.success:
         return result
     logger.debug(

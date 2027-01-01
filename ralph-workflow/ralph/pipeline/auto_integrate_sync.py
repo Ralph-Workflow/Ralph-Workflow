@@ -227,7 +227,13 @@ def _fetch_target(
         return True
     try:
         result = run_git(
-            ("fetch", "--quiet", remote, "--", target),
+            (
+                "fetch",
+                "--quiet",
+                remote,
+                "--",
+                f"+refs/heads/{target}:refs/remotes/{remote}/{target}",
+            ),
             cwd=repo_root,
             label=f"git-fetch-target-{remote}",
             options=GitRunOptions(timeout=timeout_seconds),

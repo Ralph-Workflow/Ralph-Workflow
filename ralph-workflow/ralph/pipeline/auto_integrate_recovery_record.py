@@ -316,7 +316,20 @@ def _continue_fast_forward_from_record(
             conflict_resolver,
             rebase_stop_resolver,
         )
-    return _rec_mod._land_and_reconcile(workspace_root, record, feature_sha, refresh, config)
+    return _rec_mod._land_and_reconcile(
+        workspace_root,
+        record,
+        feature_sha,
+        refresh,
+        config,
+        integrate=lambda: _reintegrate_owned_landing(
+            workspace_root,
+            record,
+            config,
+            conflict_resolver,
+            rebase_stop_resolver,
+        ),
+    )
 
 
 def _withheld_landing(

@@ -30,6 +30,7 @@ from ralph.git.lock_recovery import (
 from ralph.git.merge import (
     WORKTREE_FOUND,
     WORKTREE_QUERY_FAILED,
+    branch_sha,
     fast_forward_via_worktree,
     worktree_lookup,
 )
@@ -47,7 +48,11 @@ from ralph.pipeline.auto_integrate_catchup_coordination import (
     remote_sync_interval_seconds,
     remote_sync_transaction,
 )
-from ralph.pipeline.auto_integrate_ff import fast_forward_target
+from ralph.pipeline.auto_integrate_ff import (
+    checkout_obstacle,
+    fast_forward_target,
+    tell_checkout_waits,
+)
 from ralph.pipeline.auto_integrate_record import read_record
 from ralph.pipeline.auto_integrate_remote_sync import (
     FETCH_TIMEOUT_SECONDS,
@@ -718,18 +723,30 @@ def _advance_observed_target(
         return observe_reason
     signature = f"catchup-target|remote={remote}|target={target}@{remote_sha}"
     observation = f"target={target}@{remote_sha}; remote={remote}@{remote_sha}"
-    attempt_count, charge_reason = _charge_attempt(
+    effective_clock = clock if clock is not None else default_clock()
+    refusal = _attempt_refusal(
         root,
         ledger,
         signature,
         observation,
         failure_budget=ledger_failure_budget,
-        clock=clock if clock is not None else default_clock(),
+        clock=effective_clock,
         jitter=jitter,
     )
-    if charge_reason:
-        return charge_reason
-    effective_clock = clock if clock is not None else default_clock()
+    if refusal:
+        return refusal
+
+    def charge() -> int:
+        return _charge_attempt(
+            root,
+            ledger,
+            signature,
+            observation,
+            failure_budget=ledger_failure_budget,
+            clock=effective_clock,
+            jitter=jitter,
+        )[0]
+
     try:
         from ralph.pipeline.resolution_outcome import (
             ResolvedOutcome,
@@ -761,24 +778,25 @@ def _advance_observed_target(
         KeyError,
     ) as exc:
         kind = _classify_git_exception(exc)
+        attempt_count = charge()
         if kind != GitOutcomeKind.FAILED:
             _backoff_after_failure(effective_clock, attempt_count, jitter=jitter)
         return _failure_reason(kind, observation)
     if advanced:
         return CATCHUP_FAST_FORWARDED
+    obstacle = checkout_obstacle(refusal_reason)
+    if obstacle:
+        tell_checkout_waits(root, target, obstacle, f"{remote}/{target} has newer commits")
+        return None
+    charge()
     return f"{CATCHUP_DEFEDITELY_FAILED}; {refusal_reason or outcome}"
 
 
 def observe_remote_target_sha(root: Path, remote: str, target: str) -> str | None:
-
-    repo: Repo | None = None
     try:
-        repo = Repo(root)
-        return repo.commit(f"refs/remotes/{remote}/{target}").hexsha
-    except (GitError, OSError, RuntimeError, ValueError, KeyError):
+        return branch_sha(root, f"refs/remotes/{remote}/{target}")
+    except GIT_CALL_FAILURES:
         return None
-    finally:
-        _close_repo(repo)
 
 
 def _mutation_refusal(
@@ -862,7 +880,15 @@ def _advance_checkout(
     clock: Clock,
     jitter: Callable[[], float] | None,
 ) -> str:
-    escalated = _known_escalation(root, ledger, observation)
+    escalated = _attempt_refusal(
+        root,
+        ledger,
+        observation.signature,
+        observation.summary,
+        failure_budget=ledger_failure_budget,
+        clock=clock,
+        jitter=jitter,
+    )
     if escalated:
         return escalated
     try:
@@ -942,14 +968,21 @@ def settle_interrupted_catchup(root: Path) -> None:
             )
 
 
-def _known_escalation(
-    root: Path, ledger: AttemptLedger | None, observation: _CatchupObservation
+def _attempt_refusal(
+    root: Path,
+    ledger: AttemptLedger | None,
+    signature: str,
+    observation: str,
+    *,
+    failure_budget: CatchupLedgerFailureBudget | None,
+    clock: Clock,
+    jitter: Callable[[], float] | None,
 ) -> str:
     try:
         state = (ledger if ledger is not None else _repository_ledger(root)).read()
     except (OSError, RuntimeError, ValueError, KeyError):
-        return ""
-    return _escalation(state, observation.signature, observation.summary)
+        return _ledger_failure_outcome(signature, observation, failure_budget, clock, jitter)[1]
+    return _escalation(state, signature, observation)
 
 
 def _index_refusal(reason: str) -> str:

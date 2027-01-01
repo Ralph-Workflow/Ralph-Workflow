@@ -2491,7 +2491,13 @@ def _resolve_planning_residue_after_dispatch(
             )
 
 
-def _planning_sync_gap(ctx: LoopContext) -> str | None:
+def _is_on_the_remote(root: Path, rebase: RebaseState) -> bool:
+    from ralph.git.operations import get_head_sha
+
+    return rebase.fast_forwarded and rebase.last_pushed_sha == get_head_sha(root)
+
+
+def _planning_sync_gap(ctx: LoopContext, rebase: RebaseState) -> str | None:
     from ralph.git.branch_relation import BranchRelation, branch_relation
     from ralph.git.merge import observe_branch_sha
 
@@ -2507,7 +2513,9 @@ def _planning_sync_gap(ctx: LoopContext) -> str | None:
             " (or disable general.auto_integrate_enabled)"
         )
     relation = branch_relation(root, target)
-    if relation is BranchRelation.SYNCED:
+    if relation is BranchRelation.SYNCED or (
+        relation is BranchRelation.FEATURE_AHEAD and _is_on_the_remote(root, rebase)
+    ):
         return None
     if relation is BranchRelation.FEATURE_AHEAD:
         return f"feature commits not landed on '{target}' (fast-forward not proven)"
@@ -2898,7 +2906,7 @@ def _ensure_planning_in_sync(
 ) -> tuple[PipelineState, tuple[PipelineState, str, int] | None]:
     if not _is_planning_entry(state, ctx):
         return state, None
-    gap = _planning_sync_gap(ctx)
+    gap = _planning_sync_gap(ctx, state.rebase)
     if gap is None:
         return _plan_in_sync(state, ctx), None
     root = Path(ctx.workspace_scope.root)
@@ -2926,7 +2934,7 @@ def _ensure_planning_in_sync(
         if integrated is not None:
             state = state.copy_with(rebase=integrated)
             _save_recovered_rebase_checkpoint(state, ctx)
-        gap = _planning_sync_gap(ctx)
+        gap = _planning_sync_gap(ctx, state.rebase)
         if gap is None:
             return _plan_in_sync(state, ctx), None
         routed = _route_planning_commit(state, ctx)

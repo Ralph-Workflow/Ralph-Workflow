@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections import deque
+from contextlib import suppress
 from typing import TYPE_CHECKING, Protocol
 
 from loguru import logger
@@ -15,7 +17,11 @@ from ralph.git.merge import (
     worktree_lookup,
 )
 from ralph.git.operations import find_main_worktree_root
-from ralph.pipeline._auto_integrate_reclaim import ReclaimResult, reclaim_dirty_target_worktree
+from ralph.pipeline._auto_integrate_reclaim import (
+    ReclaimResult,
+    reclaim_dirty_target_worktree,
+    target_worktree_lookup,
+)
 from ralph.pipeline.resolution_outcome import (
     ResolvedOutcome,
     RetryLaterOutcome,
@@ -36,6 +42,13 @@ _IGNORED_FILE_NOT_SAVED = (
     "an ignored local file in the target's checkout could not be saved before the update; "
     "the next seam will retry"
 )
+_CHECKOUT_OBSTACLES = {
+    _IGNORED_FILE_NOT_SAVED: "an ignored file or a repository there is in the way, see the warning "
+    "that names it",
+    _TARGET_CHECKED_OUT_REFUSED: "git could not update the files there. Commit or move your "
+    "changes, or finish an open merge or rebase",
+    _TARGET_WORKTREE_QUERY_FAILED: "git did not say where it is checked out",
+}
 _RETRYABLE_REASONS = frozenset(
     {
         _IGNORED_FILE_NOT_SAVED,
@@ -55,6 +68,8 @@ if TYPE_CHECKING:
     from ralph.git.remote_push import PushResult
     from ralph.pipeline.conflict_resolution import RebaseStopResolver
     from ralph.pipeline.rebase_state import RebaseState
+
+_held: deque[tuple[Path, str]] = deque(maxlen=64)
 
 
 class RemoteClient(Protocol):
@@ -177,6 +192,7 @@ def _fast_forward_via_target_worktree(
     on_reclaimed: Callable[[ReclaimResult], None] | None,
 ) -> StopResolutionOutcome:
     if fast_forward_via_worktree(worktree_root, feature_sha):
+        _forget_refusal(worktree_root)
         return ResolvedOutcome()
     reclaimed: ReclaimResult | None = None
     if reclaim_target_worktree:
@@ -187,8 +203,9 @@ def _fast_forward_via_target_worktree(
         if reclaimed is not None and fast_forward_via_worktree(worktree_root, feature_sha):
             if on_reclaimed is not None:
                 on_reclaimed(reclaimed)
+            _forget_refusal(worktree_root)
             return ResolvedOutcome()
-    logger.warning(
+    logger.debug(
         "auto_integrate: target '{}' is checked out in {} and refused "
         "merge --ff-only; leaving shared ref untouched and recording "
         "a loud retryable skip (AC-10/E2). The next clean seam will "
@@ -212,10 +229,49 @@ def _fast_forward_via_cas(
     return ResolvedOutcome()
 
 
+def _forget_refusal(worktree_root: Path) -> None:
+    held = [entry for entry in tuple(_held) if entry[0] == worktree_root]
+    for entry in held:
+        with suppress(ValueError):
+            _held.remove(entry)
+    if held:
+        logger.info("The checkout in {} is updated again", worktree_root)
+
+
+def is_new_obstacle(worktree_root: Path, reason: str) -> bool:
+    if (worktree_root, reason) in tuple(_held):
+        return False
+    _held.append((worktree_root, reason))
+    return True
+
+
+def tell_checkout_waits(
+    root: Path, target: str, reason: str, behind: str, *, pushed: bool = False
+) -> None:
+    verdict, owner = target_worktree_lookup(root, target)
+    folder = owner if verdict == WORKTREE_FOUND else None
+    new_reason = is_new_obstacle(folder or root, reason)
+    new_push = is_new_obstacle(folder or root, behind) and pushed
+    if not (new_reason or new_push):
+        return
+    logger.warning(
+        "{}, but the local {} in {} could not be updated: {}. It catches up by itself once that is "
+        "out of the way",
+        behind,
+        target,
+        folder or "its checkout",
+        reason,
+    )
+
+
 def fast_forward_failure(reason: str) -> StopResolutionOutcome:
     if reason in _RETRYABLE_REASONS:
         return RetryLaterOutcome(on_change=reason)
     return WaitingOutcome(external_condition=reason, resumes_when="target branch exists")
+
+
+def checkout_obstacle(reason: str) -> str:
+    return _CHECKOUT_OBSTACLES.get(reason, "")
 
 
 def is_retryable_fast_forward_failure(outcome: object) -> bool:
@@ -226,8 +282,11 @@ def is_retryable_fast_forward_failure(outcome: object) -> bool:
 
 __all__ = [
     "RemoteClient",
+    "checkout_obstacle",
     "fast_forward_failure",
     "fast_forward_target",
+    "is_new_obstacle",
     "is_retryable_fast_forward_failure",
     "retry_pending_remote_publish",
+    "tell_checkout_waits",
 ]

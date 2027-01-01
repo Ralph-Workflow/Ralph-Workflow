@@ -90,7 +90,7 @@ def test_dirty_sync_dispatches_normal_commit_before_planning(
     def dirty(_root: Path) -> bool:
         return workspace.exists("work")
 
-    def gap(_ctx: run_loop._LoopContext) -> str | None:
+    def gap(_ctx: run_loop._LoopContext, _rebase: RebaseState) -> str | None:
         return None if landed else "branch behind main"
 
     def save(state: PipelineState, _ctx: run_loop._LoopContext) -> None:

@@ -10,6 +10,7 @@ from ralph.pipeline._integration_action import RebaseOutcomeKind
 from ralph.pipeline.auto_integrate_conflict_budget import (
     ConflictIdentity,
 )
+from ralph.pipeline.auto_integrate_ff import checkout_obstacle
 from ralph.pipeline.auto_integrate_remote_constants import (
     FETCH_TIMEOUT_SECONDS,
     REMOTE_LOCAL_AHEAD,
@@ -276,16 +277,19 @@ def _dispatch_pull_outcome(
                 repo_root, target, chosen_remote, config
             )
         except (OSError, RuntimeError, ValueError, KeyError) as exc:
-            logger.warning("auto_integrate: pull-side ff failed: {}", exc)
+            blocked = checkout_obstacle(str(exc)) != ""
+            logger.log(
+                "DEBUG" if blocked else "WARNING", "auto_integrate: pull-side ff failed: {}", exc
+            )
             _consume_throttle_signal_unhealthy(repo_root, chosen_remote, target)
             state = _record_remote_state(
                 target,
                 last_remote_sync=REMOTE_PULL_FAILED,
                 last_refresh=refresh,
                 reason=str(exc),
-                freshness_verdict="unsafe",
+                freshness_verdict="degraded" if blocked else "unsafe",
                 freshness_source="fetch",
-                freshness_safe=False,
+                freshness_safe=blocked,
             )
         else:
             _arm_throttle(repo_root, chosen_remote, target, clock)

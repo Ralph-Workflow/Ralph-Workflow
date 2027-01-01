@@ -1163,6 +1163,13 @@ ralph.pipeline.handoffs
    :members:
    :show-inheritance:
 
+ralph.pipeline.landing_past_checkout
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.landing_past_checkout
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.loopback
 ~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -2324,6 +2331,13 @@ ralph.git.worktree_snapshot
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.git.worktree_snapshot
+   :members:
+   :show-inheritance:
+
+ralph.git.saved_local_files
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.saved_local_files
    :members:
    :show-inheritance:
 

@@ -30,6 +30,12 @@ from ralph.pipeline.integration_actions import (
     install_executors,
     reset_executors,
 )
+from ralph.pipeline.landing_past_checkout import (
+    LandedPastCheckout,
+    land_past_checkout,
+    newer_remote_target,
+    release_pushed_landing,
+)
 from ralph.pipeline.publication_gate import commit_tree, run_advisory_publication_gate
 
 if TYPE_CHECKING:
@@ -138,6 +144,98 @@ def _parse_ff_status(raw_outcome: object) -> _FastForwardStatus:
     return _FastForwardStatus(ok=ok, skip_reason=skip_reason)
 
 
+def _integrate_with_remote_target(
+    config: UnifiedConfig,
+    root: Path,
+    remote_target: str,
+    remote_sha: str,
+    attempt_record: IntegrationRecord,
+    conflict_resolver: ConflictResolver | None,
+    *,
+    rebase_stop_resolver: RebaseStopResolver | None,
+    display: ParallelDisplay | None,
+    waits_for_clean_tree: bool,
+) -> str | RebaseState:
+    from ralph.pipeline import auto_integrate as _ai
+
+    target = attempt_record.target
+    if waits_for_clean_tree:
+        return _record_skip(reason=dirty_landing.DIRTY_TREE_REASON, target=target)
+    attempt = attempt_record.with_transition(
+        START_INTEGRATING,
+        phase="integrating",
+        pre_feature_sha=_ai.get_head_sha(root),
+        pre_target_sha=remote_sha,
+        integrated_feature_sha=None,
+    )
+    _ai._write_record_probe(root, attempt)
+    result = _ai._run_rebase_or_merge(
+        root,
+        remote_target,
+        conflict_resolver,
+        rebase_stop_resolver=rebase_stop_resolver,
+        display=display,
+        conflict_resolution_config=config.conflict_resolution,
+        git_ops=current_git_ops() if current_git_ops() is not default_git_ops() else None,
+        agent_runner=current_agent_runner(),
+    )
+    if result.short_circuit is not None:
+        return result.short_circuit
+    integrated = _ai._read_post_integration_head_sha_probe(root, target)
+    if integrated is None:
+        return _record_skip(reason="post-integration HEAD read failed", target=target)
+    _ai.post_attempt_verify(root, expected_head_sha=None, owns_resolution=False)
+    _ai._write_record_probe(
+        root, complete_commit(attempt, integrated_feature_sha=integrated).record
+    )
+    return integrated
+
+
+def _land_past_checkout(
+    config: UnifiedConfig,
+    root: Path,
+    record: RebaseState,
+    attempt_record: IntegrationRecord,
+    feature_sha: str,
+    skip_reason: str,
+    conflict_resolver: ConflictResolver | None,
+    *,
+    rebase_stop_resolver: RebaseStopResolver | None,
+    display: ParallelDisplay | None,
+    dirty_tree: bool,
+    backup_ref: str | None,
+    published_tree: str,
+) -> RebaseState | None:
+    from ralph.pipeline import auto_integrate as _ai
+
+    target = attempt_record.target
+    landed = land_past_checkout(
+        config,
+        root,
+        target,
+        feature_sha,
+        skip_reason,
+        lambda remote_target, remote_sha: _integrate_with_remote_target(
+            config,
+            root,
+            remote_target,
+            remote_sha,
+            attempt_record,
+            conflict_resolver,
+            rebase_stop_resolver=rebase_stop_resolver,
+            display=display,
+            waits_for_clean_tree=dirty_tree,
+        ),
+    )
+    if not isinstance(landed, LandedPastCheckout):
+        return landed
+    _ai._delete_rebase_backup_ref(root, backup_ref)
+    release_pushed_landing(root)
+    if landed.pushed and not dirty_tree:
+        run_advisory_publication_gate(root, landed.commit, published_tree=published_tree)
+    return landed.recorded_in(record, target)
+
+
 def _integrate_once_owned(
     config: UnifiedConfig,
     root: Path,
@@ -159,9 +257,12 @@ def _integrate_once_owned(
     if contained is not None:
         return contained, False
     pre_feature_sha = _ai.get_head_sha(root)
-    pre_target_sha = _ai.branch_sha(root, target)
+    onto, pre_target_sha = newer_remote_target(config, root, target) or (
+        target,
+        _ai.branch_sha(root, target),
+    )
     dirty_tree = dirty_landing.has_uncommitted_tracked_changes(root)
-    rebase_waits = dirty_tree and not is_ancestor(root, target, pre_feature_sha)
+    rebase_waits = dirty_tree and not is_ancestor(root, onto, pre_feature_sha)
     if rebase_waits:
         dirty_landing.log_rebase_wait(root, target)
     retained = _ai.read_record(root)
@@ -209,7 +310,7 @@ def _integrate_once_owned(
         if dirty_tree
         else _ai._run_rebase_or_merge(
             root,
-            target,
+            onto,
             conflict_resolver,
             prefer_merge=prefer_merge,
             rebase_stop_resolver=rebase_stop_resolver,
@@ -248,7 +349,7 @@ def _integrate_once_owned(
         nonlocal reclamation
         reclamation = result
 
-    published_tree = commit_tree(root, target)
+    published_tree = commit_tree(root, onto)
     raw_ff_outcome: StopResolutionOutcome = _ai._fast_forward_target(
         root,
         target,
@@ -282,22 +383,43 @@ def _integrate_once_owned(
         }
     )
     if not ok:
-        terminal_emitter.critical(
-            "CRITICAL: feature {} did NOT land on '{}': {}; committed work remains on the feature",
-            feature_sha,
-            target,
-            skip_reason,
+        landed = (
+            _land_past_checkout(
+                config,
+                root,
+                record,
+                attempt_record,
+                feature_sha,
+                skip_reason,
+                conflict_resolver,
+                rebase_stop_resolver=rebase_stop_resolver,
+                display=display,
+                dirty_tree=dirty_tree,
+                backup_ref=backup_ref,
+                published_tree=published_tree,
+            )
+            if publish
+            else None
         )
-        record = with_skip_reason(
-            record.model_copy(
-                update={
-                    "last_reason": skip_reason,
-                    "fast_forwarded": False,
-                }
-            ),
-            rebase_result.skip_reason,
+        if landed is None:
+            terminal_emitter.critical(
+                "CRITICAL: feature {} did NOT land on '{}': {}; committed work remains on the feature",
+                feature_sha,
+                target,
+                skip_reason,
+            )
+            record = with_skip_reason(
+                record.model_copy(
+                    update={
+                        "last_reason": skip_reason,
+                        "fast_forwarded": False,
+                    }
+                ),
+                rebase_result.skip_reason,
+            )
+        return landed or record, landed is None and is_retryable_fast_forward_failure(
+            raw_ff_outcome
         )
-        return record, is_retryable_fast_forward_failure(raw_ff_outcome)
     record = record.model_copy(update={"fast_forwarded": True, "last_reason": None})
     if publish:
         record = _ai.reconcile_remote_publication(

@@ -130,6 +130,7 @@ planning, reading, or between edits.
 | Agent phase running in the checkout the ticker would move (ticker) | `deferred: an agent phase is active in this checkout`; nothing in that checkout moves; the fetch and any other target advance still run; the first tick after the phase applies the move. |
 | Dirty checkout that owns the target (ticker) | `refused`; ref, index and files untouched; the next tick retries from the cached tracking ref once the owner is clean. |
 | Dirty checkout that owns the target (post-commit or phase seam on that checkout) | The boundary defers; nothing moves. |
+| Target owner cannot be updated (landing, recovery of a landing) | The run's commit is pushed straight to the remote target after a fetch, never forced; new remote commits are integrated first. The local target stays and catches up later. Without an answer from the remote the landing is retried. |
 | Target owner refuses `merge --ff-only` (publication, startup, rejected push) | Reclamation is off on these paths. The result is recorded as `pull failed` with the real refusal reason and a deferred publication. |
 | Target diverged from the remote | Never fast-forwarded or force-moved. The publication reconciler rebases the target onto the remote; a conflict with no resolver aborts cleanly and both refs stay put. |
 | Remote unreachable | The ticker reports `remote-skipped` and makes no local change on that tick. Seams record a degraded base and integrate locally. |

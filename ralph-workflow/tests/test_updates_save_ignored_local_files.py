@@ -10,15 +10,18 @@ from loguru import logger
 
 from ralph.config.models import UnifiedConfig
 from ralph.display.context import make_display_context
+from ralph.git import ignored_local_files
 from ralph.git.errors import GitOperationError
+from ralph.git.git_run_result import GitRunResult
 from ralph.git.ignored_local_files import (
     LocalFileNotSavedError,
-    name_saved_files,
+    save_before_fast_forward,
     save_ignored_files,
 )
-from ralph.git.merge import merge_target_into_current, reset_keep
+from ralph.git.merge import fast_forward_via_worktree, merge_target_into_current, reset_keep
 from ralph.git.rebase.rebase import RebaseFailed, rebase_onto
 from ralph.git.rebase.rebase_success import RebaseSuccess
+from ralph.git.saved_local_files import name_saved_files
 from ralph.pipeline import auto_integrate_catchup, auto_integrate_ff
 from ralph.pipeline.auto_integrate_catchup import (
     CATCHUP_FAST_FORWARDED,
@@ -38,6 +41,19 @@ from ralph.workspace.scope import WorkspaceScope
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_an_ignored_repository_waits_until_it_is_moved": (
+        "the warning no longer says that new commits are not pushed until the folder is moved, "
+        "because they now reach the remote while the local branch waits; "
+        "tests/test_a_landing_is_pushed_past_a_blocked_checkout.py pins that"
+    ),
+    "test_a_landing_saves_the_file_again_after_it_cleared_the_checkout": (
+        "the version the user overwrote is no longer kept: the update that saved it was refused "
+        "and replaced nothing, and one copy for each refused attempt filled the disk; the version "
+        "that the landing does replace is still saved"
+    ),
+}
 
 pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(30)]
 
@@ -211,7 +227,7 @@ def test_a_landing_saves_the_file_again_after_it_cleared_the_checkout(
 
     assert repo.text(".env") == _LANDED
     saved = {copy.read_text(encoding="utf-8") for copy in repo.saved(".env")}
-    assert saved == {_MINE, "TOKEN=newer\n"}
+    assert saved == {"TOKEN=newer\n"}
 
 
 def test_the_catchup_saves_a_file_that_appears_after_its_own_check(
@@ -397,7 +413,6 @@ def test_an_ignored_repository_waits_until_it_is_moved(
     assert str(repo.root / "tool") in said
     assert "is a git repository of its own" in said
     assert "Move or remove the folder" in said
-    assert "not pushed until then" in said
 
     (repo.root / "tool").rename(tmp_path / "moved")
     assert repo.tick() == CATCHUP_FAST_FORWARDED
@@ -539,3 +554,148 @@ def test_a_start_names_saved_files_and_deletes_them_after_ninety_days(
     name_saved_files(repo.root)
     assert not folder.exists()
     assert warnings == []
+
+
+def _feature_with(repo: _Repo, *names: str) -> str:
+    repo.git("checkout", "-q", "feature")
+    for name in names:
+        repo.write(name, _LANDED)
+    repo.commit("adds local files")
+    tip = repo.git("rev-parse", "HEAD")
+    repo.git("checkout", "-q", "main")
+    repo.ignore(*names)
+    for name in names:
+        repo.write(name, _MINE)
+    return tip
+
+
+def test_a_copy_that_another_update_relies_on_is_not_dropped(repo: _Repo) -> None:
+    tip = _feature_with(repo, ".env")
+    refused = save_before_fast_forward(repo.root, tip)
+    assert refused is not None
+    assert save_ignored_files(repo.root, tip) == ""
+
+    refused.drop()
+
+    assert [copy.read_text(encoding="utf-8") for copy in repo.saved(".env")] == [_MINE]
+    assert len(list(repo.store.iterdir())) == 1
+
+
+@pytest.mark.parametrize("found", [_LANDED, "TOKEN=exa", None])
+def test_a_copy_stays_when_git_failed_after_it_touched_the_file(
+    repo: _Repo, found: str | None
+) -> None:
+    saved = save_before_fast_forward(repo.root, _feature_with(repo, ".env"))
+    assert saved is not None
+    (repo.root / ".env").unlink()
+    if found is not None:
+        repo.write(".env", found)
+
+    saved.drop_unless_replaced()
+
+    assert [copy.read_text(encoding="utf-8") for copy in repo.saved(".env")] == [_MINE]
+
+
+def test_git_failing_before_it_touches_a_file_leaves_no_copy(repo: _Repo) -> None:
+    tip = _feature_with(repo, ".env")
+    repo.git("commit", "-q", "--allow-empty", "-m", "own")
+
+    assert not fast_forward_via_worktree(repo.root, tip)
+
+    assert repo.text(".env") == _MINE
+    assert list(repo.store.iterdir()) == []
+
+
+def test_a_file_that_cannot_be_saved_leaves_no_copy_of_the_others(repo: _Repo) -> None:
+    tip = _feature_with(repo, "a.env", "b.env")
+    (repo.root / "b.env").chmod(0)
+
+    with pytest.raises(LocalFileNotSavedError, match=r"b\.env"):
+        fast_forward_via_worktree(repo.root, tip)
+
+    assert repo.text("a.env") == _MINE
+    assert list(repo.store.iterdir()) == []
+
+
+def test_an_update_that_stashes_edits_by_itself_still_runs(repo: _Repo) -> None:
+    repo.git("checkout", "-q", "feature")
+    repo.write("base.txt", "one\nbase\n")
+    repo.commit("changes base")
+    repo.git("checkout", "-q", "main")
+    tip = _feature_with(repo, ".env")
+    repo.git("config", "merge.autoStash", "true")
+    repo.write("base.txt", "one\nbase\n")
+
+    assert fast_forward_via_worktree(repo.root, tip)
+
+    assert repo.text(".env") == _LANDED
+    assert [copy.read_text(encoding="utf-8") for copy in repo.saved(".env")] == [_MINE]
+
+
+@pytest.mark.parametrize("edit", ["deleted", "already staged", "only touched"])
+def test_an_edit_that_git_accepts_does_not_hold_the_update_up(repo: _Repo, edit: str) -> None:
+    repo.git("checkout", "-q", "feature")
+    repo.write("base.txt", "new\n")
+    repo.commit("changes base")
+    repo.git("checkout", "-q", "main")
+    tip = _feature_with(repo, ".env")
+    if edit == "deleted":
+        (repo.root / "base.txt").unlink()
+    elif edit == "only touched":
+        os.utime(repo.root / "base.txt", (1, 1))
+    else:
+        repo.write("base.txt", "new\n")
+        repo.git("add", "base.txt")
+
+    assert fast_forward_via_worktree(repo.root, tip)
+
+    assert repo.git("rev-parse", "main") == tip
+
+
+@pytest.mark.parametrize("obstacle", ["edited", "untracked"])
+def test_nothing_is_copied_for_an_update_that_git_would_refuse(repo: _Repo, obstacle: str) -> None:
+    repo.git("checkout", "-q", "feature")
+    repo.write("base.txt", "new\n")
+    repo.write("more.txt", "new\n")
+    repo.commit("changes base")
+    repo.git("checkout", "-q", "main")
+    tip = _feature_with(repo, ".env")
+    repo.write("base.txt" if obstacle == "edited" else "more.txt", "mine\n")
+
+    assert save_before_fast_forward(repo.root, tip) is None
+
+    assert not repo.store.exists()
+
+
+def test_a_file_that_is_no_longer_tracked_does_not_hold_the_update_up(repo: _Repo) -> None:
+    repo.write("notes.txt", "notes\n")
+    repo.commit("adds notes")
+    repo.git("branch", "-f", "feature")
+    tip = _feature_with(repo, ".env")
+    repo.git("rm", "-q", "--cached", "notes.txt")
+
+    assert fast_forward_via_worktree(repo.root, tip)
+
+    assert repo.git("rev-parse", "main") == tip
+    assert repo.text("notes.txt") == "notes\n"
+    assert [copy.read_text(encoding="utf-8") for copy in repo.saved(".env")] == [_MINE]
+
+
+def test_an_update_waits_when_the_trial_run_gives_no_answer(
+    repo: _Repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo.write("notes.txt", "notes\n")
+    repo.commit("adds notes")
+    repo.git("branch", "-f", "feature")
+    tip = _feature_with(repo, ".env")
+    repo.git("rm", "-q", "--cached", "notes.txt")
+    monkeypatch.setattr(
+        ignored_local_files,
+        "run_git",
+        lambda *_args, **_options: GitRunResult(("git",), 124, "", "timed out"),
+    )
+
+    assert not fast_forward_via_worktree(repo.root, tip)
+
+    assert repo.text(".env") == _MINE
+    assert not repo.store.exists()

@@ -133,7 +133,8 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_every_emitted_label_has_an_exit_code_decision.ignored_files_are_saved": (
         "before an update, Ralph asks git under ignored-files:{step} which ignored local files it "
         "would replace, so the label-site digest is refreshed; any non-zero exit there means that "
-        "git gave no answer, and the update waits; catchup-set-index now also reports why it failed"
+        "git gave no answer, and the update waits; catchup-set-index now also reports why it failed; "
+        "ignored-files:try-update is a trial run of the update, and 128 there is git's refusal"
     ),
     "test_every_emitted_label_has_an_exit_code_decision.interrupted_resolution": (
         "user requirement: an interrupted rebase or merge resolution whose finished edits "
@@ -328,7 +329,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "6db73a4a8331a47abe9053d069d7bee262fa9b1c5e532ae20f9bf8e5eba757a6"
+    "b8c1386a08eb4517c0f67d26af50241ccc0d54947cb739eddb465c5a8df61e2c"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds mcp:claude-version (claude --version before the caller plugin is "
@@ -364,6 +365,8 @@ _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "there is no repository), "
     "ignored-files:{step} (rev-parse, diff-index, log and ls-files; every non-zero exit means that git gave no answer, "
     "so the update waits), "
+    "ignored-files:try-update (read-tree -n -m -u; rc=128 is git's answer that the update would "
+    "overwrite something), "
     "catchup-{step} (diff-tree, diff, ls-files, hash-object, config --default and update-index "
     "while deciding whether uncommitted copies already match the incoming versions; a failure of "
     "any of them means git gave no answer, so the catch-up is put off), "

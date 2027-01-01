@@ -14,8 +14,9 @@ from ralph.git.conflict_stage_entries import (
     conflict_stage_entries,
 )
 from ralph.git.errors import GitOperationError
+from ralph.git.git_call_policy import GIT_CALL_FAILURES
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
-from ralph.git.ignored_local_files import LocalFileNotSavedError, save_ignored_files
+from ralph.git.ignored_local_files import save_before_fast_forward, save_ignored_files
 from ralph.git.merge_obstructions import (
     clear_untracked_merge_obstructions,
     listed_paths,
@@ -547,19 +548,31 @@ def _paths_the_fast_forward_writes(root: Path, feature_sha: str) -> list[str]:
 
 def fast_forward_via_worktree(worktree_root: Path | str, feature_sha: str) -> bool:
     worktree_root_path = Path(worktree_root)
-    unsaved = save_ignored_files(worktree_root_path, feature_sha)
-    if unsaved:
-        raise LocalFileNotSavedError(unsaved)
-    with watch_a_checkout_move(
-        worktree_root_path, lambda: _paths_the_fast_forward_writes(worktree_root_path, feature_sha)
-    ):
-        result = run_git(
-            (*COMMIT_PIN_CONFIG_ARGS, "merge", "--ff-only", feature_sha),
-            cwd=worktree_root_path,
-            label="git-merge-ff-only",
-            call_class="mutation",
-        )
-    return result.returncode == 0
+    saved = save_before_fast_forward(worktree_root_path, feature_sha)
+    if saved is None:
+        return False
+    try:
+        with watch_a_checkout_move(
+            worktree_root_path,
+            lambda: _paths_the_fast_forward_writes(worktree_root_path, feature_sha),
+        ):
+            result = run_git(
+                (*COMMIT_PIN_CONFIG_ARGS, "merge", "--ff-only", feature_sha),
+                cwd=worktree_root_path,
+                label="git-merge-ff-only",
+                call_class="mutation",
+            )
+    except GIT_CALL_FAILURES:
+        saved.announce()
+        raise
+    if result.returncode == 0:
+        saved.announce()
+        return True
+    if merge_refusal(f"{result.stdout}\n{result.stderr}") is None:
+        saved.drop_unless_replaced()
+    else:
+        saved.drop()
+    return False
 
 
 def compare_and_swap_branch(

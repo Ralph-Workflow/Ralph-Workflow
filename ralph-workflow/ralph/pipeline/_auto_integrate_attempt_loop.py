@@ -294,12 +294,14 @@ def run_attempt_loop(
     if record is None:
         return remote_record
     if remote_record is not None:
+        pushed = record.last_outcome is RebaseOutcomeKind.REMOTE_PUSHED
+        before = record if pushed else remote_record
         record = record.model_copy(
             update={
-                "last_remote_sync": remote_record.last_remote_sync,
-                "last_remote": remote_record.last_remote,
+                "last_remote_sync": before.last_remote_sync,
+                "last_remote": before.last_remote,
                 "last_refresh": remote_record.last_refresh or record.last_refresh,
-                "last_reason": record.last_reason or remote_record.last_reason,
+                "last_reason": record.last_reason or before.last_reason,
                 "freshness_verdict": remote_record.freshness_verdict,
                 "freshness_source": remote_record.freshness_source,
                 "freshness_safe": remote_record.freshness_safe,

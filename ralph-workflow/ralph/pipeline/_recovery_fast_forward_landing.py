@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from ralph.git.merge_obstructions import ancestry_state
 from ralph.pipeline._integration_action import RebaseOutcomeKind
 from ralph.pipeline.auto_integrate_backup_refs import qualified_backup_ref
 from ralph.pipeline.auto_integrate_context import record_refresh
@@ -18,12 +19,26 @@ from ralph.pipeline.auto_integrate_recovery_terminal import (
     delete_rebase_backup_refs as _delete_rebase_backup_refs,
 )
 from ralph.pipeline.auto_integrate_remote_sync import reconcile_remote_publication
+from ralph.pipeline.landing_past_checkout import (
+    LandedPastCheckout,
+    land_past_checkout,
+    newer_remote_target,
+    release_pushed_landing,
+)
 from ralph.pipeline.rebase_state import RebaseState, StartupRetentionReason
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from ralph.config.models import UnifiedConfig
+
+
+def _lacks_remote_commits(
+    config: UnifiedConfig | None, root: Path, target: str, feature_sha: str
+) -> bool:
+    newer = newer_remote_target(config, root, target)
+    return newer is not None and ancestry_state(root, newer[1], feature_sha) is False
 
 
 def _land_and_reconcile(
@@ -32,7 +47,12 @@ def _land_and_reconcile(
     feature_sha: str,
     refresh: str | None,
     config: UnifiedConfig | None = None,
+    integrate: Callable[[], RebaseState] | None = None,
 ) -> RebaseState:
+    if integrate is not None and _lacks_remote_commits(
+        config, workspace_root, record.target, feature_sha
+    ):
+        return record_refresh(integrate(), refresh)
     ff_failed = False
     skip_reason = ""
     try:
@@ -110,9 +130,32 @@ def _land_and_reconcile(
             ),
             refresh,
         )
-    if ff_failed or "advanced concurrently" not in skip_reason:
+    landed = (
+        land_past_checkout(
+            config,
+            workspace_root,
+            record.target,
+            feature_sha,
+            skip_reason,
+            lambda _remote_target, _remote_sha: integrate(),
+        )
+        if integrate is not None
+        else None
+    )
+    if isinstance(landed, LandedPastCheckout):
+        _delete_rebase_backup_refs(
+            workspace_root,
+            qualified_backup_ref(
+                record.owning_worktree or str(workspace_root), record.pre_feature_sha
+            ),
+        )
+        release_pushed_landing(workspace_root)
+        recovered = RebaseState(last_outcome=RebaseOutcomeKind.RECOVERED)
+        return record_refresh(landed.recorded_in(recovered, record.target), refresh)
+    if landed is not None or ff_failed or "advanced concurrently" not in skip_reason:
         return record_refresh(
-            _record_skip(
+            landed
+            or _record_skip(
                 reason=f"recovery: {skip_reason}; record retained for retry",
                 target=record.target,
                 retention_reason=StartupRetentionReason.TRANSIENT_FAST_FORWARD_FAILURE,

@@ -74,7 +74,12 @@ def repo(monkeypatch: pytest.MonkeyPatch) -> _Repo:
 
 
 def _integrate_with(
-    monkeypatch: pytest.MonkeyPatch, repo: _Repo, *, lands: bool, reason: str
+    monkeypatch: pytest.MonkeyPatch,
+    repo: _Repo,
+    *,
+    lands: bool,
+    reason: str,
+    outcome: RebaseState | None = None,
 ) -> None:
     def _integrate(_ctx: object, _rebase: object) -> RebaseState:
         repo.integrations += 1
@@ -82,9 +87,17 @@ def _integrate_with(
             repo.contained = True
             repo.landed = True
             return RebaseState(last_action="merged", last_target="main")
-        return RebaseState(last_action="conflict", last_reason=reason, last_target="main")
+        return outcome or RebaseState(
+            last_action="conflict", last_reason=reason, last_target="main"
+        )
 
     monkeypatch.setattr(run_loop, "_run_startup_integration", _integrate)
+
+
+def _enter_planning(tmp_path: Path) -> tuple[PipelineState, tuple[PipelineState, str, int] | None]:
+    return run_loop._ensure_planning_in_sync(
+        PipelineState(phase="planning"), _ctx(tmp_path), "planning"
+    )
 
 
 def test_in_sync_branch_plans_without_integrating(
@@ -135,14 +148,41 @@ def test_failed_landing_blocks_planning_and_persists_critical_error(
     repo.landed = False
     _integrate_with(monkeypatch, repo, lands=False, reason="target worktree busy")
 
-    after, blocked = run_loop._ensure_planning_in_sync(
-        PipelineState(phase="planning"), _ctx(tmp_path), "planning"
-    )
+    after, blocked = _enter_planning(tmp_path)
 
     assert blocked is not None
     assert blocked[2] == 0
     assert "CRITICAL" in (after.last_error or "")
     assert "not landed" in (after.last_error or "")
+
+
+@pytest.mark.parametrize(
+    ("landed", "pushed", "starts"),
+    [
+        (True, "a" * 40, True),
+        (True, "b" * 40, False),
+        (True, None, False),
+        (False, "a" * 40, False),
+    ],
+)
+def test_planning_starts_when_the_remote_target_has_the_commits(
+    repo: _Repo,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    landed: bool,
+    pushed: str | None,
+    starts: bool,
+) -> None:
+    repo.landed = False
+    monkeypatch.setattr("ralph.git.operations.get_head_sha", lambda _root: "a" * 40)
+    past_the_checkout = RebaseState(
+        fast_forwarded=landed, last_pushed_sha=pushed, last_target="main"
+    )
+    _integrate_with(monkeypatch, repo, lands=False, reason="", outcome=past_the_checkout)
+
+    _after, blocked = _enter_planning(tmp_path)
+
+    assert (blocked is None) is starts
 
 
 def test_integration_is_retried_until_it_lands(
