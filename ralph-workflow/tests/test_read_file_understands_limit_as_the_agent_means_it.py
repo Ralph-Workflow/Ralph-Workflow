@@ -43,6 +43,40 @@ def test_limit_beside_line_start_counts_lines(tmp_path: Path, beside: dict[str, 
     assert "lines 250-289 of 300" in str(reply["note"])
 
 
+@pytest.mark.parametrize("limit", [40, 41])
+@pytest.mark.parametrize("tool", ["read_file", "read_multiple_files"])
+def test_a_limit_that_repeats_the_line_range_does_not_refuse_the_read(
+    tmp_path: Path, tool: str, limit: int
+) -> None:
+    window: dict[str, object] = {
+        "path": "a.py",
+        "line_start": 200,
+        "line_end": 240,
+        "limit": limit,
+    }
+    params = window if tool == "read_file" else {"items": [window]}
+
+    reply = _call(tmp_path, tool, params)
+    [read] = [reply] if tool == "read_file" else as_object_list(reply["files"])
+
+    assert isinstance(read, dict)
+    assert read["content"] == "".join(f"line {number}\n" for number in range(200, 241))
+    assert "limit was ignored" in str(read["note"])
+    assert "lines 200-240 of 300" in str(read["note"])
+
+
+@pytest.mark.parametrize(
+    "beside", [{"limit": 39}, {"limit": 42}, {"limit": 41, "offset": 5}, {"head": 41}]
+)
+def test_a_line_range_that_something_else_contradicts_is_still_refused(
+    tmp_path: Path, beside: dict[str, object]
+) -> None:
+    with pytest.raises(InvalidParamsError) as refused:
+        _read(tmp_path, {"line_start": 200, "line_end": 240, **beside})
+
+    assert str(refused.value).startswith("Choose one, for lines 200 to 240: line_start=200")
+
+
 def test_the_schema_allows_limit_beside_line_start(tmp_path: Path) -> None:
     schema = _tools(tmp_path).get("read_file").metadata.definition.input_schema
 

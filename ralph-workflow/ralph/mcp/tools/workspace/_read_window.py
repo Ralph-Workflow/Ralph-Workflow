@@ -1,11 +1,33 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Final
 
+from ralph.mcp.tools.client_tool_names import connected_client_prefix
+from ralph.mcp.tools.invalid_params_error import InvalidParamsError
+from ralph.mcp.tools.names import LIST_DIRECTORY_TOOL
+
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from ralph.mcp.tools.workspace._utils import _ReadSelector
 
 _LIKELY_MEANT_AS_LINES: Final[int] = 1000
+
+
+def folder_refusal(path: str) -> InvalidParamsError:
+    list_directory = LIST_DIRECTORY_TOOL.with_prefix(tool_name_prefix=connected_client_prefix())
+    return InvalidParamsError(
+        f"{path!r} is a folder, not a file. See what is in it with {list_directory}."
+    )
+
+
+@contextmanager
+def naming_a_folder(path: str) -> Iterator[None]:
+    try:
+        yield
+    except IsADirectoryError as exc:
+        raise folder_refusal(path) from exc
 
 
 def reads_bytes(sel: _ReadSelector) -> bool:
@@ -19,9 +41,12 @@ def _byte_offset(sel: _ReadSelector) -> int:
 def limit_as_lines(sel: _ReadSelector) -> _ReadSelector:
     if sel.start is None or sel.lim is None or min(sel.start, sel.lim) < 1:
         return sel
-    if _byte_offset(sel) or any(n is not None for n in (sel.end, sel.head, sel.tail)):
+    if _byte_offset(sel) or sel.head is not None or sel.tail is not None:
         return sel
-    return sel._replace(end=sel.start + sel.lim - 1, lim=None)
+    if sel.end is None:
+        return sel._replace(end=sel.start + sel.lim - 1, lim=None)
+    repeats_the_range = sel.end - sel.start in {sel.lim - 1, sel.lim}
+    return sel._replace(lim=None) if repeats_the_range else sel
 
 
 def refused_combination(sel: _ReadSelector) -> str | None:
@@ -36,8 +61,8 @@ def refused_combination(sel: _ReadSelector) -> str | None:
     calls = "; ".join(f"for {what}: {call}" for what, call in _calls(_possible(sel)))
     choice = f"Choose one, {calls}." if calls else "Give one of them, with a positive number."
     return (
-        "One read takes one window. line_start, line_end, head and tail count lines; "
-        f"offset and limit count bytes. {choice}"
+        f"{choice} One read takes one window: line_start, line_end, head and tail count lines; "
+        "offset and limit count bytes."
     )
 
 
@@ -85,14 +110,17 @@ def _line_count(first: int, count: int) -> tuple[str, str]:
     return f"{count} lines from line {first}", call
 
 
-def lines_note(start: int, meta: dict[str, object]) -> str:
+def lines_note(given: _ReadSelector, meta: dict[str, object]) -> str:
+    start = given.start or 1
     returned, total = meta.get("returned_lines"), meta.get("total_lines")
     if not isinstance(returned, int) or returned < 1:
         return f"Nothing to read from line {start}: the file has {total} lines."
-    return (
-        "With line_start, limit counts lines: "
-        f"this is lines {start}-{start + returned - 1} of {total}."
+    reason = (
+        "With line_start, limit counts lines"
+        if given.end is None
+        else "line_start and line_end set the window, so limit was ignored"
     )
+    return f"{reason}: this is lines {start}-{start + returned - 1} of {total}."
 
 
 def bytes_note(offset: int, limit: int | None, meta: dict[str, object]) -> str | None:
@@ -105,4 +133,12 @@ def bytes_note(offset: int, limit: int | None, meta: dict[str, object]) -> str |
     )
 
 
-__all__ = ["bytes_note", "limit_as_lines", "lines_note", "reads_bytes", "refused_combination"]
+__all__ = [
+    "bytes_note",
+    "folder_refusal",
+    "limit_as_lines",
+    "lines_note",
+    "naming_a_folder",
+    "reads_bytes",
+    "refused_combination",
+]

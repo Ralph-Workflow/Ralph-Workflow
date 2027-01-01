@@ -46,8 +46,10 @@ from ralph.mcp.tools.workspace._path_patterns import (
 )
 from ralph.mcp.tools.workspace._read_window import (
     bytes_note,
+    folder_refusal,
     limit_as_lines,
     lines_note,
+    naming_a_folder,
     reads_bytes,
     refused_combination,
 )
@@ -208,7 +210,7 @@ def _read_selected(
     content, meta = workspace.read_lines(
         normalized, start=sel.start, end=sel.end, head=sel.head, tail=sel.tail
     )
-    return content, meta, None if sel == given else lines_note(sel.start or 1, meta)
+    return content, meta, None if sel == given else lines_note(given, meta)
 
 
 def _dispatch_partial_read(
@@ -217,7 +219,8 @@ def _dispatch_partial_read(
     path: str,
     sel: _ReadSelector,
 ) -> ToolResult:
-    content, meta, note = _read_selected(workspace, normalized, sel)
+    with naming_a_folder(path):
+        content, meta, note = _read_selected(workspace, normalized, sel)
     unit = "bytes" if reads_bytes(limit_as_lines(sel)) else "lines"
     payload: dict[str, object] = {
         "path": path,
@@ -319,6 +322,9 @@ def handle_read_file(
             ],
             is_error=True,
         )
+
+    if snapshot_stat is not None and snapshot_stat.get("type") == "dir":
+        raise folder_refusal(path)
 
     if expected_hash is not None:
         actual_hash = (
@@ -981,10 +987,11 @@ def _read_multiple_item(
     note: str | None = None
     try:
         window = _ReadSelector.from_params(item)
-        if window.is_active():
-            content, _meta, note = _read_selected(workspace, normalized, window)
-        else:
-            content = workspace.read(normalized)
+        with naming_a_folder(path):
+            if window.is_active():
+                content, _meta, note = _read_selected(workspace, normalized, window)
+            else:
+                content = workspace.read(normalized)
     except (
         InvalidParamsError,
         OSError,
