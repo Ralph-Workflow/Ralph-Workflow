@@ -212,7 +212,7 @@ def _a_passed_step_hides_a_failure(told: Iterable[str]) -> bool:
 
 def _name_and_failure(line: str) -> tuple[str, bool] | None:
     step = _step_result(line)
-    return None if step is None else (step.name, step.failed)
+    return None if step is None or not step.name[0].isalpha() else (step.name, step.failed)
 
 
 def failed_on_time_only(lines: Sequence[str], *, stopped_by_limit: bool, command: str = "") -> bool:

@@ -109,6 +109,10 @@ def test_the_exit_of_a_wrapper_belongs_to_the_limit_of_its_step(
         pytest.param(f"{_SLOW}{_BUN}{_END}", id="without-a-step-of-its-own"),
         pytest.param(f"{_BUN}{_STOPPED}{_END}", id="without-any-step"),
         pytest.param(
+            f"  1) saves the order\n98 passed in 6.27s\n{_BUN}{_STOPPED}{_UNIT}{_END}",
+            id="a-failure-before-a-summary-in-the-step",
+        ),
+        pytest.param(
             f"{_BUN}{_STOPPED}✅ Test: unit passed in 34.82s\n{_SLOW}{_END}",
             id="a-step-that-passed",
         ),
