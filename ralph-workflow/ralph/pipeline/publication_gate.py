@@ -28,13 +28,13 @@ from ralph.pipeline.gate_ending import ending_of
 from ralph.pipeline.gate_failure_lines import (
     CANCELLED_MARKER,
     TIME_BUDGET_MARKER,
-    digest_of_failures,
     excerpt_of_failures,
     failed_steps,
     may_show_a_failure,
     shows_correctness_failure,
     why_it_never_started,
 )
+from ralph.pipeline.gate_fallout import digest_with_fallout
 from ralph.pipeline.gate_loop_phase import (
     GATE_FEEDBACK_START,
     publication_gate_loop_phase,
@@ -680,7 +680,7 @@ def check_publication_gate(
         exit_code=run.exit_code,
         timed_out=run.timed_out,
         output_tail=run.output[-_OUTPUT_TAIL_CHARS:],
-        failure_digest=digest_of_failures(report),
+        failure_digest=digest_with_fallout(report),
         failure_excerpt=excerpt_of_failures(report) if run.exit_code != 0 else "",
         output_file=keep_gate_output(
             root,

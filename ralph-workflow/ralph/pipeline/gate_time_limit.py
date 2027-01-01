@@ -36,6 +36,8 @@ _LIMIT_REACHED: Final[tuple[re.Pattern[str], ...]] = tuple(
         rf"\btimed out after {_DURATION}",
     )
 )
+_LIMIT_EXCEEDED: Final[tuple[re.Pattern[str], ...]] = _LIMIT_REACHED[:2]
+_GROUP_NAME = re.compile(r"^\s*(?:time-?out: )?(?P<name>[A-Za-z][^:]*?)\s*$", re.IGNORECASE)
 _EXIT_OF_A_TIME_LIMIT = re.compile(
     r"\b(?:exit(?:ed|s)?(?: with)?(?: code| status)?|error)[ :=]+124\b", re.IGNORECASE
 )
@@ -44,6 +46,7 @@ _STEP_RESULT = re.compile(
     rf"{_DURATION}",
     re.IGNORECASE,
 )
+_TELLS_A_RESULT = re.compile(r"\s(?:passed|succeeded|failed) (?:in|after) \d", re.IGNORECASE)
 _WHOLE_RUN = (
     r"(?:the )?(?:gate|ci|build|command|pipeline|run|verify|verification|checks?|script|job)"
 )
@@ -95,7 +98,7 @@ class _StepResult(NamedTuple):
 
 
 def _step_result(line: str) -> _StepResult | None:
-    match = _STEP_RESULT.search(line)
+    match = _STEP_RESULT.search(line) if _TELLS_A_RESULT.search(line) else None
     if match is None:
         return None
     failed = match.expand(r"\g<verdict>").casefold() == "failed"
@@ -116,6 +119,21 @@ def _reached_limit(line: str) -> float | None:
     if TIME_BUDGET_MARKER.search(line):
         return math.inf
     return 0.0 if _EXIT_OF_A_TIME_LIMIT.search(line) else None
+
+
+def group_at_its_limit(line: str) -> tuple[str, float] | None:
+    for pattern in _LIMIT_EXCEEDED:
+        match = pattern.search(line)
+        named = _GROUP_NAME.match(line[: match.start()]) if match is not None else None
+        if match is not None and named is not None:
+            name = named.expand(r"\g<name>")[:_STEP_NAME_CHARS]
+            return name, _seconds(match.expand(r"\1"), match.expand(r"\2"))
+    return None
+
+
+def ends_a_step(line: str) -> bool:
+    step = _step_result(line)
+    return step is not None and not step.is_the_whole_run
 
 
 def _has_a_failed_test_in_its_progress(line: str) -> bool:
@@ -316,7 +334,9 @@ def stopped_from_outside(exit_code: int) -> bool:
 
 __all__ = [
     "comparable_steps",
+    "ends_a_step",
     "failed_on_time_only",
+    "group_at_its_limit",
     "limit_that_ended",
     "reported_steps",
     "slowest_steps",
