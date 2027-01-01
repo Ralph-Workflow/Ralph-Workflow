@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from ralph.agents.provider_limit_texts import PI_ASKS_AGAIN_IN_MS_FIELD
 from ralph.checked_accessors import as_object_dict, loads_json
 
 if TYPE_CHECKING:
@@ -89,7 +90,10 @@ def _is_mid_task(session: Path) -> bool:
             continue
         if entry.get("type") == "message":
             message = as_object_dict(entry.get("message"))
-            return message.get("stopReason") not in _ENDED_TURNS
+            return (
+                PI_ASKS_AGAIN_IN_MS_FIELD in message
+                or message.get("stopReason") not in _ENDED_TURNS
+            )
     return False
 
 

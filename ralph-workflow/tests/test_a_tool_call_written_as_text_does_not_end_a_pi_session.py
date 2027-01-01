@@ -36,7 +36,13 @@ const handlers = new Map<string, Function>();
 const queued: { text: string; deliverAs?: string }[] = [];
 await extensionFactory({
   registerTool() {},
-  on(event: string, handler: Function) { handlers.set(event, handler); },
+  on(event: string, handler: Function) {
+    const earlier = handlers.get(event);
+    handlers.set(event, async (...given: unknown[]) => {
+      await earlier?.(...given);
+      return handler(...given);
+    });
+  },
   sendUserMessage(text: string, options?: { deliverAs?: string }) {
     queued.push({ text, deliverAs: options?.deliverAs });
   },

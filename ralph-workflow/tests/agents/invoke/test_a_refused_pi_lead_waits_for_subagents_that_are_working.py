@@ -41,6 +41,18 @@ def _message(role: str, stop_reason: str | None = None, error: str | None = None
 
 _REFUSED = _message("assistant", "error", _RATE_LIMITED)
 _ANSWERED = _message("assistant", "toolUse")
+_WAITS_TO_ASK_AGAIN = json.dumps(
+    {
+        "type": "message",
+        "message": {
+            "role": "assistant",
+            "content": [],
+            "stopReason": "stop",
+            "errorMessage": _RATE_LIMITED,
+            "ralphAsksAgainInMs": 2_000,
+        },
+    }
+)
 _TOOL_RESULT = _message("toolResult")
 _FINISHED = _message("assistant", "stop")
 _NOTE = json.dumps({"type": "context_edit"})
@@ -137,6 +149,7 @@ def _lead_is_refused_then_goes_quiet(sessions_dir: Path) -> tuple[Exception, flo
     [
         [_REFUSED, _NOTE, _ANSWERED],
         [_REFUSED, _ANSWERED, _TOOL_RESULT],
+        [_ANSWERED, _WAITS_TO_ASK_AGAIN],
         [_ANSWERED, _TOOL_RESULT, _NOTE],
     ],
 )

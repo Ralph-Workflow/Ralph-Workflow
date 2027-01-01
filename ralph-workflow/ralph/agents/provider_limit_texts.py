@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Final
 
 REQUEST_RATE_LIMITED_SIGNAL: Final = "ProviderRequestRateLimited"
+PI_ASKS_AGAIN_IN_MS_FIELD: Final = "ralphAsksAgainInMs"
 REQUEST_RATE_SUMMARY: Final = "the provider limits the request rate for now"
 
 REQUEST_RATE_MARKERS: Final[tuple[str, ...]] = (
@@ -80,14 +81,14 @@ USED_UP_MARKERS: Final[tuple[str, ...]] = (
 )
 
 
-_REQUEST_RATE_CODES: Final[tuple[str, ...]] = ("(1002)", "(1039)", "(2062)")
-_USED_UP_CODES: Final[tuple[str, ...]] = ("(2056)", "(2067)")
+REQUEST_RATE_CODES: Final[tuple[str, ...]] = ("(1002)", "(1039)", "(2062)")
+USED_UP_CODES: Final[tuple[str, ...]] = ("(2056)", "(2067)")
 
 
 def only_the_request_rate_is_limited(text: str) -> bool:
-    if any(code in text for code in _USED_UP_CODES):
+    if any(code in text for code in USED_UP_CODES):
         return False
-    if any(code in text for code in _REQUEST_RATE_CODES):
+    if any(code in text for code in REQUEST_RATE_CODES):
         return True
     folded = text.casefold()
     return any(marker in folded for marker in REQUEST_RATE_MARKERS) and not any(
@@ -96,10 +97,13 @@ def only_the_request_rate_is_limited(text: str) -> bool:
 
 
 __all__ = [
+    "PI_ASKS_AGAIN_IN_MS_FIELD",
+    "REQUEST_RATE_CODES",
     "REQUEST_RATE_LIMITED_SIGNAL",
     "REQUEST_RATE_MARKERS",
     "REQUEST_RATE_SUMMARY",
     "UNSPECIFIC_LIMIT_MARKERS",
+    "USED_UP_CODES",
     "USED_UP_MARKERS",
     "only_the_request_rate_is_limited",
 ]

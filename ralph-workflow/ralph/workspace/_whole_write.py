@@ -205,12 +205,10 @@ def _can_be_swapped(target: Path, found: os.stat_result) -> bool:
 
 
 def _has_extra_attributes(target: Path) -> bool:
-    if sys.platform != "linux":
-        return False
-    try:
-        return any(name != _LABEL_OF_EVERY_FILE for name in os.listxattr(target))
-    except OSError:
-        return False
+    if sys.platform == "linux":
+        with suppress(OSError):
+            return any(name != _LABEL_OF_EVERY_FILE for name in os.listxattr(target))
+    return False
 
 
 def _free_bytes(target: Path) -> int:

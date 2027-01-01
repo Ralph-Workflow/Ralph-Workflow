@@ -7,10 +7,17 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
+from ralph.agents.provider_limit_texts import (
+    PI_ASKS_AGAIN_IN_MS_FIELD,
+    REQUEST_RATE_CODES,
+    REQUEST_RATE_MARKERS,
+    USED_UP_CODES,
+    USED_UP_MARKERS,
+)
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.mcp.protocol.env import DEV_DEADLINE_EPOCH_ENV, DEV_WARN_EPOCH_ENV
-from ralph.timeout_defaults import EXEC_SOFT_REPLY_BUDGET_MS
+from ralph.timeout_defaults import EXEC_SOFT_REPLY_BUDGET_MS, PROVIDER_THROTTLE_GRACE_SECONDS
 
 PI_MCP_EXTENSION_ENV = "RALPH_PI_MCP_EXTENSION"
 SESSION_LIMIT_MS_ENV: Final = "RALPH_SESSION_LIMIT_MS"
@@ -163,6 +170,66 @@ function guardSession(pi: ExtensionAPI): void {
   keepSessionOpenAfterCallWrittenAsText(pi);
   readBashTimeoutsGivenInMilliseconds(pi);
   refuseSearchesThatWaitForAPrompt(pi);
+  waitOutShortRateLimits(pi);
+}
+"""
+
+_RATE_LIMIT_WORDING: Final = f"""const REQUEST_RATE_CODES: string[] = {json.dumps(REQUEST_RATE_CODES)};
+const REQUEST_RATE_MARKERS: string[] = {json.dumps(REQUEST_RATE_MARKERS)};
+const USED_UP_CODES: string[] = {json.dumps(USED_UP_CODES)};
+const USED_UP_MARKERS: string[] = {json.dumps(USED_UP_MARKERS)};
+const LONGEST_WAIT_MS = {int(PROVIDER_THROTTLE_GRACE_SECONDS * 1000)};
+const ASKS_AGAIN_IN_MS = {json.dumps(PI_ASKS_AGAIN_IN_MS_FIELD)};
+"""
+
+_ASK_AGAIN: Final = """const FIRST_WAIT_MS = 2_000;
+const STATED_RESET_SECONDS = /(?:reset|retry_after)_seconds"?\\s*:\\s*"?(\\d+(?:\\.\\d+)?)/i;
+
+function onlyTheRequestRateIsLimited(error: string): boolean {
+  if (USED_UP_CODES.some((code) => error.includes(code))) return false;
+  if (REQUEST_RATE_CODES.some((code) => error.includes(code))) return true;
+  const folded = error.toLowerCase();
+  const names = (marker: string) => folded.includes(marker.toLowerCase());
+  return REQUEST_RATE_MARKERS.some(names) && !USED_UP_MARKERS.some(names);
+}
+
+function waitOutShortRateLimits(pi: ExtensionAPI): void {
+  let refusals = 0;
+  let waitedMs = 0;
+  pi.on("message_end", (event) => {
+    const message: unknown = event.message;
+    if (!isObject(message) || message.role !== "assistant") return;
+    if (message.stopReason !== "error") {
+      refusals = 0;
+      waitedMs = 0;
+      return;
+    }
+    const error = message.errorMessage;
+    const saidNothing = Array.isArray(message.content) && message.content.length === 0;
+    if (typeof error !== "string" || !saidNothing || !onlyTheRequestRateIsLimited(error)) return;
+    const statedMs = Number(STATED_RESET_SECONDS.exec(error)?.[1] ?? 0) * 1000;
+    const spreadOut = 1 + Math.random() / 4;
+    const waitMs = Math.round(Math.max(statedMs, FIRST_WAIT_MS * 2 ** refusals) * spreadOut);
+    if (waitedMs + waitMs > LONGEST_WAIT_MS) {
+      waitedMs = LONGEST_WAIT_MS;
+      return;
+    }
+    refusals += 1;
+    waitedMs += waitMs;
+    return { message: { ...event.message, stopReason: "stop", [ASKS_AGAIN_IN_MS]: waitMs } };
+  });
+  pi.on("turn_end", async (event, ctx) => {
+    const message: unknown = event.message;
+    const waitMs = isObject(message) ? message[ASKS_AGAIN_IN_MS] : undefined;
+    if (typeof waitMs !== "number") return;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, waitMs);
+      ctx.signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+    });
+    if (ctx.signal?.aborted) return;
+    const refusal = { type: "context_edit" as const, targetId: event.messageEntryId, replacement: null };
+    return { entries: [...event.entries, refusal], continue: true };
+  });
 }
 """
 
@@ -192,6 +259,8 @@ function keepOtherWorkersEdits(pi: ExtensionAPI): void {
 _WORKER_EXTENSION: Final = f"""import type {{ ExtensionAPI }} from "@earendil-works/pi-coding-agent";
 
 {_SESSION_GUARDS}
+{_RATE_LIMIT_WORDING}
+{_ASK_AGAIN}
 {_SHARED_TREE_GUARD}
 export default function (pi: ExtensionAPI) {{
   guardSession(pi);
@@ -221,6 +290,8 @@ const SESSION_LIMIT_MS = Number(process.env.{SESSION_LIMIT_MS_ENV});
 const SESSION_ENDS_AT = SESSION_LIMIT_MS > 0 ? Date.now() + SESSION_LIMIT_MS : undefined;
 
 {_SESSION_GUARDS}
+{_RATE_LIMIT_WORDING}
+{_ASK_AGAIN}
 let nextId = 1;
 let sessionId: string | undefined;
 let initialized = false;

@@ -1146,6 +1146,11 @@ class ProcessLineReader:
             if silent_refusal is not None:
                 if self._pi_subagents_are_working():
                     self._pi_retry_ladder.observe_child_progress()
+                    logger.warning(
+                        "{}: the provider refused the lead session, which asks again once its "
+                        "subagents finish; they are still working",
+                        _agent_command_name(self._config),
+                    )
                 else:
                     self._terminate_for_provider_quota(silent_refusal)
         if self._opencode_throttle is None:

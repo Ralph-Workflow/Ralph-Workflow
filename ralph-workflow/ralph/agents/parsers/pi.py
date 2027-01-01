@@ -4,6 +4,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, assert_never, cast
 
 from ralph.agents.answer_cut_off import AnswerCutOff
+from ralph.agents.provider_limit_texts import PI_ASKS_AGAIN_IN_MS_FIELD
 
 from ._failed_call_reason import failed_call_reason
 from ._ndjson_base import NdjsonParserBase
@@ -206,6 +207,7 @@ class _PiDispatch:
                 for key in list(self._owner._accumulators.keys()):
                     self._owner._accumulators.pop(key, None)
                 yield from self._emit_message_content(obj, stripped)
+                yield from self._announce_wait_for_the_rate_limit(obj, stripped)
                 failure_text = _message_failure_text(obj.get("message"))
                 if failure_text:
                     yield AgentOutputLine(
@@ -224,6 +226,21 @@ class _PiDispatch:
                 return
             case _ as unreachable:
                 assert_never(unreachable)
+
+    def _announce_wait_for_the_rate_limit(
+        self,
+        obj: dict[str, object],
+        stripped: str,
+    ) -> Iterator[AgentOutputLine]:
+        message = cast("dict[str, object]", obj["message"])
+        wait_ms = message.get(PI_ASKS_AGAIN_IN_MS_FIELD)
+        if wait_ms is not None:
+            retry: dict[str, object] = {
+                "type": "auto_retry_start",
+                "delayMs": wait_ms,
+                "errorMessage": message.get("errorMessage"),
+            }
+            yield from self._handle_auto_retry_start(retry, stripped)
 
     def _handle_auto_retry_start(
         self,

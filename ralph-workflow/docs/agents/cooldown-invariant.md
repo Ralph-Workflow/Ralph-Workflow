@@ -190,10 +190,18 @@ An attempt is unproductive when it ends without a valid artifact.
 - Typed provider signals (`QuotaExhaustedError`, `MissingCredentialsError`,
   `BrokenAgentExitError` prompt echoes) start their cooldown on the first
   failure without a canary probe.
+- Pi starts its own retry only after every background subagent has finished.
+  Ralph's Pi extension therefore waits out a short limit on the request rate
+  itself, in the lead session and in every subagent: it waits for the reset the
+  provider names, or 2 seconds doubling on each refusal, and sends the same
+  request again. This starts no cooldown and prints a `retry after` line. After
+  90 seconds of waiting without an answer, for a longer stated reset, and for
+  every other refusal, the rules below apply.
 - Pi retries a refused provider request itself and reports each step. Ralph
   holds the refusal while Pi retries, drops it when a retry gets through, and
   starts the cooldown when Pi gives up, settles, or prints nothing for
-  90 seconds.
+  90 seconds. While a subagent is still working, the silence does not count,
+  and Ralph logs that the lead was refused and is waiting for its subagents.
 - opencode retries a refused provider request without printing it. Ralph
   reads the lead session's requests and refusals from opencode's log. A
   refusal for a limit ends the attempt at once and starts an

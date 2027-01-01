@@ -39,7 +39,13 @@ globalThis.fetch = (async (_url: string, init?: RequestInit): Promise<Response> 
 const handlers = new Map<string, Function>();
 await extensionFactory({
   registerTool() {},
-  on(event: string, handler: Function) { handlers.set(event, handler); },
+  on(event: string, handler: Function) {
+    const earlier = handlers.get(event);
+    handlers.set(event, async (...given: unknown[]) => {
+      await earlier?.(...given);
+      return handler(...given);
+    });
+  },
   sendUserMessage() {},
 } as any);
 const context = { sessionManager: { getSessionId: () => "lead-session" } };
@@ -57,7 +63,13 @@ const queued: string[] = [];
 let tools = 0;
 await extensionFactory({
   registerTool() { tools += 1; },
-  on(event: string, handler: Function) { handlers.set(event, handler); },
+  on(event: string, handler: Function) {
+    const earlier = handlers.get(event);
+    handlers.set(event, async (...given: unknown[]) => {
+      await earlier?.(...given);
+      return handler(...given);
+    });
+  },
   sendUserMessage(text: string) { queued.push(text); },
 } as any);
 const message = {

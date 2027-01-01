@@ -122,7 +122,7 @@ REPAIRED_CITATIONS: tuple[tuple[str, int, str], ...] = (
     ("ralph/mcp/tools/exec.py", 525, "hard_timeout=EXEC_MAX_TIMEOUT_MS / 1000"),
     ("ralph/mcp/tools/_exec_jobs.py", 215, "EXEC_JOB_CEILING_MAX_S"),
     ("ralph/mcp/tools/_exec_jobs.py", 546, "is_past_limit(job, now)"),
-    ("ralph/mcp/transport/pi.py", 214, "MCP_STARTUP_TIMEOUT_MS = 10_000"),
+    ("ralph/mcp/transport/pi.py", 283, "MCP_STARTUP_TIMEOUT_MS = 10_000"),
     ("ralph/mcp/server/lifecycle.py", 2318, '"ralph.mcp.server",'),
     (
         "ralph/mcp/server/_standalone_mcp_process.py",
