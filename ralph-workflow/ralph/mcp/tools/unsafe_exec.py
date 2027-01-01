@@ -18,6 +18,7 @@ from ralph.mcp.tools._exec_jobs import (
     serialize_liveness_verdict,
 )
 from ralph.mcp.tools._exec_output_spill import format_or_spill
+from ralph.mcp.tools._exec_safety import refuse_denied_parts
 from ralph.mcp.tools._exec_vcs_scanner import (
     _VCS_COMMANDS,
     check_version_control,
@@ -55,10 +56,13 @@ PROCESS_EXEC_UNBOUNDED_CAPABILITY: Final = "ProcessExecUnbounded"
 
 def _enforce_vcs_blacklist(command: str, directory: ExecDirectory) -> str | None:
     segments = _shell_command_segments(command)
-    for segment_command, segment_args in segments:
-        reason = check_version_control(segment_command, segment_args)
+
+    def check_part(part_command: str, part_args: list[str]) -> None:
+        reason = check_version_control(part_command, part_args)
         if reason is not None:
-            raise CapabilityDeniedError(f"Command '{segment_command}': {reason}")
+            raise CapabilityDeniedError(f"Command '{part_command}': {reason}")
+
+    refuse_denied_parts(segments, check_part)
     refused = refused_git_command(command, directory)
     if refused is not None:
         raise CapabilityDeniedError(refused)

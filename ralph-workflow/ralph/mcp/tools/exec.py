@@ -38,6 +38,7 @@ from ralph.mcp.tools._exec_safety import (
     check_multi_file_operation,
     check_network_exfiltration,
     check_privilege_escalation,
+    refuse_denied_parts,
 )
 from ralph.mcp.tools._exec_shell_builtins import builtin_hint, lookup_shell_source, uses_variable
 from ralph.mcp.tools._exec_stringified_argv import decode_stringified_argv, require_strings
@@ -372,8 +373,8 @@ def _enforce_exec_policy(parsed: ExecParams, directory: ExecDirectory) -> str | 
     if parsed.shell_command is not None:
         segments = _shell_command_segments(parsed.shell_command)
     inspected: list[tuple[str, list[str]]] = []
-    for segment_command, segment_args in segments:
-        command, args = segment_command, segment_args
+
+    def check_part(command: str, args: list[str]) -> None:
         inspected.append((command, args))
         apply_exec_policy(command, args)
         while _command_key(command) == "env" and args:
@@ -385,6 +386,8 @@ def _enforce_exec_policy(parsed: ExecParams, directory: ExecDirectory) -> str | 
             command, args = wrapped
             inspected.append((command, args))
             apply_exec_policy(command, args)
+
+    refuse_denied_parts(segments, check_part)
     refused = refused_git_command(parsed.shell_command or [parsed.command, *parsed.args], directory)
     if refused is not None:
         raise CapabilityDeniedError(refused)

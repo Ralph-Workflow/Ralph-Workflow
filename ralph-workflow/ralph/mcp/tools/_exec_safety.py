@@ -1,11 +1,20 @@
 from __future__ import annotations
 
 from pathlib import Path
+from textwrap import shorten
+from typing import TYPE_CHECKING
 
 from ralph.mcp.tools._exec_vcs_scanner import check_version_control
 from ralph.mcp.tools.coordination import CapabilityDeniedError
+from ralph.mcp.tools.invalid_params_error import InvalidParamsError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
 
 _KILL_SIGNAL_ARG_COUNT = 2
+_SHOWN_PART_CHARS = 120
+_SHOWN_REASON_CHARS = 400
+_MOST_SHOWN = 5
 _ARCHIVE_EXTENSIONS = (".tar", ".zip", ".gz", ".bz2", ".xz")
 _ARCHIVE_EXTRACT_FLAGS = ("-x", "--extract", "-d", "--delete")
 
@@ -234,6 +243,39 @@ def apply_exec_policy(command: str, args: list[str]) -> None:
     raise CapabilityDeniedError(f"Command '{command}' denied by policy: {reason}")
 
 
+def refuse_denied_parts(
+    segments: Sequence[tuple[str, list[str]]], check: Callable[[str, list[str]], None]
+) -> None:
+    parts: list[str] = []
+    reasons: list[str] = []
+    for command, args in segments:
+        try:
+            check(command, args)
+        except CapabilityDeniedError as denied:
+            if len(segments) == 1:
+                raise
+            part = f"`{shorten(' '.join([command, *args]), _SHOWN_PART_CHARS, placeholder=' …')}`"
+            reason = shorten(str(denied), _SHOWN_REASON_CHARS, placeholder=" …")
+            parts += [] if part in parts else [part]
+            reasons += [] if reason in reasons else [reason]
+        except InvalidParamsError:
+            if not parts:
+                raise
+            break
+    if not parts:
+        return
+    named = ", ".join(parts[:_MOST_SHOWN])
+    more = f" and {len(parts) - _MOST_SHOWN} more" if len(parts) > _MOST_SHOWN else ""
+    raise CapabilityDeniedError(
+        "\n".join(
+            [
+                *reasons[:_MOST_SHOWN],
+                f"Refused in this line: {named}{more}. Nothing of the line ran.",
+            ]
+        )
+    )
+
+
 __all__ = [
     "_ARCHIVE_EXTENSIONS",
     "_ARCHIVE_EXTRACT_FLAGS",
@@ -251,4 +293,5 @@ __all__ = [
     "check_multi_file_operation",
     "check_network_exfiltration",
     "check_privilege_escalation",
+    "refuse_denied_parts",
 ]
