@@ -6,6 +6,7 @@ from loguru import logger
 
 from ralph.git.git_call_policy import GIT_FAILURES
 from ralph.git.operations import get_head_sha, has_uncommitted_changes
+from ralph.pipeline.gate_ending import GateEnding
 from ralph.pipeline.publication_gate import (
     commit_tree,
     declared_publication_gate,
@@ -38,7 +39,7 @@ def repeat_the_gate_development_was_told_about(root: Path) -> bool:
         told.command,
         told.tree_sha,
     )
-    return run_advisory_publication_gate(root, head) is not None
+    return run_advisory_publication_gate(root, head) not in (None, GateEnding.NOT_RUN)
 
 
 __all__ = ["repeat_the_gate_development_was_told_about"]

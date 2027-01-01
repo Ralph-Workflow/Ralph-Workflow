@@ -48,7 +48,7 @@ def integrate_and_name_the_landed_commit(
             display.record_artifact_outcome(summary)
         word = _exit_word(
             missing_on_the_remote=_missing_on_the_remote(root, config, landed, outcome),
-            ending=_gate_ending(root, landed),
+            ending=GateEnding.NOT_RUN if outcome.gate_did_not_run else _gate_ending(root, landed),
         )
         if word is not None:
             display.record_phase_exit_word(phase, word)

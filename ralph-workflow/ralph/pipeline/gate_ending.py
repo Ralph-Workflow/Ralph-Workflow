@@ -15,11 +15,13 @@ class GateEnding(StrEnum):
     TIME_ONLY = "failed on time only"
     INTERRUPTED = "interrupted"
     UNPROVEN = "failed, cause unproven"
+    NOT_RUN = "did not run"
 
 
 def ending_of(result: PublicationGateResult) -> GateEnding:
     no_failure_seen = result.only_time_failed or result.unproven
     endings = (
+        (not result.has_run, GateEnding.NOT_RUN),
         (result.passed, GateEnding.PASSED),
         (result.invocation_error, GateEnding.NOT_STARTED),
         (result.timed_out and no_failure_seen, GateEnding.TIMED_OUT),

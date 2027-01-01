@@ -19,7 +19,7 @@ from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
 from ralph.pipeline.cpu_pressure import shown_cpu_pressure
 from ralph.pipeline.events.publication_gate_failed_event import PublicationGateFailed
 from ralph.pipeline.gate_declaration import GateDeclaration
-from ralph.pipeline.gate_ending import ending_of
+from ralph.pipeline.gate_ending import GateEnding, ending_of
 from ralph.pipeline.gate_execution import GateRunner, checkout_lease, run_declared_gate
 from ralph.pipeline.gate_failure_lines import (
     CANCELLED_MARKER,
@@ -136,6 +136,7 @@ class PublicationGateResult:
     told_development: bool = False
     finished_at: float = field(default=0.0, compare=False)
     checked_exact_tree: bool = False
+    has_run: bool = True
 
     @property
     def failure_evidence(self) -> str:
@@ -621,6 +622,11 @@ def check_publication_gate(
     with checkout_lease(root):
         run = run_declared_gate(command, root, timeout_seconds, runner)
     if run is None:
+        logger.warning(
+            "Publication gate `{}` did not run on tree {}: no host-wide slot became free in time",
+            command,
+            tree_sha,
+        )
         return replace(
             PublicationGateResult(
                 command=command,
@@ -628,6 +634,7 @@ def check_publication_gate(
                 exit_code=_NO_SLOT_EXIT_CODE,
                 timed_out=False,
                 output_tail="no host-wide publication gate slot became free in time",
+                has_run=False,
             ),
             route_backs=_route_backs_of(previous),
             inconclusive_runs=1,
@@ -894,7 +901,7 @@ def checkout_holds_tree(root: Path, tree_sha: str) -> bool:
 
 def run_advisory_publication_gate(
     root: Path, feature_sha: str, *, published_tree: str = ""
-) -> PublicationGateResult | None:
+) -> GateEnding | None:
     try:
         if published_tree and _tree_of(root, feature_sha) == published_tree:
             logger.info(
@@ -902,10 +909,11 @@ def run_advisory_publication_gate(
                 feature_sha,
             )
             return None
-        return check_publication_gate(root, feature_sha)
+        result = check_publication_gate(root, feature_sha)
     except (OSError, RuntimeError, ValueError) as exc:
         logger.warning("Publication gate could not run on {}: {}", feature_sha, exc)
-        return None
+        return GateEnding.NOT_RUN
+    return ending_of(result) if result is not None else None
 
 
 def publication_gate_feedback(

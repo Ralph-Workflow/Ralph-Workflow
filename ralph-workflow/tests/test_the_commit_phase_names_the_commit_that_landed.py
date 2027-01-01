@@ -244,6 +244,52 @@ def test_a_refused_push_is_not_shown_as_landed(
     assert f"sha={committed} exit={word} (" in line
 
 
+def _no_slot(*_: object) -> None:
+    return None
+
+
+def _breaks(*_: object) -> NoReturn:
+    raise OSError("no temporary folder")
+
+
+@pytest.mark.parametrize("gate", [_no_slot, _breaks], ids=["no-slot", "internal-error"])
+@pytest.mark.parametrize(
+    ("refuses", "place"), [(False, "landed"), (True, "landed locally, not pushed")]
+)
+def test_a_gate_that_ralph_could_not_run_is_named(
+    run: Path,
+    tmp_git_repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    gate: Callable[..., None],
+    refuses: bool,
+    place: str,
+) -> None:
+    _remote(tmp_path, tmp_git_repo, refuses=refuses)
+    _declare_gate(run)
+    git(run, "add", "-A")
+    git(run, "commit", "-q", "-m", "docs: declare the gate")
+    monkeypatch.setattr("ralph.pipeline.publication_gate.run_declared_gate", gate)
+
+    line, _ = _close_line(run, monkeypatch, lambda: _land(run))
+
+    assert f"exit={place}, publication gate did not run (" in line
+
+
+def test_a_landing_that_adds_nothing_needs_no_gate(
+    run: Path, tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _declare_gate(tmp_git_repo)
+    git(tmp_git_repo, "add", "-A")
+    git(tmp_git_repo, "commit", "-q", "-m", "docs: declare the gate")
+    commit_file(tmp_git_repo, "work.txt", "work\n", "feat: the same work")
+    monkeypatch.setattr("ralph.pipeline.publication_gate.run_declared_gate", _no_slot)
+
+    line, _ = _close_line(run, monkeypatch, lambda: _land(run))
+
+    assert "publication gate" not in line
+
+
 def test_a_refused_push_is_named_even_when_git_does_not_say_what_the_gate_checked(
     run: Path, tmp_git_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

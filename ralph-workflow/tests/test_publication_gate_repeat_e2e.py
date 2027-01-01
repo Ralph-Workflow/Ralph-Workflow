@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 import pytest
 from git import Repo
@@ -92,3 +92,23 @@ def test_the_gate_is_not_repeated_unless_the_checkout_is_known_to_be_the_same(
     assert record is not None
     assert not record.passed
     assert record.awaits_repeat
+
+
+def _no_slot(*_: object) -> None:
+    return None
+
+
+def _breaks(*_: object) -> NoReturn:
+    raise OSError("no temporary folder")
+
+
+@pytest.mark.parametrize("gate", [_no_slot, _breaks])
+def test_a_repeat_that_ralph_could_not_run_settles_nothing(
+    tmp_git_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gate: Callable[..., None]
+) -> None:
+    _told_of_an_unproven_result(tmp_git_repo, tmp_path / "gate-runs.log")
+    told = last_publication_gate_result(tmp_git_repo)
+    monkeypatch.setattr("ralph.pipeline.publication_gate.run_declared_gate", gate)
+
+    assert not repeat_the_gate_development_was_told_about(tmp_git_repo)
+    assert last_publication_gate_result(tmp_git_repo) == told

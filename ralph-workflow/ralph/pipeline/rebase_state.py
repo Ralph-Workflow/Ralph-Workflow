@@ -66,6 +66,7 @@ class RebaseState(RalphBaseModel):
     last_failure_cause: ResolutionFailureCause = ResolutionFailureCause.NONE
     last_target: str | None = None
     fast_forwarded: bool = False
+    gate_did_not_run: bool = False
 
     @property
     def last_action(self) -> str | None:

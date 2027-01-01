@@ -224,6 +224,26 @@ def test_the_project_check_runs_on_the_pushed_commit(
     assert checked == [(project.on_origin(), project.on_origin())]
 
 
+@pytest.mark.parametrize("breaks", [True, False])
+def test_a_project_check_that_ralph_could_not_run_is_noted(
+    project: _Project, monkeypatch: pytest.MonkeyPatch, breaks: bool
+) -> None:
+    _edit(project)
+    project.commit(project.run, "work.txt", "landed\n")
+
+    def check(_root: Path, _commit: str) -> None:
+        if breaks:
+            raise OSError("no temporary folder")
+
+    monkeypatch.setattr("ralph.pipeline.publication_gate.check_publication_gate", check)
+
+    outcome = project.land()
+
+    assert outcome.fast_forwarded
+    assert outcome.last_pushed_sha == project.on_origin()
+    assert outcome.gate_did_not_run is breaks
+
+
 def test_the_project_check_runs_on_a_commit_that_was_integrated_twice(
     project: _Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -776,7 +776,9 @@ without cropping a recovery-relevant value.
     ``timed out``, ``could not start``, ``failed on time only``,
     ``interrupted`` or ``failed, cause unproven`` replaces ``red`` when no check
     is known to have failed. With ``failed, cause unproven`` the output may still
-    show a failure that Ralph Workflow does not recognize.
+    show a failure that Ralph Workflow does not recognize. ``did not run`` means
+    that no slot for the gate became free in time or that an internal error kept
+    Ralph Workflow from running it; the log names the reason.
   - ``landed locally, not pushed``: the work is on the local target branch, but
     the remote does not have it yet. The state of the gate follows if it did
     not pass.
