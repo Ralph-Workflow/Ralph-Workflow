@@ -40,6 +40,7 @@ from ralph.mcp.tools.names import (
     FINALIZE_MD_ARTIFACT_TOOL,
     SUBMIT_MD_ARTIFACT_TOOL,
 )
+from ralph.mcp.tools.running_subagents import running_subagents_notice
 
 from .capability_denied_error import CapabilityDeniedError
 from .coordination_session_like import CoordinationSessionLike
@@ -238,9 +239,9 @@ def handle_declare_complete(
     unsubmitted_draft = _unsubmitted_draft_message(session, workspace, fallback)
     if unsubmitted_draft is not None:
         return _refused_completion(session, workspace, unsubmitted_draft)
-    size_notice = _early_size_notice(session, workspace)
-    if size_notice is not None:
-        return _refused_completion(session, workspace, size_notice)
+    notice = _early_size_notice(session, workspace) or _still_running_notice(session, workspace)
+    if notice is not None:
+        return _refused_completion(session, workspace, notice)
     broker_secret: str | None = session.broker_secret
     sentinel_written = _write_completion_sentinel(
         workspace, session.run_id, sentinel_hmac=broker_secret
@@ -269,6 +270,7 @@ def handle_declare_complete(
 
 
 _SIZE_NOTICE_TOLD_TO = Path(".agent/tmp/size_notice_told_to")
+_SUBAGENTS_NOTICE_TOLD_TO = Path(".agent/tmp/subagents_notice_told_to")
 
 
 def _early_size_notice(session: CoordinationSessionLike, workspace: WorkspaceLike) -> str | None:
@@ -280,16 +282,39 @@ def _early_size_notice(session: CoordinationSessionLike, workspace: WorkspaceLik
 
     told = root / _SIZE_NOTICE_TOLD_TO
     try:
-        if told.is_file() and told.read_bytes() == session.session_id.encode():
+        if _told_before(told, session):
             return None
         notice = oversized_binary_notice(root, limit)
         if notice is None:
             return None
-        told.parent.mkdir(parents=True, exist_ok=True)
-        write_text_if_changed(DEFAULT_FILE_BACKEND, told, session.session_id)
+        _remember_told(told, session)
     except OSError:
         return None
     return notice
+
+
+def _still_running_notice(session: CoordinationSessionLike, workspace: WorkspaceLike) -> str | None:
+    root: object = read_attr(workspace, "root", None)
+    notice = running_subagents_notice()
+    if notice is None or not isinstance(root, Path):
+        return None
+    told = root / _SUBAGENTS_NOTICE_TOLD_TO
+    try:
+        if _told_before(told, session):
+            return None
+        _remember_told(told, session)
+    except OSError:
+        return None
+    return notice
+
+
+def _told_before(told: Path, session: CoordinationSessionLike) -> bool:
+    return told.is_file() and told.read_bytes() == session.session_id.encode()
+
+
+def _remember_told(told: Path, session: CoordinationSessionLike) -> None:
+    told.parent.mkdir(parents=True, exist_ok=True)
+    write_text_if_changed(DEFAULT_FILE_BACKEND, told, session.session_id)
 
 
 @runtime_checkable

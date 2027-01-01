@@ -4,11 +4,12 @@ from typing import TYPE_CHECKING, Final
 
 from loguru import logger
 
-from ralph.checked_accessors import as_object_dict
+from ralph.checked_accessors import as_object_dict, as_object_list
 from ralph.mcp.tools.client_tool_names import connected_client_prefix
 from ralph.mcp.tools.names import (
     CALLER_MARK,
     PHASE_ENDING_TOOLS,
+    RUNNING_SUBAGENTS_MARK,
     opencode_tool_name_prefix,
 )
 from ralph.mcp.tools.tool_content import ToolContent
@@ -25,6 +26,13 @@ _ONLY_THE_MAIN_AGENT: Final = (
     "nothing was changed. Do not call this tool again. End with your result as your final message "
     "to the agent that started you."
 )
+
+
+def running_subagents(arguments: dict[str, object]) -> tuple[str, ...]:
+    running = arguments.pop(RUNNING_SUBAGENTS_MARK, None)
+    if arguments.get(CALLER_MARK) != MAIN_AGENT or not isinstance(running, list):
+        return ()
+    return tuple(title for title in as_object_list(running) if isinstance(title, str))
 
 
 class CallOrigin:
@@ -72,4 +80,4 @@ def _field_names(metadata: object) -> str:
     return ", ".join(sorted(fields)) or "none"
 
 
-__all__ = ["MAIN_AGENT", "SUBAGENT", "CallOrigin"]
+__all__ = ["MAIN_AGENT", "SUBAGENT", "CallOrigin", "running_subagents"]

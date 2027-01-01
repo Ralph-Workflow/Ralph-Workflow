@@ -38,7 +38,7 @@ from ralph.mcp.server._session_wrapup import (
     session_warning_scope,
 )
 from ralph.mcp.server._wire_ledger import WireLedgerIOError, append_wire_record
-from ralph.mcp.server.call_origin import CallOrigin
+from ralph.mcp.server.call_origin import CallOrigin, running_subagents
 from ralph.mcp.tools._exec_resource_uri import parse_exec_uri
 from ralph.mcp.tools._exec_stringified_argv import LIST_ARGUMENTS_ACCEPTED_AS_TEXT
 from ralph.mcp.tools.bridge import ToolBridgeError
@@ -53,6 +53,7 @@ from ralph.mcp.tools.coordination import (
     ToolResult,
 )
 from ralph.mcp.tools.names import RALPH_MCP_SERVER_NAME, RalphToolName, claude_tool_name
+from ralph.mcp.tools.running_subagents import running_subagents_scope
 from ralph.mcp.tools.workspace._media_io import missing_handle_message, persisted_media_entry
 from ralph.mcp.upstream.client import carries_upstream_media_blocks
 from ralph.workspace.checkout_moves import take_untold_move
@@ -628,6 +629,7 @@ class McpServer:
         params = request.params or {}
         name, arguments = params.get("name"), params.get("arguments")
         if isinstance(name, str) and isinstance(arguments, dict):
+            running = running_subagents(arguments)
             refusal = self._call_origin.refusal(
                 self._resolve_alias_to_canonical(name) or name, arguments, params.get("_meta")
             )
@@ -637,6 +639,8 @@ class McpServer:
                     JsonRpcResponse(jsonrpc="2.0", result=payload, msg_id=request.msg_id),
                     ServerState.RUNNING,
                 )
+            with running_subagents_scope(running):
+                return self._run_tools_call(request, state)
         return self._run_tools_call(request, state)
 
     def _run_tools_call(

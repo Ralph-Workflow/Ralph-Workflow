@@ -3861,6 +3861,13 @@ ralph.mcp.tools.tool_error
    :members:
    :show-inheritance:
 
+ralph.mcp.tools.running_subagents
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.tools.running_subagents
+   :members:
+   :show-inheritance:
+
 ralph.mcp.tools.tool_result
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
