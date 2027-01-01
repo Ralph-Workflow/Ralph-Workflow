@@ -20,6 +20,7 @@ from ralph.mcp.multimodal.capabilities import (
     resolve_capability_profile,
 )
 from ralph.mcp.protocol.capability_mapping import DrainClass, SessionDrain, drain_class_for_session
+from ralph.mcp.tools.answer_limit import ANSWER_LIMIT_ENV
 from ralph.mcp.tools.client_tool_names import (
     TOOL_NAME_PREFIX_ENV,
     tool_name_prefix_for_transport,
@@ -33,7 +34,7 @@ from ralph.mcp.transport.common import (
     merge_mcp_toml_into_upstreams,
     set_upstream_mcp_config,
 )
-from ralph.mcp.transport.opencode import OPENCODE_REPLY_BUDGET_MS
+from ralph.mcp.transport.opencode import OPENCODE_REPLY_BUDGET_MS, opencode_answer_limit
 from ralph.mcp.upstream.config import UpstreamMcpServer
 from ralph.mcp.upstream.tool_catalog_cache import (
     apply_tool_catalog_env,
@@ -227,6 +228,7 @@ def build_session_mcp_plan(
     )
     if transport is AgentTransport.OPENCODE:
         server_env[REPLY_BUDGET_ENV] = str(OPENCODE_REPLY_BUDGET_MS)
+        server_env[ANSWER_LIMIT_ENV] = opencode_answer_limit(workspace_path).as_env()
     effective_mcp = resolve_effective_session_mcp_plan(workspace_path)
     upstreams = effective_mcp.effective_servers
 

@@ -26,19 +26,22 @@ def prune_cache_files(
     *,
     max_total_bytes: int,
     max_files: int | None = None,
+    oldest_mtime: float = 0.0,
     keep_paths: Iterable[Path] = (),
     is_in_use: Callable[[Path], bool] | None = None,
 ) -> CachePruneResult:
     entries = _read_cache_entries(files)
     total_bytes = sum(entry.size_bytes for entry in entries)
     excess_files = 0 if max_files is None else len(entries) - max_files
-    if total_bytes <= max_total_bytes and excess_files <= 0:
+    outdated = {entry.path for entry in entries if entry.mtime_ns < oldest_mtime * 1e9}
+    if total_bytes <= max_total_bytes and excess_files <= 0 and not outdated:
         return CachePruneResult(removed_paths=(), retained_bytes=total_bytes)
 
     keep_resolved = {_resolve_path(path) for path in keep_paths}
     removed: list[Path] = []
     for entry in sorted(entries, key=_cache_entry_sort_key):
-        if total_bytes <= max_total_bytes and len(removed) >= excess_files:
+        within_limits = total_bytes <= max_total_bytes and len(removed) >= excess_files
+        if within_limits and entry.path not in outdated:
             break
         if _resolve_path(entry.path) in keep_resolved:
             continue

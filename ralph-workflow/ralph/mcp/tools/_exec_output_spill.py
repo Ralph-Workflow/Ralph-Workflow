@@ -5,6 +5,7 @@ import fcntl
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 from typing import IO, TYPE_CHECKING
 
@@ -21,6 +22,7 @@ INLINE_OUTPUT_LIMIT_BYTES = 1 * 1024 * 1024
 SPILL_OUTPUT_LIMIT_BYTES = 10 * 1024 * 1024
 SPILL_CACHE_MAX_TOTAL_BYTES = 64 * 1024 * 1024
 SPILL_CACHE_MAX_FILES = 40
+SPILL_CACHE_MAX_AGE_SECONDS = 24 * 60 * 60
 PREVIEW_HEAD_CHARS = 8 * 1024
 PREVIEW_TAIL_CHARS = 8 * 1024
 
@@ -56,6 +58,7 @@ def _prune_spill_files(spill_dir: Path | None, newest: Path) -> None:
         spill_dir.glob("ralph-exec-*.txt"),
         max_total_bytes=SPILL_CACHE_MAX_TOTAL_BYTES,
         max_files=SPILL_CACHE_MAX_FILES,
+        oldest_mtime=time.time() - SPILL_CACHE_MAX_AGE_SECONDS,
         keep_paths=(newest,),
         is_in_use=_is_still_written,
     )

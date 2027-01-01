@@ -39,8 +39,10 @@ from ralph.mcp.server._session_wrapup import (
 )
 from ralph.mcp.server._wire_ledger import WireLedgerIOError, append_wire_record
 from ralph.mcp.server.call_origin import CallOrigin, running_subagents
+from ralph.mcp.server.fitting_answer import fit_answer
 from ralph.mcp.tools._exec_resource_uri import parse_exec_uri
 from ralph.mcp.tools._exec_stringified_argv import LIST_ARGUMENTS_ACCEPTED_AS_TEXT
+from ralph.mcp.tools.answer_limit import answer_limit
 from ralph.mcp.tools.bridge import ToolBridgeError
 from ralph.mcp.tools.client_tool_names import (
     name_tools_for_connected_client,
@@ -701,13 +703,22 @@ class McpServer:
         else:
             payload_source = raw_result
         payload = self._build_tools_call_payload(payload_source)
-        self._maybe_append_notice(
-            payload,
-            development_wrapup_notice
+        warning = (
+            development_wrapup_notice()
             if development_warning_is_active(now_epoch=time.time())
-            else None,
+            else ""
         )
-        self._maybe_append_notice(payload, self._untold_move)
+        notices = [notice for notice in (warning, self._untold_move()) if notice]
+        fit_answer(
+            payload,
+            notices,
+            tool=tool_name,
+            arguments=arguments_value,
+            workspace=self._workspace,
+            limit=answer_limit(),
+        )
+        for notice in notices:
+            self._append_notice(payload, notice)
         return (
             JsonRpcResponse(jsonrpc="2.0", result=payload, msg_id=request.msg_id),
             ServerState.RUNNING,
@@ -717,16 +728,8 @@ class McpServer:
         root: object = getattr(self._workspace, "root", None)
         return take_untold_move(root) if isinstance(root, Path) else ""
 
-    def _maybe_append_notice(
-        self,
-        payload: dict[str, object],
-        provider: Callable[[], str | None] | None,
-    ) -> None:
-        if provider is None:
-            return
-        notice = provider()
-        if not notice:
-            return
+    @staticmethod
+    def _append_notice(payload: dict[str, object], notice: str) -> None:
         content = payload.get("content")
         block = {"type": "text", "text": notice}
         if isinstance(content, list):

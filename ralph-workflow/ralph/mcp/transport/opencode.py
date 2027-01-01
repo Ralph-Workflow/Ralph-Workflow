@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING, Final, cast
 from loguru import logger
 
 from ralph.checked_accessors import as_object_list
+from ralph.config._env import getenv
 from ralph.mcp.protocol._object_dict import as_object_dict
+from ralph.mcp.tools.answer_limit import AnswerLimit
 from ralph.mcp.tools.names import (
     ALL_RALPH_TOOLS,
     OPENCODE_NATIVE_TOOLS_TO_KEEP,
@@ -31,12 +33,15 @@ _OPENCODE_MCP_CLIENT_TIMEOUT_MS: Final[int] = (
     OPENCODE_REPLY_BUDGET_MS + _OPENCODE_MCP_CLIENT_TIMEOUT_HEADROOM_MS
 )
 
+_ANSWER_LIMIT_OF_OPENCODE: Final = AnswerLimit(size=51_200, lines=2_000)
+
 _GLOBAL_CONFIG_BASENAMES: Final = ("config.json", "opencode.json", "opencode.jsonc")
 
 _DIRECTORY_CONFIG_BASENAMES: Final = ("opencode.json", "opencode.jsonc")
 
 _OPENCODE_DIRNAME: Final = ".opencode"
 _CONFIG_FILE_ENV: Final = "OPENCODE_CONFIG"
+_CONFIG_CONTENT_ENV: Final = "OPENCODE_CONFIG_CONTENT"
 _CONFIG_DIR_ENV: Final = "OPENCODE_CONFIG_DIR"
 _DISABLE_PROJECT_CONFIG_ENV: Final = "OPENCODE_DISABLE_PROJECT_CONFIG"
 _XDG_CONFIG_HOME_ENV: Final = "XDG_CONFIG_HOME"
@@ -280,6 +285,20 @@ def _user_config_sets(key: str, workspace_path: Path | None) -> bool:
     )
 
 
+def opencode_answer_limit(workspace_path: Path | None) -> AnswerLimit:
+    stated: dict[str, object] = {}
+    for config in (
+        *map(_decoded_config, _opencode_config_paths(workspace_path)),
+        _parse_opencode_config_content(getenv(_CONFIG_CONTENT_ENV)),
+    ):
+        stated.update(as_object_dict(config.get("tool_output")) or {})
+    size, lines = stated.get("max_bytes"), stated.get("max_lines")
+    return AnswerLimit(
+        size if isinstance(size, int) and size > 0 else _ANSWER_LIMIT_OF_OPENCODE.size,
+        lines if isinstance(lines, int) and lines > 0 else _ANSWER_LIMIT_OF_OPENCODE.lines,
+    )
+
+
 def _plugins_load_without_a_new_wait(
     config: Mapping[str, object], workspace_path: Path | None
 ) -> bool:
@@ -472,6 +491,7 @@ __all__ = [
     "build_opencode_provider_config",
     "load_existing_opencode_upstream_servers",
     "merge_opencode_config_content",
+    "opencode_answer_limit",
     "report_opencode_mcp_servers_outside_ralph_gate",
     "reset_opencode_mcp_gate_report",
 ]

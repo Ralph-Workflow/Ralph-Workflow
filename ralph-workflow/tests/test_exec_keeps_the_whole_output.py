@@ -4,6 +4,7 @@ import io
 import itertools
 import json
 import os
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -30,6 +31,13 @@ _UNBOUNDED = "ProcessExecUnbounded"
 _FAILURE = b"FAIL: the last check names the failure\n"
 _LONG = b"".join(b"line %06d\n" % i for i in range(20_000)) + _FAILURE
 _MIDDLE = b"line 010000\n"
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_cleanup_spares_running_jobs_and_files_ralph_did_not_write": (
+        "saved output older than 24 hours is now removed, so the 60 old files are dated within "
+        "the last hours to test the limit of 40 files; only the running job's file stays in 1970"
+    ),
+}
 
 
 def _registry(
@@ -212,9 +220,10 @@ def test_cleanup_spares_running_jobs_and_files_ralph_did_not_write(tmp_path: Pat
     foreign = folder / "notes.txt"
     foreign.write_text("mine", encoding="utf-8")
     old = [folder / f"ralph-exec-{number}.txt" for number in range(60)]
-    for file in old:
+    an_hour_ago = time.time() - 3600
+    for age, file in enumerate(old):
         file.write_bytes(b"old")
-        os.utime(file, (2, 2))
+        os.utime(file, (an_hour_ago - age, an_hour_ago - age))
     running = _registry(stdout=_LONG, returncode=None)
     job_id = running.start(["make"], capability=_BOUNDED, spill_dir=folder)
     _read_all(running, job_id)
@@ -229,3 +238,23 @@ def test_cleanup_spares_running_jobs_and_files_ralph_did_not_write(tmp_path: Pat
     assert len(left) == 40
     running.cancel(job_id, capability=_BOUNDED)
     assert live.read_bytes() == _LONG
+
+
+def test_only_output_older_than_a_day_that_nobody_writes_is_removed(tmp_path: Path) -> None:
+    folder = tmp_path / ".agent" / "tmp"
+    running = _registry(stdout=_LONG, returncode=None)
+    job_id = running.start(["make"], capability=_BOUNDED, spill_dir=folder)
+    _read_all(running, job_id)
+    (live,) = _files(tmp_path)
+    os.utime(live, (1, 1))
+    ages = {"ralph-exec-old.txt": 25, "ralph-exec-older.txt": 26, "ralph-exec-recent.txt": 23}
+    for name, hours in ages.items():
+        (folder / name).write_bytes(b"saved")
+        written = time.time() - hours * 3600
+        os.utime(folder / name, (written, written))
+
+    _exec(tmp_path, _registry(stdout=_LONG))
+
+    left = {file.name for file in _files(tmp_path)}
+    assert left & {live.name, *ages} == {live.name, "ralph-exec-recent.txt"}
+    running.cancel(job_id, capability=_BOUNDED)

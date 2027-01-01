@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Final
 from ralph.agents.invoke.agent_scratch import scratch_env
 from ralph.agents.invoke.agent_search_env import apply_safe_search_env
 from ralph.agents.invoke.agent_temp_dir import contained_run_env
+from ralph.mcp.tools.answer_limit import ANSWER_LIMIT_ENV
 from ralph.mcp.tools.client_tool_names import TOOL_NAME_PREFIX_ENV
 from ralph.mcp.tools.reply_budget import REPLY_BUDGET_ENV
 from ralph.process._spawn_env import child_env_for_spawn, scrub_activity_relay_controls
@@ -25,6 +26,7 @@ def exec_child_env(
     env.pop("RALPH_BROKER_SECRET", None)
     env.pop(TOOL_NAME_PREFIX_ENV, None)
     env.pop(REPLY_BUDGET_ENV, None)
+    env.pop(ANSWER_LIMIT_ENV, None)
     env["PWD"] = str(cwd)
     env.pop("OLDPWD", None)
     if tmpdir is not None:
