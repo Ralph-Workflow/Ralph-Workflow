@@ -239,6 +239,67 @@ def test_a_refusal_names_what_works(tmp_path: Path, command: str, advice: str) -
     assert advice in str(_refusal(tmp_path, command))
 
 
+@pytest.mark.parametrize(
+    ("command", "right_call"),
+    [
+        ("git git ls-files docs/design-captures", "git ls-files docs/design-captures"),
+        ("git git log -n 2 -- 'a b'", "git log -n 2 -- 'a b'"),
+        ("git -C sub git status", "git -C sub status"),
+        ("git git git log", "git log"),
+    ],
+)
+def test_a_repeated_program_name_is_named_with_the_right_call(
+    tmp_path: Path, command: str, right_call: str
+) -> None:
+    refusal = str(_refusal(tmp_path, command))
+
+    assert refusal.count("git is repeated as the first argument") == 1
+    assert refusal.endswith(f"Leave it out there. The right call: {right_call}")
+    assert _refusal(tmp_path, right_call) is None
+
+
+def test_a_program_name_repeated_in_args_is_named_with_the_right_call(tmp_path: Path) -> None:
+    with pytest.raises(CapabilityDeniedError, match="The right call: git ls-files docs$"):
+        handle_exec_command(
+            MockSession({"ProcessExecBounded"}),
+            MockWorkspaceRoot(tmp_path),
+            {"command": "git", "args": ["git", "ls-files", "docs"]},
+            ExecRunDeps(runner=lambda _command, _folder, _timeout_s: _Finished()),
+        )
+
+
+@pytest.mark.parametrize(
+    ("command", "reason"),
+    [
+        ("git git commit -m x", "git subcommand 'commit' is a high-risk"),
+        ("git git push", "git subcommand 'push' is a high-risk"),
+        ("git git lgo", "What works: git log"),
+        ("git git update-ref a b", "git subcommand 'update-ref' is a high-risk"),
+        ("git git worktree remove --force x", "refused too: git worktree remove --force x"),
+        ("git git log $(cat list)", "Leave it out there."),
+        ("GIT_PAGER=cat git git log", "Leave it out there."),
+        ("{ git git log; }", "Leave it out there."),
+        ("git git grep FOO= src", "Leave it out there."),
+        ("git git a=b --force commit", "Leave it out there."),
+    ],
+)
+def test_a_repeated_program_name_offers_no_call_that_would_be_refused(
+    tmp_path: Path, command: str, reason: str
+) -> None:
+    refusal = str(_refusal(tmp_path, command))
+
+    assert reason in refusal
+    assert refusal.count("git is repeated as the first argument") <= 1
+    assert "The right call" not in refusal
+
+
+def test_a_repeated_program_name_without_a_subcommand_is_still_refused(tmp_path: Path) -> None:
+    refusal = str(_refusal(tmp_path, "git git"))
+
+    assert "git is repeated as the first argument" in refusal
+    assert "The right call" not in refusal
+
+
 @pytest.fixture
 def own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))

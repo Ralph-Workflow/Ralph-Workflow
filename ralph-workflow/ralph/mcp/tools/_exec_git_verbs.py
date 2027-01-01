@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import re
+import shlex
 from difflib import get_close_matches
+from itertools import dropwhile
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from ralph.mcp.tools._exec_forced_worktree_removal import Command, forced_removal_refusal
@@ -165,6 +167,8 @@ def refused_git_command(command: str | list[str], directory: ExecDirectory) -> s
         if _hides_its_subcommand(commands, at):
             return name_tools_for_connected_client(_HIDDEN_SUBCOMMAND)
         call = _git_call(words)
+        if call is not None and call.subcommand == "git":
+            return name_tools_for_connected_client(_repeated_name_refusal(words, call, directory))
         reason = None if call is None else _refusal(call, commands, at, directory)
         if reason is not None:
             return name_tools_for_connected_client(reason)
@@ -358,6 +362,23 @@ def _refusal(
     if form is not None and form.fullmatch(" ".join(args)):
         return None
     return _not_allowed(subcommand)
+
+
+def _repeated_name_refusal(words: list[str], call: _GitCall, directory: ExecDirectory) -> str:
+    repeated_at = len(words) - len(call.args) - 1
+    rest = list(dropwhile(lambda word: word == "git", call.args))
+    right = [*words[:repeated_at], *rest]
+    mistake = (
+        "git git is not allowed via `exec`: the program name git is repeated as the first "
+        "argument. Leave it out there"
+    )
+    left_out = _without_assignments(words) != words
+    if not rest or left_out or any(_EXPANDS.search(word) for word in right):
+        return f"{mistake}."
+    refused = refused_git_command(right, directory)
+    if refused is not None:
+        return f"{mistake}. Without it the call is refused too: {refused}"
+    return f"{mistake}. The right call: {shlex.join(right)}"
 
 
 def _not_allowed(subcommand: str) -> str:
