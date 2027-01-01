@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import stat
 from collections import deque
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -13,10 +13,11 @@ from ralph.git.saved_local_files import SAVE_FAILURES, SavedFiles, save_files
 from ralph.git.subprocess_runner import run_git
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
 __all__ = [
     "LocalFileNotSavedError",
+    "local_files_out_of_the_way",
     "save_before_fast_forward",
     "save_ignored_files",
 ]
@@ -144,6 +145,23 @@ def save_before_fast_forward(root: Path, incoming: str) -> SavedFiles | None:
         raise LocalFileNotSavedError(_wait(root, exc)) from exc
     _stop_waiting(root)
     return saved
+
+
+@contextmanager
+def local_files_out_of_the_way(root: Path, incoming: str) -> Iterator[None]:
+    try:
+        places = _places(root, incoming, replays_own_commits=False)
+        saved = save_files(root, _replaced_files(root, incoming, places, untracked_too=True))
+    except SAVE_FAILURES as exc:
+        logger.warning(
+            "{}: local files that git does not track stay where they are, and incoming commits "
+            "with a file at the same place wait: {}",
+            root,
+            exc,
+        )
+        saved = SavedFiles(root)
+    with saved.taken_away():
+        yield
 
 
 def _stop_waiting(root: Path) -> None:

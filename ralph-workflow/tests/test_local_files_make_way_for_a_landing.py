@@ -1,0 +1,419 @@
+from __future__ import annotations
+
+import os
+import shlex
+import subprocess
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+from loguru import logger
+
+from ralph.config.models import UnifiedConfig
+from ralph.git import git_command_queue, saved_local_files
+from ralph.git.git_run_result import GitRunResult
+from ralph.pipeline.auto_integrate import auto_integrate_after_commit
+from ralph.pipeline.auto_integrate_rebase_merge import run_rebase_or_merge
+from ralph.pipeline.rebase_state import RebaseState
+from ralph.workspace.scope import WorkspaceScope
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator, Sequence
+
+    from ralph.git.git_call_policy import GitCallClass
+    from ralph.git.subprocess_runner import GitRunOptions
+
+pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(60)]
+
+_MINE = "only here\n"
+_LANDED = "from main\n"
+
+
+class _Run:
+    def __init__(self, base: Path) -> None:
+        self.main = base / "main"
+        self.root = base / "run"
+        self.main.mkdir()
+        self.git("init", "-qb", "main", at=self.main)
+        self.git("config", "user.name", "Ralph Test", at=self.main)
+        self.git("config", "user.email", "test@ralph.internal", at=self.main)
+        self.commit(self.main, "base.txt", "base\n")
+        self.git("worktree", "add", "-qb", "feature", str(self.root), at=self.main)
+
+    def git(self, *args: str, at: Path | None = None) -> str:
+        done = subprocess.run(
+            ["git", *args],
+            cwd=at or self.root,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        return done.stdout.strip()
+
+    def commit(self, tree: Path, name: str, text: str = _LANDED) -> None:
+        self.write(tree, name, text)
+        self.git("add", "-f", name, at=tree)
+        self.git("commit", "-qm", f"add {name}", at=tree)
+
+    def write(self, tree: Path, name: str, text: str = _MINE) -> None:
+        place = tree / name
+        place.parent.mkdir(parents=True, exist_ok=True)
+        place.write_text(text, encoding="utf-8")
+
+    def land(self) -> RebaseState:
+        config = UnifiedConfig.model_validate({"general": {"auto_integrate_target": "main"}})
+        return auto_integrate_after_commit(config, WorkspaceScope(self.root), RebaseState())
+
+    def landed(self) -> bool:
+        return self.git("rev-parse", "main") == self.git("rev-parse", "feature")
+
+    def saved(self) -> dict[str, Path]:
+        store = self.main / ".git" / "ralph-saved-files"
+        return {
+            str(copy.relative_to(folder)): copy
+            for folder in sorted(store.glob("*"))
+            for copy in folder.rglob("*")
+            if copy.is_symlink() or copy.is_file()
+        }
+
+
+@pytest.fixture
+def run(tmp_path: Path) -> _Run:
+    return _Run(tmp_path)
+
+
+@pytest.fixture
+def messages() -> Iterator[list[str]]:
+    seen: list[str] = []
+    sink = logger.add(
+        lambda message: seen.append(str(message)), level="WARNING", format="{message}"
+    )
+    yield seen
+    logger.remove(sink)
+
+
+def _after_saving(monkeypatch: pytest.MonkeyPatch, then: Callable[[], None]) -> None:
+    save = saved_local_files.copy_whole_file
+
+    def save_and_then(*args: object) -> None:
+        save(*args)
+        then()
+
+    monkeypatch.setattr(saved_local_files, "copy_whole_file", save_and_then)
+
+
+def _command_in(message: str) -> str:
+    return message.split("in a new folder with `")[1].split("`", maxsplit=1)[0]
+
+
+def _taken_back(message: str) -> str:
+    command = _command_in(message)
+    subprocess.run(["sh", "-c", command], check=True, timeout=20)
+    (taken_back,) = Path(shlex.split(command)[1]).iterdir()
+    return taken_back.read_text(encoding="utf-8")
+
+
+def test_a_landing_goes_on_and_the_users_version_is_saved_and_named(
+    run: _Run, messages: list[str]
+) -> None:
+    run.commit(run.main, "notes.txt")
+    run.commit(run.root, "own.txt")
+    run.write(run.root, "notes.txt")
+
+    run.land()
+
+    assert run.landed()
+    assert run.git("rev-list", "--merges", "--count", "HEAD") == "0"
+    assert (run.root / "notes.txt").read_text(encoding="utf-8") == _LANDED
+    copy = run.saved()["notes.txt"]
+    (named,) = [message for message in messages if "notes.txt" in message]
+    assert str(copy) in named
+    assert _taken_back(named) == _MINE
+    assert (datetime.now(UTC) + timedelta(days=90)).date().isoformat() in named
+    assert copy.read_text(encoding="utf-8") == _MINE
+
+
+@pytest.mark.parametrize("kind", ["file", "link"])
+def test_the_same_content_needs_neither_copy_nor_message(
+    run: _Run, messages: list[str], kind: str
+) -> None:
+    if kind == "link":
+        (run.main / "same").symlink_to("base.txt")
+        run.git("add", "same", at=run.main)
+        run.git("commit", "-qm", "link", at=run.main)
+        (run.root / "same").symlink_to("base.txt")
+    else:
+        run.commit(run.main, "same")
+        run.write(run.root, "same", _LANDED)
+    run.commit(run.root, "own.txt")
+
+    run.land()
+
+    assert run.landed()
+    assert run.saved() == {}
+    assert not [message for message in messages if "are replaced" in message]
+
+
+@pytest.mark.parametrize("ignored", [False, True])
+@pytest.mark.parametrize(
+    ("landed", "mine"), [("place", "place/deep/file"), ("place/deep/file", "place")]
+)
+def test_a_file_and_a_folder_at_the_same_place(
+    run: _Run, messages: list[str], landed: str, mine: str, ignored: bool
+) -> None:
+    run.commit(run.main, landed)
+    run.commit(run.root, "own.txt")
+    if ignored:
+        (run.main / ".git" / "info" / "exclude").write_text("place\n", encoding="utf-8")
+    run.write(run.root, mine)
+
+    run.land()
+
+    assert run.landed()
+    assert (run.root / landed).read_text(encoding="utf-8") == _LANDED
+    (named,) = [message for message in messages if "are replaced" in message]
+    assert _taken_back(named) == _MINE
+
+
+@pytest.mark.parametrize(
+    ("place", "link", "leads_to"),
+    [("notes", "other.txt", "other.txt"), ("notes/a.txt", "docs", "docs/a.txt")],
+)
+def test_the_shown_command_never_writes_through_a_link_from_main(
+    run: _Run, messages: list[str], place: str, link: str, leads_to: str
+) -> None:
+    run.commit(run.main, leads_to, "not yours\n")
+    (run.main / "notes").symlink_to(link)
+    run.git("add", "notes", at=run.main)
+    run.git("commit", "-qm", "link", at=run.main)
+    run.commit(run.root, "own.txt")
+    run.write(run.root, place)
+
+    run.land()
+
+    assert run.landed()
+    (named,) = [message for message in messages if "are replaced" in message]
+    assert _taken_back(named) == _MINE
+    assert (run.root / leads_to).read_text(encoding="utf-8") == "not yours\n"
+
+
+@pytest.mark.parametrize("appears", ["link to a file", "link to a folder", "link loop", "file"])
+def test_the_shown_command_writes_nothing_when_its_target_is_taken_meanwhile(
+    run: _Run, messages: list[str], tmp_path: Path, appears: str
+) -> None:
+    run.commit(run.main, "notes.txt")
+    run.commit(run.root, "own.txt")
+    run.write(run.root, "notes.txt")
+    run.land()
+    (named,) = [message for message in messages if "are replaced" in message]
+    command = _command_in(named)
+    target = run.root / Path(shlex.split(command)[1]).name
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "file").write_text("not yours\n", encoding="utf-8")
+    if appears == "file":
+        target.write_text("not yours\n", encoding="utf-8")
+    else:
+        leads_to = {"link to a file": elsewhere / "file", "link to a folder": elsewhere}
+        target.symlink_to(leads_to.get(appears, target))
+
+    done = subprocess.run(["sh", "-c", command], check=False, capture_output=True, timeout=20)
+
+    assert done.returncode != 0
+    assert [entry.name for entry in elsewhere.iterdir()] == ["file"]
+    assert (elsewhere / "file").read_text(encoding="utf-8") == "not yours\n"
+    assert target.is_symlink() or target.read_text(encoding="utf-8") == "not yours\n"
+
+
+def test_the_shown_command_works_for_a_name_with_spaces_and_quotes(
+    run: _Run, messages: list[str]
+) -> None:
+    name = "my 'own' \"notes\" $HOME.txt"
+    run.commit(run.main, name)
+    run.commit(run.root, "own.txt")
+    run.write(run.root, name)
+
+    run.land()
+
+    (named,) = [message for message in messages if "are replaced" in message]
+    assert _taken_back(named) == _MINE
+
+
+def test_a_link_is_saved_as_a_link(run: _Run, tmp_path: Path) -> None:
+    private = tmp_path / "private"
+    private.write_text(_MINE, encoding="utf-8")
+    run.commit(run.main, "link")
+    run.commit(run.root, "own.txt")
+    (run.root / "link").symlink_to(private)
+
+    run.land()
+
+    assert run.landed()
+    assert run.saved()["link"].readlink() == private
+    assert private.read_text(encoding="utf-8") == _MINE
+
+
+def test_a_file_that_changes_while_it_is_saved_stays_and_is_named(
+    run: _Run, messages: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run.commit(run.main, "notes.txt")
+    run.commit(run.root, "own.txt")
+    run.write(run.root, "notes.txt")
+    _after_saving(monkeypatch, lambda: run.write(run.root, "notes.txt", "newer\n"))
+
+    run.land()
+
+    assert not run.landed()
+    assert (run.root / "notes.txt").read_text(encoding="utf-8") == "newer\n"
+    assert any("notes.txt stays where it is" in message for message in messages)
+    assert not [message for message in messages if "are replaced" in message]
+    assert sorted(path.name for path in run.root.iterdir()) == [
+        ".agent",
+        ".git",
+        "base.txt",
+        "notes.txt",
+        "own.txt",
+    ]
+
+
+def test_a_file_that_cannot_be_saved_stays(
+    run: _Run, messages: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run.commit(run.main, "notes.txt")
+    run.commit(run.root, "own.txt")
+    run.write(run.root, "notes.txt")
+
+    def fail(*_args: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(saved_local_files, "copy_whole_file", fail)
+
+    run.land()
+
+    assert not run.landed()
+    assert (run.root / "notes.txt").read_text(encoding="utf-8") == _MINE
+    assert any("notes.txt: No space left on device" in message for message in messages)
+
+
+def test_a_repository_of_its_own_is_not_moved(run: _Run, messages: list[str]) -> None:
+    run.commit(run.main, "tool")
+    run.commit(run.root, "own.txt")
+    run.git("init", "-q", str(run.root / "tool"))
+    run.write(run.root, "tool/work.txt")
+
+    run.land()
+
+    assert not run.landed()
+    assert (run.root / "tool" / "work.txt").read_text(encoding="utf-8") == _MINE
+    assert any("Move or remove the folder" in message for message in messages)
+
+
+@pytest.mark.parametrize("ignored", [False, True])
+def test_the_file_comes_back_when_the_landing_fails(
+    run: _Run, messages: list[str], ignored: bool
+) -> None:
+    run.commit(run.main, "notes/a.txt")
+    run.commit(run.main, "both.txt", "main\n")
+    run.commit(run.root, "both.txt", "run\n")
+    if ignored:
+        (run.main / ".git" / "info" / "exclude").write_text("notes\n", encoding="utf-8")
+    run.write(run.root, "notes/a.txt")
+    place = run.root / "notes" / "a.txt"
+    place.chmod(0o750)
+    os.utime(place, (1_600_000_000, 1_600_000_000))
+
+    run_rebase_or_merge(run.root, "main", None)
+
+    assert not run.landed()
+    assert place.read_text(encoding="utf-8") == _MINE
+    assert (place.stat().st_mode & 0o777, place.stat().st_mtime) == (0o750, 1_600_000_000)
+    assert run.saved() == {}
+    assert not [message for message in messages if "are replaced" in message]
+
+
+def test_a_newer_file_at_the_place_is_not_overwritten(
+    run: _Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run.commit(run.main, "notes.txt")
+    run.commit(run.main, "both.txt", "main\n")
+    run.commit(run.root, "both.txt", "run\n")
+    run.write(run.root, "notes.txt")
+    monkeypatch.setattr(
+        "ralph.pipeline.auto_integrate_rebase_merge.endpoint_merge_with_resolution",
+        lambda *_args: run.write(run.root, "notes.txt", "newer\n"),
+    )
+
+    run_rebase_or_merge(run.root, "main", None)
+
+    assert (run.root / "notes.txt").read_text(encoding="utf-8") == "newer\n"
+    assert run.saved()["notes.txt"].read_text(encoding="utf-8") == _MINE
+
+
+def test_a_file_that_cannot_be_put_back_is_named(
+    run: _Run, messages: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run.commit(run.main, "notes.txt")
+    run.commit(run.main, "both.txt", "main\n")
+    run.commit(run.root, "both.txt", "run\n")
+    run.write(run.root, "notes.txt")
+
+    def fill_the_disk() -> None:
+        def fail(*_args: object) -> None:
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(saved_local_files, "copy_whole_file", fail)
+
+    _after_saving(monkeypatch, fill_the_disk)
+
+    run_rebase_or_merge(run.root, "main", None)
+
+    copy = run.saved()["notes.txt"]
+    assert copy.read_text(encoding="utf-8") == _MINE
+    (named,) = [message for message in messages if "could not be put back" in message]
+    assert _taken_back(named) == _MINE
+
+
+def test_a_git_call_that_fails_never_costs_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ask = git_command_queue.route_run_git
+    asked: list[Sequence[str]] = []
+    failing = -1
+
+    def one_fails(
+        args: Sequence[str],
+        *,
+        cwd: Path | None,
+        label: str,
+        options: GitRunOptions | None = None,
+        call_class: GitCallClass | None = None,
+    ) -> GitRunResult:
+        asked.append(args)
+        if len(asked) - 1 == failing:
+            return GitRunResult(args=tuple(args), returncode=128, stdout="", stderr="broken")
+        return ask(args, cwd=cwd, label=label, options=options, call_class=call_class)
+
+    monkeypatch.setattr(git_command_queue, "route_run_git", one_fails)
+
+    def files_after_a_landing(name: str) -> tuple[str, str]:
+        (tmp_path / name).mkdir()
+        run = _Run(tmp_path / name)
+        run.commit(run.main, "notes.txt")
+        run.commit(run.root, "own.txt")
+        run.write(run.root, "notes.txt")
+        asked.clear()
+        run_rebase_or_merge(run.root, "main", None)
+        place = run.root / "notes.txt"
+        copy = run.saved().get("notes.txt")
+        return (
+            place.read_text(encoding="utf-8") if place.exists() else "",
+            copy.read_text(encoding="utf-8") if copy else "",
+        )
+
+    assert files_after_a_landing("none-fails") == (_LANDED, _MINE)
+    calls = len(asked)
+    assert calls > 5
+    for failing in range(calls):
+        assert _MINE in files_after_a_landing(f"call-{failing}-fails"), asked[failing]

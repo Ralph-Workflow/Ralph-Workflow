@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
+from ralph.git.ignored_local_files import local_files_out_of_the_way
 from ralph.git.merge import (
     MERGE_STATE_NONE,
     merge_refusal_obstruction,
@@ -265,6 +266,37 @@ def run_rebase_or_merge(
 
         effective_conflict_resolver = _adapted_resolver
 
+    with local_files_out_of_the_way(root, target):
+        return _rebase_or_merge(
+            root,
+            target,
+            conflict_resolver,
+            effective_conflict_resolver,
+            prefer_merge=prefer_merge,
+            rebase_stop_resolver=rebase_stop_resolver,
+            display=display,
+            conflict_resolution_config=conflict_resolution_config,
+            git_ops=git_ops,
+            agent_runner=agent_runner,
+        )
+
+
+run_rebase_or_merge.__doc__ = "Resolve rebase in place before endpoint merge on unresolved failure."
+
+
+def _rebase_or_merge(
+    root: Path,
+    target: str,
+    conflict_resolver: ConflictResolver | None,
+    effective_conflict_resolver: ConflictResolver | None,
+    *,
+    prefer_merge: bool,
+    rebase_stop_resolver: RebaseStopResolver | None,
+    display: ParallelDisplay | None,
+    conflict_resolution_config: ConflictResolutionConfig | None,
+    git_ops: GitOps | None,
+    agent_runner: AgentRunner | None,
+) -> RebaseRunResult:
     if prefer_merge:
         retry_reason = skip_reason_text(SKIP_RETRY_AFTER_MERGE_COMMIT)
         return replace(
@@ -327,9 +359,6 @@ def run_rebase_or_merge(
     return _fallback_to_endpoint_merge(
         root, target, rebase_outcome, effective_conflict_resolver, git_ops
     )
-
-
-run_rebase_or_merge.__doc__ = "Resolve rebase in place before endpoint merge on unresolved failure."
 
 
 def range_routing_reason(root: Path, target: str) -> str | None:
