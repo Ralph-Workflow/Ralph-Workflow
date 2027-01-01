@@ -79,6 +79,13 @@ def _take(path: Path) -> int | None:
     return descriptor if taken else None
 
 
+def holds_the_run_lock_of(folder: Path) -> bool:
+    path = _lock_file(folder)
+    return (
+        path is not None and _ThisRun.lock is not None and lease_fd_owns_path(_ThisRun.lock, path)
+    )
+
+
 def _let_go(descriptor: int) -> None:
     _ThisRun.lock = None
     os.close(descriptor)
@@ -178,4 +185,11 @@ def no_run_in(folder: Path, say: Callable[[str], None]) -> Iterator[bool]:
             _let_go(descriptor)
 
 
-__all__ = ["EXIT_FOLDER_IN_USE", "RUN_LOCK_NAME", "WAIT_SECONDS", "no_run_in", "only_run_in"]
+__all__ = [
+    "EXIT_FOLDER_IN_USE",
+    "RUN_LOCK_NAME",
+    "WAIT_SECONDS",
+    "holds_the_run_lock_of",
+    "no_run_in",
+    "only_run_in",
+]

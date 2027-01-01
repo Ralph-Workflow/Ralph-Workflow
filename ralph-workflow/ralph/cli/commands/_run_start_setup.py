@@ -273,6 +273,7 @@ def run_start_retention_sweep(
 ) -> None:
     try:
         from ralph.git.write_leftovers import remove_write_leftovers
+        from ralph.pipeline.one_run_per_folder import holds_the_run_lock_of
         from ralph.workspace.agent_dir_retention import (
             DEFAULT_MAX_AGE_SECONDS,
             process_retention_coordinator,
@@ -286,6 +287,7 @@ def run_start_retention_sweep(
             if retention_max_age_seconds is not None
             else DEFAULT_MAX_AGE_SECONDS,
             coordinator=process_retention_coordinator(),
+            only_run=holds_the_run_lock_of(target_root),
         )
         if removed:
             logger.debug("Retention sweep removed {} stale .agent entries", removed)

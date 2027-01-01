@@ -125,6 +125,22 @@ incident is triaged from; every restart choice now lands in
 exit status, probe duration, and the last ten child log lines so the
 classification has direct evidence instead of a loguru scrape.
 
+### Readiness probe and wire ledger
+
+While an agent runs, `ralph.process.mcp_supervisor.McpSupervisor` asks the
+server every 2 seconds whether it still answers, so that a dead or hung server
+is restarted before the agent loses its tools. The three messages of this probe
+(`initialize`, `notifications/initialized`, `tools/list`) carry the mark
+`ralph-workflow/readiness-probe` in `_meta`, and the server does not write them
+to its wire ledger, `.agent/tmp/mcp-wire-ledger-<id>.jsonl`. The mark works for
+these three messages only: a `tools/call` is always recorded, whatever the
+client calls itself.
+
+Each run has a ledger of its own. At the start of a run, ledgers whose last
+write is older than `retention_max_age_days` are removed, but only if the run
+holds the run lock of the folder, so the ledger of a run that is still going is
+never removed.
+
 ### Startup serving bound and platform contract
 
 The MCP server startup path establishes an enforceable bound on elapsed time from child process spawn to answering JSON-RPC requests on the listening socket:

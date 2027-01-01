@@ -16,6 +16,7 @@ from ralph.mcp.protocol._preflight_tcp_deps import PreflightTcpDeps
 from ralph.mcp.protocol._retryable_preflight_error import RetryablePreflightError
 from ralph.mcp.protocol._session_bridge_error import SessionBridgeError
 from ralph.mcp.protocol._startup_http import (
+    READINESS_PROBE_MARK,
     HttpEndpointTarget,
     HttpJsonRpcWithSessionFn,
     HttpPostFn,
@@ -51,6 +52,7 @@ from ralph.mcp.tool_contract import visible_owned_tool_names
 from ralph.workspace.protocol import Workspace
 
 __all__ = [
+    "READINESS_PROBE_MARK",
     "HeartbeatPolicy",
     "HttpEndpointTarget",
     "HttpJsonRpcWithSessionFn",

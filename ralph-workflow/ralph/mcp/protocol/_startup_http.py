@@ -42,6 +42,7 @@ else:
     HttpJsonRpcWithSessionFn = object
 
 JsonRpcResponse = dict[str, object]
+READINESS_PROBE_MARK: Final = "ralph-workflow/readiness-probe"
 _HTTP_OK = 200
 _HTTP_ACCEPTED = 202
 _HTTP_JSONRPC_POST_TIMEOUT_S = 40.0
@@ -59,6 +60,8 @@ _IDEMPOTENT_JSONRPC_METHODS: Final[frozenset[str]] = frozenset(
         "tools/list",
     }
 )
+
+_PROBE_METHODS: Final = frozenset({"initialize", "notifications/initialized", "tools/list"})
 
 _NEVER_SENT_TRANSPORT_ERRORS: Final[tuple[type[httpx.TransportError], ...]] = (
     httpx.ConnectError,
@@ -115,6 +118,7 @@ def initialize_request() -> JsonRpcResponse:
             "protocolVersion": "2024-11-05",
             "capabilities": {},
             "clientInfo": {"name": "ralph-preflight", "version": "0"},
+            "_meta": {READINESS_PROBE_MARK: True},
         },
     }
 
@@ -123,7 +127,7 @@ def initialized_notification() -> JsonRpcResponse:
     return {
         "jsonrpc": "2.0",
         "method": "notifications/initialized",
-        "params": {},
+        "params": {"_meta": {READINESS_PROBE_MARK: True}},
     }
 
 
@@ -132,8 +136,17 @@ def tools_list_request() -> JsonRpcResponse:
         "jsonrpc": "2.0",
         "id": 2,
         "method": "tools/list",
-        "params": {},
+        "params": {"_meta": {READINESS_PROBE_MARK: True}},
     }
+
+
+def is_readiness_probe(method: str, params: Mapping[str, object]) -> bool:
+    mark = params.get("_meta")
+    return (
+        method in _PROBE_METHODS
+        and isinstance(mark, Mapping)
+        and mark.get(READINESS_PROBE_MARK) is True
+    )
 
 
 def looks_like_legacy_sse_endpoint(endpoint: str) -> bool:
@@ -524,6 +537,7 @@ def probe_mcp_http_endpoint(endpoint: str, timeout: timedelta) -> None:
 
 
 __all__ = [
+    "READINESS_PROBE_MARK",
     "HttpEndpointTarget",
     "HttpJsonRpcWithSessionFn",
     "HttpPostFn",
@@ -534,6 +548,7 @@ __all__ = [
     "extract_preflight_tool_names",
     "initialize_request",
     "initialized_notification",
+    "is_readiness_probe",
     "jsonrpc_request_is_idempotent",
     "legacy_sse_jsonrpc_exchange",
     "looks_like_legacy_sse_endpoint",

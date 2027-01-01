@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Final
 
 from loguru import logger
 
+from ralph.git._worktree_lease import lease_fd_owns_path
 from ralph.mcp.server._runtime_hooks import register_shutdown_hook
 from ralph.mcp.server._wire_ledger_capture import WireLedgerCapture
 from ralph.mcp.server._wire_ledger_index import (
@@ -27,6 +28,7 @@ from ralph.mcp.server._wire_ledger_index import (
     WireLedgerIndex,
     parse_ledger_line,
 )
+from ralph.process.lock_file import open_lock_file
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -45,6 +47,7 @@ __all__ = [
     "collect_captures",
     "finish_late_records",
     "params_digest",
+    "remove_old_ledgers",
     "render_capture_table_markdown",
     "verify_chain",
     "wire_evidence_for",
@@ -328,7 +331,10 @@ def append_wire_record(
         while True:
             try:
                 fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
+                if lease_fd_owns_path(lock_handle.fileno(), lock_path):
+                    break
+                lock_handle.close()
+                lock_handle = lock_path.open("w", encoding="utf-8")
             except BlockingIOError:
                 if time.monotonic() >= deadline:
                     late_params: dict[str, object] = dict(params)
@@ -401,6 +407,28 @@ def append_wire_record(
             fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
         lock_handle.close()
     return record
+
+
+def remove_old_ledgers(tmp_dir: Path, *, cutoff: float) -> int:
+    removed = 0
+    for ledger in tmp_dir.glob(f"{WIRE_LEDGER_RELPATH.stem}-*.jsonl"):
+        with contextlib.suppress(OSError):
+            removed += _remove_if_old(ledger, cutoff)
+    return removed
+
+
+def _remove_if_old(ledger: Path, cutoff: float) -> bool:
+    lock_path = ledger.with_name(ledger.name + ".lock")
+    lock = open_lock_file(lock_path, os.O_RDWR | os.O_CREAT)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if ledger.stat().st_mtime >= cutoff:
+            return False
+        ledger.unlink()
+        lock_path.unlink()
+    finally:
+        os.close(lock)
+    return True
 
 
 def verify_chain(workspace_root: Path, secret: str) -> bool:

@@ -21,6 +21,7 @@ from ralph.mcp.multimodal._resource_link import gone_file_message, unknown_handl
 from ralph.mcp.multimodal._session_delivery import session_image_refusal
 from ralph.mcp.multimodal.artifacts import infer_modality_and_mime
 from ralph.mcp.multimodal.resources import parse_media_uri
+from ralph.mcp.protocol._startup_http import is_readiness_probe
 from ralph.mcp.protocol.cycle_deadline_env import development_warning_is_active
 from ralph.mcp.server._activity_relay import ActivityRelayError
 from ralph.mcp.server._activity_sink import get_active_sink, invoke_active_sink
@@ -285,6 +286,8 @@ class McpServer:
         return (JsonRpcResponse(jsonrpc="2.0", error=error, msg_id=request.msg_id), state)
 
     def _append_wire_record_best_effort(self, request: JsonRpcRequest) -> None:
+        if is_readiness_probe(request.method, request.params or {}):
+            return
         try:
             append_wire_record(
                 self._workspace.root,

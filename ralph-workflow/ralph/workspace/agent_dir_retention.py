@@ -24,6 +24,7 @@ from ralph.checked_accessors import as_object_dict
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
 from ralph.mcp.artifacts.state_db import DB_RELPATH, RunStateDB
+from ralph.mcp.server._wire_ledger import remove_old_ledgers
 from ralph.prompts.debug_dump import media_cache_artifact_path, media_registry_path
 
 DEFAULT_MAX_AGE_SECONDS = 7 * 24 * 3600.0
@@ -489,6 +490,7 @@ def sweep_agent_dir(
     max_age_seconds: float = DEFAULT_MAX_AGE_SECONDS,
     now: Callable[[], float] = time.time,
     coordinator: RetentionPassCoordinator | None = None,
+    only_run: bool = False,
 ) -> int:
     if coordinator is not None:
         with coordinator.guard(workspace_root) as wave:
@@ -499,6 +501,7 @@ def sweep_agent_dir(
                 keep_run_id=keep_run_id,
                 max_age_seconds=max_age_seconds,
                 now=now,
+                only_run=only_run,
             )
             coordinator.record(removed)
             return removed
@@ -507,6 +510,7 @@ def sweep_agent_dir(
         keep_run_id=keep_run_id,
         max_age_seconds=max_age_seconds,
         now=now,
+        only_run=only_run,
     )
 
 
@@ -516,6 +520,7 @@ def _sweep_agent_dir_body(
     keep_run_id: str | None,
     max_age_seconds: float,
     now: Callable[[], float],
+    only_run: bool,
 ) -> int:
     agent_dir = workspace_root / ".agent"
     if not agent_dir.is_dir():
@@ -544,6 +549,8 @@ def _sweep_agent_dir_body(
     )
     removed += _sweep_unnamed_media_copies(workspace_root, cutoff=cutoff)
     removed += _sweep_canary_probe_scratch_workspaces(tmp_dir, cutoff=cutoff)
+    if only_run:
+        removed += remove_old_ledgers(tmp_dir, cutoff=cutoff)
     _prune_missing_temporary_path_owners(workspace_root)
     removed += _sweep_session_files(agent_dir, cutoff=cutoff)
     if keep_run_ids <= frozenset(extra_keep):
