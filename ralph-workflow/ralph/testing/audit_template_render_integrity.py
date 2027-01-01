@@ -95,6 +95,7 @@ _BRANCH_VALUES: dict[str, tuple[str, ...]] = {
         "mass deletion exceeded threshold: 42 files deleted",
     ),
     "LAST_RETRY_ERROR": ("Previous submission failed validation.",),
+    "MEMORY_WATCH_COMMAND": ("grep ^full /sys/fs/cgroup/run/memory.pressure",),
     "OPTIONAL_CONTEXT_PATHS": ("- `.agent/artifacts/development_result.md`",),
     "PRIOR_RESULT_ORIGIN": ("It was written on top of commit 0123456789ab.",),
     "PRIOR_RESULT_STATUS": ("partial",),

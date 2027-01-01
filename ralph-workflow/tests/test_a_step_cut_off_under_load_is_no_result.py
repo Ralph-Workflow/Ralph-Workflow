@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from ralph.mcp.protocol.capability_mapping import SessionDrain
+from ralph.pipeline.gate_time_facts import CUT_OFF_STEP_RULE, TOO_SLOW_TASK, UNPROVEN_TASK
 from ralph.project_policy import starters
 from ralph.prompts.template_context import TemplateContext
 from ralph.prompts.template_engine import render_template
@@ -57,6 +58,13 @@ def test_a_step_cut_off_under_load_is_looked_into_and_never_counts_as_a_pass(
     assert "Only if all you find is that the machine is busy, report the step" in prompt
     assert "with that evidence as one without a result, not as a pass" in prompt
     assert "does not keep the status from being `completed`" in prompt
+
+
+@_READERS
+def test_the_prompt_and_the_gate_notices_give_the_same_rule(name: str, drain: SessionDrain) -> None:
+    for text in (_rendered(name, drain), TOO_SLOW_TASK, UNPROVEN_TASK):
+        assert CUT_OFF_STEP_RULE in text
+        assert "quieter machine" not in text
 
 
 @_READERS

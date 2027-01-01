@@ -545,7 +545,11 @@ on an earlier commit in another worktree. The output decides the wording alone:
 
 For the first two, development is told which steps passed, which were cut off and
 after how many seconds, how long the last pass took and how high the CPU pressure
-was, and that a repeat on a quieter machine comes before any change to the code.
+was. Instead of repeating the full gate, it is told to run each step that was cut
+off once on its own, and, if they pass alone but not together, to find out what
+they compete for. If a memory limit of the run's process group was reached and the
+run waited for memory for a relevant time, every notice also names the seconds and
+the limit.
 If the next commit phase then ends on the same tree without uncommitted changes
 or new files that git does not ignore,
 the gate runs once more, also when there was nothing to commit. A pass clears the

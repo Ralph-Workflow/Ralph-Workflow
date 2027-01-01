@@ -1886,6 +1886,13 @@ ralph.pipeline.publication_block
    :members:
    :show-inheritance:
 
+ralph.pipeline.memory_stall
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.memory_stall
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.planner_gate_notice
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -1981,6 +1988,13 @@ ralph.pipeline.gate_fallout
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.pipeline.gate_fallout
+   :members:
+   :show-inheritance:
+
+ralph.pipeline.gate_memory_facts
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_memory_facts
    :members:
    :show-inheritance:
 

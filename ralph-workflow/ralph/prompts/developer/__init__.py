@@ -83,6 +83,7 @@ def prompt_developer_iteration_xml_with_context(
         "ANALYSIS_FEEDBACK_STATUS": inputs.analysis_feedback_status,
         "HAS_DOCS_MCP": "true" if inputs.has_docs_mcp else "",
         "VISUAL_CAPTURE_BLOCKED": capture_block_notice(workspace),
+        "MEMORY_WATCH_COMMAND": inputs.memory_watch_command,
         "DOCS_MCP_PORT": DEFAULT_DOCS_MCP_PORT,
         "IS_CONTINUATION": "true" if is_continuation else "",
         "LAST_REVIEW_REJECTION_REASON": inputs.last_review_rejection_reason,

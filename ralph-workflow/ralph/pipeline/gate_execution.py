@@ -16,6 +16,7 @@ from ralph.agents.invoke.agent_temp_dir import contained_run_env, private_agent_
 from ralph.executor.process import ProcessExecutionError, ProcessRunOptions, run_process
 from ralph.git.git_command_queue import WorktreeLeaseHolder, end_agent_lease, try_acquire_lease
 from ralph.pipeline.cpu_pressure import CpuPressure
+from ralph.pipeline.memory_stall import start_memory_meter
 from ralph.pipeline.publication_gate_run import PublicationGateRun
 from ralph.pipeline.publication_gate_slots import publication_gate_slot
 from ralph.process.session_orphan_reaper import reaped_process_scope
@@ -63,10 +64,15 @@ def run_declared_gate(
 
 
 def _run_gate_command(command: str, cwd: Path, timeout_seconds: float) -> PublicationGateRun:
-    started, pressure = time.monotonic(), CpuPressure()
+    started, pressure, memory_stall = time.monotonic(), CpuPressure(), start_memory_meter()
     run = _run_gate_process(command, cwd, timeout_seconds)
     elapsed = time.monotonic() - started
-    return replace(run, elapsed_seconds=elapsed, cpu_pressure_percent=pressure.percent())
+    return replace(
+        run,
+        elapsed_seconds=elapsed,
+        cpu_pressure_percent=pressure.percent(),
+        memory_stall=memory_stall(),
+    )
 
 
 def _run_gate_process(command: str, cwd: Path, timeout_seconds: float) -> PublicationGateRun:

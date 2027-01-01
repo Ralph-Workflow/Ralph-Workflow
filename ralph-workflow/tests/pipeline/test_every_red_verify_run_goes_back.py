@@ -21,6 +21,14 @@ from ralph.policy.loader import cached_default_policy_bundle
 if TYPE_CHECKING:
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_development_gets_the_facts_and_repeats_the_command_first": (
+        "the notice told development to repeat the whole command first, while the prompt forbids "
+        "exactly that; it now gives the prompt's own rule, so the test carries a new name and "
+        "expects that rule and what follows when the steps pass alone but not together"
+    ),
+}
+
 _BUDGET = "test budget exhausted — wall clock exceeded\n"
 _CANCELLED = "[verify] CANCELLED\n"
 _LINT = "✅ Lint passed in 9.00s\n"
@@ -283,7 +291,7 @@ def test_the_wording_says_only_what_was_seen(
     assert landings.told_to_planning() == heading
 
 
-def test_development_gets_the_facts_and_repeats_the_command_first(tmp_path: Path) -> None:
+def test_development_gets_the_facts_and_runs_each_cut_off_step_alone(tmp_path: Path) -> None:
     landings = _Landings(tmp_path)
     landings.land(1, f"{_LINT_AND_TYPES}{_TESTS_CUT_OFF}")
 
@@ -295,5 +303,6 @@ def test_development_gets_the_facts_and_repeats_the_command_first(tmp_path: Path
     assert "Steps cut off at their limit: Tests (56 s)." in feedback
     assert "The last pass took 60 s." in feedback
     assert "CPU pressure during this run: 41%" in feedback
-    assert "whether a repeat on a quieter machine passes, before you change code" in feedback
+    assert "run each step that was cut off once on its own" in feedback
+    assert "If they pass alone but not together, find out what they compete for" in feedback
     assert "do not raise a limit" in feedback

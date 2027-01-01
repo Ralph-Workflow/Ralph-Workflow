@@ -35,6 +35,7 @@ from ralph.pipeline.gate_loop_phase import (
     take_back_gate_feedback,
     write_loop_feedback,
 )
+from ralph.pipeline.gate_memory_facts import memory_notice
 from ralph.pipeline.gate_output import keep_gate_output, readable_gate_output
 from ralph.pipeline.gate_passes import note_gate_pass, passed_on_an_ancestor
 from ralph.pipeline.gate_time_facts import (
@@ -59,6 +60,7 @@ from ralph.pipeline.gate_time_limit import (
     unreported_steps,
 )
 from ralph.pipeline.gate_warnings import warn_gate_failed, why_only_told
+from ralph.pipeline.memory_stall import MemoryStall
 from ralph.pipeline.planner_gate_notice import remember_planner_notice
 from ralph.pipeline.publication_block import PublicationBlock
 from ralph.pipeline.publication_gate_run import PublicationGateRun
@@ -115,6 +117,7 @@ class PublicationGateResult:
     only_time_failed: bool = False
     slowest_steps: str = ""
     cpu_pressure_percent: float | None = None
+    memory_stall: MemoryStall | None = None
     earlier_failures: str = ""
     pass_steps: tuple[str, ...] = ()
     unreported_steps: tuple[str, ...] = ()
@@ -203,10 +206,12 @@ class PublicationGateResult:
             if not self.timed_out or shows_correctness_failure(self.failure_evidence)
             else "Find out from the output why the gate did not finish in time, and fix that."
         )
+        memory = memory_notice(self)
+        memory = f"\n{memory}" if memory else ""
         return (
             f"{GATE_FEEDBACK_START}{self.command}` {self._verdict} on tree {self.tree_sha}; the "
             f"run's commits already landed. {task}{self._newer_than_a_pass}{named}"
-            f"{self._hang_hint}\n"
+            f"{self._hang_hint}{memory}\n"
             f"{summary}{excerpt}{self._output_location}\n\nOutput tail:\n{self.output_tail}"
         )
 
@@ -221,7 +226,10 @@ class PublicationGateResult:
         )
 
     def planning_notice(self) -> GateNotice:
-        return GateNotice(self._planner_text, self._how_to_review)
+        memory = memory_notice(self)
+        return GateNotice(
+            f"{self._planner_text}\n{memory}".rstrip(), f"{self._how_to_review} {memory}".rstrip()
+        )
 
     @property
     def _only_informs(self) -> bool:
@@ -437,6 +445,7 @@ def _load_record(root: Path) -> PublicationGateResult | None:
             ),
             slowest_steps=slowest,
             cpu_pressure_percent=None if pressure is None else _as_seconds(pressure),
+            memory_stall=_as_memory_stall(fields.get("memory_stall")),
             earlier_failures=str(fields.get("earlier_failures", "")),
             pass_steps=_as_names(fields.get("pass_steps")),
             unreported_steps=_as_names(fields.get("unreported_steps")),
@@ -486,6 +495,9 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "only_time_failed": result.only_time_failed,
         "slowest_steps": result.slowest_steps,
         "cpu_pressure_percent": result.cpu_pressure_percent,
+        "memory_stall": None
+        if result.memory_stall is None
+        else _stall_payload(result.memory_stall),
         "earlier_failures": result.earlier_failures,
         "pass_steps": list(result.pass_steps),
         "unreported_steps": list(result.unreported_steps),
@@ -495,6 +507,25 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "steps_cut_off": list(result.steps_cut_off),
         "told_development": result.told_development,
     }
+
+
+def _stall_payload(stall: MemoryStall) -> dict[str, object]:
+    return {
+        "seconds": stall.seconds,
+        "limit_bytes": stall.limit_bytes,
+        "limit_file": stall.limit_file,
+    }
+
+
+def _as_memory_stall(value: object) -> MemoryStall | None:
+    if value is None:
+        return None
+    fields = as_mapping(value, field="memory_stall")
+    return MemoryStall(
+        seconds=_as_seconds(fields["seconds"]),
+        limit_bytes=as_int(fields["limit_bytes"], field="limit_bytes"),
+        limit_file=as_str(fields["limit_file"], field="limit_file"),
+    )
 
 
 def _as_names(value: object) -> tuple[str, ...]:
@@ -605,6 +636,7 @@ def check_publication_gate(
         elapsed_seconds=run.elapsed_seconds,
         limit_seconds=timeout_seconds,
         cpu_pressure_percent=run.cpu_pressure_percent,
+        memory_stall=run.memory_stall,
     )
     logger.info(
         "Publication gate ended with exit {} after {:.0f}s at {} CPU pressure",

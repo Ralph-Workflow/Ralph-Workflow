@@ -7,9 +7,14 @@ from ralph.pipeline.cpu_pressure import shown_cpu_pressure
 if TYPE_CHECKING:
     from ralph.pipeline.publication_gate import PublicationGateResult
 
-_REPEAT_FIRST: Final[str] = (
-    "Check first whether a repeat on a quieter machine passes, before you change code. If it "
-    "passes, change nothing: Ralph then runs the command again itself."
+CUT_OFF_STEP_RULE: Final[str] = (
+    "Never repeat the full gate to wait for a quiet machine: run each step that was cut off once "
+    "on its own."
+)
+_AFTER_RUNNING_THEM_ALONE: Final[str] = (
+    "If they pass alone but not together, find out what they compete for: memory, processor time "
+    "or ports. Change code only if the cause lies in it: Ralph runs the full command again itself. "
+    "If a step does not pass alone,"
 )
 _UNPROVEN: Final[str] = (
     "It did not pass, and Ralph cannot tell from its output whether a check failed or the run "
@@ -68,12 +73,13 @@ def time_facts(result: PublicationGateResult) -> str:
 
 TOO_SLOW_TASK: Final[str] = (
     "It is too slow: no other failure was seen in its output, but a check that was cut off may "
-    f"still hold one. {_REPEAT_FIRST} If it does not, find out why the gate did not finish in "
-    "time and make the slow steps faster; do not raise a limit and do not drop a check."
+    f"still hold one. {CUT_OFF_STEP_RULE} {_AFTER_RUNNING_THEM_ALONE} find out why the gate did "
+    "not finish in time and make that step faster; do not raise a limit and do not drop a check."
 )
 UNPROVEN_TASK: Final[str] = (
-    f"{_UNPROVEN} {_REPEAT_FIRST} If it does not, look in the output for a failed check and fix it, or "
-    "find out why the command did not finish; do not raise a limit and do not drop a check."
+    f"{_UNPROVEN} {CUT_OFF_STEP_RULE} {_AFTER_RUNNING_THEM_ALONE} or if none was cut off, look in "
+    "the output for a failed check and fix it, or find out why the command did not finish; do not "
+    "raise a limit and do not drop a check."
 )
 
 
@@ -96,6 +102,7 @@ def unproven_notice(what_ran: str, details: str) -> str:
 
 
 __all__ = [
+    "CUT_OFF_STEP_RULE",
     "TOO_SLOW_TASK",
     "UNPROVEN_TASK",
     "hang_hint",

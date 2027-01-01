@@ -24,6 +24,7 @@ from ralph.mcp.tools.exec import (
     parse_exec_params,
     run_command,
 )
+from ralph.pipeline.memory_stall import memory_watch_command
 from tests.mock_session import MockSession
 from tests.mock_workspace_root import MockWorkspaceRoot
 
@@ -106,6 +107,36 @@ class TestHandleExecCommand:
         content = result.content[0]
         assert isinstance(content, ToolContent)
         assert "70 minutes left" in content.text
+
+    def test_exec_runs_the_command_that_shows_the_memory_stall(self, tmp_path: Path) -> None:
+        files = {
+            "/proc/self/cgroup": "0::/run.scope\n",
+            "/sys/fs/cgroup/run.scope/memory.pressure": "full avg60=44.00 total=2\n",
+            "/sys/fs/cgroup/run.scope/memory.high": "3145728\n",
+            "/sys/fs/cgroup/run.scope/memory.current": "2097152\n",
+            "/sys/fs/cgroup/run.scope/memory.events.local": "high 1\n",
+        }
+
+        def read(path: Path) -> str:
+            if str(path) not in files:
+                raise FileNotFoundError(path)
+            return files[str(path)]
+
+        command = memory_watch_command(read)
+        for name, text in files.items():
+            (tmp_path / name.rpartition("/")[2]).write_text(text, encoding="utf-8")
+        params: dict[str, object] = {
+            "command": command.replace("/sys/fs/cgroup/run.scope", str(tmp_path))
+        }
+
+        result = handle_exec_command(
+            MockSession({"ProcessExecBounded"}), MockWorkspaceRoot(tmp_path), params
+        )
+
+        assert result.is_error is False
+        content = result.content[0]
+        assert isinstance(content, ToolContent)
+        assert "full avg60=44.00 total=2\n2 MiB used, limit 3 MiB" in content.text
 
     def test_exec_blocks_git_inside_sh_c_string(self, tmp_path: Path) -> None:
         session = MockSession({"ProcessExecBounded"})

@@ -36,6 +36,7 @@ from ralph.phases.required_artifacts import (
 )
 from ralph.pipeline.accepted_conflict_deletions import accepted_deletions_notice
 from ralph.pipeline.design_review_notice import design_review_analysis_notice
+from ralph.pipeline.memory_stall import memory_watch_command
 from ralph.pipeline.phase_entry_cleaner import (
     clear_phase_entry_drains as _clear_phase_entry_drains,
 )
@@ -701,6 +702,7 @@ def _render_developer_prompt(
             is_continuation=is_continuation,
             dev_warn_epoch=dev_warn_epoch,
             dev_deadline_epoch=dev_deadline_epoch,
+            memory_watch_command=memory_watch_command(),
             installed_skills=tuple(installed_skills),
             skill_variables=skill_vars,
         ),

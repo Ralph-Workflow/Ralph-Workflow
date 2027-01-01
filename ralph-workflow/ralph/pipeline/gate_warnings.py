@@ -4,6 +4,8 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from ralph.pipeline.gate_memory_facts import memory_notice
+
 if TYPE_CHECKING:
     from ralph.pipeline.publication_gate import PublicationGateResult
 
@@ -11,7 +13,7 @@ if TYPE_CHECKING:
 def warn_gate_failed(result: PublicationGateResult) -> None:
     logger.warning(
         "Publication gate `{}` {} on tree {} (exit {}, {:.0f}s, timed out: {}{}); the gate is "
-        "advisory, so the commits land and {}",
+        "advisory, so the commits land and {}{}",
         result.command,
         _how_it_ended(result),
         result.tree_sha,
@@ -22,6 +24,7 @@ def warn_gate_failed(result: PublicationGateResult) -> None:
         "its declaration must be repaired"
         if result.invocation_error
         else _what_happens_next(result),
+        f". {notice}" if (notice := memory_notice(result)) else "",
     )
 
 
