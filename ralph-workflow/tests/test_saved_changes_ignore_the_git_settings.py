@@ -200,6 +200,9 @@ def _developed(project: Path) -> bool:
     return all(path.read_text(encoding="utf-8") == "developed\n" for path in files)
 
 
+_GROUPS = 4
+
+
 class _OneFailure:
     def __init__(self, number: int) -> None:
         self.left = number
@@ -213,13 +216,14 @@ class _OneFailure:
         return run_git(args, cwd=cwd, label=label, **more)
 
 
+@pytest.mark.parametrize("first", range(1, _GROUPS + 1))
 def test_no_single_failed_git_call_makes_incomplete_changes_count_as_saved(
-    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: int
 ) -> None:
     whole = preserve_integration_state(project, state_dir=tmp_path / "state", target="HEAD")
     assert whole is not None
     refused = 0
-    for number in itertools.count(1):
+    for number in itertools.count(first, _GROUPS):
         failure = _OneFailure(number)
         monkeypatch.setattr(integration_preservation_bundle, "run_git", failure)
         bundle = preserve_integration_state(project, state_dir=tmp_path / "state", target="HEAD")
@@ -233,14 +237,15 @@ def test_no_single_failed_git_call_makes_incomplete_changes_count_as_saved(
     assert refused > 1
 
 
+@pytest.mark.parametrize("first", range(1, _GROUPS + 1))
 def test_no_single_failed_git_call_makes_missing_changes_count_as_back(
-    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shown: list[str]
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shown: list[str], first: int
 ) -> None:
     bundle = preserve_integration_state(project, state_dir=tmp_path / "state", target="HEAD")
     assert bundle is not None
     saved = Path(bundle.work_diff).read_bytes()
     refused = 0
-    for number in itertools.count(1):
+    for number in itertools.count(first, _GROUPS):
         _git(project, "reset", "--quiet", "--hard")
         shown.clear()
         failure = _OneFailure(number)
