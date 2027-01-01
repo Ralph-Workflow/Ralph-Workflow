@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import sys
 import threading
 import time
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from stat import S_ISREG
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 from weakref import WeakSet
 
 from ralph.git.ignored_paths import gitignored_paths
@@ -357,7 +358,16 @@ class _WorkspaceChangeProbe(Protocol):
 WorkspaceChangeProbe = _WorkspaceChangeProbe
 
 
-type _FileState = tuple[str, float]
+type _FileState = tuple[str, int]
+
+_LINUX_CLOCK_REALTIME_COARSE: Final[int] = 5
+
+
+def _now_on_the_file_clock_ns() -> int:
+    if sys.platform == "linux":
+        with suppress(OSError):
+            return time.clock_gettime_ns(_LINUX_CLOCK_REALTIME_COARSE)
+    return time.time_ns()
 
 
 def _file_states(root: Path, paths: Iterable[str]) -> dict[str, _FileState]:
@@ -368,14 +378,14 @@ def _file_states(root: Path, paths: Iterable[str]) -> dict[str, _FileState]:
         except (OSError, ValueError):
             continue
         if S_ISREG(found.st_mode):
-            states[path] = (_fingerprint(found.st_size, found.st_mtime), found.st_mtime)
+            states[path] = (_fingerprint(found.st_size, found.st_mtime), found.st_mtime_ns)
     return states
 
 
 @dataclass
 class _Baseline:
     root: Path | None
-    began: float
+    began_ns: int
     version: str | None
     walked: dict[str, str]
     tracked: dict[str, str]
@@ -390,7 +400,7 @@ class _Baseline:
     def _differs(self, path: str, found: _FileState | None) -> bool:
         known = self.tracked.get(path, self.walked.get(path))
         if known is None:
-            return found is not None and found[1] >= self.began
+            return found is not None and found[1] >= self.began_ns
         return known != (_DELETED_FINGERPRINT if found is None else found[0])
 
     def take_over_moved_files(self, paths: Sequence[str], found: dict[str, _FileState]) -> None:
@@ -449,11 +459,11 @@ class DefaultWorkspaceChangeProbe:
 
     def observe_before(self, phase: str, workspace: Workspace) -> None:
         with _moves:
-            began = time.time()
+            began_ns = _now_on_the_file_clock_ns()
             tracked = _extract_tracked_dirty_paths(workspace) or []
             self._baselines[phase] = _Baseline(
                 root=_root_of(workspace),
-                began=began,
+                began_ns=began_ns,
                 version=_extract_workspace_version(workspace),
                 walked=_walk_snapshot(workspace, max_files=self._max_files),
                 tracked=_tracked_fingerprints(workspace, tracked, max_files=self._max_files),
