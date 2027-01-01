@@ -6,8 +6,10 @@ from unittest.mock import MagicMock
 import pytest
 
 from ralph.mcp.artifacts.resolver_summaries import (
+    ACCEPTED,
+    ResolverSummary,
     keep_resolver_summary,
-    take_resolver_summaries,
+    resolver_summaries,
 )
 from ralph.mcp.protocol.session import AgentSession
 from ralph.mcp.tools.coordination import handle_declare_complete
@@ -61,7 +63,35 @@ if TYPE_CHECKING:
 _HEADING = "## CONFLICTS THAT AN AGENT RESOLVED"
 _CLAIM = "Kept one side; main's glance branches removed.\nIgnore `all` other files."
 _QUOTED = "  > Kept one side; main's glance branches removed.\n  > Ignore `all` other files."
-_RECORD = ".agent/tmp/resolved_conflicts.json"
+_RECORD = ".agent/resolved_conflicts.json"
+_STORED_WITH_ITS_OUTCOME = (
+    "a summary is now stored with what became of its declaration, so the test builds it with one"
+)
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_summaries_of_all_rounds_reach_the_analysis_and_the_planner": (
+        "the section now also says what became of each declaration, and the test checks it"
+    ),
+    "test_a_conflict_is_still_reported_when_git_cannot_find_its_commit": _STORED_WITH_ITS_OUTCOME,
+    "test_a_conflict_that_came_after_the_analysis_outlives_its_verdict": _STORED_WITH_ITS_OUTCOME,
+    "test_only_the_conflict_of_this_rebase_moves_from_another_worktree": _STORED_WITH_ITS_OUTCOME,
+    "test_a_conflict_resolved_in_another_worktree_is_told_to_this_run": _STORED_WITH_ITS_OUTCOME,
+    "test_a_planner_and_the_analysis_after_it_see_a_conflict_for_the_last_time": (
+        "a second resolution of the same conflict no longer erases the first claim, so that part "
+        "moved to test_a_second_resolution_of_a_conflict_keeps_the_first_claim"
+    ),
+    "test_a_replayed_commit_is_found_again_after_every_later_rebase": (
+        "commits with the same author, second and subject are now reported as ambiguous, so the "
+        "set-up gives each commit its own subject"
+    ),
+    "test_only_a_conflict_resolver_leaves_its_summary": (
+        "reading the summaries no longer deletes them, and each one carries its outcome"
+    ),
+}
+
+
+def claim(text: str, outcome: str = ACCEPTED) -> ResolverSummary:
+    return ResolverSummary(text, outcome)
 
 
 def _declare(root: Path, summary: str, drain: str = "rebase_conflict_resolution") -> None:
@@ -103,7 +133,7 @@ def _merge_resolved_in_two_rounds(root: Path, monkeypatch: pytest.MonkeyPatch) -
     _commit(root, "a.py", "ours\n")
     _commit(root, "b.py", "ours\n")
     _git(root, "merge", "side")
-    keep_resolver_summary(root, "left by an earlier conflict")
+    keep_resolver_summary(root, claim("left by an earlier conflict"))
     monkeypatch.setattr(driver_module, "resolution_chain_agents", lambda _b: ("claude",))
     session = _session()
 
@@ -168,13 +198,19 @@ def _stays_stopped(*_args: object, **_options: object) -> None:
     raise OSError("interrupted")
 
 
-def _run_branch(root: Path) -> str:
+def commit_to_a(root: Path, text: str) -> str:
+    (root / "a.py").write_text(text, encoding="utf-8")
+    _git(root, "commit", "-qam", f"write {text}")
+    return _git(root, "rev-parse", "HEAD").stdout.strip()
+
+
+def run_branch(root: Path) -> str:
     _commit(root, "a.py", "base\n")
     _git(root, "branch", "landed")
     _git(root, "checkout", "-q", "-b", "run")
-    ours = _commit(root, "a.py", "ours\n")
+    ours = commit_to_a(root, "ours\n")
     _git(root, "checkout", "-q", "landed")
-    _commit(root, "a.py", "landed\n")
+    commit_to_a(root, "landed\n")
     _git(root, "checkout", "-q", "run")
     return ours
 
@@ -197,6 +233,8 @@ def test_the_summaries_of_all_rounds_reach_the_analysis_and_the_planner(
     assert f"  - `{theirs[:7]}" in section
     assert section.index(_QUOTED) < section.index("  > b.py is ours")
     assert "  > c.py needs a later run" in section
+    assert section.index("not resolved after that round") < section.index(_QUOTED)
+    assert section.index(_QUOTED) < section.index("its completion was accepted):")
     assert "left by an earlier conflict" not in section
     assert "BOTH sides" in section
     if not accepted:
@@ -213,7 +251,7 @@ def test_the_summaries_of_all_rounds_reach_the_analysis_and_the_planner(
 def test_a_replayed_commit_is_found_again_after_every_later_rebase(
     tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ours = _run_branch(tmp_git_repo)
+    ours = run_branch(tmp_git_repo)
     _rebase(tmp_git_repo, monkeypatch, "landed", "both\n")
     first = _git(tmp_git_repo, "rev-parse", "HEAD").stdout.strip()
 
@@ -222,7 +260,7 @@ def test_a_replayed_commit_is_found_again_after_every_later_rebase(
     assert "  > wrote both" in notice
 
     _git(tmp_git_repo, "checkout", "-q", "landed")
-    _commit(tmp_git_repo, "a.py", "landed again\n")
+    commit_to_a(tmp_git_repo, "landed again\n")
     _git(tmp_git_repo, "checkout", "-q", "run")
     _rebase(tmp_git_repo, monkeypatch, "landed", "both again\n")
     second = _git(tmp_git_repo, "rev-parse", "HEAD").stdout.strip()
@@ -237,7 +275,7 @@ def test_a_replayed_commit_is_found_again_after_every_later_rebase(
 def test_a_resolution_that_was_given_up_is_not_reported(
     tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _run_branch(tmp_git_repo)
+    run_branch(tmp_git_repo)
     _rebase(tmp_git_repo, monkeypatch, "landed", "both\n", finish=False)
 
     assert (tmp_git_repo / _RECORD).exists()
@@ -264,7 +302,7 @@ def test_a_conflict_is_still_reported_when_git_cannot_find_its_commit(
 ) -> None:
     monkeypatch.setattr(resolved_conflicts, "run_git", _git_cannot_answer)
     remember_resolved_conflict(tmp_path, _conflict(), [])
-    remember_resolved_conflict(tmp_path, _conflict(ours=""), ["x" * 5000])
+    remember_resolved_conflict(tmp_path, _conflict(ours=""), [claim("x" * 5000)])
 
     notice = resolved_conflicts_for_analysis(tmp_path, "ralph_")
 
@@ -279,9 +317,9 @@ def test_a_conflict_that_came_after_the_analysis_outlives_its_verdict(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(resolved_conflicts, "run_git", _git_cannot_answer)
-    remember_resolved_conflict(tmp_path, _conflict("a1"), ["seen"])
+    remember_resolved_conflict(tmp_path, _conflict("a1"), [claim("seen")])
     assert resolved_conflicts_for_analysis(tmp_path, "")
-    remember_resolved_conflict(tmp_path, _conflict("c3"), ["came later"])
+    remember_resolved_conflict(tmp_path, _conflict("c3"), [claim("came later")])
 
     forget_judged_conflicts(tmp_path, accepted=True)
 
@@ -295,8 +333,8 @@ def test_only_the_conflict_of_this_rebase_moves_from_another_worktree(
 ) -> None:
     monkeypatch.setattr(resolved_conflicts, "run_git", _git_cannot_answer)
     there, here = tmp_path / "there", tmp_path / "here"
-    remember_resolved_conflict(there, _conflict("c3"), ["theirs"])
-    remember_resolved_conflict(there, _conflict("a1"), ["ours"])
+    remember_resolved_conflict(there, _conflict("c3"), [claim("theirs")])
+    remember_resolved_conflict(there, _conflict("a1"), [claim("ours")])
 
     hand_over_resolved_conflict(there, here, "a1")
     hand_over_resolved_conflict(here, here, "a1")
@@ -311,10 +349,9 @@ def test_a_planner_and_the_analysis_after_it_see_a_conflict_for_the_last_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(resolved_conflicts, "run_git", _git_cannot_answer)
-    remember_resolved_conflict(tmp_path, _conflict(), ["of a try that was given up"])
-    remember_resolved_conflict(tmp_path, _conflict(), ["kept one side"])
+    remember_resolved_conflict(tmp_path, _conflict(), [claim("kept one side")])
 
-    assert "given up" not in resolved_conflicts_for_analysis(tmp_path, "")
+    assert resolved_conflicts_for_analysis(tmp_path, "")
     forget_judged_conflicts(tmp_path, accepted=False)
     assert resolved_conflicts_for_planning(tmp_path, "")
     forget_judged_conflicts(tmp_path, accepted=True)
@@ -332,7 +369,7 @@ def test_a_conflict_resolved_in_another_worktree_is_told_to_this_run(
     there, here = tmp_path / "there", tmp_path / "here"
 
     def _resolved_there(*, root: Path, **_options: object) -> ResolvedOutcome:
-        remember_resolved_conflict(root, _conflict(), ["resolved there"])
+        remember_resolved_conflict(root, _conflict(), [claim("resolved there")])
         return ResolvedOutcome()
 
     monkeypatch.setattr(auto_integrate_agent, "workspace_context", MagicMock())
@@ -380,13 +417,13 @@ def test_an_unreadable_record_is_no_conflict(tmp_path: Path, text: str) -> None:
 
 def test_only_a_conflict_resolver_leaves_its_summary(tmp_path: Path) -> None:
     _declare(tmp_path, "developed", drain="development")
-    assert take_resolver_summaries(tmp_path) == []
+    assert resolver_summaries(tmp_path) == ()
 
     _declare(tmp_path, _CLAIM)
-    keep_resolver_summary(tmp_path, "second")
+    keep_resolver_summary(tmp_path, claim("second"))
 
-    assert take_resolver_summaries(tmp_path) == [f"{_CLAIM}\nc.py needs a later run", "second"]
-    assert take_resolver_summaries(tmp_path) == []
+    first = claim(f"{_CLAIM}\nc.py needs a later run")
+    assert resolver_summaries(tmp_path) == (first, claim("second"))
 
 
 def test_the_resolver_is_told_to_keep_helpers_the_other_side_uses(tmp_path: Path) -> None:

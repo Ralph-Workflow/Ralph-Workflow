@@ -17,7 +17,7 @@ from ralph.git.merge import (
     unmerged_paths,
 )
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
-from ralph.mcp.artifacts.resolver_summaries import take_resolver_summaries
+from ralph.mcp.artifacts.resolver_summaries import note_unresolved_round
 from ralph.pipeline._integration_status import IntegrationStatus, build_integration_status
 from ralph.pipeline._retained_resolution_scope import retained_merge_paths
 from ralph.pipeline.accepted_conflict_deletions import remember_accepted_deletions
@@ -119,7 +119,7 @@ from ralph.pipeline.resolution_outcome import (
     RetryLaterOutcome,
     StopResolutionOutcome,
 )
-from ralph.pipeline.resolved_conflicts import remember_resolved_conflict
+from ralph.pipeline.resolved_conflicts import finish_open_conflict, open_conflict
 from ralph.pipeline.state import PipelineState
 from ralph.recovery.attempt_facts import AttemptFacts
 
@@ -909,8 +909,7 @@ def _run_rounds(
     conflict = describe_conflict(
         root, target, conflicted, replayed_sha=stop.sha if stop is not None else None
     )
-    if session.rounds_spent == 0:
-        take_resolver_summaries(effective_scope.root)
+    open_conflict(effective_scope.root, conflict)
     resolved = _execute_round_loop(
         root,
         target,
@@ -933,9 +932,7 @@ def _run_rounds(
     )
     if resolved:
         _report_accepted_deletions(declared, display, target, rebasing=stop is not None)
-        remember_resolved_conflict(
-            effective_scope.root, conflict, take_resolver_summaries(effective_scope.root)
-        )
+        finish_open_conflict(effective_scope.root, conflict)
         return True
     unresolved = session.unresolved_paths
     session.halt_reason = _resolution_halt_reason(session, unresolved)
@@ -1141,6 +1138,7 @@ def _execute_round_loop(
                     )
                 break
             session.rounds_spent = round_index
+            note_unresolved_round(root)
             last_invoked_reason = session.terminal_reason
             last_invoked_charge = session.charge_conflict_budget
             if action == ResolutionAction.ESCALATE_TO_INTERVENTION:

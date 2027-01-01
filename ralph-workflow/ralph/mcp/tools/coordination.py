@@ -26,7 +26,13 @@ from ralph.mcp.artifacts.md_draft_io import (
     unsubmitted_draft_divergence,
 )
 from ralph.mcp.artifacts.policy_outcomes import is_policy_approved
-from ralph.mcp.artifacts.resolver_summaries import keep_resolver_summary
+from ralph.mcp.artifacts.resolver_summaries import (
+    ACCEPTED,
+    POSTPONED,
+    REFUSED,
+    ResolverSummary,
+    keep_resolver_summary,
+)
 from ralph.mcp.artifacts.state_db import RunStateDB
 from ralph.mcp.multimodal import ImageContent
 from ralph.mcp.tools._shown_diagnostics import shown_diagnostics
@@ -212,41 +218,21 @@ def handle_declare_complete(
     summary = summary_value if isinstance(summary_value, str) else "No summary provided"
     partial_reason_value = params.get("partial_reason")
     partial_reason = partial_reason_value if isinstance(partial_reason_value, str) else None
-    from ralph.recovery.retry_prompt import (
-        VALIDATION_FAILURE_BANNER,
-    )
-
-    retry_hint_path = (
-        validation_retry_hint_file(session, workspace) if workspace is not None else None
-    )
     fallback = _valid_fallback(session, workspace)
-    if (
-        retry_hint_path is not None
-        and retry_hint_path.exists()
-        and not (fallback is not None and is_newer(fallback, retry_hint_path))
-    ):
-        retry_hint = retry_hint_path.read_text(encoding="utf-8")
-        next_step = _missing_artifact_message(session, workspace)
-        return _refused_completion(
-            session,
-            workspace,
-            f"{VALIDATION_FAILURE_BANNER}\n"
-            f"{retry_hint}\n"
-            "The completion gate will re-validate the submitted artifact."
-            + (f"\n{next_step}" if next_step else ""),
-        )
-    missing_artifact = _missing_artifact_message(session, workspace)
-    if missing_artifact is not None:
-        return _refused_completion(session, workspace, missing_artifact)
-    unsubmitted_draft = _unsubmitted_draft_message(session, workspace, fallback)
-    if unsubmitted_draft is not None:
-        return _refused_completion(session, workspace, unsubmitted_draft)
-    notice = _early_size_notice(session, workspace) or _still_running_notice(session, workspace)
-    if notice is not None:
-        return _refused_completion(session, workspace, notice)
+    refusal = _why_not_complete(session, workspace, fallback)
+    if refusal is not None:
+        outcome, reason = refusal
+        _keep_conflict_summary(session, workspace, (summary_value, partial_reason), outcome)
+        return _refused_completion(session, workspace, reason)
     broker_secret: str | None = session.broker_secret
     sentinel_written = _write_completion_sentinel(
         workspace, session.run_id, sentinel_hmac=broker_secret
+    )
+    _keep_conflict_summary(
+        session,
+        workspace,
+        (summary_value, partial_reason),
+        ACCEPTED if sentinel_written else REFUSED,
     )
     if not sentinel_written:
         error_message = (
@@ -261,7 +247,6 @@ def handle_declare_complete(
         )
     if fallback is not None:
         clear_validation_retry_hint(session, workspace, None)
-    _keep_conflict_summary(session, workspace, summary_value, partial_reason)
     message = (
         "Task declared complete: "
         f"session_id={session.session_id}, summary='{_quotable_summary(summary)}', "
@@ -270,6 +255,40 @@ def handle_declare_complete(
         "[Completion event emitted to pipeline]"
     )
     return ToolResult(content=[ToolContent.text_content(message)], is_error=False)
+
+
+def _why_not_complete(
+    session: CoordinationSessionLike, workspace: WorkspaceLike, fallback: Path | None
+) -> tuple[str, str] | None:
+    from ralph.recovery.retry_prompt import (
+        VALIDATION_FAILURE_BANNER,
+    )
+
+    retry_hint_path = (
+        validation_retry_hint_file(session, workspace) if workspace is not None else None
+    )
+    missing_artifact = _missing_artifact_message(session, workspace)
+    if (
+        retry_hint_path is not None
+        and retry_hint_path.exists()
+        and not (fallback is not None and is_newer(fallback, retry_hint_path))
+    ):
+        retry_hint = retry_hint_path.read_text(encoding="utf-8")
+        return REFUSED, (
+            f"{VALIDATION_FAILURE_BANNER}\n"
+            f"{retry_hint}\n"
+            "The completion gate will re-validate the submitted artifact."
+            + (f"\n{missing_artifact}" if missing_artifact else "")
+        )
+    refused = (
+        missing_artifact
+        or _unsubmitted_draft_message(session, workspace, fallback)
+        or _early_size_notice(session, workspace)
+    )
+    if refused is not None:
+        return REFUSED, refused
+    still_running = _still_running_notice(session, workspace)
+    return None if still_running is None else (POSTPONED, still_running)
 
 
 _SIZE_NOTICE_TOLD_TO = Path(".agent/tmp/size_notice_told_to")
@@ -323,15 +342,15 @@ def _remember_told(told: Path, session: CoordinationSessionLike) -> None:
 def _keep_conflict_summary(
     session: CoordinationSessionLike,
     workspace: WorkspaceLike,
-    summary: object,
-    partial_reason: str | None,
+    texts: tuple[object, ...],
+    outcome: str,
 ) -> None:
     root: object = read_attr(workspace, "root", None)
     if read_attr(session, "drain", None) != RESOLUTION_DRAIN_NAME or not isinstance(root, Path):
         return
-    told = [text for text in (summary, partial_reason) if isinstance(text, str) and text.strip()]
+    told = [text for text in texts if isinstance(text, str) and text.strip()]
     if told:
-        keep_resolver_summary(root, "\n".join(told))
+        keep_resolver_summary(root, ResolverSummary("\n".join(told), outcome))
 
 
 @runtime_checkable

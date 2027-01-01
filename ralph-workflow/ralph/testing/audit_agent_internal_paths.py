@@ -399,6 +399,8 @@ _BEHAVIORAL_ACCEPT_PATHS: tuple[str, ...] = (
     ".agent/start_commit",
     ".agent/development_start.json",
     ".agent/restored_work.json",
+    ".agent/resolved_conflicts.json",
+    ".agent/conflict_resolver_summaries.json",
     ".agent/mcp.toml",
     ".agent/raw/opencode.log",
     ".agent/tmp/mcp-server.log",

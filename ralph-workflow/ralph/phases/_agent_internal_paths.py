@@ -26,6 +26,8 @@ AGENT_INTERNAL_TOP_LEVEL_BASENAMES: frozenset[str] = frozenset(
         "start_commit",
         "development_start.json",
         "restored_work.json",
+        "resolved_conflicts.json",
+        "conflict_resolver_summaries.json",
         "mcp.toml",
         "state.db",
         "state.db-wal",
