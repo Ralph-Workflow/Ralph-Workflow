@@ -298,6 +298,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "the scan only records run_git calls, and a module whose source does not contain run_git cannot hold one, so skipping it before ast.parse yields the same answer-code table while cutting about 3 s of collection"
     ),
     "test_every_emitted_label_has_an_exit_code_decision": (
+        "the reviewed inventory gains mcp:claude-version; before that, "
         "the reviewed inventory gains recovery:recorded-branch, a for-each-ref that exits 0 "
         "whether or not the branch exists; before that, "
         "the reviewed inventory gains the lookup of the commits of resolved conflicts; before that, "
@@ -327,9 +328,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "6577539c4ac2004934e64a2428eff639a7b995b40de534ab8ca1488a38475848"
+    "6db73a4a8331a47abe9053d069d7bee262fa9b1c5e532ae20f9bf8e5eba757a6"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
+    "The reviewed inventory adds mcp:claude-version (claude --version before the caller plugin is "
+    "used; a nonzero exit means that the version is unknown, and Claude starts without it). "
     "The reviewed inventory adds policy-review:input (ls-tree of one path in the reviewed commit; "
     "a failure is a real error), git-resolved-conflict-commits (log of HEAD or of one commit, for "
     "the notice about resolved conflicts; rc=128 is git's answer that there is no such commit, and the code warns itself). "

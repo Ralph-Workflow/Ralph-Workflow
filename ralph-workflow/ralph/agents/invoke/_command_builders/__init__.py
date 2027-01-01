@@ -15,6 +15,7 @@ from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.mcp.tools.client_tool_names import tool_name_prefix_for_transport
 from ralph.mcp.tools.names import CLAUDE_NATIVE_TOOLS_TO_KEEP, READ_MEDIA_TOOL
 from ralph.mcp.transport.claude import claude_mcp_config
+from ralph.mcp.transport.claude_caller_plugin import claude_caller_plugin_for
 from ralph.mcp.transport.pi import pi_mcp_extension_path
 from ralph.pro_support.prompt import resolve_effective_prompt_path
 from ralph.prompts.payload_refs import sanitize_surrogates
@@ -269,6 +270,10 @@ def _extend_claude_transport_flags(
             ),
         ]
     )
+    if build_options.workspace_path is not None:
+        caller_plugin = claude_caller_plugin_for(cmd[0], build_options.workspace_path)
+        if caller_plugin is not None:
+            cmd.extend(["--plugin-dir", str(caller_plugin)])
     if build_options.allowed_mcp_tool_names:
         cmd.extend(
             [

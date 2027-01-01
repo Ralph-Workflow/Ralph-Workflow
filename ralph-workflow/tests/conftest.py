@@ -368,9 +368,11 @@ def _apply_reset_default_process_manager() -> None:
 
 def _apply_fake_claude_cli_mcp_probe(monkeypatch: pytest.MonkeyPatch) -> None:
     from ralph.mcp.transport import claude as claude_transport
+    from ralph.mcp.transport import claude_caller_plugin
 
     claude_transport.reset_claude_mcp_proxy_report()
     monkeypatch.setattr(claude_transport, "claude_cli_mcp_server_lister", lambda: None)
+    monkeypatch.setattr(claude_caller_plugin, "claude_version_reader", lambda _program: None)
 
 
 def _is_xdist_session(config: pytest.Config) -> bool:

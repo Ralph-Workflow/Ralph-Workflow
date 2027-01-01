@@ -224,7 +224,10 @@ Only the main agent can end a phase. A subagent's submission, finalization,
 draft removal or ``declare_complete`` is refused, stores nothing and leaves no
 note. OpenCode names the caller through Ralph Workflow's plugin, which is added
 once OpenCode's own packages are installed, or if the user has configured
-plugins. A call whose caller is unknown is accepted, and the server log says so
+plugins. Claude Code gets a plugin of its own through ``--plugin-dir``
+(``claude_caller_plugin.py``): a hook that adds the caller to each of these
+calls. It needs Claude Code 2.1.76, where a hook knows the subagent and the
+option takes one path; an older or unclear version starts without the plugin. A call whose caller is unknown is accepted, and the server log says so
 once.
 
 Parallel workers, conflict resolution and sessions outside a pipeline phase are

@@ -11,6 +11,9 @@ class PathFileBackend:
     def exists(self, path: Path) -> bool:
         return path.exists()
 
+    def stat(self, path: Path) -> os.stat_result:
+        return path.stat()
+
     def mkdir(self, path: Path, *, parents: bool = False, exist_ok: bool = False) -> None:
         path.mkdir(parents=parents, exist_ok=exist_ok)
 

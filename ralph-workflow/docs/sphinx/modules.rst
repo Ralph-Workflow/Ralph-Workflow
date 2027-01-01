@@ -3966,6 +3966,13 @@ ralph.mcp.transport.claude
    :members:
    :show-inheritance:
 
+ralph.mcp.transport.claude_caller_plugin
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.transport.claude_caller_plugin
+   :members:
+   :show-inheritance:
+
 ralph.mcp.transport.codex
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
