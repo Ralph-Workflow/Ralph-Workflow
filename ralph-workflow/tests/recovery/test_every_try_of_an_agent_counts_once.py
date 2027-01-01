@@ -41,6 +41,7 @@ _ENDINGS: dict[str, Callable[[str], Exception | None]] = {
     "stalls": lambda agent: AgentInactivityTimeoutError(agent, 60.0),
     "ends without a result": lambda _agent: None,
     "breaks": lambda _agent: RuntimeError("the output could not be read"),
+    "times out": lambda _agent: TimeoutError(110, "Connection timed out"),
     "loses its tools": lambda _agent: McpServerError("the tool server stopped", restart_count=0),
 }
 _IDLE = False
@@ -56,6 +57,9 @@ _WORKS = True
         ([("ends without a result", _IDLE)], 3),
         ([("stalls", _IDLE), ("breaks", _IDLE)], 3),
         ([("stalls", _IDLE), ("loses its tools", _IDLE)], 3),
+        ([("times out", _IDLE)], 3),
+        ([("times out", _IDLE), ("ends without a result", _IDLE)], 3),
+        ([("times out", _WORKS)], 9),
         ([("stalls", _IDLE), ("ends without a result", _WORKS)], 9),
         ([("stalls", _IDLE), ("loses its tools", _WORKS)], 9),
         ([("stalls", _WORKS), ("ends without a result", _WORKS)], 9),

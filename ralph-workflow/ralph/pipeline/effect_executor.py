@@ -1387,6 +1387,15 @@ def _missing_required_artifact_event(
     )
 
 
+def _is_judged_as_a_try(ctx: _AgentInvocationCtx, exc: Exception) -> bool:
+    if isinstance(exc, ctx.deps.agent_invocation_error):
+        return True
+    return (
+        not isinstance(exc, McpServerError)
+        and retryable_agent_failure_reason(exc, AgentInactivityTimeoutError) is not None
+    )
+
+
 def _count_the_broken_try(
     attempt_finalizer: AttemptFinalizer | None,
     state: _AttemptState,
@@ -1643,7 +1652,9 @@ def _invoke_agent_with_recovery(
                         session_id,
                     )
                 return _AttemptResult(PipelineEvent.AGENT_SUCCESS, state.prompt_file, session_id)
-            except ctx.deps.agent_invocation_error as exc:
+            except Exception as exc:
+                if not _is_judged_as_a_try(ctx, exc):
+                    raise
                 if has_valid_terminal_artifact(
                     ctx,
                     resolved_required_artifact,
