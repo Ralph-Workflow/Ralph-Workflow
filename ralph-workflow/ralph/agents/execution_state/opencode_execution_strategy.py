@@ -43,6 +43,20 @@ if TYPE_CHECKING:
     from ._live_descendant_handle import LiveDescendantHandle
 
 
+def _tool_call_state(envelope: dict[str, object]) -> dict[str, object]:
+    part = envelope.get("part")
+    state = cast("dict[str, object]", part).get("state") if isinstance(part, dict) else None
+    return cast("dict[str, object]", state) if isinstance(state, dict) else {}
+
+
+def _tool_call_was_aborted(envelope: dict[str, object]) -> bool:
+    metadata = _tool_call_state(envelope).get("metadata")
+    return (
+        isinstance(metadata, dict)
+        and cast("dict[str, object]", metadata).get("interrupted") is True
+    )
+
+
 def _step_frame_message_id(envelope: dict[str, object]) -> str | None:
     part = envelope.get("part")
     if not isinstance(part, dict):
@@ -72,6 +86,8 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
         self._children_not_ended: set[str] = set()
         self._open_step_messages: set[str] = set()
         self._anonymous_open_steps = 0
+        self._steps_with_content: set[str | None] = set()
+        self._finished_answers = 0
         self._provider_has_answered = False
 
     def _active_label_prefix(self) -> str | None:
@@ -170,6 +186,9 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
     def step_is_open(self) -> bool:
         return self.open_step_count > 0 and not self._children_not_ended
 
+    def finished_answer_count(self) -> int:
+        return self._finished_answers
+
     def observe_stream_end(self) -> None:
         self._open_step_messages.clear()
         self._anonymous_open_steps = 0
@@ -183,9 +202,10 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
             return
         envelope = cast("dict[str, object]", decoded)
         event_type = envelope.get("type")
+        message_id = _step_frame_message_id(envelope)
+        self._count_finished_answers(envelope, message_id)
         if event_type not in {"step_start", "step_finish"}:
             return
-        message_id = _step_frame_message_id(envelope)
         if event_type == "step_start":
             self._provider_has_answered = True
             if message_id is None:
@@ -196,6 +216,20 @@ class OpenCodeExecutionStrategy(BaseExecutionStrategy):
             self._anonymous_open_steps = max(0, self._anonymous_open_steps - 1)
         else:
             self._open_step_messages.discard(message_id)
+
+    def _count_finished_answers(self, envelope: dict[str, object], message_id: str | None) -> None:
+        event_type = envelope.get("type")
+        if event_type == "step_start":
+            self._steps_with_content.discard(message_id)
+        elif event_type == "text":
+            self._steps_with_content.add(message_id)
+        elif event_type == "tool_use" and not _tool_call_was_aborted(envelope):
+            self._steps_with_content.add(message_id)
+            if _tool_call_state(envelope).get("status") == "completed":
+                self._finished_answers += 1
+        elif event_type == "step_finish" and message_id in self._steps_with_content:
+            self._steps_with_content.discard(message_id)
+            self._finished_answers += 1
 
     def classify_quiet(
         self,

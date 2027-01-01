@@ -96,6 +96,9 @@ class BaseExecutionStrategy:
     def step_is_open(self) -> bool:
         return False
 
+    def finished_answer_count(self) -> int:
+        return 0
+
     def lead_call_is_open(self) -> bool | None:
         return None
 

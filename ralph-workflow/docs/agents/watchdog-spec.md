@@ -149,8 +149,13 @@ per-transport parametrize at
   after which a true hang fires regardless of deferral reasons."
   Waiting backed by `FRESH_PROGRESS` restarts this allowance only when
   `max_session_seconds` is set, so the session ceiling is then the
-  absolute bound; with no session ceiling, all waiting is charged.
-  Pinned by
+  absolute bound; with no session ceiling, all waiting on children is
+  charged. Waiting while only an OpenCode step is open stops being
+  charged once that step delivers: a completed tool call, or a
+  `step_finish` after text or a tool call. A retry, an aborted call and
+  an empty step deliver nothing, so their waiting stays charged. Pinned by
+  `tests/agents/invoke/test_an_opencode_lead_waits_visibly_for_its_subagents.py`.
+  Children's progress is pinned by
   `tests/agents/test_waiting_on_progressing_workers_is_not_charged.py`.
 - `ralph/agents/idle_watchdog/_fire_evaluators.py:90` —
   `def evaluate_no_progress_quiet`; the dumb-kill ceiling +

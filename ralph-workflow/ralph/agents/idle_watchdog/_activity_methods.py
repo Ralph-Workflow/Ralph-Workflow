@@ -72,6 +72,8 @@ def record_invocation_start(self: IdleWatchdog) -> None:
     self._cumulative_waiting_on_child_seconds = 0.0
     self._progress_backed_waiting_seconds = 0.0
     self._waiting_measured_at = None
+    self._open_step_waiting_seconds = 0.0
+    self._open_step_measured_at = None
     self._in_drain_window = False
     self._drain_started_at = None
     self._last_fire_reason = None

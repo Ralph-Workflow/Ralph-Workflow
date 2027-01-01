@@ -485,6 +485,7 @@ def _waiting_charged_to_ceiling(
         and self._config.max_session_seconds is not None
     ):
         self._progress_backed_waiting_seconds = total_waiting
+        self._open_step_waiting_seconds = 0.0
     return total_waiting - self._progress_backed_waiting_seconds
 
 
@@ -492,6 +493,22 @@ def leave_reported_wait_uncharged(self: IdleWatchdog, now: float) -> None:
     if self._waiting_measured_at is not None:
         self._progress_backed_waiting_seconds += now - self._waiting_measured_at
         self._waiting_measured_at = None
+
+
+def measure_open_step_wait(self: IdleWatchdog, now: float, *, goes_on: bool) -> None:
+    if self._open_step_measured_at is not None:
+        self._open_step_waiting_seconds += now - self._open_step_measured_at
+    self._open_step_measured_at = now if goes_on else None
+
+
+def _leave_answered_steps_uncharged(
+    self: IdleWatchdog, corroboration: CorroborationSnapshot
+) -> None:
+    if corroboration.finished_answer_count <= self._finished_answers_seen:
+        return
+    self._finished_answers_seen = corroboration.finished_answer_count
+    self._progress_backed_waiting_seconds += self._open_step_waiting_seconds
+    self._open_step_waiting_seconds = 0.0
 
 
 def show_working_children(self: IdleWatchdog, now: float, idle_timeout: float) -> bool:
@@ -547,6 +564,7 @@ def _report_working_children(
         waiting_started_at = now
     leave_reported_wait_uncharged(self, now)
     self._waiting_measured_at = now
+    self._open_step_measured_at = None
     current_run_elapsed = now - waiting_started_at
     total_waiting = self._cumulative_waiting_on_child_seconds + current_run_elapsed
     effective_ceiling = self._effective_waiting_ceiling(working)
@@ -576,11 +594,14 @@ def handle_waiting_branch(
     classify_quiet: Callable[[], AgentExecutionState],
 ) -> WatchdogVerdict:
     idle_elapsed = now - self._last_activity
+    corroboration = self._safe_corroborate()
+    _leave_answered_steps_uncharged(self, corroboration)
     waiting_started_at = self._waiting_on_child_started_at
     if waiting_started_at is None:
-        _enter_waiting_branch(self, now, idle_elapsed, self._safe_corroborate())
+        _enter_waiting_branch(self, now, idle_elapsed, corroboration)
         waiting_started_at = now
     leave_reported_wait_uncharged(self, now)
+    measure_open_step_wait(self, now, goes_on=corroboration.only_a_step_is_open)
 
     current_run_elapsed = now - waiting_started_at
     total_waiting = self._cumulative_waiting_on_child_seconds + current_run_elapsed

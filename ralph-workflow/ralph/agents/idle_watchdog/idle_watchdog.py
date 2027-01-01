@@ -93,6 +93,7 @@ from ._waiting_branch import (
     end_shown_wait,
     handle_waiting_branch,
     leave_reported_wait_uncharged,
+    measure_open_step_wait,
 )
 from .corroboration_snapshot import (
     CorroborationSnapshot,
@@ -178,6 +179,9 @@ class IdleWatchdog:
     _cumulative_waiting_on_child_seconds: float = field(default=0.0, init=False)
     _progress_backed_waiting_seconds: float = field(default=0.0, init=False)
     _waiting_measured_at: float | None = field(default=None, init=False)
+    _open_step_waiting_seconds: float = field(default=0.0, init=False)
+    _open_step_measured_at: float | None = field(default=None, init=False)
+    _finished_answers_seen: int = field(default=0, init=False)
     _unattended_idle_seconds: float = field(default=0.0, init=False)
     _unproven_waiting_seconds: float = field(default=0.0, init=False)
     _unattended_idle_measured_at: float = field(init=False)
@@ -836,6 +840,7 @@ class IdleWatchdog:
             self._cumulative_waiting_on_child_seconds += current_run_elapsed
             self._waiting_on_child_started_at = None
             leave_reported_wait_uncharged(self, now)
+            measure_open_step_wait(self, now, goes_on=False)
             self._suspicion_announced_for_run = False
             self._entry_corroboration = None
             self._set_stall(active=False, now=now, idle_elapsed=idle_elapsed)

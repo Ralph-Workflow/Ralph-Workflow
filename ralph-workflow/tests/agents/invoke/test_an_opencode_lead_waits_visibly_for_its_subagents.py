@@ -456,3 +456,172 @@ def test_only_opencode_reports_an_open_step(transport: AgentTransport) -> None:
         strategy.observe_line(line)
 
     assert strategy.step_is_open() is (transport is AgentTransport.OPENCODE)
+
+
+_THINKING_SECONDS = (340, 135, 293, 331, 493, 327, 442, 347, 204, 364)
+
+
+def _step(message: str, *, start: float, end: float, kind: str = "text") -> list[tuple[float, str]]:
+    content = {
+        "text": _lead_event("text", type="text", text="The next part is clear.", messageID=message),
+        "tool": _lead_event(
+            "tool_use", type="tool", tool="read", messageID=message, state={"status": "completed"}
+        ),
+    }[kind]
+    return [
+        (start, _lead_event("step_start", type="step-start", messageID=message)),
+        (end, content),
+        (end, _lead_event("step_finish", type="step-finish", reason="stop", messageID=message)),
+    ]
+
+
+@pytest.mark.timeout_seconds(20)
+@pytest.mark.parametrize("kind", ["text", "tool"])
+def test_long_thoughts_that_end_in_an_answer_are_not_added_up(tmp_path: Path, kind: str) -> None:
+    lines: list[tuple[float, str]] = []
+    now = 0.0
+    for number, seconds in enumerate(_THINKING_SECONDS):
+        lines += _step(f"msg_{number}", start=now, end=now + seconds, kind=kind)
+        now += seconds
+    endless = (now, _lead_event("step_start", type="step-start", messageID="msg_endless"))
+
+    run = _run(tmp_path, {}, lead_lines=(), later_lead_lines=[*lines, endless])
+
+    alone = _run(tmp_path, {}, lead_lines=(endless[1],))
+    assert run.ended_at - now == pytest.approx(alone.ended_at, abs=2 * _POLL_SECONDS)
+    assert run.stopped_by == alone.stopped_by
+
+
+_ABORTED_CALL = _lead_event(
+    "tool_use",
+    type="tool",
+    tool="read",
+    state={
+        "status": "error",
+        "error": "Tool execution aborted",
+        "metadata": {"interrupted": True},
+    },
+)
+_RUNNING_CALL = _lead_event("tool_use", type="tool", tool="read", state={"status": "running"})
+_UNFINISHED_TEXT = _lead_event("text", type="text", text="The next part")
+_STEP_STARTS = _lead_event("step_start", type="step-start")
+_EMPTY_END = _lead_event("step_finish", type="step-finish", reason="unknown")
+
+
+@pytest.mark.timeout_seconds(20)
+@pytest.mark.parametrize(
+    "between",
+    [
+        (),
+        (_RUNNING_CALL,),
+        (_ABORTED_CALL,),
+        (_EMPTY_END,),
+        (_ABORTED_CALL, _EMPTY_END),
+        (_UNFINISHED_TEXT, _STEP_STARTS, _EMPTY_END),
+    ],
+)
+def test_retries_without_an_answer_still_use_up_the_limit(
+    tmp_path: Path, between: tuple[str, ...]
+) -> None:
+    retries = [(at, line) for at in (500.0, 1000.0, 1500.0) for line in (*between, _STEP_STARTS)]
+
+    run = _run(tmp_path, {}, lead_lines=(_STEP_STARTS,), later_lead_lines=retries)
+
+    assert run.ended_at == pytest.approx(1500.0, abs=4 * _POLL_SECONDS)
+
+
+@pytest.mark.timeout_seconds(20)
+def test_a_call_that_failed_in_a_finished_step_is_an_answer(tmp_path: Path) -> None:
+    failed = {"status": "error", "error": "File not found"}
+    answer = (
+        _lead_event("tool_use", type="tool", tool="read", state=failed),
+        _lead_event("step_finish", type="step-finish", reason="tool-calls"),
+    )
+    steps = [(at, line) for at in (700.0, 1400.0) for line in (*answer, _STEP_STARTS)]
+
+    run = _run(tmp_path, {}, lead_lines=(_STEP_STARTS,), later_lead_lines=steps)
+
+    assert run.ended_at == pytest.approx(2300.0, abs=2 * _POLL_SECONDS)
+
+
+@pytest.mark.timeout_seconds(20)
+def test_answers_do_not_give_back_the_wait_for_a_silent_subagent(tmp_path: Path) -> None:
+    answers = [
+        line
+        for number, start in enumerate((0.0, 500.0, 1000.0, 1500.0))
+        for line in _step(f"msg_{number}", start=start, end=start + 499.0)
+    ]
+
+    run = _run(tmp_path, {_FIRST: [10.0]}, lead_lines=(), later_lead_lines=answers)
+
+    assert run.ended_at == pytest.approx(1810.0, abs=2 * _POLL_SECONDS)
+
+
+@pytest.mark.timeout_seconds(20)
+def test_a_finished_tool_call_counts_before_its_step_ends(tmp_path: Path) -> None:
+    finished = _lead_event("tool_use", type="tool", tool="read", state={"status": "completed"})
+    calls = [(at, finished) for at in (700.0, 1400.0, 2100.0)]
+
+    run = _run(tmp_path, {}, lead_lines=(_STEP_STARTS,), later_lead_lines=calls)
+
+    assert run.ended_at == pytest.approx(3000.0, abs=2 * _POLL_SECONDS)
+
+
+@pytest.mark.timeout_seconds(20)
+def test_the_wait_for_a_working_subagent_is_not_given_back_twice(tmp_path: Path) -> None:
+    answer = [line for line in _step("msg_1", start=0.0, end=1000.0) if line[0] > 0.0]
+    endless = (1000.0, _lead_event("step_start", type="step-start", messageID="msg_endless"))
+
+    run = _run(
+        tmp_path,
+        {_FIRST: _every(20, until=900, start=450)},
+        lead_lines=(_lead_event("step_start", type="step-start", messageID="msg_1"),),
+        later_lead_lines=[*answer, endless],
+    )
+
+    assert run.ended_at == pytest.approx(1900.0, abs=2 * _POLL_SECONDS)
+
+
+def _slow_reads(paths: Sequence[str], *, seconds_each: float) -> list[tuple[float, str]]:
+    lines: list[tuple[float, str]] = []
+    for number, path in enumerate(paths):
+        message = f"msg_{number}"
+        start, end = number * seconds_each, (number + 1) * seconds_each - 1.0
+        state = {"status": "completed", "input": {"filePath": path}, "output": "the same"}
+        call = _lead_event(
+            "tool_use",
+            type="tool",
+            tool="read",
+            messageID=message,
+            callID=f"call_{number}",
+            state=state,
+        )
+        step_end = _lead_event(
+            "step_finish", type="step-finish", reason="tool-calls", messageID=message
+        )
+        lines += [
+            (start, _lead_event("step_start", type="step-start", messageID=message)),
+            (end, call),
+            (end, step_end),
+        ]
+    return lines
+
+
+@pytest.mark.timeout_seconds(20)
+def test_finished_calls_that_repeat_are_still_stopped_as_a_loop(tmp_path: Path) -> None:
+    reads = _slow_reads(["a.py"] * 15, seconds_each=350.0)
+
+    run = _run(tmp_path, {}, lead_lines=(), later_lead_lines=reads)
+
+    assert "identical-tool-call loop" in run.stopped_by
+    assert run.ended_at < 2000.0
+
+
+@pytest.mark.timeout_seconds(20)
+def test_finished_calls_without_progress_still_end_at_the_session_limit(tmp_path: Path) -> None:
+    reads = _slow_reads([f"{number}.py" for number in range(20)], seconds_each=350.0)
+
+    run = _run(tmp_path, {}, lead_lines=(), later_lead_lines=reads)
+
+    assert "max session wall-clock" in run.stopped_by
+    assert run.ended_at == pytest.approx(MAX_SESSION_SECONDS, abs=2 * _POLL_SECONDS)
