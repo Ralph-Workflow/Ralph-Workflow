@@ -1,30 +1,23 @@
 from __future__ import annotations
 
 import json
-import os
-import threading
-import time
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from git import GitError
 from loguru import logger
 
-from ralph.agents.invoke.agent_temp_dir import contained_run_env, private_agent_tmpdir
 from ralph.checked_accessors import as_bool, as_int, as_mapping, as_str
-from ralph.executor.process import ProcessExecutionError, ProcessRunOptions, run_process
 from ralph.failure_digest import without_passing_reports
-from ralph.git.git_command_queue import WorktreeLeaseHolder, end_agent_lease, try_acquire_lease
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
-from ralph.pipeline.cpu_pressure import CpuPressure, shown_cpu_pressure
+from ralph.pipeline.cpu_pressure import shown_cpu_pressure
 from ralph.pipeline.events.publication_gate_failed_event import PublicationGateFailed
 from ralph.pipeline.gate_declaration import GateDeclaration
 from ralph.pipeline.gate_ending import ending_of
+from ralph.pipeline.gate_execution import GateRunner, checkout_lease, run_declared_gate
 from ralph.pipeline.gate_failure_lines import (
     CANCELLED_MARKER,
     TIME_BUDGET_MARKER,
@@ -69,8 +62,6 @@ from ralph.pipeline.gate_warnings import warn_gate_failed, why_only_told
 from ralph.pipeline.planner_gate_notice import remember_planner_notice
 from ralph.pipeline.publication_block import PublicationBlock
 from ralph.pipeline.publication_gate_run import PublicationGateRun
-from ralph.pipeline.publication_gate_slots import publication_gate_slot
-from ralph.process.session_orphan_reaper import reaped_process_scope
 from ralph.project_policy.verify_command import (
     GateNotice,
     declared_verify_command,
@@ -90,7 +81,6 @@ MAX_FAILURES_SENT_BACK_WITHOUT_OWN_PASS: Final[int] = 1
 MAX_INCONCLUSIVE_GATE_RUNS: Final[int] = 3
 _RECORD_PATH: Final[str] = ".agent/publication_gate.json"
 _OUTPUT_TAIL_CHARS: Final[int] = 6000
-_TIMEOUT_EXIT_CODE: Final[int] = 124
 _TREE_LOOKUP_TIMEOUT_SECONDS: Final[float] = 30.0
 _NO_SLOT_EXIT_CODE: Final[int] = -1
 _INVOCATION_EXIT_CODE: Final[int] = 2
@@ -365,7 +355,6 @@ class PublicationGateResult:
         return hang_hint(self)
 
 
-GateRunner = Callable[[str, Path, float], PublicationGateRun]
 TreeLookup = Callable[[Path, str], str]
 
 
@@ -380,40 +369,6 @@ def resolve_publication_gate(root: Path) -> GateDeclaration | None:
 def declared_publication_gate(root: Path) -> str | None:
     declaration = resolve_publication_gate(root)
     return declaration.gate_key if declaration is not None else None
-
-
-def _run_gate_command(command: str, cwd: Path, timeout_seconds: float) -> PublicationGateRun:
-    started, pressure = time.monotonic(), CpuPressure()
-    run = _run_gate_process(command, cwd, timeout_seconds)
-    elapsed = time.monotonic() - started
-    return replace(run, elapsed_seconds=elapsed, cpu_pressure_percent=pressure.percent())
-
-
-def _run_gate_process(command: str, cwd: Path, timeout_seconds: float) -> PublicationGateRun:
-    with (
-        private_agent_tmpdir() as tmpdir,
-        reaped_process_scope("gate", owner_pid=os.getpid()) as scope_env,
-    ):
-        env = {**scope_env, **contained_run_env(tmpdir)}
-        try:
-            result = run_process(
-                "sh",
-                ("-c", f"exec 2>&1\n{command}"),
-                options=ProcessRunOptions(
-                    cwd=cwd, env=env, timeout=timeout_seconds, label="publication-gate"
-                ),
-            )
-        except ProcessExecutionError as exc:
-            return PublicationGateRun(
-                exit_code=_TIMEOUT_EXIT_CODE,
-                output=f"{exc.stdout}{exc.stderr}\n{exc}".lstrip("\n"),
-                timed_out=True,
-            )
-    return PublicationGateRun(
-        exit_code=result.returncode,
-        output=f"{result.stdout}{result.stderr}",
-        timed_out=result.returncode == _TIMEOUT_EXIT_CODE,
-    )
 
 
 def _tree_of(root: Path, commit: str) -> str:
@@ -570,46 +525,6 @@ def _gate_host_load(load_share: float | None, runner: GateRunner | None) -> floa
     return host_load_share() if runner is None else 0.0
 
 
-_LEASE_RETRY_ATTEMPTS: Final[int] = 30
-_LEASE_RETRY_SECONDS: Final[float] = 1.0
-
-
-@contextmanager
-def _checkout_lease(root: Path) -> Iterator[None]:
-    lease = None
-    for attempt in range(_LEASE_RETRY_ATTEMPTS):
-        try:
-            lease = try_acquire_lease(root, holder=WorktreeLeaseHolder(name="publication-gate"))
-        except (GitError, OSError, RuntimeError, ValueError, KeyError):
-            break
-        if lease is not None:
-            break
-        if attempt + 1 < _LEASE_RETRY_ATTEMPTS:
-            threading.Event().wait(_LEASE_RETRY_SECONDS)
-    else:
-        logger.info(
-            "Publication gate runs without the checkout lease: another mutation of {} held it",
-            root,
-        )
-    try:
-        yield
-    finally:
-        if lease is not None:
-            with suppress(OSError, RuntimeError, ValueError, KeyError):
-                end_agent_lease(lease)
-
-
-def _run_declared_gate(
-    command: str, root: Path, timeout_seconds: float, runner: GateRunner | None
-) -> PublicationGateRun | None:
-    if runner is not None:
-        return runner(command, root, timeout_seconds)
-    with publication_gate_slot() as acquired:
-        if not acquired:
-            return None
-        return _run_gate_command(command, root, timeout_seconds)
-
-
 def check_publication_gate(
     root: Path,
     feature_sha: str,
@@ -648,8 +563,8 @@ def check_publication_gate(
         tree_sha,
         timeout_seconds,
     )
-    with _checkout_lease(root):
-        run = _run_declared_gate(command, root, timeout_seconds, runner)
+    with checkout_lease(root):
+        run = run_declared_gate(command, root, timeout_seconds, runner)
     if run is None:
         return replace(
             PublicationGateResult(

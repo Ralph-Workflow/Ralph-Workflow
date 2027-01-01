@@ -99,6 +99,12 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "pipeline/publication_gate.py, because policy readiness now uses the same check; no "
         "label is added, removed or decided differently, and the digest covers the module path"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.gate_execution_module": (
+        "publication-gate is emitted from pipeline/gate_execution.py instead of "
+        "pipeline/publication_gate.py, because running the gate command moved into a module of its "
+        "own; no label is added, removed or decided differently, and the digest covers the module "
+        "path"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.plumbing_only_commits": (
         "user requirement: Ralph Workflow commits strictly via Git plumbing and must never "
         "run repository commit hooks; retired git-hook-*, git-hooks-path, git-commit, and "
@@ -316,7 +322,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "562fd6a0f4f8a0627a7444b540912c3bb9e850316ae6bdbf6e966b93f852d953"
+    "0f6f779b2aeb12a43815730a58e0e8b34e695bfa653d9444d2d76850e29498f2"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds git-resolved-conflict-commits (log of HEAD or of one commit, for "

@@ -1970,6 +1970,13 @@ ralph.pipeline.design_review_notice
    :members:
    :show-inheritance:
 
+ralph.pipeline.gate_execution
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_execution
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_fallout
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
