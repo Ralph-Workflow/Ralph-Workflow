@@ -96,6 +96,10 @@ def test_adapter_land_uses_old_value_update_ref_and_races_issue_none(
         raise AssertionError(f"unexpected argv: {args}")
 
     argv = _install_run_git_recorder(monkeypatch, _script)
+    monkeypatch.setattr(
+        "ralph.pipeline._auto_integrate_reclaim.target_worktree_lookup",
+        lambda _root, _target: ("not_checked_out", None),
+    )
     plumbing = default_git_plumbing()
 
     assert (

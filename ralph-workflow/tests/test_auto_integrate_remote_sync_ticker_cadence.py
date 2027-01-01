@@ -432,6 +432,7 @@ def _run(worker: AutoIntegrateCatchupWorker, ticks: _Ticks, count: int) -> None:
     worker.run()
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_agent_phase_never_defers_the_run_checkout_or_the_target(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -454,6 +455,7 @@ def test_agent_phase_never_defers_the_run_checkout_or_the_target(
     assert remote.fetches == 1
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_the_checkout_move_lands_on_the_first_tick_inside_the_phase(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -473,6 +475,7 @@ def test_the_checkout_move_lands_on_the_first_tick_inside_the_phase(
         assert checkouts.target_moves == [_REMOTE]
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_trunk_layout_agent_phase_advances_the_target_and_defers_only_publication(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -502,6 +505,7 @@ def test_trunk_layout_agent_phase_advances_the_target_and_defers_only_publicatio
     assert checkouts.publications == 1
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_target_owned_by_another_checkout_advances_during_the_phase(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

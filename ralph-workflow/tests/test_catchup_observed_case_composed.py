@@ -394,6 +394,7 @@ def _interrupt_in_stall_state(
     return exit_code, errors
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_observed_sequence_agent_hang_budget_ladder_and_stale_lock(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -433,6 +434,7 @@ def test_observed_sequence_agent_hang_budget_ladder_and_stale_lock(
     assert env.locks == {}
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_observed_sequence_interrupt_emits_a_valid_run_time_report(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -465,6 +467,7 @@ def test_observed_sequence_interrupt_emits_a_valid_run_time_report(
     assert not [message for message in errors if "run_time_report emission failed" in message]
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_observed_sequence_rejected_full_report_degrades_instead_of_dying(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -17,11 +17,13 @@ from ralph.git.merge import (
     worktree_lookup,
 )
 from ralph.git.operations import find_main_worktree_root
+from ralph.git.worktree_state import unreadable_worktree_state
 from ralph.pipeline._auto_integrate_reclaim import (
     ReclaimResult,
     reclaim_dirty_target_worktree,
     target_worktree_lookup,
 )
+from ralph.pipeline.open_operation import HELD_BY_AN_OPERATION, held_by_an_operation
 from ralph.pipeline.resolution_outcome import (
     ResolvedOutcome,
     RetryLaterOutcome,
@@ -48,9 +50,11 @@ _CHECKOUT_OBSTACLES = {
     _TARGET_CHECKED_OUT_REFUSED: "git could not update the files there. Commit or move your "
     "changes, or finish an open merge or rebase",
     _TARGET_WORKTREE_QUERY_FAILED: "git did not say where it is checked out",
+    **HELD_BY_AN_OPERATION,
 }
 _RETRYABLE_REASONS = frozenset(
     {
+        *HELD_BY_AN_OPERATION,
         _IGNORED_FILE_NOT_SAVED,
         _TARGET_NOT_ANCESTOR,
         _TARGET_CAS_MISMATCH,
@@ -191,6 +195,9 @@ def _fast_forward_via_target_worktree(
     reclaim_target_worktree: bool,
     on_reclaimed: Callable[[ReclaimResult], None] | None,
 ) -> StopResolutionOutcome:
+    held = held_by_an_operation(worktree_root)
+    if held:
+        return fast_forward_failure(held)
     if fast_forward_via_worktree(worktree_root, feature_sha):
         _forget_refusal(worktree_root)
         return ResolvedOutcome()
@@ -250,6 +257,14 @@ def tell_checkout_waits(
 ) -> None:
     verdict, owner = target_worktree_lookup(root, target)
     folder = owner if verdict == WORKTREE_FOUND else None
+    unreadable = None
+    if verdict == WORKTREE_QUERY_FAILED:
+        unreadable = unreadable_worktree_state(find_main_worktree_root(root))
+    if unreadable is not None:
+        reason = (
+            f"{unreadable} could not be read, so it is not known whether {target} is in use in "
+            "that checkout. Give your user read access to it"
+        )
     new_reason = is_new_obstacle(folder or root, reason)
     new_push = is_new_obstacle(folder or root, behind) and pushed
     if not (new_reason or new_push):

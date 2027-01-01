@@ -251,6 +251,7 @@ def test_rejected_push_honors_target_reclaim_opt_out(
     assert result.last_remote_sync == remote_sync.REMOTE_PULL_FAILED
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_target_reconciliation_regression_aborts_owner_rebase_after_conflict(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -262,6 +263,9 @@ def test_target_reconciliation_regression_aborts_owner_rebase_after_conflict(
         remote_reconcile,
         "_reconciliation_preconditions",
         lambda *_a, **_kw: (owner, "before", None),
+    )
+    monkeypatch.setattr(
+        remote_reconcile, "current_rebase_identity", lambda _root: ("before", "before")
     )
     monkeypatch.setattr(remote_reconcile, "write_record", lambda *_a: None)
     monkeypatch.setattr(
@@ -278,6 +282,7 @@ def test_target_reconciliation_regression_aborts_owner_rebase_after_conflict(
     assert "conflicted" in reason
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_target_reconciliation_regression_abort_restores_without_destructive_reset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -307,6 +312,7 @@ def test_target_reconciliation_regression_abort_restores_without_destructive_res
     assert cleared == [True]
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_target_reconciliation_regression_success_cleanup_failure_is_retained(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -336,6 +342,7 @@ def test_target_reconciliation_regression_success_cleanup_failure_is_retained(
     assert "record cleanup failed" in outcome.reason
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_target_reconciliation_regression_success_requires_no_active_rebase(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -347,6 +354,9 @@ def test_target_reconciliation_regression_success_requires_no_active_rebase(
         remote_reconcile,
         "_reconciliation_preconditions",
         lambda *_a, **_kw: (owner, "before", None),
+    )
+    monkeypatch.setattr(
+        remote_reconcile, "current_rebase_identity", lambda _root: ("before", "before")
     )
     monkeypatch.setattr(remote_reconcile, "write_record", lambda *_a: None)
     monkeypatch.setattr(remote_reconcile, "rebase_onto", lambda *_a, **_kw: RebaseSuccess())
@@ -366,6 +376,7 @@ def test_target_reconciliation_regression_success_requires_no_active_rebase(
     assert aborts == [True]
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_target_reconciliation_regression_clear_record_failure_is_retained(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -399,6 +410,7 @@ def test_target_reconciliation_regression_clear_record_failure_is_retained(
     assert "record cleanup failed" in reason
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_target_reconciliation_regression_record_write_failure_is_deferred(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -428,6 +440,7 @@ def test_target_reconciliation_regression_record_write_failure_is_deferred(
     assert rebase_calls == []
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_target_reconciliation_regression_precondition_probe_failure_is_deferred(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -447,6 +460,7 @@ def test_target_reconciliation_regression_precondition_probe_failure_is_deferred
     assert "unavailable" in reason
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_target_reconciliation_regression_worktree_lookup_failure_is_deferred(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -462,6 +476,7 @@ def test_target_reconciliation_regression_worktree_lookup_failure_is_deferred(
     assert "unavailable" in reason
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_target_reconciliation_regression_retains_record_when_abort_cannot_restore_target(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -491,6 +506,7 @@ def test_target_reconciliation_regression_retains_record_when_abort_cannot_resto
     assert cleared == []
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_conflict_resolution_regression_remote_reconcile_accepts_sealed_resolver_outcome(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -505,7 +521,7 @@ def test_conflict_resolution_regression_remote_reconcile_accepts_sealed_resolver
     )
     monkeypatch.setattr(remote_reconcile, "write_record", lambda *_a: None)
     monkeypatch.setattr(
-        remote_reconcile, "current_rebase_identity", lambda _root: ("before", "onto")
+        remote_reconcile, "current_rebase_identity", lambda _root: ("before", "before")
     )
     monkeypatch.setattr(
         remote_reconcile, "rebase_onto", lambda *_a, **_kw: RebaseConflicts("conflict")
@@ -531,6 +547,7 @@ def test_conflict_resolution_regression_remote_reconcile_accepts_sealed_resolver
     assert outcome.reconciled is True
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_target_reconciliation_offers_rebase_stop_resolver(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -545,7 +562,7 @@ def test_target_reconciliation_offers_rebase_stop_resolver(
     )
     monkeypatch.setattr(remote_reconcile, "write_record", lambda *_a: None)
     monkeypatch.setattr(
-        remote_reconcile, "current_rebase_identity", lambda _root: ("before", "onto")
+        remote_reconcile, "current_rebase_identity", lambda _root: ("before", "before")
     )
     monkeypatch.setattr(
         remote_reconcile, "rebase_onto", lambda *_a, **_kw: RebaseConflicts("conflict")
@@ -571,6 +588,7 @@ def test_target_reconciliation_offers_rebase_stop_resolver(
     assert outcome.reconciled is True
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_target_reconciliation_regression_resolver_success_requires_finished_rebase(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -585,7 +603,7 @@ def test_target_reconciliation_regression_resolver_success_requires_finished_reb
     )
     monkeypatch.setattr(remote_reconcile, "write_record", lambda *_a: None)
     monkeypatch.setattr(
-        remote_reconcile, "current_rebase_identity", lambda _root: ("before", "onto")
+        remote_reconcile, "current_rebase_identity", lambda _root: ("before", "before")
     )
     monkeypatch.setattr(
         remote_reconcile, "rebase_onto", lambda *_a, **_kw: RebaseConflicts("conflict")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -7,6 +8,7 @@ from typing import TYPE_CHECKING, Final
 
 from git.exc import GitError
 
+from ralph.git.git_call_policy import GIT_CALL_FAILURES
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
 from ralph.git.subprocess_runner import run_git
 from ralph.pipeline._index_flag_records import IndexFlagDirt, read_index_flag_dirt
@@ -427,6 +429,7 @@ def _read_operation_markers(git_dir: Path) -> Reading[InProgressKind]:
             kind = (
                 InProgressKind.AM
                 if _am_patch_counters_present(rebase_apply)
+                and not _marker_present(rebase_apply / "rebasing")
                 else InProgressKind.REBASE
             )
             return Reading.known(kind)
@@ -449,13 +452,15 @@ def read_in_progress_kind(root: Path) -> Reading[InProgressKind]:
             return _read_operation_markers(gitdir)
     except (OSError, ValueError):
         gitdir = None
+    if not root.is_dir() or not os.access(root, os.X_OK):
+        return Reading[InProgressKind].unknown(f"git directory unreadable: cannot open {root}")
     try:
         result = run_git(
             (*COMMIT_PIN_CONFIG_ARGS, "rev-parse", "--absolute-git-dir"),
             cwd=root,
             label="integration-observation-git-dir",
         )
-    except (OSError, RuntimeError, ValueError, KeyError) as exc:
+    except GIT_CALL_FAILURES as exc:
         return Reading[InProgressKind].unknown(
             f"git directory unreadable: {exc or type(exc).__name__}"
         )

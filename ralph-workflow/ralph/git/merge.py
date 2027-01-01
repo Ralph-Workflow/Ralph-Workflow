@@ -25,6 +25,7 @@ from ralph.git.merge_obstructions import (
 from ralph.git.operations import _read_ref_from_disk, _resolve_gitdir_paths
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
 from ralph.git.subprocess_runner import GitRunOptions, run_git
+from ralph.git.worktree_state import checkout_that_set_aside
 from ralph.pipeline import _terminal_emitter as terminal_emitter
 from ralph.workspace.fs import FsWorkspace
 from ralph.workspace.probe import watch_a_checkout_move
@@ -605,22 +606,25 @@ def worktree_lookup(repo_root: Path | str, branch: str) -> tuple[str, Path | Non
             result.stderr.strip() or result.stdout.strip() or "unknown error",
         )
         return WORKTREE_QUERY_FAILED, None
-    target_ref = f"refs/heads/{branch}"
+    branch_line = f"branch refs/heads/{branch}"
+    lines = result.stdout.splitlines()
     current_path: Path | None = None
-    for raw_line in result.stdout.splitlines():
+    main_path: Path | None = None
+    for raw_line in lines:
         line = raw_line.strip()
-        if not line:
-            current_path = None
-            continue
         if line.startswith("worktree "):
             current_path = Path(line.split(" ", 1)[1])
-        elif (
-            line.startswith("branch ")
-            and line == f"branch {target_ref}"
-            and current_path is not None
-        ):
+            main_path = main_path or current_path
+        elif line == branch_line and current_path is not None:
             return WORKTREE_FOUND, current_path
-    return WORKTREE_NOT_CHECKED_OUT, None
+    if main_path is None or "detached" not in lines:
+        return WORKTREE_NOT_CHECKED_OUT, None
+    try:
+        set_aside = checkout_that_set_aside(repo_root_path, main_path, branch)
+    except (OSError, ValueError) as exc:
+        logger.debug("git's state of the worktrees of {} is unreadable: {}", main_path, exc)
+        return WORKTREE_QUERY_FAILED, None
+    return (WORKTREE_FOUND if set_aside else WORKTREE_NOT_CHECKED_OUT), set_aside
 
 
 def worktree_for_branch(repo_root: Path | str, branch: str) -> Path | None:

@@ -108,6 +108,7 @@ def _lease(*, acquired: bool = True, fetch_allowed: bool = True):
     return _acquire
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_origin_ahead_advances_target_before_checkout(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -209,6 +210,7 @@ def test_held_coordination_lock_prevents_remote_and_checkout_mutation(
     assert checkout_merges == []
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_shared_throttle_prevents_second_fetch_but_allows_local_catchup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -288,6 +290,7 @@ def test_remote_sync_interval_reads_the_configured_cadence(
     assert remote_sync_interval_seconds(_config(interval=interval)) == expected
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_remote_disabled_does_not_attempt_coordination(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

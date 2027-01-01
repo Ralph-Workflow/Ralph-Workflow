@@ -4,7 +4,8 @@ import contextlib
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+
+import pytest
 
 from ralph.config.models import GeneralConfig, UnifiedConfig
 from ralph.git import remote_push as _remote_push_module
@@ -18,9 +19,6 @@ from ralph.pipeline.auto_integrate_remote_reconcile import ReconciliationOutcome
 from ralph.pipeline.auto_integrate_sync import REFRESH_DIVERGED
 from ralph.pipeline.conflict_resolution import RebaseStop, RebaseStopResolver
 from ralph.workspace.scope import WorkspaceScope
-
-if TYPE_CHECKING:
-    import pytest
 
 
 class _RecordingRemoteClient(RemoteClient):
@@ -323,6 +321,7 @@ def test_killed_between_landing_and_push_recovery_publishes(
     assert "main" not in str(client.pushed)
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_unreachable_then_reachable_auto_pushes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

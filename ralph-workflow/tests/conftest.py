@@ -914,6 +914,16 @@ class _InstantBackoffClock:
 
 
 @pytest.fixture
+def no_open_operation(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ralph.pipeline.integration_observation import InProgressKind, Reading
+
+    nothing_open = Reading.known(InProgressKind.NONE)
+    monkeypatch.setattr(
+        "ralph.pipeline.open_operation.read_in_progress_kind", lambda _root: nothing_open
+    )
+
+
+@pytest.fixture
 def instant_push_retries() -> Iterator[None]:
     from ralph.pipeline.integration_actions import install_executors, reset_executors
 

@@ -120,6 +120,24 @@ def _landing_refusal(path: Path, current: str, expected_sha: str, sha: str) -> L
     return None if descends.returncode == 0 else "not-fast-forward"
 
 
+def _moved_with_its_checkout(path: Path, target: str, sha: str) -> bool | None:
+    from ralph.git.git_call_policy import GIT_CALL_FAILURES
+    from ralph.git.merge import WORKTREE_QUERY_FAILED, fast_forward_via_worktree
+    from ralph.pipeline._auto_integrate_reclaim import target_worktree_lookup
+    from ralph.pipeline.open_operation import open_operation
+
+    verdict, owner = target_worktree_lookup(path, target)
+    if verdict == WORKTREE_QUERY_FAILED:
+        return False
+    if owner is None:
+        return None
+    try:
+        return not open_operation(owner) and fast_forward_via_worktree(owner, sha)
+    except GIT_CALL_FAILURES as exc:
+        logger.warning("The checkout of {} in {} could not be updated: {}", target, owner, exc)
+        return False
+
+
 class _ProductionGitPlumbing:
     def changed_paths(self, root: Path) -> tuple[str, ...] | None:
         from ralph.git.hardening import parse_porcelain_z
@@ -382,14 +400,17 @@ class _ProductionGitPlumbing:
         refusal = _landing_refusal(path, current, expected_sha, sha)
         if refusal is not None:
             return refusal
-        landed = run_git(
-            ("update-ref", "--no-deref", f"refs/heads/{target}", sha, current),
-            cwd=path,
-            label="integration-ladder:land-from-fresh",
-        )
-        if landed.returncode != 0 or self.target_sha(root, target) != sha:
-            return "update-failed"
-        return "landed"
+        moved = _moved_with_its_checkout(path, target, sha)
+        if moved is None:
+            landed = run_git(
+                ("update-ref", "--no-deref", f"refs/heads/{target}", sha, current),
+                cwd=path,
+                label="integration-ladder:land-from-fresh",
+            )
+            moved = landed.returncode == 0
+        elif not moved:
+            return "target-held"
+        return "landed" if moved and self.target_sha(root, target) == sha else "update-failed"
 
     def follow_target(self, root: Path, target: str) -> FollowResult:
         from ralph.git.ignored_local_files import LocalFileNotSavedError

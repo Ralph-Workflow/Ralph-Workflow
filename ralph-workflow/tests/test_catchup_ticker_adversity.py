@@ -155,6 +155,7 @@ def _tick(state: SimulatedGitEnvironment, ledger: AttemptLedger, root: Path) -> 
     )
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_agent_active_refuses_without_mutation_and_names_the_observation(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -182,6 +183,7 @@ def test_agent_active_refuses_without_mutation_and_names_the_observation(
     assert f"head={_HEAD}@{_HEAD_SHA}" in deferred[0]
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_repeated_timeouts_charge_the_budget_once_per_attempt_then_escalate(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -204,6 +206,7 @@ def test_repeated_timeouts_charge_the_budget_once_per_attempt_then_escalate(
     assert durable.rung is EscalationRung.DISPATCH_RESOLVER
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_stale_lock_from_a_killed_child_is_recovered_before_the_mutation(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -218,6 +221,7 @@ def test_stale_lock_from_a_killed_child_is_recovered_before_the_mutation(
     assert outcome == catchup.CATCHUP_FAST_FORWARDED
 
 
+@pytest.mark.usefixtures("no_open_operation")
 @pytest.mark.parametrize(
     ("owner", "expected"),
     [(LIVE_OWNER, catchup.CATCHUP_LOCK_HELD), ("uncertain", catchup.CATCHUP_LOCK_UNKNOWN)],
@@ -417,6 +421,7 @@ def _tick_with_budget(
     )
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_ledger_read_failure_refuses_the_mutation_with_a_typed_reason(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -435,6 +440,7 @@ def test_ledger_read_failure_refuses_the_mutation_with_a_typed_reason(
     assert budget.consecutive_failures == 1
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_ledger_failures_escalate_to_the_ladder_once_the_bound_trips(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -454,6 +460,7 @@ def test_ledger_failures_escalate_to_the_ladder_once_the_bound_trips(
     assert budget.consecutive_failures == 2
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_ledger_failures_reset_after_a_successful_charge(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -476,6 +483,7 @@ def test_ledger_failures_reset_after_a_successful_charge(
     assert "attempts=1" in third, "a healed ledger must reset the failure count"
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_a_ledger_outage_never_stops_the_catchup_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

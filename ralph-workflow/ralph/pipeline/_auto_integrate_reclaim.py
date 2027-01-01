@@ -4,22 +4,21 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from git.exc import GitError
 from loguru import logger
 
 from ralph.git._held_back_state import worktree_git_dir
+from ralph.git.git_call_policy import GIT_FAILURES
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
 from ralph.git.merge import (
     WORKTREE_FOUND,
     WORKTREE_QUERY_FAILED,
-    merge_in_progress,
     worktree_lookup,
 )
 from ralph.git.operations import find_main_worktree_root
-from ralph.git.rebase.rebase import rebase_in_progress
 from ralph.git.subprocess_runner import run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_bytes_if_changed
+from ralph.pipeline.open_operation import held_by_an_operation
 
 _RECLAIM_REF_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
 _RECLAIM_REF_MAX_COUNT = 20
@@ -31,7 +30,7 @@ if TYPE_CHECKING:
 def target_worktree_lookup(repo_root: Path, target: str) -> tuple[str, Path | None]:
     try:
         return worktree_lookup(find_main_worktree_root(repo_root), target)
-    except (GitError, OSError, RuntimeError, ValueError, KeyError):
+    except GIT_FAILURES:
         return WORKTREE_QUERY_FAILED, None
 
 
@@ -58,7 +57,7 @@ def reclaim_dirty_target_worktree(worktree: Path, target: str) -> ReclaimResult 
     verdict, owner = target_worktree_lookup(worktree, target)
     if verdict != WORKTREE_FOUND or owner is None or owner.resolve() != worktree.resolve():
         return None
-    if merge_in_progress(worktree) or rebase_in_progress(worktree):
+    if held_by_an_operation(worktree):
         return None
     status = run_git(
         ("status", "--porcelain", "-z"), cwd=worktree, label="auto-integrate:reclaim-status"
@@ -66,7 +65,7 @@ def reclaim_dirty_target_worktree(worktree: Path, target: str) -> ReclaimResult 
     if status.returncode != 0 or not status.stdout:
         return None
     snapshot = _create_snapshot(worktree, target)
-    if snapshot is None:
+    if snapshot is None or held_by_an_operation(worktree):
         return None
     if not _discard_dirty_state(worktree):
         _restore_discarded_state(worktree, snapshot)

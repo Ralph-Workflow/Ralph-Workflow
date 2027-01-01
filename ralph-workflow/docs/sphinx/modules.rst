@@ -1170,6 +1170,13 @@ ralph.pipeline.landing_past_checkout
    :members:
    :show-inheritance:
 
+ralph.pipeline.open_operation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.open_operation
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.loopback
 ~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -2359,6 +2366,13 @@ ralph.git.ignored_local_files
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.git.ignored_local_files
+   :members:
+   :show-inheritance:
+
+ralph.git.worktree_state
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.worktree_state
    :members:
    :show-inheritance:
 

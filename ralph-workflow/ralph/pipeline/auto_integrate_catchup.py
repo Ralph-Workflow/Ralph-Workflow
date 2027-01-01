@@ -73,9 +73,9 @@ from ralph.pipeline.catchup_local_copies import (
 )
 from ralph.pipeline.integration_actions import default_clock
 from ralph.pipeline.integration_attempt_ledger import AttemptLedger, AttemptLedgerState
-from ralph.pipeline.integration_observation import InProgressKind, read_in_progress_kind
 from ralph.pipeline.integration_owner import RecordFactOutcome
 from ralph.pipeline.integration_preservation_bundle import prune_expired_preservation_bundles
+from ralph.pipeline.open_operation import open_operation
 from ralph.workspace.checkout_moves import record_checkout_move
 
 if TYPE_CHECKING:
@@ -1078,8 +1078,7 @@ def _execute_fast_forward(
 
 
 def _git_operation_in_progress(root: Path) -> bool:
-    kind = read_in_progress_kind(root)
-    return kind.is_known_good and kind.value is not InProgressKind.NONE
+    return bool(open_operation(root))
 
 
 def _still_safe_to_merge(root: Path, expected_branch: str) -> bool:

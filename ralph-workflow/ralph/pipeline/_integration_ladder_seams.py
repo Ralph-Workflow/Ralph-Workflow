@@ -35,6 +35,7 @@ type LandResult = Literal[
     "target-unreadable",
     "target-moved",
     "not-fast-forward",
+    "target-held",
     "update-failed",
 ]
 

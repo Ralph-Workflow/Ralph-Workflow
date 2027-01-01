@@ -41,6 +41,7 @@ from ralph.pipeline.integration_director import (
     DEFAULT_TARGET_BRANCH,
 )
 from ralph.pipeline.integration_resolution import retained_integration_reason
+from ralph.pipeline.open_operation import held_by_an_operation
 from ralph.pipeline.rebase_state import RebaseState, StartupRetentionReason
 
 
@@ -302,6 +303,9 @@ def _start_saved_target_action(
 
     if _git_value(owner, "symbolic-ref", "--quiet", "--short", "HEAD") != record.target:
         return "saved target reconciliation branch owner changed; intervention required"
+    held = held_by_an_operation(owner)
+    if held:
+        return held
     retained = record.with_transition(MARK_RESOLVING_REBASE, resolving_rebase=True)
     write_record(root, retained)
     result = rebase_onto(record.pre_target_sha, repo_root=owner)

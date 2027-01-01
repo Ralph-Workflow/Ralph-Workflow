@@ -8,8 +8,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard
 
-from ralph.git.merge import WORKTREE_FOUND, branch_sha, worktree_lookup
-from ralph.git.operations import find_main_worktree_root, get_head_sha, is_repo_clean
+from ralph.git.git_call_policy import GIT_CALL_FAILURES
+from ralph.git.merge import WORKTREE_FOUND, WORKTREE_QUERY_FAILED, branch_sha, worktree_lookup
+from ralph.git.operations import (
+    _resolve_gitdir_paths,
+    find_main_worktree_root,
+    get_head_sha,
+    is_repo_clean,
+)
 from ralph.git.rebase.rebase import (
     RebaseNoOp,
     RebaseSuccess,
@@ -17,6 +23,8 @@ from ralph.git.rebase.rebase import (
     rebase_onto,
 )
 from ralph.git.subprocess_runner import run_git
+from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
+from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.pipeline._auto_integrate_reclaim import reclaim_dirty_target_worktree
 from ralph.pipeline._target_reconciliation_handoff import finish_target_substep
 from ralph.pipeline.auto_integrate_record import (
@@ -35,6 +43,7 @@ from ralph.pipeline.conflict_resolution.rebase_loop import (
     current_rebase_identity,
 )
 from ralph.pipeline.integration_resolution import retained_integration_reason
+from ralph.pipeline.open_operation import held_by_an_operation
 from ralph.pipeline.rebase_resolution_result import RebaseResolutionResult
 from ralph.pipeline.resolution_outcome import (
     ConfigFailureOutcome,
@@ -79,8 +88,13 @@ def reconcile_target_onto_remote(
 ) -> ReconciliationOutcome:
     try:
         owner = _reconciliation_owner(repo_root, target)
-    except (OSError, RuntimeError, ValueError, KeyError):
-        owner = None
+    except GIT_CALL_FAILURES:
+        return ReconciliationOutcome(
+            reconciled=False,
+            reason=f"target '{target}' is unavailable for reconciliation: git did not say where it "
+            "is checked out; reconciliation will retry",
+            cleanly_aborted=True,
+        )
     if owner is not None:
         with integration_transaction(owner) as outcome:
             if not outcome.acquired or (
@@ -90,6 +104,9 @@ def reconcile_target_onto_remote(
                     reconciled=False,
                     reason=outcome.describe("target worktree busy; reconciliation will retry"),
                 )
+            held = held_by_an_operation(owner)
+            if held:
+                return ReconciliationOutcome(reconciled=False, reason=held, cleanly_aborted=True)
             checked_owner, pre_target_sha, reason = _reconciliation_preconditions(
                 repo_root,
                 target,
@@ -108,6 +125,7 @@ def reconcile_target_onto_remote(
                 target,
                 remote,
                 pre_target_sha,
+                branch_sha(owner, f"refs/remotes/{remote}/{target}"),
                 rebase_stop_resolver,
                 conflict_resolution_config,
             )
@@ -127,16 +145,22 @@ def _reconcile_owned_target(
     target: str,
     remote: str,
     pre_target_sha: str,
+    remote_sha: str | None,
     rebase_stop_resolver: RebaseStopResolver | None,
     conflict_resolution_config: UnifiedConfig | None,
     *,
     is_temporary: bool = False,
 ) -> ReconciliationOutcome:
+    if remote_sha is None:
+        return ReconciliationOutcome(
+            reconciled=False,
+            reason=f"target '{target}' is unavailable for reconciliation: missing {remote}/{target}",
+        )
     record = IntegrationRecord(
         phase="integrating",
         target=target,
         pre_feature_sha=pre_target_sha,
-        pre_target_sha=branch_sha(owner, f"{remote}/{target}"),
+        pre_target_sha=remote_sha,
         operation_kind="target_reconcile",
         owning_worktree=str(owner),
         initiating_feature_sha=get_head_sha(repo_root)
@@ -151,30 +175,100 @@ def _reconcile_owned_target(
             reason=f"reconciliation of {target} deferred: recovery record unavailable: {exc}",
         )
     try:
-        outcome = rebase_onto(f"{remote}/{target}", repo_root=owner)
-        if (
-            any(isinstance(outcome, _t) for _t in (RebaseSuccess, RebaseNoOp))
-        ) and not rebase_in_progress(owner):
-            return _clear_successful_reconciliation_record(repo_root, target, remote)
-        if rebase_in_progress(owner) and rebase_stop_resolver is not None:
-            return _resolve_owned_reconciliation(
-                repo_root,
-                owner,
-                target,
-                remote,
-                record,
-                rebase_stop_resolver,
-                conflict_resolution_config,
-                is_temporary=is_temporary,
-            )
-        if rebase_in_progress(owner):
-            abort_rebase_discarding_progress(owner)
-    except (OSError, RuntimeError, ValueError, KeyError) as exc:
-        return _abort_restore_or_retain_record(
-            repo_root, owner, target, remote, pre_target_sha, str(exc), is_temporary=is_temporary
+        finished = _rebase_owned_target(
+            repo_root,
+            owner,
+            remote_sha,
+            target,
+            remote,
+            record,
+            rebase_stop_resolver,
+            conflict_resolution_config,
+            is_temporary=is_temporary,
         )
+        detail = "conflicted"
+    except (OSError, RuntimeError, ValueError, KeyError) as exc:
+        finished = None if is_temporary else _rebase_not_known_as_own(repo_root, owner, record)
+        detail = str(exc)
+    if finished is not None:
+        return finished
     return _abort_restore_or_retain_record(
-        repo_root, owner, target, remote, pre_target_sha, "conflicted", is_temporary=is_temporary
+        repo_root, owner, target, remote, pre_target_sha, detail, is_temporary=is_temporary
+    )
+
+
+def _rebase_owned_target(
+    repo_root: Path,
+    owner: Path,
+    remote_sha: str,
+    target: str,
+    remote: str,
+    record: IntegrationRecord,
+    rebase_stop_resolver: RebaseStopResolver | None,
+    conflict_resolution_config: UnifiedConfig | None,
+    *,
+    is_temporary: bool,
+) -> ReconciliationOutcome | None:
+    held = held_by_an_operation(owner)
+    if held:
+        clear_record(repo_root)
+        return ReconciliationOutcome(reconciled=False, reason=held, cleanly_aborted=True)
+    outcome = rebase_onto(remote_sha, repo_root=owner)
+    if isinstance(outcome, (RebaseSuccess, RebaseNoOp)) and not rebase_in_progress(owner):
+        return _clear_successful_reconciliation_record(repo_root, target, remote)
+    if not rebase_in_progress(owner):
+        return None
+    if not is_temporary:
+        not_own = _unless_own(repo_root, owner, record)
+        if not_own is not None:
+            return not_own
+    if rebase_stop_resolver is not None:
+        return _resolve_owned_reconciliation(
+            repo_root,
+            owner,
+            target,
+            remote,
+            record,
+            rebase_stop_resolver,
+            conflict_resolution_config,
+            is_temporary=is_temporary,
+        )
+    if rebase_in_progress(owner):
+        abort_rebase_discarding_progress(owner)
+    return None
+
+
+def _rebase_not_known_as_own(
+    repo_root: Path, owner: Path, record: IntegrationRecord
+) -> ReconciliationOutcome | None:
+    try:
+        return _unless_own(repo_root, owner, record) if rebase_in_progress(owner) else None
+    except GIT_CALL_FAILURES:
+        return _owner_of_rebase_unknown(owner, record)
+
+
+def _unless_own(
+    repo_root: Path, owner: Path, record: IntegrationRecord
+) -> ReconciliationOutcome | None:
+    found = current_rebase_identity(owner)
+    if found == (record.pre_feature_sha, record.pre_target_sha):
+        return None
+    if None in found:
+        return _owner_of_rebase_unknown(owner, record)
+    clear_record(repo_root)
+    return ReconciliationOutcome(
+        reconciled=False,
+        reason=held_by_an_operation(owner)
+        or "another rebase in the target's checkout has just ended; reconciliation will retry",
+        cleanly_aborted=True,
+    )
+
+
+def _owner_of_rebase_unknown(owner: Path, record: IntegrationRecord) -> ReconciliationOutcome:
+    return ReconciliationOutcome(
+        reconciled=False,
+        reason=f"reconciliation of {record.target} retained for recovery: git did not say whose "
+        f"rebase is open in {owner}",
     )
 
 
@@ -385,10 +479,22 @@ def _clear_successful_reconciliation_record(
 
 
 _TEMP_WORKTREE_PREFIX = "ralph-reconcile-"
+_TEMP_WORKTREE_MARK = "ralph-temporary-checkout"
 
 
 def _is_temporary_reconciliation_worktree(path: Path) -> bool:
-    return path.name.startswith(_TEMP_WORKTREE_PREFIX)
+    try:
+        gitdir, _commondir = _resolve_gitdir_paths(path)
+        return gitdir is not None and (gitdir / _TEMP_WORKTREE_MARK).is_file()
+    except (OSError, ValueError):
+        return False
+
+
+def _mark_as_temporary(path: Path) -> None:
+    with contextlib.suppress(OSError, ValueError):
+        gitdir, _commondir = _resolve_gitdir_paths(path)
+        if gitdir is not None:
+            write_text_if_changed(DEFAULT_FILE_BACKEND, gitdir / _TEMP_WORKTREE_MARK, "")
 
 
 def _cleanup_temporary_worktree(
@@ -425,12 +531,10 @@ def _cleanup_temporary_worktree(
 
 
 def _reconciliation_owner(repo_root: Path, target: str) -> Path | None:
-    try:
-        primary_root = find_main_worktree_root(repo_root)
-        verdict, owner = worktree_lookup(primary_root, target)
-    except (OSError, RuntimeError, ValueError, KeyError):
-        return None
-
+    primary_root = find_main_worktree_root(repo_root)
+    verdict, owner = worktree_lookup(primary_root, target)
+    if verdict == WORKTREE_QUERY_FAILED:
+        raise RuntimeError(f"git worktree list did not answer for '{target}'")
     if verdict != WORKTREE_FOUND or owner is None:
         return None
 
@@ -475,6 +579,7 @@ def _reconcile_in_temporary_workspace(
     target: str,
     remote: str,
     pre_target_sha: str,
+    remote_sha: str,
     rebase_stop_resolver: RebaseStopResolver | None,
     conflict_resolution_config: UnifiedConfig | None,
 ) -> ReconciliationOutcome:
@@ -501,6 +606,7 @@ def _reconcile_in_temporary_workspace(
             f"{add_res.stderr.strip() or add_res.stdout.strip()}",
         )
 
+    _mark_as_temporary(temp_dir)
     try:
         with integration_transaction(temp_dir) as outcome:
             if not outcome.acquired:
@@ -521,6 +627,7 @@ def _reconcile_in_temporary_workspace(
                 target,
                 remote,
                 pre_target_sha,
+                remote_sha,
                 rebase_stop_resolver,
                 conflict_resolution_config,
                 is_temporary=True,
@@ -562,6 +669,7 @@ def _reconcile_unowned_target(
         target=target,
         remote=remote,
         pre_target_sha=pre_target_sha,
+        remote_sha=remote_target_sha,
         rebase_stop_resolver=rebase_stop_resolver,
         conflict_resolution_config=conflict_resolution_config,
     )

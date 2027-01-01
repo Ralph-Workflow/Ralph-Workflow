@@ -76,6 +76,7 @@ def _stub_ff_environment(monkeypatch, root: Path) -> None:
     )
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_default_config_resolves_main_and_lands_via_ff_only(monkeypatch) -> None:
     config = _default_config()
     root = Path("/workspace/feature")
@@ -100,6 +101,7 @@ def test_default_config_resolves_main_and_lands_via_ff_only(monkeypatch) -> None
     cas.assert_not_called()
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_refused_ff_only_leaves_ref_untouched_and_records_loud_skip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -210,6 +210,7 @@ class TestAutoIntegrateCatchup:
         assert outcome == catchup.CATCHUP_FAST_FORWARDED
         assert messages == ["auto_integrate catch-up: fast-forwarded the checkout onto the target"]
 
+    @pytest.mark.usefixtures("no_open_operation")
     def test_dirty_worktree_still_attempts_the_fast_forward(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -218,28 +219,33 @@ class TestAutoIntegrateCatchup:
         assert outcome == catchup.CATCHUP_FAST_FORWARDED
         assert ff_calls == [(tmp_path, _TARGET_SHA)]
 
+    @pytest.mark.usefixtures("no_open_operation")
     def test_target_unreadable(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         _open_all_gates(monkeypatch, target_sha=None)
         outcome = catchup.attempt_catchup_fast_forward(_config(), tmp_path)
         assert outcome == catchup.CATCHUP_TARGET_UNREADABLE
 
+    @pytest.mark.usefixtures("no_open_operation")
     def test_head_unreadable(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         _open_all_gates(monkeypatch, current_sha=None)
         outcome = catchup.attempt_catchup_fast_forward(_config(), tmp_path)
         assert outcome == catchup.CATCHUP_HEAD_UNREADABLE
 
+    @pytest.mark.usefixtures("no_open_operation")
     def test_up_to_date(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         ff_calls = _open_all_gates(monkeypatch, target_sha=_TARGET_SHA, current_sha=_TARGET_SHA)
         outcome = catchup.attempt_catchup_fast_forward(_config(), tmp_path)
         assert outcome == catchup.CATCHUP_UP_TO_DATE
         assert ff_calls == []
 
+    @pytest.mark.usefixtures("no_open_operation")
     def test_diverged(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         ff_calls = _open_all_gates(monkeypatch, ancestor=False)
         outcome = catchup.attempt_catchup_fast_forward(_config(), tmp_path)
         assert outcome == catchup.CATCHUP_DIVERGED
         assert ff_calls == []
 
+    @pytest.mark.usefixtures("no_open_operation")
     def test_fast_forwards_with_observed_target_sha(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -248,6 +254,7 @@ class TestAutoIntegrateCatchup:
         assert outcome == catchup.CATCHUP_FAST_FORWARDED
         assert ff_calls == [(tmp_path, _TARGET_SHA)]
 
+    @pytest.mark.usefixtures("no_open_operation")
     def test_remote_refresh_uses_configured_remote_before_observing_unchanged_target(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -286,6 +293,7 @@ class TestAutoIntegrateCatchup:
         assert refresh_calls == [(tmp_path, "main", FETCH_TIMEOUT_SECONDS, "upstream")]
         assert ff_calls == [(tmp_path, _TARGET_SHA)]
 
+    @pytest.mark.usefixtures("no_open_operation")
     def test_remote_sync_disabled_keeps_local_catchup_without_remote_probe(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -320,6 +328,7 @@ class TestAutoIntegrateCatchup:
         assert outcome == catchup.CATCHUP_REMOTE_SKIPPED
         assert ff_calls == []
 
+    @pytest.mark.usefixtures("no_open_operation")
     def test_definitely_failed_merge_reports_named_failure(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:

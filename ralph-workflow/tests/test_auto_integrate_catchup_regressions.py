@@ -119,6 +119,7 @@ def _open_gates(
     return calls
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_catchup_regression_agent_lease_refuses_merge_without_charge(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -154,6 +155,7 @@ class _FakeRepo:
         pass
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_catchup_regression_default_ledger_is_repository_wide(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -174,6 +176,7 @@ def test_catchup_regression_default_ledger_is_repository_wide(
     assert (common_dir / "ralph" / "integration_attempt_ledger.json").exists()
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_catchup_regression_successful_merge_is_charged_once(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -195,6 +198,7 @@ def test_catchup_regression_successful_merge_is_charged_once(
     assert ledger_path.exists()
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_catchup_regression_timeout_is_named_charged_and_backed_off(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -219,6 +223,7 @@ def test_catchup_regression_timeout_is_named_charged_and_backed_off(
     assert clock.sleeps == [0.5]
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_catchup_regression_repeated_timeout_escalates_without_third_merge(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -245,6 +250,7 @@ def test_catchup_regression_repeated_timeout_escalates_without_third_merge(
     assert clock.sleeps == [0.5, 1.0]
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_catchup_regression_changed_observation_gets_a_fresh_attempt(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -273,6 +279,7 @@ def test_catchup_regression_changed_observation_gets_a_fresh_attempt(
     assert len(ledger.read().repeat_counts) == 2
 
 
+@pytest.mark.usefixtures("no_open_operation")
 @pytest.mark.parametrize(
     ("failure_kind", "expected_reason"),
     [

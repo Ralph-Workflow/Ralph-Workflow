@@ -76,6 +76,7 @@ def test_unowned_target_reconciles_via_temporary_workspace_and_cleans_up(
     assert "ralph-reconcile-release_tacos-" not in worktrees
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_unowned_target_interruption_cleans_resources(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -156,6 +157,7 @@ def test_unowned_target_interruption_cleans_resources(
     assert repo_root in cleared_records
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_unowned_target_recovery_from_stale_temporary_worktree(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -167,6 +169,8 @@ def test_unowned_target_recovery_from_stale_temporary_worktree(
 
     stale_wt = tmp_path / "ralph-reconcile-release_tacos-stale123"
     stale_wt.mkdir()
+    git(stale_wt, "init", "-q")
+    (stale_wt / ".git" / "ralph-temporary-checkout").touch()
 
     lookup_counts = 0
 
@@ -219,6 +223,7 @@ def test_unowned_target_recovery_from_stale_temporary_worktree(
     assert str(stale_wt) in str(remove_cmds[0])
 
 
+@pytest.mark.usefixtures("no_open_operation")
 def test_reconcile_after_rejected_push_converges_unowned_non_main_target(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
