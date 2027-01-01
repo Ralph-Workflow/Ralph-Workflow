@@ -79,6 +79,11 @@ def _take(path: Path) -> int | None:
     return descriptor if taken else None
 
 
+def _let_go(descriptor: int) -> None:
+    _ThisRun.lock = None
+    os.close(descriptor)
+
+
 def _wait_for(path: Path, say: Callable[[str], None]) -> int | None:
     descriptor = _take(path)
     if descriptor is not None:
@@ -147,8 +152,30 @@ def only_run_in(folder: Path, say: Callable[[str], None]) -> Iterator[bool]:
     try:
         yield True
     finally:
-        _ThisRun.lock = None
-        os.close(descriptor)
+        _let_go(descriptor)
 
 
-__all__ = ["EXIT_FOLDER_IN_USE", "RUN_LOCK_NAME", "WAIT_SECONDS", "only_run_in"]
+@contextmanager
+def no_run_in(folder: Path, say: Callable[[str], None]) -> Iterator[bool]:
+    descriptor = None
+    try:
+        path = _lock_file(folder)
+        descriptor = None if path is None else _take(path)
+        reason = "it has no git folder of its own" if path is None else ""
+    except OSError as exc:
+        path, reason = None, exc.strerror or str(exc)
+    if path is None:
+        say(f"Could not check whether a Ralph Workflow run is working in {folder} ({reason}).")
+    elif descriptor is None:
+        say(
+            f"A Ralph Workflow run is working in {folder}: {_holder(path)}{_phase(folder)}. "
+            "End that run first."
+        )
+    try:
+        yield descriptor is not None
+    finally:
+        if descriptor is not None:
+            _let_go(descriptor)
+
+
+__all__ = ["EXIT_FOLDER_IN_USE", "RUN_LOCK_NAME", "WAIT_SECONDS", "no_run_in", "only_run_in"]

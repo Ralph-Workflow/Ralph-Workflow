@@ -166,7 +166,7 @@ available while recovery is pending.
 
 ### `ralph cleanup`
 
-Remove per-worker namespaces under `.agent/workers/` in same-workspace parallel mode. Each parallel worker normally writes to `.agent/workers/<unit_id>/` and cleans up automatically; after a hard-kill (or any other interruption that skips the normal cleanup), the directories can be left behind. `cleanup` enumerates every subdirectory directly under `.agent/workers/` and (after confirmation) removes them. There is no separate liveness or staleness check — anything listed by `iterdir()` in that directory is treated as a candidate for removal, so use `--dry-run` first when you are not sure what is there.
+Remove per-worker namespaces under `.agent/workers/` in same-workspace parallel mode. Each parallel worker normally writes to `.agent/workers/<unit_id>/` and cleans up automatically; after a hard-kill (or any other interruption that skips the normal cleanup), the directories can be left behind. `cleanup` enumerates every subdirectory directly under `.agent/workers/` and (after confirmation) removes them. While a run is working in this folder, `cleanup` removes nothing, names the run and stops with exit code 3; `--force` does not change that. It does the same when it cannot tell whether a run is working there. A run that was started with a version without this check is not noticed. Otherwise every folder in that directory counts as left over, so use `--dry-run` first when you are not sure what is there; it also works next to a run.
 
 `cleanup` only touches `.agent/workers/`. It does not remove `.agent/` config files, `PROMPT.md`, checkpoints, MCP sockets, or other temporary artifacts.
 

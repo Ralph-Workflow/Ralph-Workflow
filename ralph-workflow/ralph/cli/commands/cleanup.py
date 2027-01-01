@@ -8,6 +8,7 @@ import typer
 from ralph.display.context import make_display_context
 from ralph.display.parallel_display import resolve_active_display
 from ralph.git.operations import find_repo_root
+from ralph.pipeline.one_run_per_folder import EXIT_FOLDER_IN_USE, no_run_in
 
 
 def cleanup(
@@ -52,11 +53,10 @@ def cleanup(
             display.emit_status("Aborted")
             raise typer.Exit(0)
 
-    removed = 0
-    for unit_id in stale:
-        target = workers_dir / unit_id
-        shutil.rmtree(target, ignore_errors=True)
-        removed += 1
-
-    if removed > 0:
-        display.emit_status(f"Removed {removed} stale worker namespace(s)")
+    with no_run_in(repo_root, display.emit_warning) as free:
+        if not free:
+            display.emit_warning("Nothing was removed.")
+            raise typer.Exit(EXIT_FOLDER_IN_USE)
+        for unit_id in stale:
+            shutil.rmtree(workers_dir / unit_id, ignore_errors=True)
+    display.emit_status(f"Removed {len(stale)} stale worker namespace(s)")

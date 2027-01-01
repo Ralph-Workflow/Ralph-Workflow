@@ -21,6 +21,7 @@ runner = CliRunner()
 
 
 def test_cleanup_removes_worker_namespaces(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
     workers_dir = tmp_path / ".agent" / "workers"
     (workers_dir / "unit-A").mkdir(parents=True)
     (workers_dir / "unit-B").mkdir(parents=True)
@@ -77,6 +78,7 @@ def test_cleanup_aborted_without_force_or_dry_run(tmp_path: Path) -> None:
 
 
 def test_cleanup_force_removes_nested_contents(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
     workers_dir = tmp_path / ".agent" / "workers"
     unit_dir = workers_dir / "unit-A"
     (unit_dir / "artifacts").mkdir(parents=True)
@@ -132,6 +134,7 @@ class TestCleanupNeverInvokesGit:
         mp.setattr(subprocess, "run", _record)
         mp.setattr(subprocess, "Popen", _record)
 
+        (tmp_path / ".git").mkdir()
         workers_dir = tmp_path / ".agent" / "workers"
         (workers_dir / "unit-a").mkdir(parents=True)
         (workers_dir / "unit-b").mkdir(parents=True)
