@@ -16,9 +16,9 @@ from ralph.checked_accessors import (
     as_str_list,
     loads_json,
 )
+from ralph.git._lock_paths import find_git_dirs
 from ralph.git.commit_record import CommitRecord
 from ralph.git.git_call_policy import GIT_CALL_FAILURES
-from ralph.git.operations import find_main_worktree_root
 from ralph.git.subprocess_runner import run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
@@ -154,7 +154,7 @@ def _within_the_limit(conflicts: Sequence[ResolvedConflict]) -> list[ResolvedCon
     return [conflict for at, conflict in enumerate(conflicts) if at not in dropped]
 
 
-def _keep(root: Path, conflicts: Sequence[ResolvedConflict]) -> None:
+def _keep(root: Path, conflicts: Sequence[ResolvedConflict]) -> bool:
     path = root / _RECORD
     fields = [_fields(conflict) for conflict in _within_the_limit(conflicts)]
     text = json.dumps(fields)
@@ -163,6 +163,8 @@ def _keep(root: Path, conflicts: Sequence[ResolvedConflict]) -> None:
         write_text_if_changed(DEFAULT_FILE_BACKEND, path, text, encoding="utf-8")
     except OSError as exc:
         logger.warning("The record of resolved conflicts could not be kept: {}", exc)
+        return False
+    return True
 
 
 def _same(kept: ResolvedConflict, other: ResolvedConflict) -> bool:
@@ -179,7 +181,7 @@ def _each_once(texts: Iterable[str]) -> tuple[str, ...]:
     return tuple(once)
 
 
-def _put(root: Path, kept: Sequence[ResolvedConflict], conflict: ResolvedConflict) -> None:
+def _put(root: Path, kept: Sequence[ResolvedConflict], conflict: ResolvedConflict) -> bool:
     replaced = [item for item in kept if _same(item, conflict)]
     earlier = [
         item
@@ -189,7 +191,7 @@ def _put(root: Path, kept: Sequence[ResolvedConflict], conflict: ResolvedConflic
     summaries = [summary for item in (*earlier, conflict) for summary in item.summaries]
     paths = [path for item in (*earlier, conflict) for path in item.paths]
     commits = [line for item in (*earlier, conflict) for line in item.target_commits]
-    _keep(
+    return _keep(
         root,
         [
             *(item for item in kept if item not in replaced),
@@ -246,27 +248,28 @@ def remember_resolved_conflict(
 def hand_over_resolved_conflict(from_root: Path, to_root: Path, replayed_sha: str) -> None:
     if from_root.resolve() == to_root.resolve():
         return
-    there = _with_waiting_summaries(from_root)
-    moved = [conflict for conflict in there if conflict.ours == replayed_sha]
-    for conflict in moved:
-        _put(to_root, _kept(to_root), replace(conflict, run_folder=""))
-    if moved:
-        _keep(from_root, [conflict for conflict in there if conflict not in moved])
+    for conflict in _with_waiting_summaries(from_root):
+        if conflict.ours == replayed_sha:
+            _move(conflict, from_root, to_root)
+
+
+def _move(conflict: ResolvedConflict, from_root: Path, to_root: Path) -> None:
+    if _put(to_root, _kept(to_root), replace(conflict, run_folder="")):
+        _keep(from_root, [kept for kept in _kept(from_root) if kept != conflict])
 
 
 def hand_over_conflicts_to_their_runs(from_root: Path) -> None:
-    for conflict in _kept(from_root):
+    for conflict in _with_waiting_summaries(from_root):
         run_folder = Path(conflict.run_folder)
-        if conflict.run_folder and _same_repository(from_root, run_folder):
-            hand_over_resolved_conflict(from_root, run_folder, conflict.ours)
+        if conflict.run_folder and _is_the_same_repository(from_root, run_folder):
+            _move(conflict, from_root, run_folder)
 
 
-def _same_repository(root: Path, other: Path) -> bool:
-    try:
-        return find_main_worktree_root(root) == find_main_worktree_root(other)
-    except GIT_CALL_FAILURES as exc:
-        logger.warning("A resolved conflict stays in {}, not in {}: {}", root, other, exc)
+def _is_the_same_repository(root: Path, other: Path) -> bool:
+    here, there = find_git_dirs(root.resolve()), find_git_dirs(other)
+    if here is None or there is None or not other.is_dir():
         return False
+    return (here[1] or here[0]).resolve() == (there[1] or there[0]).resolve()
 
 
 def forget_judged_conflicts(root: Path, *, accepted: bool) -> None:

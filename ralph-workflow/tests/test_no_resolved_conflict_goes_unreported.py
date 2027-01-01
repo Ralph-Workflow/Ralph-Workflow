@@ -207,6 +207,79 @@ def test_a_conflict_stays_where_it_is_when_its_run_is_in_no_folder_of_this_proje
     assert not (other / ".agent").exists()
 
 
+def _checkouts(top: Path, *names: str) -> list[Path]:
+    main = top / "main"
+    (main / ".git").mkdir(parents=True)
+    for name in names:
+        entry = main / ".git" / "worktrees" / name
+        entry.mkdir(parents=True)
+        (entry / "commondir").write_text("../..\n", encoding="utf-8")
+        (top / name).mkdir()
+        (top / name / ".git").write_text(f"gitdir: {entry}\n", encoding="utf-8")
+    return [main, *(top / name for name in names)]
+
+
+@pytest.mark.usefixtures("no_git")
+def test_work_that_was_put_back_goes_only_to_the_run_it_belongs_to(tmp_path: Path) -> None:
+    main, one, two = _checkouts(tmp_path, "one", "two")
+    put_back = replace(_conflict(), ours="", replayed="")
+    for folder in (one, two):
+        with conflicts_of_the_run_in(folder):
+            remember_resolved_conflict(main, put_back, [claim(f"from {folder.name}")])
+    remember_resolved_conflict(main, put_back, [claim("from main")])
+
+    hand_over_conflicts_to_their_runs(main)
+
+    assert "> from main" in resolved_conflicts_for_analysis(main, "")
+    assert "> from one" in resolved_conflicts_for_analysis(one, "")
+    assert "> from two" in resolved_conflicts_for_analysis(two, "")
+    assert "from two" not in resolved_conflicts_for_analysis(one, "")
+
+
+@pytest.mark.usefixtures("no_git")
+def test_a_conflict_that_cannot_be_written_to_its_run_stays_where_it_is(tmp_path: Path) -> None:
+    main, run = _checkouts(tmp_path, "run")
+    (run / ".agent").write_text("in the way", encoding="utf-8")
+    remember_resolved_conflict(main, _conflict(), [claim(_CLAIM)])
+
+    hand_over_resolved_conflict(main, run, _conflict().ours)
+
+    assert f"  > {_CLAIM}" in resolved_conflicts_for_analysis(main, "")
+
+
+@pytest.mark.usefixtures("no_git")
+def test_the_folder_of_a_run_that_is_gone_is_not_made_again(tmp_path: Path) -> None:
+    main, checkout = _checkouts(tmp_path, "checkout")
+    gone = main / "worktrees" / "gone"
+    with conflicts_of_the_run_in(gone):
+        remember_resolved_conflict(checkout, _conflict(), [claim(_CLAIM)])
+
+    hand_over_conflicts_to_their_runs(checkout)
+
+    assert not gone.exists()
+    assert f"  > {_CLAIM}" in resolved_conflicts_for_analysis(checkout, "")
+
+
+@pytest.mark.usefixtures("no_git")
+def test_a_conflict_does_not_go_to_the_module_next_door(tmp_path: Path) -> None:
+    folders = []
+    for name in ("a", "b"):
+        gitdir = tmp_path / "super" / ".git" / "modules" / name
+        gitdir.mkdir(parents=True)
+        folder = tmp_path / "super" / name
+        folder.mkdir()
+        (folder / ".git").write_text(f"gitdir: {gitdir}\n", encoding="utf-8")
+        folders.append(folder)
+    here, next_door = folders
+    with conflicts_of_the_run_in(next_door):
+        remember_resolved_conflict(here, _conflict(), [claim(_CLAIM)])
+
+    hand_over_conflicts_to_their_runs(here)
+
+    assert f"  > {_CLAIM}" in resolved_conflicts_for_analysis(here, "")
+    assert not (next_door / ".agent").exists()
+
+
 def test_a_merge_finished_later_is_not_explained_by_a_rebase(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
