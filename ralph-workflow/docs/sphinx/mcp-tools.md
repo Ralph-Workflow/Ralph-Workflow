@@ -56,7 +56,7 @@ The table below uses a few drain groupings:
 | `report_progress` | `run.report_progress` | write drains, commit drains | Report progress to the pipeline |
 | `declare_complete` | `artifact.submit` | all | Declare that the agent has finished; an error names the next step while the phase's required artifact is not submitted and no valid fallback file exists; after three refusals the reply also tells an agent that cannot do it to end its turn |
 | `coordinate` | `artifact.plan_write` | planning | Parallel worker coordination |
-| `read_env` | `env.read` | write drains | Read an environment variable |
+| `read_env` | `env.read` | write drains | Read an environment variable as a command run with `exec` would see it |
 | `web_search` | `web.search` | non-commit drains (default-enabled) | Search the web via configured backends |
 | `visit_url` | `web.visit` | non-commit drains (granted by default) | Fetch and extract text from a single URL |
 | `download_url` | `web.visit` | non-commit drains (granted by default) | Download a URL to a workspace path; bounded by `max_bytes`; same SSRF posture as `visit_url` |

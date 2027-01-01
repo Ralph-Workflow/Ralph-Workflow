@@ -4,7 +4,6 @@ import contextlib
 import hashlib
 import hmac
 import json
-import os
 import re
 import sqlite3
 import time
@@ -35,6 +34,7 @@ from ralph.mcp.artifacts.resolver_summaries import (
 )
 from ralph.mcp.artifacts.state_db import RunStateDB
 from ralph.mcp.multimodal import ImageContent
+from ralph.mcp.tools._exec_child_env import env_seen_by_commands
 from ralph.mcp.tools._shown_diagnostics import shown_diagnostics
 from ralph.mcp.tools._validation_retry_hints import (
     clear_validation_retry_hint,
@@ -544,21 +544,22 @@ def handle_coordinate(
 
 def handle_read_env(
     session: CoordinationSessionLike,
-    _workspace: WorkspaceLike,
+    workspace: WorkspaceLike,
     params: dict[str, object],
     *,
-    env: dict[str, str] | os._Environ[str] = os.environ,
+    env: dict[str, str] | None = None,
 ) -> ToolResult:
     require_capability(session, ENV_READ_CAPABILITY, "Environment variable read")
     name = _parameter_as_string(params, "name")
-    value = read_env_value(env, name)
+    seen = env_seen_by_commands(Path(workspace.absolute_path(""))) if env is None else env
+    value = read_env_value(seen, name)
     return ToolResult(
         content=[ToolContent.text_content(f"{name}={value}")],
         is_error=False,
     )
 
 
-def read_env_value(env: dict[str, str] | os._Environ[str], name: str) -> str:
+def read_env_value(env: dict[str, str], name: str) -> str:
     if name in _BROKER_SECRET_ENV_NAMES:
         return _BROKER_SECRET_DENIED_TEXT
     return env.get(name, "[not found]")

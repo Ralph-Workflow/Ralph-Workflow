@@ -205,7 +205,7 @@ def artifact_specs() -> list[ToolSpec]:
         ToolSpec(
             metadata=_metadata(
                 name=READ_ENV_TOOL,
-                description="Read an environment variable.",
+                description="Read an environment variable as a command run with exec would see it.",
                 input_schema={
                     "type": "object",
                     "properties": {"name": {"type": "string"}},

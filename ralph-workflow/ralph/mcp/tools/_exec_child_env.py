@@ -1,20 +1,23 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from ralph.agents.invoke.agent_scratch import scratch_env
 from ralph.agents.invoke.agent_search_env import apply_safe_search_env
 from ralph.agents.invoke.agent_temp_dir import contained_run_env
 from ralph.mcp.tools.client_tool_names import TOOL_NAME_PREFIX_ENV
-from ralph.process._spawn_env import scrub_activity_relay_controls
+from ralph.process._spawn_env import child_env_for_spawn, scrub_activity_relay_controls
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
+_TMPDIR_OF_A_COMMAND: Final[str] = "[a private folder, new for each command]"
+
+
 def exec_child_env(
-    cwd: Path, tmpdir: Path | None = None, workspace_root: Path | None = None
+    cwd: Path, tmpdir: Path | str | None = None, workspace_root: Path | None = None
 ) -> dict[str, str]:
     root = workspace_root or cwd
     env = scrub_activity_relay_controls(dict(os.environ))
@@ -31,4 +34,8 @@ def exec_child_env(
     return env
 
 
-__all__ = ["exec_child_env"]
+def env_seen_by_commands(root: Path) -> dict[str, str]:
+    return child_env_for_spawn(exec_child_env(root, _TMPDIR_OF_A_COMMAND, root), cwd=str(root))
+
+
+__all__ = ["env_seen_by_commands", "exec_child_env"]
