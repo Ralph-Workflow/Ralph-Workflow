@@ -44,8 +44,8 @@ class PhaseParallelization(_FrozenPolicyModel):
     post_fanout_verification: bool = Field(
         default=False,
         description=(
-            "When True, run a serialized workspace-wide verification step after all "
-            "parallel workers complete. Defaults to False so unit tests never invoke "
-            "make verify."
+            "When True, run the verification command the project declares in its "
+            "verification policy once after all parallel workers complete; without a "
+            "declared command the check is skipped with a message. Defaults to False."
         ),
     )

@@ -20,7 +20,9 @@ _DEVELOPMENT_RESULTS = (
     ".agent/DEVELOPMENT_RESULT.md",
 )
 _PARALLEL_SUMMARY = ".agent/artifacts/parallel_development_summary.md"
-_VERIFICATION_RESULT = re.compile(r"(?m)^Ran:\s+yes\s+—\s+(passed|failed \(exit code (\d+)\))$")
+_VERIFICATION_RESULT = re.compile(
+    r"(?m)^Ran:\s+yes\s+—\s+(?:(passed)|(failed|ran out of time) \(exit code (\d+)\))$"
+)
 _DIFF_PATH = re.compile(r"^diff --git a/(.+?) b/(.+)$", re.MULTILINE)
 _MAX_DIFF_SUMMARY_ITEMS: Final = 6
 _CHANGE_AREA_DEPTH: Final = 2
@@ -94,10 +96,9 @@ def _verification_facts(repo_root: Path) -> tuple[str, ...]:
     match = _VERIFICATION_RESULT.search(summary)
     if match is None:
         return ()
-    outcome, exit_code = str(match.group(1)), str(match.group(2))
-    if outcome == "passed":
+    if match.group(1):
         return ("post-fanout workspace verification passed",)
-    return (f"post-fanout workspace verification failed (exit code {exit_code})",)
+    return (f"post-fanout workspace verification {match.group(2)} (exit code {match.group(3)})",)
 
 
 def _change_area(path: str) -> str:

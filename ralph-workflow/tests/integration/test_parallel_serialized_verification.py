@@ -1,28 +1,37 @@
 from __future__ import annotations
 
 import time
+from collections import deque
+from dataclasses import replace
+from io import StringIO
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
+
+import pytest
+from rich.console import Console
 
 from ralph.display.context import make_display_context
 from ralph.executor.process import ProcessResult
 from ralph.pipeline import runner as runner_module
 from ralph.pipeline.effects import FanOutEffect
-from ralph.pipeline.events import WorkerCompletedEvent, WorkerFailedEvent
+from ralph.pipeline.events import PipelineEvent, WorkerCompletedEvent, WorkerFailedEvent
+from ralph.pipeline.publication_gate_slots import GATE_SLOT_WAIT_SECONDS
 from ralph.pipeline.state import AgentChainState, PipelineState
 from ralph.pipeline.work_units import WorkUnit
+from ralph.policy.loader import cached_default_policy_bundle
 from ralph.policy.models import (
     AgentChainConfig,
     AgentDrainConfig,
     AgentsPolicy,
     PhaseParallelization,
 )
+from ralph.prompts.commit_evidence import build_commit_evidence_bundle
 from ralph.workspace.scope import WorkspaceScope
+from tests._pipeline_deps_factory import make_test_pipeline_deps
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import pytest
 
 _MAX_AGENT_RETRIES = 3
 
@@ -53,6 +62,13 @@ def _make_policy_bundle(max_workers: int = 2) -> MagicMock:
         },
     )
     return bundle
+
+
+@pytest.fixture(autouse=True)
+def _declared_check(tmp_path: Path) -> None:
+    policy = tmp_path / "docs/ralph-workflow-policy/verification-policy.md"
+    policy.parent.mkdir(parents=True)
+    policy.write_text("RALPH-FACT: authoritative_verify_command: `make check-all`\n", "utf-8")
 
 
 class TestSerializedPostFanoutVerification:
@@ -510,3 +526,174 @@ class TestSerializedPostFanoutVerification:
         assert len(verify_calls) == 1, (
             f"verify must run exactly once, got {len(verify_calls)} calls: {call_order}"
         )
+
+
+_ALLOWED: deque[float] = deque(maxlen=1)
+
+
+def _finished_wave(
+    monkeypatch: pytest.MonkeyPatch,
+    root: Path,
+    exit_code: int = 0,
+    *,
+    minutes: float = 0,
+    printed: str = "3 errors found",
+) -> tuple[list[tuple[object, ...]], list[str], PipelineState, str]:
+    checks: list[tuple[object, ...]] = []
+    landed: list[str] = []
+    now = [0.0]
+    unit = _make_work_unit("unit-a")
+    output = StringIO()
+    console = Console(file=output, force_terminal=False, width=300, color_system=None)
+    context = make_display_context(console=console, env={})
+
+    async def workers(**_kwargs: object) -> list[object]:
+        return [
+            PipelineEvent.FAN_OUT_STARTED,
+            WorkerCompletedEvent(unit_id="unit-a", exit_code=0),
+            PipelineEvent.ALL_WORKERS_COMPLETE,
+        ]
+
+    async def check(command: str, args: tuple[str, ...], **kwargs: object) -> ProcessResult:
+        del command
+        checks.append((*args[-3:], kwargs.get("cwd")))
+        _ALLOWED.append(float(str(kwargs.get("timeout"))))
+        now[0] += minutes * 60
+        return ProcessResult(("sh",), exit_code, printed, "no slot became free")
+
+    def land(state: PipelineState) -> PipelineState:
+        landed.append(str(state.phase))
+        return state
+
+    monkeypatch.setattr("ralph.pipeline.parallel.coordinator.run_fan_out", workers)
+    state = runner_module.execute_fan_out_sync(
+        effect=FanOutEffect(work_units=(unit,), max_workers=1, run_post_fanout_verification=True),
+        state=PipelineState(phase="development", work_units=(unit,)),
+        display=runner_module.ParallelDisplay(context),
+        pipeline_deps=replace(make_test_pipeline_deps(context), monotonic=lambda: now[0]),
+        policy_bundle=cached_default_policy_bundle(),
+        workspace_scope=WorkspaceScope(root),
+        _run_process_async=check,
+        _on_successful_completion=land,
+    )
+    return checks, landed, state, output.getvalue()
+
+
+def test_the_check_is_the_command_the_project_declares(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    checks, landed, state, _ = _finished_wave(monkeypatch, tmp_path)
+
+    assert checks == [("sh", "-c", "exec 2>&1\nmake check-all", tmp_path)]
+    assert landed == [state.phase] != ["development"]
+
+
+@pytest.mark.parametrize(
+    ("policy", "said"),
+    [
+        (None, "declares no authoritative_verify_command"),
+        ("RALPH-FACT: authoritative_verify_command: run 'all of it\n", "declares no runnable"),
+    ],
+)
+def test_without_a_command_to_run_the_check_is_skipped_and_said_so(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, policy: str | None, said: str
+) -> None:
+    declared = tmp_path / "docs/ralph-workflow-policy/verification-policy.md"
+    declared.unlink()
+    if policy is not None:
+        declared.write_text(policy, encoding="utf-8")
+
+    checks, landed, state, shown = _finished_wave(monkeypatch, tmp_path)
+
+    assert checks == []
+    assert landed == [state.phase] != ["development"]
+    assert said in shown
+
+
+def test_work_that_fails_the_check_does_not_land(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, landed, state, _ = _finished_wave(monkeypatch, tmp_path, exit_code=7)
+
+    assert landed == []
+    assert state.phase == "failed_terminal"
+    assert "`make check-all` (exit 7): 3 errors found" in str(state.last_error)
+    summary = tmp_path / ".agent/artifacts/parallel_development_summary.md"
+    assert "failed (exit code 7)" in summary.read_text(encoding="utf-8")
+
+
+def test_a_failed_check_names_its_cause_and_not_all_of_its_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    steps = "\n".join(f"compiled part {number}" for number in range(20_000))
+    output = f"{steps}\nFAILED tests/test_cart.py::test_total\nmake: *** [check-all] Error 1"
+
+    _, _, state, _ = _finished_wave(monkeypatch, tmp_path, exit_code=2, printed=output)
+
+    told = str(state.last_error)
+    assert "FAILED tests/test_cart.py::test_total" in told
+    assert "no slot became free" not in told
+    assert len(told) < len(output) / 10
+
+
+@pytest.mark.parametrize("output", ["nope", ""])
+def test_a_check_that_fails_without_an_error_line_shows_what_there_is(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, output: str
+) -> None:
+    _, _, state, _ = _finished_wave(monkeypatch, tmp_path, exit_code=1, printed=output)
+
+    assert str(state.last_error).endswith(f"(exit 1): {output or 'no slot became free'}")
+
+
+@pytest.mark.parametrize(
+    ("declared", "minutes"),
+    [
+        ("3 hours, enforced by the build script", 180),
+        ("5400s", 90),
+        ("120 seconds", 30),
+        ("RALPH-PENDING (assumed 3 hours)", 30),
+        ("whatever it takes", 30),
+    ],
+)
+def test_a_longer_time_that_the_project_declares_counts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, declared: str, minutes: int
+) -> None:
+    policy = tmp_path / "docs/ralph-workflow-policy/verification-policy.md"
+    with policy.open("a", encoding="utf-8") as facts:
+        facts.write(f"RALPH-FACT: verification_enforced_limit: {declared}\n")
+
+    _finished_wave(monkeypatch, tmp_path)
+
+    assert list(_ALLOWED) == [GATE_SLOT_WAIT_SECONDS + minutes * 60]
+
+
+@pytest.mark.parametrize(
+    ("minutes", "said", "outcome"),
+    [
+        (60, "after 60 minutes and has no result: time ran out", "ran out of time"),
+        (7, "failed: `make check-all` (exit 124)", "failed"),
+    ],
+)
+def test_a_check_that_ran_out_of_time_is_not_called_failed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, minutes: int, said: str, outcome: str
+) -> None:
+    _, landed, state, _ = _finished_wave(monkeypatch, tmp_path, exit_code=124, minutes=minutes)
+
+    assert landed == []
+    assert said in str(state.last_error)
+    summary = tmp_path / ".agent/artifacts/parallel_development_summary.md"
+    told = summary.read_text(encoding="utf-8")
+    assert f"Ran: yes \u2014 {outcome} (exit code 124)" in told
+    assert f"workspace verification {outcome}" in told
+    evidence = build_commit_evidence_bundle(tmp_path, source=_NothingChanged())
+    assert evidence.verification_facts == (
+        f"post-fanout workspace verification {outcome} (exit code 124)",
+    )
+
+
+class _NothingChanged:
+    def list_changed_paths(self, _repo_root: Path) -> list[str]:
+        return []
+
+    def commit_generation_diff(self, _repo_root: Path) -> str:
+        return ""

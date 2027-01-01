@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import io
+import os
+import signal
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
@@ -229,18 +232,109 @@ def test_after_workers_ran_and_after_their_check(run: _Run, verified: bool) -> N
             run_post_fanout_verification=verified,
         ),
     )
-    wanted = [1 + verified]
-
-    def saved_after_the_workers(state: PipelineState) -> bool:
-        wanted[0] -= state.phase != "development"
-        return wanted[0] == 0
-
-    reached = run.interrupt_after_saving(saved_after_the_workers)
+    _declare_a_check(run.root)
+    reached = run.interrupt_after_saving(lambda state: state.phase != "development")
 
     resumed = run.start(PipelineState(phase="development", work_units=(_UNIT,)))
 
     assert reached == [resumed.phase]
     assert resumed.phase != "development"
+
+
+def _declare_a_check(root: Path) -> None:
+    policy = root / "docs/ralph-workflow-policy/verification-policy.md"
+    policy.parent.mkdir(parents=True)
+    policy.write_text("RALPH-FACT: authoritative_verify_command: `make check-all`\n", "utf-8")
+
+
+async def _ctrl_c() -> None:
+    os.kill(os.getpid(), signal.SIGINT)
+    await asyncio.Event().wait()
+
+
+@pytest.mark.parametrize("pressed_during", ["workers", "check"])
+def test_ctrl_c_during_parallel_workers_or_their_check(run: _Run, pressed_during: str) -> None:
+    steps: list[str] = []
+
+    async def step(name: str) -> None:
+        steps.append(name)
+        if name == pressed_during and steps.count(name) == 1:
+            await _ctrl_c()
+
+    async def workers(**_kwargs: object) -> list[object]:
+        await step("workers")
+        return [
+            PipelineEvent.FAN_OUT_STARTED,
+            WorkerCompletedEvent(unit_id="one", exit_code=0),
+            PipelineEvent.ALL_WORKERS_COMPLETE,
+        ]
+
+    async def check(*_args: object, **_kwargs: object) -> ProcessResult:
+        await step("check")
+        return ProcessResult(("sh",), 0, "", "")
+
+    _declare_a_check(run.root)
+    run.monkeypatch.setattr(coordinator, "run_fan_out", workers)
+    run.monkeypatch.setattr(runner, "run_process_async", check)
+    _effect(
+        run,
+        FanOutEffect(
+            work_units=(_UNIT,),
+            max_workers=1,
+            phase="development",
+            run_post_fanout_verification=True,
+        ),
+    )
+
+    resumed = run.start(PipelineState(phase="development", work_units=(_UNIT,)))
+
+    assert resumed.phase == "development"
+    run.interrupt_after_saving(lambda state: state.phase != "development")
+    assert run.start(resumed).phase != "development"
+    again = ["workers", "check"] if pressed_during == "workers" else ["check"]
+    assert steps == ["workers", "check"][: 1 + (pressed_during == "check")] + again
+
+
+@pytest.mark.parametrize("stopped_by", ["ctrl-c", "a crash", "sigterm"])
+def test_stopped_while_the_work_of_the_workers_lands(run: _Run, stopped_by: str) -> None:
+    landings: list[str] = []
+    finished: list[str] = []
+    landing_fails = stopped_by == "a crash"
+
+    def land(**kwargs: object) -> object:
+        state = kwargs["state"]
+        assert isinstance(state, PipelineState)
+        landings.append(str(state.phase))
+        if landing_fails:
+            raise OSError("the landing broke")
+        if stopped_by == "sigterm":
+            assert callable(signal.getsignal(signal.SIGTERM))
+            os.kill(os.getpid(), signal.SIGTERM)
+        else:
+            os.kill(os.getpid(), signal.SIGINT)
+        finished.append("landing")
+        return state
+
+    async def workers(**_kwargs: object) -> list[object]:
+        return [
+            PipelineEvent.FAN_OUT_STARTED,
+            WorkerCompletedEvent(unit_id="one", exit_code=0),
+            PipelineEvent.ALL_WORKERS_COMPLETE,
+        ]
+
+    run.monkeypatch.setattr(coordinator, "run_fan_out", workers)
+    run.monkeypatch.setattr(runner, "_integrate_after_fan_out", land)
+    _effect(run, FanOutEffect(work_units=(_UNIT,), max_workers=1, phase="development"))
+    if landing_fails:
+        run.interrupt_after_saving(lambda state: state.last_error is not None)
+
+    resumed = run.start(PipelineState(phase="development", work_units=(_UNIT,)))
+
+    assert landings != ["development"] and len(landings) == 1
+    assert ("the landing broke" in str(resumed.last_error)) is landing_fails
+    assert resumed.work_units == ()
+    assert finished == (["landing"] if stopped_by == "sigterm" else [])
+    assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
 
 
 def test_after_a_missing_plan_sends_the_run_back(run: _Run) -> None:

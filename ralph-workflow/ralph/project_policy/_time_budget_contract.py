@@ -34,7 +34,7 @@ _ENFORCED_LIMIT_FLOORS: Final[dict[str, dict[str, float]]] = {
 }
 
 _DURATION_RE: Final[re.Pattern[str]] = re.compile(
-    r"(?P<amount>\d+(?:\.\d+)?)\s*(?P<unit>minutes?|mins?|m|seconds?|secs?|s)\b",
+    r"(?P<amount>\d+(?:\.\d+)?)\s*(?P<unit>hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b",
     re.IGNORECASE,
 )
 
@@ -178,7 +178,14 @@ def _seconds(value: str) -> float | None:
         return None
     amount = float(str(match.group("amount")))
     unit = str(match.group("unit")).lower()
-    return amount * 60.0 if unit.startswith("m") else amount
+    return amount * {"h": 3600.0, "m": 60.0}.get(unit[0], 1.0)
+
+
+def declared_verify_limit(content: str) -> float:
+    value = _fact_value(content, "verification_enforced_limit")
+    if value is None or _is_deferred_or_placeholder(value):
+        return 0.0
+    return _seconds(value) or 0.0
 
 
 def _enforced_limit_findings(content: str, path: str, filename: str) -> list[PolicyFinding]:
@@ -250,4 +257,9 @@ def check_fixed_time_caps(content: str, path: str, filename: str) -> list[Policy
     return findings
 
 
-__all__ = ["OVERAGE_FACT_KEY", "TIME_BUDGET_POLICY_FILES", "check_fixed_time_caps"]
+__all__ = [
+    "OVERAGE_FACT_KEY",
+    "TIME_BUDGET_POLICY_FILES",
+    "check_fixed_time_caps",
+    "declared_verify_limit",
+]

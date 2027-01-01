@@ -1,19 +1,26 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import signal
 import sys
+import threading
+import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib import import_module
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Final, Protocol, cast
 
 from loguru import logger
 
+from ralph.agents.invoke.agent_temp_dir import contained_run_env, private_agent_tmpdir
 from ralph.agents.registry import AgentRegistry
 from ralph.agents.subprocess_executor import SubprocessAgentExecutor
 from ralph.display.context import make_display_context
 from ralph.display.parallel_display import ParallelDisplay
-from ralph.executor.process import run_process_async
+from ralph.executor.process import TIMEOUT_EXIT_CODE, run_process_async
+from ralph.failure_digest import without_passing_reports
 from ralph.interrupt.asyncio_bridge import SignalBridge, install_signal_handlers
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.mcp.artifacts.handoffs import handoff_path_for_artifact
@@ -32,18 +39,29 @@ from ralph.pipeline.events import (
     PostFanoutVerificationEvent,
     WorkerFailedEvent,
 )
+from ralph.pipeline.gate_failure_lines import excerpt_of_failures
+from ralph.pipeline.gate_output import readable_gate_output
+from ralph.pipeline.gate_slot_runner import RUNNER_MODULE
 from ralph.pipeline.parallel import coordinator
 from ralph.pipeline.parallel.mode import SameWorkspaceContext
 from ralph.pipeline.parallel.worker_manifest import ParallelWorkerManifest
 from ralph.pipeline.parallel.worker_runtime import build_worker_runtime_paths
+from ralph.pipeline.publication_gate import (
+    PUBLICATION_GATE_TIMEOUT_SECONDS,
+    resolve_publication_gate,
+)
+from ralph.pipeline.publication_gate_slots import GATE_SLOT_WAIT_SECONDS
 from ralph.pipeline.reducer import reduce as reducer_reduce
 from ralph.pipeline.verification_result import VerificationResult
 from ralph.pipeline.worker_state import WorkerStatus
+from ralph.process.session_orphan_reaper import reaped_process_scope
+from ralph.project_policy._time_budget_contract import declared_verify_limit
+from ralph.project_policy.verify_command import VERIFICATION_POLICY_RELPATH, VERIFY_COMMAND_FACT
 from ralph.prompts.payload_refs import sanitize_surrogates
 from ralph.workspace import FsWorkspace
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
     from rich.console import Console
@@ -84,6 +102,9 @@ if TYPE_CHECKING:
         def __call__(self, *args: object, **kwargs: object) -> tuple[PipelineState, object]: ...
 
 
+_MOST_OUTPUT_CHARS: Final[int] = 6000
+
+
 @dataclass(frozen=True)
 class _FanOutCtx:
     effect: FanOutEffect
@@ -103,7 +124,6 @@ class _FanOutCtx:
     run_process_async_fn: _RunProcessAsyncFn | None = None
     reducer_reduce_fn: _ReducerReduceFn | None = None
     pipeline_deps: PipelineDeps | None = None
-    on_successful_completion: Callable[[PipelineState], PipelineState] | None = None
 
 
 def _notify_subscriber(subscriber: _PipelineSubscriberLike | None, state: PipelineState) -> None:
@@ -122,6 +142,10 @@ def _save_checkpoint_or_log(ctx: _FanOutCtx, state: PipelineState, *, message: s
         ckpt.save(state, ckpt.run_state_path(ctx.workspace_scope.root))
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         logger.exception(message, phase=state.phase, err=exc)
+
+
+def _unsuccessful(timed_out: bool) -> str:
+    return "ran out of time" if timed_out else "failed"
 
 
 def write_parallel_development_summary(
@@ -173,7 +197,7 @@ def write_parallel_development_summary(
                 "unit_id": "__verify__",
                 "status": "failed",
                 "artifact_count": 0,
-                "final_message": "workspace verification failed",
+                "final_message": f"workspace verification {_unsuccessful(v.timed_out)}",
             }
         )
         any_failed = True
@@ -187,6 +211,7 @@ def write_parallel_development_summary(
             "ran": v.ran,
             "passed": v.passed,
             "exit_code": v.exit_code,
+            "timed_out": v.timed_out,
         },
     }
 
@@ -261,7 +286,8 @@ def _render_parallel_summary_markdown(content: Mapping[str, object]) -> str:
         exit_code = verification.get("exit_code")
         lines.extend(["", "## Verification"])
         if ran:
-            result = "passed" if passed else f"failed (exit code {exit_code})"
+            outcome = _unsuccessful(verification.get("timed_out") is True)
+            result = "passed" if passed else f"{outcome} (exit code {exit_code})"
             lines.extend(["", f"Ran: yes — {result}"])
         else:
             lines.extend(["", "Ran: no"])
@@ -488,64 +514,146 @@ def _resume_fan_out_state(
     return resumed_state, resume_units
 
 
-async def _run_post_fanout_verification(
-    workspace_scope: WorkspaceScope,
-    *,
-    run_process_async_fn: _RunProcessAsyncFn | None = None,
-) -> str | None:
-    logger.debug("Running post-fanout workspace-wide verification (serialized)")
-    _run = (
-        run_process_async_fn
-        if run_process_async_fn is not None
-        else cast("_RunProcessAsyncFn", run_process_async)
+def _runnable_check_command(root: Path, display: ParallelDisplay) -> str | None:
+    declaration = resolve_publication_gate(root)
+    if declaration is not None and declaration.command is not None:
+        return declaration.command
+    missing = "no" if declaration is None else "no runnable"
+    display.emit(
+        "run",
+        f"no check after the parallel workers: {VERIFICATION_POLICY_RELPATH} declares "
+        f"{missing} {VERIFY_COMMAND_FACT}",
     )
-    verify_result = await _run(
-        "make",
-        ["-C", str(workspace_scope.root / "ralph-workflow"), "verify"],
-    )
-    if verify_result.returncode != 0:
-        return (
-            f"Post-fanout workspace verification failed "
-            f"(exit {verify_result.returncode}): "
-            f"{verify_result.stderr.strip() or verify_result.stdout.strip()}"
-        )
     return None
 
 
-async def _run_verify_phase(
+def _time_for_the_check(root: Path) -> float:
+    try:
+        policy = (root / VERIFICATION_POLICY_RELPATH).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return PUBLICATION_GATE_TIMEOUT_SECONDS
+    return max(PUBLICATION_GATE_TIMEOUT_SECONDS, declared_verify_limit(policy))
+
+
+def _why_it_failed(raw: str) -> str:
+    output = readable_gate_output(raw).strip()
+    return excerpt_of_failures(without_passing_reports(output)) or output[-_MOST_OUTPUT_CHARS:]
+
+
+async def _run_post_fanout_verification(ctx: _FanOutCtx, command: str) -> VerificationResult:
+    run = (
+        ctx.run_process_async_fn
+        if ctx.run_process_async_fn is not None
+        else cast("_RunProcessAsyncFn", run_process_async)
+    )
+    logger.info("Running the project check `{}` after the parallel workers", command)
+    limit = GATE_SLOT_WAIT_SECONDS + _time_for_the_check(ctx.workspace_scope.root)
+    clock = ctx.pipeline_deps.monotonic if ctx.pipeline_deps is not None else time.monotonic
+    started = clock()
+    with (
+        private_agent_tmpdir() as tmpdir,
+        reaped_process_scope("gate", owner_pid=os.getpid()) as scope_env,
+    ):
+        finished = await run(
+            sys.executable,
+            ("-P", "-m", RUNNER_MODULE, "--", "sh", "-c", f"exec 2>&1\n{command}"),
+            cwd=ctx.workspace_scope.root,
+            env={**scope_env, **contained_run_env(tmpdir)},
+            timeout=limit,
+            label="publication-gate",
+        )
+    if finished.returncode == 0:
+        return VerificationResult(ran=True, passed=True, exit_code=0)
+    timed_out = finished.returncode == TIMEOUT_EXIT_CODE and clock() - started >= limit
+    return VerificationResult(
+        ran=True,
+        passed=False,
+        exit_code=finished.returncode,
+        error=(
+            f"Post-fanout workspace verification `{command}` was stopped by Ralph Workflow after "
+            f"{limit / 60:.0f} minutes and has no result: time ran out. That includes "
+            "waiting for other checks. If it needs longer, "
+            f"declare `verification_enforced_limit` in {VERIFICATION_POLICY_RELPATH}"
+            if timed_out
+            else f"Post-fanout workspace verification failed: `{command}` "
+            f"(exit {finished.returncode}): {_why_it_failed(finished.stdout or finished.stderr)}"
+        ),
+        timed_out=timed_out,
+    )
+
+
+async def _check_after_workers(
     ctx: _FanOutCtx, current: PipelineState, any_worker_failed: bool
-) -> tuple[PipelineState, VerificationResult]:
+) -> VerificationResult:
+    skipped = VerificationResult(ran=False, passed=None, exit_code=None)
     if not ctx.effect.run_post_fanout_verification:
-        return current, VerificationResult(ran=False, passed=None, exit_code=None)
+        return skipped
     if any_worker_failed:
         logger.debug("Post-fanout verification skipped: one or more workers failed in this wave")
-        return current, VerificationResult(ran=False, passed=None, exit_code=None)
-    verify_error = await _run_post_fanout_verification(
-        ctx.workspace_scope, run_process_async_fn=ctx.run_process_async_fn
-    )
-    if verify_error is not None:
-        logger.error(verify_error)
-        v = VerificationResult(ran=True, passed=False, exit_code=1)
-        verify_ev = PostFanoutVerificationEvent(success=False, exit_code=1, error=verify_error)
-    else:
-        v = VerificationResult(ran=True, passed=True, exit_code=0)
-        verify_ev = PostFanoutVerificationEvent(success=True, exit_code=0)
-    _reduce = (
-        ctx.reducer_reduce_fn
-        if ctx.reducer_reduce_fn is not None
-        else cast("_ReducerReduceFn", reducer_reduce)
-    )
-    current, _ = _reduce(current, verify_ev, ctx.policy_bundle.pipeline)
-    _notify_subscriber(ctx.pipeline_subscriber, current)
+        return skipped
+    command = _runnable_check_command(ctx.workspace_scope.root, ctx.display)
+    if command is None:
+        return skipped
     _save_checkpoint_or_log(
         ctx,
         current,
-        message="Checkpoint save failed after verification in phase={phase}: {err}",
+        message="Checkpoint save failed before verification in phase={phase}: {err}",
     )
-    return current, v
+    return await _run_post_fanout_verification(ctx, command)
 
 
-async def _run_fan_out_async(ctx: _FanOutCtx) -> PipelineState:
+def _after_the_check(
+    ctx: _FanOutCtx,
+    current: PipelineState,
+    verification: VerificationResult,
+    reduce_event: _ReducerReduceFn,
+) -> PipelineState:
+    if not verification.ran:
+        return current
+    if verification.error is not None:
+        logger.error("{}", verification.error)
+    checked, _ = reduce_event(
+        current,
+        PostFanoutVerificationEvent(
+            success=verification.passed is True,
+            exit_code=verification.exit_code or 0,
+            error=verification.error,
+        ),
+        ctx.policy_bundle.pipeline,
+    )
+    _notify_subscriber(ctx.pipeline_subscriber, checked)
+    return checked
+
+
+def _recovered_from_a_crash(
+    ctx: _FanOutCtx, current: PipelineState, exc: BaseException, reduce_event: _ReducerReduceFn
+) -> PipelineState:
+    logger.exception(
+        "Fan-out execution crashed in phase={phase}: {err}",
+        phase=current.phase,
+        err=exc,
+    )
+    failure_event = PhaseFailureEvent(
+        phase=current.phase,
+        reason=f"Fan-out execution crashed: {type(exc).__name__}: {exc}",
+        recoverable=True,
+    )
+    recovered, _ = reduce_event(
+        current,
+        failure_event,
+        ctx.policy_bundle.pipeline,
+        recovery=_recovery_owner(ctx),
+    )
+    _notify_subscriber(ctx.pipeline_subscriber, recovered)
+    _save_checkpoint_or_log(
+        ctx,
+        recovered,
+        message=("Checkpoint save failed while recording fan-out recovery in phase={phase}: {err}"),
+    )
+    return recovered
+
+
+async def _run_fan_out_async(ctx: _FanOutCtx) -> tuple[PipelineState, bool]:
     current = ctx.state
     _reduce = (
         ctx.reducer_reduce_fn
@@ -604,42 +712,40 @@ async def _run_fan_out_async(ctx: _FanOutCtx) -> PipelineState:
             ctx.pipeline_subscriber,
             reducer_reduce_fn=_reduce,
         )
-        if not resume_units:
+        fan_out_events = (
+            await coordinator.run_fan_out(
+                effect=FanOutEffect(
+                    work_units=resume_units,
+                    max_workers=ctx.effect.max_workers,
+                    phase=ctx.effect.phase,
+                ),
+                executor=executor,
+                display=ctx.display,
+                ctx=worker_ctx,
+            )
+            if resume_units
+            else [PipelineEvent.ALL_WORKERS_COMPLETE]
+        )
+        for ev in fan_out_events:
+            if ev != PipelineEvent.ALL_WORKERS_COMPLETE:
+                current, _ = _reduce(current, ev, ctx.policy_bundle.pipeline)
+                _notify_subscriber(ctx.pipeline_subscriber, current)
+        wave_state = current
+        any_worker_failed = any(isinstance(ev, WorkerFailedEvent) for ev in fan_out_events)
+        verification = await _check_after_workers(ctx, current, any_worker_failed)
+        if PipelineEvent.ALL_WORKERS_COMPLETE in fan_out_events:
             current, _ = _reduce(
                 current, PipelineEvent.ALL_WORKERS_COMPLETE, ctx.policy_bundle.pipeline
             )
-            current = _cleared_after_successful_wave(current)
             _notify_subscriber(ctx.pipeline_subscriber, current)
-            _save_checkpoint_or_log(
-                ctx,
-                current,
-                message="Checkpoint save failed after resumed fan-out in phase={phase}: {err}",
-            )
-            return current
-
-        fan_out_events = await coordinator.run_fan_out(
-            effect=FanOutEffect(
-                work_units=resume_units,
-                max_workers=ctx.effect.max_workers,
-                phase=ctx.effect.phase,
-            ),
-            executor=executor,
-            display=ctx.display,
-            ctx=worker_ctx,
+        current = _after_the_check(
+            ctx, _cleared_after_successful_wave(current), verification, _reduce
         )
-        for ev in fan_out_events:
-            current, _ = _reduce(current, ev, ctx.policy_bundle.pipeline)
-            _notify_subscriber(ctx.pipeline_subscriber, current)
-        wave_state = current
-        current = _cleared_after_successful_wave(current)
         _save_checkpoint_or_log(
             ctx,
             current,
             message="Checkpoint save failed after fan-out in phase={phase}: {err}",
         )
-
-        any_worker_failed = any(isinstance(ev, WorkerFailedEvent) for ev in fan_out_events)
-        current, verification = await _run_verify_phase(ctx, current, any_worker_failed)
         write_parallel_development_summary(
             ctx.workspace_scope, ctx.effect, wave_state, verification
         )
@@ -651,50 +757,32 @@ async def _run_fan_out_async(ctx: _FanOutCtx) -> PipelineState:
                 for worker in wave_state.worker_states.values()
             )
         )
-        verification_passed = (
-            not ctx.effect.run_post_fanout_verification or verification.passed is True
-        )
-        if (
-            all_workers_succeeded
-            and verification_passed
-            and ctx.on_successful_completion is not None
-        ):
-            return ctx.on_successful_completion(current)
-        return current
+        return current, all_workers_succeeded and verification.passed is not False
     except KeyboardInterrupt:
         raise
     except (OSError, RuntimeError, ValueError, KeyError, SystemExit) as exc:
-        logger.exception(
-            "Fan-out execution crashed in phase={phase}: {err}",
-            phase=current.phase,
-            err=exc,
-        )
-        failure_event = PhaseFailureEvent(
-            phase=current.phase,
-            reason=f"Fan-out execution crashed: {type(exc).__name__}: {exc}",
-            recoverable=True,
-        )
-        recovered, _ = _reduce(
-            current,
-            failure_event,
-            ctx.policy_bundle.pipeline,
-            recovery=_recovery_owner(ctx),
-        )
-        _notify_subscriber(ctx.pipeline_subscriber, recovered)
-        _save_checkpoint_or_log(
-            ctx,
-            recovered,
-            message=(
-                "Checkpoint save failed while recording fan-out recovery in phase={phase}: {err}"
-            ),
-        )
-        return recovered
+        return _recovered_from_a_crash(ctx, current, exc, _reduce), False
     finally:
         if teardown_fn is not None:
             try:
                 teardown_fn()
             except (OSError, RuntimeError, ValueError, KeyError):
                 logger.debug("install_signal_handlers teardown raised")
+
+
+@contextmanager
+def _sigterm_waits_for_the_landing() -> Iterator[None]:
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    received = threading.Event()
+    before = signal.signal(signal.SIGTERM, lambda _signum, _frame: received.set())
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, before or signal.SIG_DFL)
+    if received.is_set():
+        raise KeyboardInterrupt
 
 
 def execute_fan_out_sync(
@@ -743,9 +831,20 @@ def execute_fan_out_sync(
         run_process_async_fn=run_process_fn,
         reducer_reduce_fn=reducer_fn,
         pipeline_deps=pipeline_deps,
-        on_successful_completion=on_successful_completion,
     )
-    return asyncio.run(_run_fan_out_async(ctx))
+    try:
+        finished, to_land = asyncio.run(_run_fan_out_async(ctx))
+    except asyncio.CancelledError:
+        raise KeyboardInterrupt from None
+    if not to_land or on_successful_completion is None:
+        return finished
+    with _sigterm_waits_for_the_landing():
+        try:
+            return on_successful_completion(finished)
+        except (OSError, RuntimeError, ValueError, KeyError, SystemExit) as exc:
+            return _recovered_from_a_crash(
+                ctx, finished, exc, reducer_fn or cast("_ReducerReduceFn", reducer_reduce)
+            )
 
 
 def parallel_worker_command(manifest_path: Path | None = None) -> tuple[str, ...]:

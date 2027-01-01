@@ -8,3 +8,5 @@ class VerificationResult:
     ran: bool
     passed: bool | None
     exit_code: int | None
+    error: str | None = None
+    timed_out: bool = False

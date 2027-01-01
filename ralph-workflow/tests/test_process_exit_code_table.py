@@ -370,9 +370,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "59a20cb2c6236aa03bab3c3f0bded1f30dda165a6ba77584aeba1382cb61cdb6"
+    "283cdee2742337f6d33833673ab1cde8f1771f8800cd67404f5c668e3fc900fb"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
+    "The reviewed inventory adds publication-gate in fan_out.py (the check after parallel workers runs the same project command as the gate, so every failure stays loud). "
     "The reviewed inventory adds git-subfolder-project (rev-list and ls-files before a start; a "
     "failure is a real error, and the start is then not refused). "
     "The reviewed inventory adds own-skill-commit (rev-parse and diff-tree of the commit "

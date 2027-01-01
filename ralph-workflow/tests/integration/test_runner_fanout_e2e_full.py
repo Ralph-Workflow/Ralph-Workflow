@@ -88,6 +88,13 @@ def _patch_infra(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.fixture(autouse=True)
+def _declared_check(tmp_path: Path) -> None:
+    policy = tmp_path / "docs/ralph-workflow-policy/verification-policy.md"
+    policy.parent.mkdir(parents=True)
+    policy.write_text("RALPH-FACT: authoritative_verify_command: `make check-all`\n", "utf-8")
+
+
 class TestFanoutVerificationAndHandoff:
     def test_fanout_then_serialized_post_fanout_verification_runs_once(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
