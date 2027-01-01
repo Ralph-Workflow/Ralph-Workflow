@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import io
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -27,6 +28,13 @@ from tests._pipeline_deps_factory import make_test_pipeline_deps
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_run_whose_git_was_lost_before_the_first_step_starts_no_agent": (
+        "the same words are expected, but read without the prefix of each wrapped line, because "
+        "the place of a line break depends on the length of the temp path"
+    ),
+}
 
 _POLICY = load_policy(Path(__file__).parents[2] / "ralph" / "policy" / "defaults")
 _REVIEW = "development_commit_review"
@@ -141,6 +149,10 @@ class _Run:
             for line in self.out.getvalue().splitlines()
             if "[phase-close]" in line and "phase=" in line
         ]
+
+    def said(self) -> str:
+        unwrapped = re.sub(r"(?m)^\S+ \[output\]\[run\] ", "", self.out.getvalue())
+        return " ".join(unwrapped.split())
 
 
 @pytest.fixture
@@ -279,7 +291,7 @@ def test_a_run_that_loses_its_git_ends_and_says_why(run: _Run) -> None:
     assert run.start(lose_git, elapsed=1.0) == 1
 
     assert len(run.steps) == 1
-    shown = " ".join(run.out.getvalue().split())
+    shown = run.said()
     assert "nothing can be committed any more" in shown
     assert "--resume" in shown
 
@@ -296,4 +308,4 @@ def test_a_run_whose_git_was_lost_before_the_first_step_starts_no_agent(
     assert run.start(lambda _state: 0, elapsed=1.0) == 1
 
     assert run.steps == []
-    assert "belongs to the repository in" in " ".join(run.out.getvalue().split())
+    assert "belongs to the repository in" in run.said()
