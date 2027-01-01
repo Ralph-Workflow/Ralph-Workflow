@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from unittest.mock import patch
 
 import pytest
@@ -28,6 +28,17 @@ from tests._support.typed_accessors import (
     must_mapping,
     must_str_dict,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_merge_collision_is_told_once_for_all_agent_starts": (
+        "replaces test_merge_collision_emits_warning: a server that the user sets in mcp.toml on "
+        "purpose is information, told once per run and not a warning at every agent start; the "
+        "name of the server and the word overrides are still checked"
+    ),
+}
 
 pytestmark = pytest.mark.timeout_seconds(5)
 
@@ -111,19 +122,41 @@ def test_merge_collision_mcp_toml_wins() -> None:
     assert winning.url == "http://toml.example/mcp"
 
 
-def test_merge_collision_emits_warning() -> None:
-    warnings: list[str] = []
-    sink_id = logger.add(lambda msg: warnings.append(str(msg)), level="WARNING")
-    try:
-        native = (
-            UpstreamMcpServer(name="shared", transport="http", url="http://native.example/mcp"),
-        )
-        toml = (UpstreamMcpServer(name="shared", transport="http", url="http://toml.example/mcp"),)
-        merge_mcp_toml_into_upstreams(native, toml)
-    finally:
-        logger.remove(sink_id)
+@pytest.fixture
+def told() -> Iterator[list[str]]:
+    lines: list[str] = []
+    sink_id = logger.add(lines.append, level="DEBUG", format="{level} {message}")
+    yield lines
+    logger.remove(sink_id)
 
-    assert any("shared" in w and "overrides" in w for w in warnings)
+
+def _agents_own(name: str) -> UpstreamMcpServer:
+    return UpstreamMcpServer(name=name, transport="http", url="http://native.example/mcp")
+
+
+def _from_mcp_toml(name: str) -> UpstreamMcpServer:
+    return UpstreamMcpServer(
+        name=name, transport="http", url="http://toml.example/mcp", origin="custom"
+    )
+
+
+def test_merge_collision_is_told_once_for_all_agent_starts(told: list[str]) -> None:
+    for _agent_start in range(3):
+        for name in ("told-once-a", "told-once-b"):
+            merge_mcp_toml_into_upstreams((_agents_own(name),), (_from_mcp_toml(name),))
+
+    assert [line.strip() for line in told] == [
+        f"INFO mcp.toml server '{name}' overrides agent-native upstream config"
+        for name in ("told-once-a", "told-once-b")
+    ]
+
+
+def test_a_server_that_was_merged_before_does_not_override_itself(told: list[str]) -> None:
+    toml = (_from_mcp_toml("merged-before"),)
+
+    assert merge_mcp_toml_into_upstreams(toml, toml) == toml
+
+    assert told == []
 
 
 def test_merge_empty_toml_is_noop() -> None:

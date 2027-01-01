@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import json
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -78,17 +79,22 @@ def mcp_config_as_upstreams(mcp_config: McpConfig) -> tuple[UpstreamMcpServer, .
     )
 
 
+def _tell_override(name: str) -> None:
+    logger.info("mcp.toml server '{}' overrides agent-native upstream config", name)
+
+
+_tell_override_once = lru_cache(maxsize=256)(_tell_override)
+
+
 def merge_mcp_toml_into_upstreams(
     agent_native: tuple[UpstreamMcpServer, ...],
     mcp_toml_servers: tuple[UpstreamMcpServer, ...],
 ) -> tuple[UpstreamMcpServer, ...]:
     merged: dict[str, UpstreamMcpServer] = {s.name: s for s in agent_native}
     for server in mcp_toml_servers:
-        if server.name in merged:
-            logger.warning(
-                "mcp.toml server '{}' overrides agent-native upstream config",
-                server.name,
-            )
+        replaced = merged.get(server.name)
+        if replaced is not None and replaced.origin != server.origin:
+            _tell_override_once(server.name)
         merged[server.name] = server
     return tuple(merged.values())
 
