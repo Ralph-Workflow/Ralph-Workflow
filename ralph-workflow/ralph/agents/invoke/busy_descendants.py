@@ -97,6 +97,14 @@ class BusyDescendantProbe:
         self.busy_pids(root_pid)
         return frozenset(self._history[-1][1]) if self._history else frozenset()
 
+    def has_no_child(self, root_pid: int | None) -> bool:
+        if (root_pid or 0) <= _INIT_PID:
+            return False
+        try:
+            return not self._process(root_pid or 0).children(recursive=True)
+        except (psutil.Error, OSError):
+            return False
+
     def busy_pids(self, root_pid: int) -> frozenset[int]:
         now = self._clock()
         if root_pid != self._root_pid:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from ralph.agents.idle_watchdog import WatchdogFireReason
 from ralph.agents.invoke._completion_termination import AttemptEnded
@@ -25,6 +25,18 @@ def waiting_limit_message(timeout_seconds: float, diagnostic: Mapping[str, objec
         f" oldest_child_seconds={facts.get('oldest_child_seconds', '?')}s,"
         f" workspace_event_delta={facts.get('workspace_event_delta', '?')},"
         f" lifecycle_only_activity={facts.get('lifecycle_only_activity', '?')})"
+    )
+
+
+def no_output_message(timeout_seconds: float, diagnostic: Mapping[str, object] | None) -> str:
+    message = f"Agent produced no output for {timeout_seconds:.0f}s"
+    snapshot = (diagnostic or {}).get("watchdog_snapshot")
+    if not isinstance(snapshot, dict) or "open_command" not in snapshot:
+        return message
+    facts = cast("dict[str, object]", snapshot)
+    return (
+        f"{message}; its command `{facts['open_command']}` started"
+        f" {facts.get('open_command_seconds')}s before the stop and had not reported its end"
     )
 
 
@@ -82,8 +94,8 @@ class _IdleStreamTimeoutError(AttemptEnded, RuntimeError):
                 f"for {duration} (no_progress_quiet trip)"
             )
         else:
-            msg = f"Agent produced no output for {timeout_seconds:.0f}s"
+            msg = no_output_message(timeout_seconds, diagnostic)
         super().__init__(msg)
 
 
-__all__ = ["_IdleStreamTimeoutError", "waiting_limit_message"]
+__all__ = ["_IdleStreamTimeoutError", "no_output_message", "waiting_limit_message"]

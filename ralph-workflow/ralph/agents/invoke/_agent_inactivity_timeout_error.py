@@ -3,7 +3,10 @@ from __future__ import annotations
 from ralph.agents.idle_watchdog import WatchdogFireReason
 from ralph.agents.invoke._agent_invocation_error import AgentInvocationError
 from ralph.agents.invoke._fire_reason_issuer import termination_issuer_for_fire_reason
-from ralph.agents.invoke._idle_stream_timeout_error import waiting_limit_message
+from ralph.agents.invoke._idle_stream_timeout_error import (
+    no_output_message,
+    waiting_limit_message,
+)
 from ralph.agents.invoke._inactivity_timeout_opts import InactivityTimeoutOpts
 
 
@@ -89,7 +92,7 @@ class AgentInactivityTimeoutError(AgentInvocationError):
                 " — invocation never recorded any activity)"
             )
         else:
-            stderr_msg = f"Agent produced no output for {timeout_seconds:.0f}s"
+            stderr_msg = no_output_message(timeout_seconds, _opts.diagnostic)
         super().__init__(
             agent_name,
             -1,

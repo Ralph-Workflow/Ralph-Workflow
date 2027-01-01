@@ -2905,6 +2905,13 @@ ralph.agents.idle_watchdog.idle_watchdog
    :members:
    :show-inheritance:
 
+ralph.agents.idle_watchdog.open_command
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.agents.idle_watchdog.open_command
+   :members:
+   :show-inheritance:
+
 ralph.agents.idle_watchdog.repetition_tracker
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

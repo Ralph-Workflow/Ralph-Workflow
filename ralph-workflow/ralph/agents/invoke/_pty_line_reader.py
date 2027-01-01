@@ -89,6 +89,7 @@ from ralph.agents.invoke._session import (
     TURN_BOUNDARY_MARKER,
     extract_visible_tui_transport_session_id,
 )
+from ralph.agents.invoke._started_commands import note_started_command
 from ralph.agents.invoke._tool_call_extraction import (
     extract_finished_call_seconds,
     extract_tool_result_call_id,
@@ -948,6 +949,9 @@ class PtyLineReader:
             return self._durable_completion_is_terminal()
         return False
 
+    def _agent_has_no_child(self) -> bool:
+        return self._busy_descendants.has_no_child(self._handle.pid)
+
     def _descendants_busy(self) -> bool:
         try:
             return self._busy_descendants.busy(self._handle.pid)
@@ -1351,6 +1355,12 @@ class PtyLineReader:
                 tool_name, tool_args = tool_call
                 call_id = _extract_tool_call_id_from_activity_signal(activity_signal.raw)
                 watchdog.record_tool_call_activity(tool_name, tool_args, call_id=call_id)
+                note_started_command(
+                    watchdog,
+                    activity_signal.raw,
+                    tool_call,
+                    agent_has_no_child=self._agent_has_no_child,
+                )
                 took_seconds = extract_finished_call_seconds(activity_signal.raw)
                 if took_seconds is not None:
                     watchdog.record_tool_call_duration(took_seconds)

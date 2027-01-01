@@ -99,6 +99,7 @@ from .corroboration_snapshot import (
     CorroborationSnapshot,
     WaitingCorroborator,
 )
+from .open_command import OpenCommand
 from .repetition_tracker import RepetitionTracker
 from .waiting_status_kind import WaitingStatusKind
 from .watchdog_fire_reason import WatchdogFireReason
@@ -198,7 +199,7 @@ class IdleWatchdog:
     _suspicion_announced_for_run: bool = field(default=False, init=False)
     _last_tool_result_at: float | None = field(default=None, init=False)
     _awaiting_post_tool_result_progression: bool = field(default=False, init=False)
-    _tool_call_open: bool = field(default=False, init=False)
+    _open_command: OpenCommand = field(default_factory=OpenCommand, init=False)
     _mcp_tool_call_count: int = field(default=0, init=False)
     _last_mcp_tool_call_at: float | None = field(default=None, init=False)
     _subagent_progress_count: int = field(default=0, init=False)
@@ -270,7 +271,7 @@ class IdleWatchdog:
         self._suspicion_announced_for_run = False
         self._last_tool_result_at: float | None = None
         self._awaiting_post_tool_result_progression = False
-        self._tool_call_open = False
+        self._open_command = OpenCommand()
         self._mcp_tool_call_count = 0
         self._last_mcp_tool_call_at: float | None = None
         self._subagent_progress_count = 0
@@ -672,6 +673,11 @@ class IdleWatchdog:
     ) -> None:
         activity_record_tool_call_activity(self, tool_name, tool_args, call_id=call_id)
 
+    def record_command_start(
+        self, name: str, *, process_is_gone: Callable[[], bool] | None = None
+    ) -> None:
+        self._open_command.start(name, self._clock.monotonic(), process_is_gone=process_is_gone)
+
     def record_tool_call_duration(self, took_seconds: float) -> None:
         self._repetition_tracker.note_reported_duration(took_seconds)
 
@@ -713,7 +719,7 @@ class IdleWatchdog:
         self._mcp_tool_call_count += 1
         self._last_mcp_tool_call_at = timestamp
         if runs_a_command(tool_name):
-            self._tool_call_open = True
+            self._open_command.start(tool_name, timestamp)
 
     def record_subagent_work(
         self, now: float | None = None, *, description: str | None = None
@@ -903,7 +909,7 @@ class IdleWatchdog:
             diag["lifecycle_only_activity"] = True
         if current.alive_by is not None:
             diag["alive_by"] = current.alive_by
-        if current.only_a_step_is_open and not self._tool_call_open:
+        if current.only_a_step_is_open and not self._open_command.is_open:
             diag["only_a_step_is_open"] = True
         return diag
 
@@ -1092,9 +1098,9 @@ class IdleWatchdog:
     ) -> WatchdogVerdict:
         idle_timeout = self._config.idle_timeout_seconds
         open_command_counts = (
-            self._tool_call_open
-            and idle_timeout is not None
-            and idle_elapsed < idle_timeout + OPEN_COMMAND_GRACE_SECONDS
+            idle_timeout is not None
+            and idle_timeout <= idle_elapsed < idle_timeout + OPEN_COMMAND_GRACE_SECONDS
+            and self._open_command.may_still_run()
         )
 
         def classify_with_open_tool_call() -> AgentExecutionState:

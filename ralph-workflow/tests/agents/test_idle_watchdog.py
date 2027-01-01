@@ -1308,6 +1308,7 @@ def _line_activity_reader(strategy: object, *, parser_key: str = "generic") -> S
         _input_prompt=None,
         _parser_key=parser_key,
         _opencode_throttle=None,
+        _agent_has_no_child=lambda: False,
     )
 
 
@@ -10687,6 +10688,11 @@ class _RecordingWatchdog:
     ) -> None:
         del call_id
         self.tool_call_observations.append((tool_name, tool_args))
+
+    def record_command_start(
+        self, name: str, *, process_is_gone: Callable[[], bool] | None = None
+    ) -> None:
+        del name, process_is_gone
 
     def record_activity(self) -> None:
         self.activity_records.append("activity")
