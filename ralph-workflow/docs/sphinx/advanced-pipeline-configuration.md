@@ -107,6 +107,10 @@ description = "Development analysis loop iteration counter"
 
 Use this when you want to cap how many times a phase can bounce between implementation and analysis.
 
+A development round that a red project check sends back does not count, because no
+analysis ran. Those rounds have their own limit, described with the publication gate in
+the configuration reference.
+
 ### `[budget_counters.*]`
 
 Budget counters track broader iteration budgets.

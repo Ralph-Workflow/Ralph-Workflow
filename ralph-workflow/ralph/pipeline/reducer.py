@@ -1231,8 +1231,14 @@ def _reduce_publication_gate_failure(
     loop_phase = publication_gate_loop_phase(policy, event.phase)
     if loop_phase is None:
         return blocked, []
-    return _handle_analysis_loopback(
-        blocked.copy_with(phase=loop_phase), policy, routing_timing=routing_timing
+    loop_policy = policy.phases[loop_phase].loop_policy
+    sent_back = blocked.copy_with(
+        phase=loop_phase,
+        review_outcome=(loop_policy.loopback_review_outcome if loop_policy is not None else None)
+        or blocked.review_outcome,
+    )
+    return _resolve_or_terminal(
+        sent_back, "loopback", policy, "red project check", routing_timing=routing_timing
     )
 
 

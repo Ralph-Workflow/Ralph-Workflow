@@ -30,6 +30,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_failed_gate_routes_the_run_back_into_development_with_feedback": (
+        "the analysis count after a red project check is 0 instead of 1: no analysis ran, and "
+        "the charge used up the reviews of repairs an analysis had asked for; red rounds stay "
+        "bounded by their own limit of five"
+    ),
     "test_a_new_gate_failure_gets_its_own_route_back_budget": (
         "replaced by test_another_failure_gets_no_rounds_of_its_own_before_the_gate_passes: a "
         "shrinking or alternating failure looked new on every landing, so the bound was never "
@@ -214,7 +219,7 @@ def test_a_failed_gate_routes_the_run_back_into_development_with_feedback(
     assert routed.phase != "failed_terminal"
     assert routed.last_error is not None
     assert "ruff failed" in routed.last_error
-    assert routed.get_loop_iteration("development_analysis_iteration") == 1
+    assert routed.get_loop_iteration("development_analysis_iteration") == 0
 
 
 def test_repeated_gate_failures_stop_routing_back_once_the_budget_is_spent(

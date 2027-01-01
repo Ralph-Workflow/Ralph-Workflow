@@ -505,7 +505,11 @@ its message names the skill update as one of the changes since the last pass.
 A red gate, or a timeout, routes the run back to
 the development loop with the gate output as its retry feedback, through the
 analysis loopback the policy already declares, at most five times until the gate
-passes again, whatever fails in between.
+passes again, whatever fails in between. Such a round uses up none of the analyses
+that `loop_counters` allows, because no analysis ran. With the bundled limits (five
+analyses, five red rounds in a row), a cycle takes at most 36 development rounds to
+its final commit, if no agent fails, and the time limit of the cycle usually ends it
+earlier.
 When the verify command passes, Ralph Workflow notes the commit in the shared Git
 directory, so the repository's other worktrees know of it. In a worktree where
 the command has not passed yet, a red gate goes back to development once if the
