@@ -9,7 +9,7 @@ from ralph.recovery.agent_unavailability_tracker import (
 from ralph.recovery.unavailability_reason import ReasonBackoffPolicy, UnavailabilityReason
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
-    "test_all_default_reasons_saturate_at_five_hours": "operator rule: an agent is either on cooldown or not; the unproductive_limit, retry_limit and candidate_unavailable cooldowns that replace permanent demotion deliberately cap at one hour, so the test expects 3_600_000 ms for those reasons and five hours for the rest",
+    "test_all_default_reasons_saturate_at_five_hours": "operator rule: an agent is either on cooldown or not; the unproductive_limit, retry_limit, candidate_unavailable and proposal_refused cooldowns that replace permanent demotion deliberately cap at one hour, so the test expects 3_600_000 ms for those reasons and five hours for the rest",
 }
 
 _ONE_HOUR_CAP_MS = 3_600_000
@@ -18,6 +18,7 @@ _ONE_HOUR_CAP_REASONS = frozenset(
         UnavailabilityReason.UNPRODUCTIVE_LIMIT,
         UnavailabilityReason.RETRY_LIMIT,
         UnavailabilityReason.CANDIDATE_UNAVAILABLE,
+        UnavailabilityReason.PROPOSAL_REFUSED,
     }
 )
 

@@ -170,6 +170,7 @@ def record_ledger_only_attempt(
 _NO_PROGRESS_COOLDOWN_REASONS: frozenset[str] = frozenset(
     {
         str(UnavailabilityReason.UNPRODUCTIVE_LIMIT),
+        str(UnavailabilityReason.PROPOSAL_REFUSED),
         str(UnavailabilityReason.DEAD_AGENT_NO_PROGRESS),
     }
 )
@@ -1429,7 +1430,7 @@ class RecoveryController:
         return self.record_confirmed_unavailability(
             phase,
             agent,
-            UnavailabilityReason.UNPRODUCTIVE_LIMIT,
+            UnavailabilityReason.PROPOSAL_REFUSED,
             outlast_attempt=False,
         )
 

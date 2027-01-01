@@ -1545,7 +1545,7 @@ def _reduce_commit_review_rejection(
 ) -> tuple[PipelineState, list[Effect]]:
     proposal_phase = proposal_phase_of(phase_def)
     new_rejections = state.commit_review_rejections + 1
-    author_goes_on = event.fixable_in_place and new_rejections == 1
+    author_goes_on = event.fixable_in_place and not state.rejected_work_kept
     if recovery is not None and state.proposal_author is not None and not author_goes_on:
         recovery.record_rejected_proposal(proposal_phase, state.proposal_author)
 

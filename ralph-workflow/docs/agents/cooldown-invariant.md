@@ -44,9 +44,10 @@ An agent is either on cooldown or available. There are no other states.
 Every exclusion of an agent from selection is a cooldown with a finite
 expiry and a reason; when the expiry passes, the agent is selectable again
 and is retried. Unproductive limits (`unproductive_limit`), commit retry
-limits (`retry_limit`), dead-agent verdicts and failed canary probes
-(`dead_agent_no_progress`), and dead conflict-resolution tool surfaces
-(`candidate_unavailable`) each start such a cooldown. When every agent in a
+limits (`retry_limit`), refused proposals (`proposal_refused`),
+dead-agent verdicts and failed canary probes (`dead_agent_no_progress`),
+and dead conflict-resolution tool surfaces (`candidate_unavailable`) each
+start such a cooldown. When every agent in a
 chain is cooling down, including a sole agent, the phase waits until the
 earliest expiry; it never fails for that.
 
@@ -108,6 +109,7 @@ doubles it, up to the reason's cap.
 | `no_output_after_activity`, `suspicious_timeout_no_output`, `dead_agent_no_progress` | silence after activity, a suspicious timeout, a confirmed dead-agent verdict | 10 s | 5 h |
 | `stale_child_quiet`, `strictly_stuck` | a quiet stale child process, a strictly stuck session | 15 s | 5 h |
 | `unproductive_limit`, `retry_limit`, `candidate_unavailable` | the ledger's unproductive limits, commit retry limits, a dead conflict-resolution tool surface or unregistered commit agent | 60 s | 1 h |
+| `proposal_refused` | a commit review that sent the author's proposal back, except the first rejection in a row that is fixable in place | 60 s | 1 h |
 
 Pi's structured retry and context-length events keep their specific reason
 even when the Pi process exits non-zero. The activity transcript emits a
@@ -132,7 +134,7 @@ even when the Pi process exits non-zero. The activity transcript emits a
   that is fixable in place starts no cooldown: the work stays in the tree and
   its author repairs it. From the second in a row on, and for every rejection
   that rolls the work back, the author rests. An approved review starts the
-  count again.
+  count again, and so does a rejection that rolls the work back.
 - A later, shorter cooldown never shortens a longer one the agent is
   already on.
 - A successful attempt that produces a valid artifact clears only that

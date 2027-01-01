@@ -22,6 +22,7 @@ class UnavailabilityReason(StrEnum):
     UNPRODUCTIVE_LIMIT = "unproductive_limit"
     RETRY_LIMIT = "retry_limit"
     CANDIDATE_UNAVAILABLE = "candidate_unavailable"
+    PROPOSAL_REFUSED = "proposal_refused"
 
 
 AGENT_EXIT_UNAVAILABILITY_REASONS: frozenset[UnavailabilityReason] = frozenset(
@@ -129,6 +130,10 @@ DEFAULT_UNAVAILABILITY_BACKOFF_POLICY = {
         max_backoff_ms=3_600_000,
     ),
     UnavailabilityReason.CANDIDATE_UNAVAILABLE: ReasonBackoffPolicy(
+        base_backoff_ms=60_000,
+        max_backoff_ms=3_600_000,
+    ),
+    UnavailabilityReason.PROPOSAL_REFUSED: ReasonBackoffPolicy(
         base_backoff_ms=60_000,
         max_backoff_ms=3_600_000,
     ),

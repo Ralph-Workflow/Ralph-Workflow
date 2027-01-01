@@ -131,6 +131,13 @@ the cycle timebox, the run retains the saved ref and routes to
 `git diff <proposal-ref>^ <proposal-ref>`; [Troubleshooting](troubleshooting.md#commit-review-rejected-the-run)
 says how to restore single files.
 
+When the reviewer approved the proposal and only one of Ralph Workflow's own
+checks refused it, the work stays in the tree and its author keeps its place:
+it gets one more try with the exact reason. From the second such refusal in a
+row, and after every other refusal, the author rests for a `proposal_refused`
+cooldown so that another agent gets a turn. An approval, or a refusal by the
+reviewer, starts the row again; `--resume` does not.
+
 ### Where the checkpoint lives
 
 ```
