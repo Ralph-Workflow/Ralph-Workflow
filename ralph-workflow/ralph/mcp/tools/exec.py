@@ -14,6 +14,7 @@ from ralph.mcp.tools._exec_child_env import exec_child_env
 from ralph.mcp.tools._exec_completed_process import _CompletedProcessAdapter, result_head
 from ralph.mcp.tools._exec_directory import ExecDirectory, exec_directory
 from ralph.mcp.tools._exec_execution_error import ExecutionError
+from ralph.mcp.tools._exec_git_verbs import refused_git_command
 from ralph.mcp.tools._exec_heredoc import heredoc_text_segments, separate_heredoc_text
 from ralph.mcp.tools._exec_job_limit import limit_kill_lines, parse_exec_max_runtime
 from ralph.mcp.tools._exec_job_output import job_snapshot_payload
@@ -366,7 +367,7 @@ def _expand_env_split_options(args: list[str]) -> list[str] | None:
     return expanded
 
 
-def _enforce_exec_policy(parsed: ExecParams, directory: Path) -> str | None:
+def _enforce_exec_policy(parsed: ExecParams, directory: ExecDirectory) -> str | None:
     segments = mask_search_patterns(None, [(parsed.command, parsed.args)])
     if parsed.shell_command is not None:
         segments = _shell_command_segments(parsed.shell_command)
@@ -384,7 +385,10 @@ def _enforce_exec_policy(parsed: ExecParams, directory: Path) -> str | None:
             command, args = wrapped
             inspected.append((command, args))
             apply_exec_policy(command, args)
-    script_hit = find_vcs_usage_in_scripts(inspected, directory)
+    refused = refused_git_command(parsed.shell_command or [parsed.command, *parsed.args], directory)
+    if refused is not None:
+        raise CapabilityDeniedError(refused)
+    script_hit = find_vcs_usage_in_scripts(inspected, directory.path)
     if script_hit is None:
         return None
     script, _word = script_hit
@@ -592,7 +596,7 @@ def handle_exec_command(
     background_note: str | None = None
     job_output: Mapping[str, object] | None = None
     directory = requested_directory(workspace, params, deps)
-    script_warning = _enforce_exec_policy(parsed, directory.path)
+    script_warning = _enforce_exec_policy(parsed, directory)
     effective_deps = build_effective_exec_deps(session, deps)
     format_value = params.get("format", "raw") if isinstance(params, Mapping) else "raw"
     if not isinstance(format_value, str) or format_value not in {"raw", "summary"}:

@@ -8,7 +8,7 @@ from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 
 if TYPE_CHECKING:
     from collections import deque
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
 _VCS_COMMANDS: frozenset[str] = frozenset({"git", "hg", "svn"})
 _VCS_USAGE_PATTERN = re.compile(r"\b(" + "|".join(sorted(_VCS_COMMANDS)) + r")\b", re.IGNORECASE)
@@ -20,12 +20,14 @@ _GIT_BLOCKED_SUBCOMMANDS: frozenset[str] = frozenset(
         "bisect",
         "branch",
         "checkout",
+        "checkout-index",
         "cherry-pick",
         "clean",
         "clone",
         "commit",
         "config",
         "fetch",
+        "gc",
         "init",
         "merge",
         "mv",
@@ -36,14 +38,26 @@ _GIT_BLOCKED_SUBCOMMANDS: frozenset[str] = frozenset(
         "remote",
         "reset",
         "restore",
+        "revert",
         "rm",
         "stash",
         "switch",
         "tag",
+        "update-ref",
     }
 )
-_GIT_VALUE_FLAG_NAMES: frozenset[str] = frozenset(
-    {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
+GIT_OPTIONS_WITH_A_VALUE: frozenset[str] = frozenset(
+    {
+        "-C",
+        "-c",
+        "--attr-source",
+        "--config-env",
+        "--exec-path",
+        "--git-dir",
+        "--namespace",
+        "--shallow-file",
+        "--work-tree",
+    }
 )
 _GIT_BOOLEAN_GLOBAL_FLAGS: frozenset[str] = frozenset(
     {
@@ -85,6 +99,47 @@ _QUOTED_OR_ESCAPED = re.compile(
 _REDIRECT = re.compile(r"[\d&]?(?:>[>|]?|<)&?[ \t]*[^\s;|&<>()]+")
 _ESCAPED_IN_DOUBLE_QUOTES = re.compile(r'\\(?:\n|([$`"\\]))')
 _SPLITS_WORDS = re.compile(r"[\s;|&<>()`\"']")
+_OPERAND = r"[^\s;|&<>()`-][^\s;|&<>()`]*"
+_READ_ENDS = r"[ \t]*(?:\Z|[;|)`\n]|&&)"
+_CONFIG_SOURCE = (
+    r"(?:--(?:global|local|system|worktree|show-origin|show-scope|null|(?:no-)?includes|name-only"
+    r"|bool|int|path|type=\S+|file=\S+|blob=\S+)|-z|(?:-f|--file|--blob|--default)[ \t]+"
+    rf"{_OPERAND})"
+)
+_TAG_LISTING = r"(?:-l|--list|-n\d*|--(?:no-)?(?:contains|merged)|--points-at)"
+_ASKS_FOR_HELP = re.compile(rf"[ \t]+--help{_READ_ENDS}")
+_READ_FORMS: Final[dict[str, re.Pattern[str]]] = {
+    "config": re.compile(
+        rf"[ \t]+(?:{_CONFIG_SOURCE}[ \t]+)*(?:--get(?:-all|-regexp|-urlmatch)?|--list|-l|get|list)"
+        rf"[\"']*(?:[ \t]+(?:{_CONFIG_SOURCE}|{_OPERAND}))*{_READ_ENDS}"
+    ),
+    "remote": re.compile(
+        rf"(?:[ \t]+(?:-v|--verbose)[\"']*)?{_READ_ENDS}"
+        rf"|[ \t]+(?:show|get-url)[\"']*(?:[ \t]+(?:-n|--all|--push|{_OPERAND}))*{_READ_ENDS}"
+    ),
+    "stash": re.compile(
+        rf"[ \t]+(?:list|show)[\"']*(?:[ \t]+(?:-(?!-output)\S+|{_OPERAND}))*{_READ_ENDS}"
+    ),
+    "tag": re.compile(
+        rf"{_READ_ENDS}|[ \t]+{_TAG_LISTING}[\"']*"
+        rf"(?:[ \t]+(?:{_TAG_LISTING}|--(?:sort|format)=\S+|-i|{_OPERAND}))*{_READ_ENDS}"
+    ),
+}
+_READ_FORM_NAMES: Final[dict[str, str]] = {
+    "config": "--get or --list",
+    "remote": "-v, show or get-url",
+    "stash": "list or show",
+    "tag": "--list",
+}
+_ENDS_BEFORE_A_COMMAND = ";|&()`\n"
+_NOTHING_HIDDEN_BEFORE_GIT = re.compile(
+    r"\s*(?:(?:if|then|elif|else|while|until|do|!|time|\{)\s+|\w+=[^\s$<>]*\s+"
+    r"|(?:[^\s$]*/)?(?:ba|da|k|z)?sh\s+-\w*c\s+)*(?:[^\s$]*/)?"
+)
+_HIDES_WORDS = re.compile(
+    r"(?:^|[\s/])(?:xargs|parallel|find|alias|export|declare|typeset|local|readonly)\s|\w=$"
+)
+_FILLED_IN_BY_THE_SHELL = re.compile(r"\$[\w{(@*#?!$'\"-]|`")
 _COMMAND_END = re.compile(r"[;)`\"']")
 _SEARCH_COMMANDS: frozenset[str] = frozenset({"rg", "grep", "egrep", "fgrep"})
 _OPTIONS_OF_THE_READ_TOOLS: Final[dict[str, re.Pattern[str]]] = {
@@ -108,7 +163,7 @@ _RUNS_ITS_ARGUMENT: frozenset[str] = (_SHELL_INTERPRETERS - {".", "source"}) | {
     "su",
     "watch",
 }
-_RUNS_ANOTHER_COMMAND: frozenset[str] = _RUNS_ITS_ARGUMENT | {
+RUNS_ANOTHER_COMMAND: frozenset[str] = _RUNS_ITS_ARGUMENT | {
     "!",
     "if",
     "then",
@@ -162,7 +217,7 @@ def _extract_git_subcommand_and_args(remainder: str) -> tuple[str | None, str]:
             token_end += 1
         token = remainder[pos:token_end]
         pos = token_end
-        if token in _GIT_VALUE_FLAG_NAMES:
+        if token in GIT_OPTIONS_WITH_A_VALUE:
             while pos < length and remainder[pos].isspace():
                 pos += 1
             if pos < length:
@@ -171,7 +226,7 @@ def _extract_git_subcommand_and_args(remainder: str) -> tuple[str | None, str]:
                     value_end += 1
                 pos = value_end
             continue
-        if any(token.startswith(flag + "=") for flag in _GIT_VALUE_FLAG_NAMES):
+        if any(token.startswith(flag + "=") for flag in GIT_OPTIONS_WITH_A_VALUE):
             continue
         if token in _GIT_BOOLEAN_GLOBAL_FLAGS:
             continue
@@ -234,6 +289,23 @@ def _only_lists_branches(args_text: str) -> bool:
     return True
 
 
+def _in_front_of(text: str, position: int) -> str:
+    return text[1 + max(text.rfind(end, 0, position) for end in _ENDS_BEFORE_A_COMMAND) : position]
+
+
+def _only_reads(text: str, position: int, subcommand: str, args_text: str) -> bool:
+    if _ASKS_FOR_HELP.match(args_text):
+        return True
+    form = _READ_FORMS.get(subcommand)
+    read = form.match(args_text) if form is not None else None
+    if read is None or not _NOTHING_HIDDEN_BEFORE_GIT.fullmatch(_in_front_of(text, position)):
+        return False
+    words = read.group()
+    if words.endswith("`") and text.count("`", 0, position) % 2:
+        words = words[:-1]
+    return _FILLED_IN_BY_THE_SHELL.search(words) is None
+
+
 def prepare_shell_text_for_policy(command: str) -> str:
     def replacement(match: re.Match[str]) -> str:
         blanks, operation = match.groups()
@@ -272,18 +344,29 @@ def _scan_text_for_vcs_violation(text: str, *, anywhere: bool = True) -> str | N
             )
         subcommand, args_text = _extract_git_subcommand_and_args(text[match.end() :])
         if subcommand == "branch":
-            if not _only_lists_branches(args_text):
+            if not _only_lists_branches(args_text) or _HIDES_WORDS.search(
+                _in_front_of(text, match.start())
+            ):
                 return (
                     "git branch may only list branches via `exec`: git branch "
                     "--show-current, or git branch --list with -a, -r, -vv, "
                     "--contains <commit> or a pattern. Ralph Workflow creates, "
                     "moves and deletes branches itself."
                 )
-        elif subcommand in _GIT_BLOCKED_SUBCOMMANDS:
+        elif subcommand in _GIT_BLOCKED_SUBCOMMANDS and not _only_reads(
+            text, match.start(), subcommand, args_text
+        ):
+            reads = _READ_FORM_NAMES.get(subcommand)
             return (
                 f"git subcommand '{subcommand}' is a high-risk version-control "
                 "operation and is not allowed via `exec`. Commits go through "
                 "the pipeline's commit phase."
+                + (
+                    f" Only reading works: git {subcommand} {reads}, called directly, not through "
+                    "xargs, find or a variable, and with every word written out."
+                    if reads
+                    else ""
+                )
             )
         if subcommand == "diff":
             bad_flag = _scan_diff_flags_for_writes(args_text)
@@ -300,18 +383,22 @@ def _as_one_word(literal: str) -> str:
     return _SPLITS_WORDS.sub("_", literal)
 
 
+def splits_words(literal: str) -> bool:
+    return _SPLITS_WORDS.search(literal) is not None
+
+
 def _without_escapes(double_quoted: str) -> str:
     return _ESCAPED_IN_DOUBLE_QUOTES.sub(r"\1", double_quoted)
 
 
 def _quoted_texts(shell_text: str) -> Iterator[str]:
     for quoted in _QUOTED_OR_ESCAPED.finditer(shell_text):
-        text = _literal(quoted)
-        if len(text) > 1 and _SPLITS_WORDS.search(text):
+        text = literal_of(quoted)
+        if len(text) > 1 and splits_words(text):
             yield text
 
 
-def _literal(match: re.Match[str]) -> str:
+def literal_of(match: re.Match[str]) -> str:
     groups: tuple[str | None, ...] = match.groups()
     escaped, single, double = groups
     if escaped is not None:
@@ -330,15 +417,18 @@ def _with_braces_expanded(joined_text: str) -> str:
 def _joined_words(words: list[str]) -> str:
     joined = " ".join(map(_as_one_word, words))
     command = words[0].rsplit("/", 1)[-1]
-    if command.startswith("{") or command in {"git", *_RUNS_ANOTHER_COMMAND}:
+    if command.startswith("{") or command in {"git", *RUNS_ANOTHER_COMMAND}:
         return _with_braces_expanded(joined)
     return joined
 
 
-def _as_the_shell_joins_it(shell_text: str) -> str:
-    def joined(match: re.Match[str]) -> str:
-        return _as_one_word(_literal(match))
+def _literal_as_one_word(match: re.Match[str]) -> str:
+    return _as_one_word(literal_of(match))
 
+
+def as_the_shell_joins_it(
+    shell_text: str, joined: Callable[[re.Match[str]], str] = _literal_as_one_word
+) -> str:
     return _with_braces_expanded(_REDIRECT.sub(" ", _QUOTED_OR_ESCAPED.sub(joined, shell_text)))
 
 
@@ -349,14 +439,14 @@ def _starts_a_command(text: str, position: int) -> bool:
     if words and not before[-1].isspace() and not words.pop().endswith("/"):
         return False
     called = [word for word in words if not _ASSIGNMENT.match(word)]
-    return not called or called[0] in _RUNS_ANOTHER_COMMAND
+    return not called or called[0] in RUNS_ANOTHER_COMMAND
 
 
 def _first_violation(shell_texts: Iterable[str], *, anywhere: bool) -> str | None:
     for shell_text in shell_texts:
         reason = (
             _scan_text_for_vcs_violation(shell_text)
-            or _scan_text_for_vcs_violation(_as_the_shell_joins_it(shell_text), anywhere=anywhere)
+            or _scan_text_for_vcs_violation(as_the_shell_joins_it(shell_text), anywhere=anywhere)
             or _first_violation(_quoted_texts(shell_text), anywhere=False)
         )
         if reason is not None:
@@ -364,7 +454,7 @@ def _first_violation(shell_texts: Iterable[str], *, anywhere: bool) -> str | Non
     return None
 
 
-def _runs_a_shell(words: list[str]) -> bool:
+def runs_a_shell(words: list[str]) -> bool:
     return any(word.rsplit("/", 1)[-1] in _RUNS_ITS_ARGUMENT for word in words)
 
 
@@ -375,7 +465,7 @@ def check_version_control(command: str, args: list[str]) -> str | None:
         or _scan_text_for_vcs_violation(_joined_words([command, *words]))
         or _first_violation(
             (word for word in words if _SPLITS_WORDS.search(word)),
-            anywhere=_runs_a_shell([command, *words]),
+            anywhere=runs_a_shell([command, *words]),
         )
     )
     return None if reason is None else name_tools_for_connected_client(reason)
@@ -523,13 +613,19 @@ def exec_usage_hints(segments: list[tuple[str, list[str]]], session: object) -> 
 
 
 __all__ = [
+    "GIT_OPTIONS_WITH_A_VALUE",
+    "RUNS_ANOTHER_COMMAND",
     "_GIT_BLOCKED_SUBCOMMANDS",
     "RemembersHints",
     "_scan_text_for_vcs_violation",
+    "as_the_shell_joins_it",
     "check_version_control",
     "exec_usage_hints",
     "find_vcs_usage_in_scripts",
+    "literal_of",
     "mask_search_patterns",
     "prepare_shell_text_for_policy",
+    "runs_a_shell",
     "search_found_nothing",
+    "splits_words",
 ]

@@ -24,6 +24,15 @@ from ralph.mcp.tools.unsafe_exec import (
 from tests.mock_session import MockSession
 from tests.mock_workspace_root import MockWorkspaceRoot
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_allowed_invocations_are_not_denied": (
+        "an unknown subcommand may change the repository, so only known reads are allowed"
+    ),
+    "test_git_subcommand_blocklist_matches_policy": (
+        "revert, checkout-index, update-ref and gc change the repository and join the list"
+    ),
+}
+
 _ALLOWED_GIT_SUBCOMMANDS: tuple[str, ...] = (
     "status",
     "diff",
@@ -73,6 +82,10 @@ _BLOCKED_GIT_SUBCOMMANDS: tuple[str, ...] = (
     "stash",
     "switch",
     "tag",
+    "revert",
+    "checkout-index",
+    "update-ref",
+    "gc",
 )
 
 _ALLOWED_INVOCATIONS: tuple[tuple[str, list[str]], ...] = (
@@ -103,7 +116,6 @@ _ALLOWED_INVOCATIONS: tuple[tuple[str, list[str]], ...] = (
     ("git", []),
     ("git", ["--version"]),
     ("git", ["worktree", "add", "wt", "main"]),
-    ("git", ["future-read-command"]),
     ("ls", ["-la"]),
     ("echo", ["hello"]),
     ("echo", ["https://github.com/foo/bar"]),
@@ -138,6 +150,10 @@ _DENIED_INVOCATIONS: tuple[tuple[str, list[str], str], ...] = (
     ("git", ["rm", "file"], "rm"),
     ("git", ["mv", "a", "b"], "mv"),
     ("git", ["bisect", "start"], "bisect"),
+    ("git", ["revert", "HEAD"], "revert"),
+    ("git", ["checkout-index", "-f", "-a"], "checkout-index"),
+    ("git", ["update-ref", "refs/heads/main", "HEAD~1"], "update-ref"),
+    ("git", ["gc", "--prune=now"], "gc"),
     ("git", ["-c", "alias.x=push", "push"], "push"),
     ("/usr/bin/git", ["push"], "push"),
     ("hg", ["update"], "hg"),

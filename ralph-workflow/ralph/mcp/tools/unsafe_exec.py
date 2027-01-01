@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Final
 from ralph.mcp.server.exec_sse_streaming import get_current_progress_subscription
 from ralph.mcp.tools._exec_completed_process import _CompletedProcessAdapter, result_head
 from ralph.mcp.tools._exec_execution_error import ExecutionError
+from ralph.mcp.tools._exec_git_verbs import refused_git_command
 from ralph.mcp.tools._exec_job_limit import limit_kill_lines, parse_exec_max_runtime
 from ralph.mcp.tools._exec_job_output import job_snapshot_payload
 from ralph.mcp.tools._exec_job_text import stopped_background_note
@@ -45,20 +46,23 @@ _DEFAULT_RUN_COMMAND = run_command
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
+    from ralph.mcp.tools._exec_directory import ExecDirectory
     from ralph.mcp.tools._exec_run_deps import ExecRunDeps
 
 PROCESS_EXEC_UNBOUNDED_CAPABILITY: Final = "ProcessExecUnbounded"
 
 
-def _enforce_vcs_blacklist(command: str, directory: Path) -> str | None:
+def _enforce_vcs_blacklist(command: str, directory: ExecDirectory) -> str | None:
     segments = _shell_command_segments(command)
     for segment_command, segment_args in segments:
         reason = check_version_control(segment_command, segment_args)
         if reason is not None:
             raise CapabilityDeniedError(f"Command '{segment_command}': {reason}")
-    script_hit = find_vcs_usage_in_scripts(segments, directory)
+    refused = refused_git_command(command, directory)
+    if refused is not None:
+        raise CapabilityDeniedError(refused)
+    script_hit = find_vcs_usage_in_scripts(segments, directory.path)
     if script_hit is None:
         return None
     script, _word = script_hit
@@ -85,7 +89,7 @@ def handle_unsafe_exec(
     background_note: str | None = None
     job_output: Mapping[str, object] | None = None
     directory = requested_directory(workspace, params, deps)
-    script_warning = _enforce_vcs_blacklist(command, directory.path)
+    script_warning = _enforce_vcs_blacklist(command, directory)
 
     timeout_ms = parse_exec_timeout(params)
 
