@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from loguru import logger
@@ -15,6 +18,7 @@ from ralph.checked_accessors import (
 )
 from ralph.git.commit_record import CommitRecord
 from ralph.git.git_call_policy import GIT_CALL_FAILURES
+from ralph.git.operations import find_main_worktree_root
 from ralph.git.subprocess_runner import run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
@@ -33,8 +37,7 @@ from ralph.mcp.tools.client_tool_names import fill_tool_name_prefix
 from ralph.mcp.tools.names import RalphToolName
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
-    from pathlib import Path
+    from collections.abc import Iterable, Iterator, Sequence
 
 _RECORD: Final = ".agent/resolved_conflicts.json"
 _COMMITS_SEARCHED: Final = 500
@@ -51,6 +54,7 @@ _CLAIMS: Final = {
 _REFUSED_CLAIM: Final = (
     "its completion was refused, so this may describe work that was not finished"
 )
+_RUN_FOLDER: ContextVar[str] = ContextVar("run_folder_of_resolved_conflicts", default="")
 _UNREADABLE: Final = (OSError, KeyError, TypeError, ValueError)
 
 
@@ -66,6 +70,7 @@ class ResolvedConflict:
     finished: bool = True
     planned: bool = False
     analyzed: bool = False
+    run_folder: str = ""
 
 
 def commit_records(root: Path, *args: str) -> list[CommitRecord]:
@@ -104,6 +109,7 @@ def _parsed(item: object) -> ResolvedConflict:
         finished=as_bool(fields["finished"]),
         planned=as_bool(fields["planned"]),
         analyzed=as_bool(fields["analyzed"]),
+        run_folder=_text(fields.get("run_folder", "")),
     )
 
 
@@ -130,6 +136,7 @@ def _fields(conflict: ResolvedConflict) -> dict[str, object]:
         "finished": conflict.finished,
         "planned": conflict.planned,
         "analyzed": conflict.analyzed,
+        "run_folder": conflict.run_folder,
     }
 
 
@@ -210,8 +217,18 @@ def _with_waiting_summaries(root: Path) -> list[ResolvedConflict]:
     return kept
 
 
+@contextmanager
+def conflicts_of_the_run_in(folder: Path) -> Iterator[None]:
+    token = _RUN_FOLDER.set(str(folder.resolve()))
+    try:
+        yield
+    finally:
+        _RUN_FOLDER.reset(token)
+
+
 def open_conflict(root: Path, conflict: ResolvedConflict) -> None:
-    _put(root, _with_waiting_summaries(root), replace(conflict, finished=False))
+    opened = replace(conflict, finished=False, run_folder=_RUN_FOLDER.get())
+    _put(root, _with_waiting_summaries(root), opened)
 
 
 def finish_open_conflict(root: Path, conflict: ResolvedConflict) -> None:
@@ -222,7 +239,8 @@ def finish_open_conflict(root: Path, conflict: ResolvedConflict) -> None:
 def remember_resolved_conflict(
     root: Path, conflict: ResolvedConflict, summaries: Sequence[ResolverSummary]
 ) -> None:
-    _put(root, _kept(root), replace(conflict, summaries=tuple(summaries)))
+    told = replace(conflict, summaries=tuple(summaries), run_folder=_RUN_FOLDER.get())
+    _put(root, _kept(root), told)
 
 
 def hand_over_resolved_conflict(from_root: Path, to_root: Path, replayed_sha: str) -> None:
@@ -231,9 +249,24 @@ def hand_over_resolved_conflict(from_root: Path, to_root: Path, replayed_sha: st
     there = _with_waiting_summaries(from_root)
     moved = [conflict for conflict in there if conflict.ours == replayed_sha]
     for conflict in moved:
-        _put(to_root, _kept(to_root), conflict)
+        _put(to_root, _kept(to_root), replace(conflict, run_folder=""))
     if moved:
         _keep(from_root, [conflict for conflict in there if conflict not in moved])
+
+
+def hand_over_conflicts_to_their_runs(from_root: Path) -> None:
+    for conflict in _kept(from_root):
+        run_folder = Path(conflict.run_folder)
+        if conflict.run_folder and _same_repository(from_root, run_folder):
+            hand_over_resolved_conflict(from_root, run_folder, conflict.ours)
+
+
+def _same_repository(root: Path, other: Path) -> bool:
+    try:
+        return find_main_worktree_root(root) == find_main_worktree_root(other)
+    except GIT_CALL_FAILURES as exc:
+        logger.warning("A resolved conflict stays in {}, not in {}: {}", root, other, exc)
+        return False
 
 
 def forget_judged_conflicts(root: Path, *, accepted: bool) -> None:
@@ -295,11 +328,12 @@ def _result(root: Path, conflict: ResolvedConflict, commits: Sequence[CommitReco
         return None
     found = _found(root, conflict, commits)
     if not conflict.finished:
+        if not found:
+            return None
+        later = ", or a later rebase went through without a conflict" if conflict.replayed else ""
         return (
             f"{found}. Ralph Workflow did not see the resolver finish this conflict. It was "
-            "completed later from the files that were there"
-            if found
-            else None
+            f"completed later from the files that were there{later}"
         )
     if found:
         return found
@@ -432,8 +466,10 @@ def resolved_conflicts_for_planning(root: Path, tool_name_prefix: str) -> str:
 __all__ = [
     "ResolvedConflict",
     "commit_records",
+    "conflicts_of_the_run_in",
     "finish_open_conflict",
     "forget_judged_conflicts",
+    "hand_over_conflicts_to_their_runs",
     "hand_over_resolved_conflict",
     "open_conflict",
     "remember_resolved_conflict",

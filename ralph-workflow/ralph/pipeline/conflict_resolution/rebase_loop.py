@@ -70,6 +70,7 @@ from ralph.pipeline.resolution_outcome import (
     UnknownOutcome,
     is_stop_resolution_outcome,
 )
+from ralph.pipeline.resolved_conflicts import hand_over_conflicts_to_their_runs
 
 if TYPE_CHECKING:
     from ralph.config.gitlink_policy_config import GitlinkPolicyConfig
@@ -736,6 +737,7 @@ def finish_resolved_rebase_stops(root: Path, target: str) -> bool:
         if snapshot.operation_state is not OperationState.REBASE_PAUSED:
             succeeded = True
             break
+    hand_over_conflicts_to_their_runs(root)
     return succeeded
 
 

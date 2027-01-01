@@ -370,6 +370,7 @@ def test_a_conflict_resolved_in_another_worktree_is_told_to_this_run(
 
     def _resolved_there(*, root: Path, **_options: object) -> ResolvedOutcome:
         remember_resolved_conflict(root, _conflict(), [claim("resolved there")])
+        assert str(here) in (there / ".agent/resolved_conflicts.json").read_text(encoding="utf-8")
         return ResolvedOutcome()
 
     monkeypatch.setattr(auto_integrate_agent, "workspace_context", MagicMock())

@@ -30,7 +30,10 @@ from ralph.pipeline.resolution_outcome import (
     UnknownOutcome,
     WaitingOutcome,
 )
-from ralph.pipeline.resolved_conflicts import hand_over_resolved_conflict
+from ralph.pipeline.resolved_conflicts import (
+    conflicts_of_the_run_in,
+    hand_over_resolved_conflict,
+)
 from ralph.workspace.context import WorkspaceContextError, workspace_context
 
 
@@ -198,15 +201,16 @@ def build_agent_rebase_stop_resolver(
             )
             return NextStrategyOutcome("completion_in_place")
         try:
-            raw_obj: object = _resolve_within_target_context(
-                root=root,
-                target=target,
-                stop=stop,
-                pipeline_deps=pipeline_deps,
-                display=display,
-                display_context=display_context,
-                strategy_history=strategy_history,
-            )
+            with conflicts_of_the_run_in(workspace_scope.root):
+                raw_obj: object = _resolve_within_target_context(
+                    root=root,
+                    target=target,
+                    stop=stop,
+                    pipeline_deps=pipeline_deps,
+                    display=display,
+                    display_context=display_context,
+                    strategy_history=strategy_history,
+                )
             hand_over_resolved_conflict(root, workspace_scope.root, stop.sha)
             return _wrap_stop_resolution_outcome(raw_obj)
         except WorkspaceContextError as exc:

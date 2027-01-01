@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -11,6 +12,7 @@ from ralph.agents.completion_signals import (
     counting_refused_declaration,
     evaluate_completion,
 )
+from ralph.git.commit_record import CommitRecord
 from ralph.mcp.artifacts.resolver_summaries import (
     ACCEPTED,
     POSTPONED,
@@ -35,8 +37,10 @@ from ralph.pipeline.conflict_resolution.rebase_loop import (
 from ralph.pipeline.resolved_conflicts import (
     ResolvedConflict,
     commit_records,
+    conflicts_of_the_run_in,
     finish_open_conflict,
     forget_judged_conflicts,
+    hand_over_conflicts_to_their_runs,
     hand_over_resolved_conflict,
     open_conflict,
     remember_resolved_conflict,
@@ -62,6 +66,7 @@ if TYPE_CHECKING:
 
     from ralph.pipeline.resolution_outcome import StopResolutionOutcome
 
+_RECORD = ".agent/resolved_conflicts.json"
 _CLAIM = "Dropped main's change."
 _NOT_SEEN = "did not see the resolver finish this conflict"
 _REFUSED = "its completion was refused, so this may describe work that was not finished"
@@ -154,10 +159,77 @@ def test_a_conflict_that_the_next_start_finishes_is_reported(
     landed = _git(tmp_git_repo, "rev-parse", "HEAD").stdout.strip()
     assert f"Commit `{landed}`, this run's commit `{ours}` replayed" in notice
     assert _NOT_SEEN in notice
+    assert "or a later rebase went through without a conflict" in notice
     assert "in conflict: `a.py`" in notice
     assert f"  - `{theirs[:7]}" in notice
     assert (f"  > {_CLAIM}" in notice) is declared
     assert ("The resolver left no summary." in notice) is not declared
+
+
+@pytest.mark.subprocess_e2e
+@pytest.mark.timeout_seconds(10)
+def test_a_conflict_finished_in_the_checkout_of_main_reaches_the_run(
+    tmp_git_repo: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    run_folder = tmp_path_factory.mktemp("run") / "wt"
+    _git(tmp_git_repo, "worktree", "add", "-q", "--detach", str(run_folder))
+    ours = run_branch(tmp_git_repo)
+    _git(tmp_git_repo, "rebase", "landed")
+    with conflicts_of_the_run_in(run_folder):
+        open_conflict(tmp_git_repo, replace(_conflict(), ours=ours))
+    (tmp_git_repo / "a.py").write_text("only ours\n", encoding="utf-8")
+    keep_resolver_summary(tmp_git_repo, claim(_CLAIM))
+
+    assert finish_resolved_rebase_stops(tmp_git_repo, "landed")
+
+    assert json.loads((tmp_git_repo / _RECORD).read_text(encoding="utf-8")) == []
+    (kept,) = json.loads((run_folder / _RECORD).read_text(encoding="utf-8"))
+    assert (kept["ours"], kept["run_folder"]) == (ours, "")
+    assert _CLAIM in json.dumps(kept["summaries"])
+
+
+@pytest.mark.subprocess_e2e
+@pytest.mark.timeout_seconds(10)
+def test_a_conflict_stays_where_it_is_when_its_run_is_in_no_folder_of_this_project(
+    tmp_git_repo: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    other = tmp_path_factory.mktemp("other")
+    _git(other, "init", "-q")
+    for number, folder in enumerate((other, other / "gone"), start=1):
+        with conflicts_of_the_run_in(folder):
+            open_conflict(tmp_git_repo, _conflict(number))
+    open_conflict(tmp_git_repo, _conflict(3))
+
+    hand_over_conflicts_to_their_runs(tmp_git_repo)
+
+    kept = json.loads((tmp_git_repo / _RECORD).read_text(encoding="utf-8"))
+    assert [item["run_folder"] for item in kept] == [str(other), str(other / "gone"), ""]
+    assert not (other / ".agent").exists()
+
+
+def test_a_merge_finished_later_is_not_explained_by_a_rebase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    open_conflict(tmp_path, replace(_conflict(), replayed=""))
+    merge = CommitRecord("c3", (_conflict().ours, _conflict().theirs), "")
+    monkeypatch.setattr(resolved_conflicts, "commit_records", lambda *_args: [merge])
+
+    notice = resolved_conflicts_for_analysis(tmp_path, "")
+
+    assert "Merge commit `c3`" in notice
+    assert _NOT_SEEN in notice
+    assert "later rebase" not in notice
+
+
+@pytest.mark.usefixtures("no_git")
+def test_a_record_written_before_an_update_is_still_read(tmp_path: Path) -> None:
+    remember_resolved_conflict(tmp_path, _conflict(), [claim(_CLAIM)])
+    record = tmp_path / _RECORD
+    (kept,) = json.loads(record.read_text(encoding="utf-8"))
+    del kept["run_folder"]
+    record.write_text(json.dumps([kept]), encoding="utf-8")
+
+    assert f"  > {_CLAIM}" in resolved_conflicts_for_analysis(tmp_path, "")
 
 
 @pytest.mark.usefixtures("no_git")
