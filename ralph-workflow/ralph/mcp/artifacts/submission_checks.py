@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
+from ralph.checked_accessors import as_str_list
 from ralph.mcp.artifacts._incomplete_capture_sets import incomplete_set_diagnostics
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.mcp.artifacts.markdown import Diagnostic, parse_and_validate, parse_markdown_document
@@ -9,6 +10,7 @@ from ralph.mcp.artifacts.markdown.registry import get_spec
 from ralph.mcp.artifacts.markdown.specs._plan_steps import step_number_map
 from ralph.mcp.artifacts.markdown.specs.design_verdict import active_run_diagnostics
 from ralph.project_policy._judged_point import judged_points
+from ralph.project_policy._point_kind import unreadable_kinds
 from ralph.project_policy.guard_coverage import guards_without_verdict
 from ralph.project_policy.open_points import scope_refusals
 from ralph.workspace.fs import FsWorkspace
@@ -50,8 +52,17 @@ def _policy_approval_diagnostics(
     policy = FsWorkspace(workspace_root)
     judged = judged_points(content.get("earlier_points"))
     refused = scope_refusals(policy, str(content.get("status")), judged)
-    if refused:
-        return [Diagnostic(1, "Earlier Points", "ANALYSIS022", text) for text in refused]
+    reported = [
+        *as_str_list(content.get("what_came_up_short", [])),
+        *as_str_list(content.get("open_points", [])),
+        *verdicts,
+    ]
+    unreadable = unreadable_kinds(reported)
+    if refused or unreadable:
+        return [
+            *(Diagnostic(1, "Earlier Points", "ANALYSIS022", text) for text in refused),
+            *(Diagnostic(1, "Criterion Verdicts", "ANALYSIS022", text) for text in unreadable),
+        ]
     if content.get("status") != "completed":
         return []
     missing = guards_without_verdict(policy, verdicts)

@@ -28,7 +28,9 @@ class AnalysisDecision(RalphBaseModel):
                 'what_came_up_short must be omitted when status is "completed"; '
                 "known gaps require a non-completed status"
             )
-        point_left = any(point.get("state") != "caught" for point in self.earlier_points)
+        point_left = any(
+            point.get("state") not in {"caught", "repaired"} for point in self.earlier_points
+        )
         needs_shortfall = self.status == "failed" or (
             self.status == "request_changes" and not point_left
         )

@@ -1,7 +1,7 @@
 ---
 name: submit-policy-remediation-analysis-decision-artifact
 description: Use when reporting whether every declared policy fact, command, marker, and script holds up as a markdown artifact, or when a policy_remediation_analysis_decision was rejected for a missing criterion verdict or an unmatched shortfall
-version: 2.3.0
+version: 2.5.0
 ---
 
 # submit-policy-remediation-analysis-decision-artifact
@@ -22,7 +22,13 @@ review, `open_points`.
 - `## Summary` — required; exactly one item.
 - `## Earlier Points` — one item for each earlier point the prompt lists, under
   its own ID: `- [OP-3] State: caught. Evidence: <seed and both exit codes>`.
-  Use `State: open` unless the seed is caught. Only this field closes a point;
+  A repaired false alarm closes with `Kind: false_alarm. State: repaired. Now
+  passes: <input>. Still fails: <violation of the same rule>. Evidence: <...>`,
+  a corrected statement or a removed repeated check with `Kind: wrong_statement`
+  or `Kind: repeated_check` and `State: repaired. Evidence: <...>`, or as
+  `Kind: duplicate. State: repaired. Same as: [OP-3]. Evidence: <...>`. An escape,
+  or a point without a kind, closes only with `State: caught`. Otherwise use
+  `State: open`. Only these fields close a point;
   do not repeat it as a `PR-###` item.
 - `## Criterion Verdicts` — required and non-empty, except when only earlier
   points that are still open are reported. Each
@@ -35,6 +41,11 @@ review, `open_points`.
   do not send the work back, under the same IDs. Required for `open_points`
   unless an earlier point is still open, omitted for `completed`.
 - `## How To Fix` — not permitted.
+
+A `not met` item starts with its kind when one fits, before `Criterion:`:
+`Kind: escape.`, `Kind: false_alarm. Input: <path of a tracked project file>.`,
+`Kind: wrong_statement.` or `Kind: repeated_check.` Leave `Input:` out when you
+constructed the input.
 
 ### Deterministic Enforcement
 

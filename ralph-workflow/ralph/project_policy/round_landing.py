@@ -9,6 +9,7 @@ from loguru import logger
 
 from ralph.agents.registry import AgentRegistry
 from ralph.git._dirty_paths import list_dirty_paths
+from ralph.git.subprocess_runner import run_git
 from ralph.pipeline._integration_recovery_controller import (
     entry_recovery_controller,
     shared_recovery_controller,
@@ -52,6 +53,19 @@ def committed_tree(root: Path) -> str:
     except (OSError, RuntimeError, ValueError) as exc:
         logger.debug("the tree of the policy review could not be read: {}", exc)
         return ""
+
+
+def is_tracked_file(root: Path, path: str) -> bool:
+    name = path.removeprefix("./")
+    try:
+        listed = run_git(
+            ("ls-tree", "-z", "HEAD", "--", name), cwd=root, label="policy-review:input"
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        logger.debug("the input of a policy finding could not be looked up: {}", exc)
+        return False
+    entry, _, listed_name = listed.stdout.removesuffix("\0").partition("\t")
+    return listed.returncode == 0 and " blob " in entry and listed_name == name
 
 
 def round_landing(

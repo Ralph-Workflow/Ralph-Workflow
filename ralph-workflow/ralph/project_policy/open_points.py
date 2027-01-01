@@ -18,6 +18,14 @@ from ralph.checked_accessors import (
     optional_str,
 )
 from ralph.project_policy._open_point import OpenPoint
+from ralph.project_policy._point_closure import points_left_open
+from ralph.project_policy._point_kind import (
+    FALSE_ALARM,
+    TrackedFile,
+    declared_kind,
+    names_a_project_file,
+    no_file_is_tracked,
+)
 from ralph.project_policy.markers import POLICY_OPEN_POINTS_REL_PATH
 from ralph.project_policy.pipeline_graph import (
     DECISION_COMPLETED,
@@ -70,6 +78,8 @@ def _point_of(value: object) -> OpenPoint:
         as_str(fields["text"]),
         as_bool(fields["sent_back"]),
         tuple(as_str_list(fields["reports"])),
+        optional_str(fields.get("kind")) or "",
+        as_bool(fields.get("real_file", False)),
     )
 
 
@@ -195,18 +205,12 @@ def already_recorded(workspace: Workspace, decision_text: str) -> bool:
     return load(workspace).decision_digest == _digest(decision_text)
 
 
-def _caught(judged: Sequence[JudgedPoint]) -> frozenset[str]:
-    left = {point.identifier for point in judged if not point.caught}
-    return frozenset(point.identifier for point in judged) - left
-
-
 def _goes_back(record: OpenPoints, point: OpenPoint) -> bool:
-    return point.sent_back or not record.follow_up
+    return not record.follow_up or (point.sent_back and not point.constructed)
 
 
-def _left_open(record: OpenPoints, judged: Sequence[JudgedPoint]) -> list[OpenPoint]:
-    caught = _caught(judged)
-    return [point for point in record.points if point.identifier not in caught]
+def _may_start_a_round(text: str, is_tracked: TrackedFile) -> bool:
+    return declared_kind(text) != FALSE_ALARM or names_a_project_file(text, is_tracked)
 
 
 def record_review(
@@ -216,6 +220,7 @@ def record_review(
     tree: str,
     decision_text: str,
     begun: OpenPoints | None = None,
+    is_tracked: TrackedFile = no_file_is_tracked,
 ) -> OpenPoints:
     record = _load_unless_a_read_fails(workspace) if begun is None else begun
     if record is None:
@@ -226,14 +231,20 @@ def record_review(
         point.still_open(review, evidence[point.identifier], sent_back=_goes_back(record, point))
         if point.identifier in evidence
         else point
-        for point in _left_open(record, decision.earlier_points)
+        for point in points_left_open(record.points, decision.earlier_points)
     ]
     reported = [
         *((text, False) for text in decision.open_points),
         *((text, True) for text in decision.what_came_up_short),
     ]
     new = [
-        OpenPoint(number, text, sent_back)
+        OpenPoint(
+            number,
+            text,
+            sent_back,
+            kind=declared_kind(text),
+            real_file=names_a_project_file(text, is_tracked),
+        )
         for number, (text, sent_back) in enumerate(reported, start=record.last_number + 1)
     ]
     updated = replace(
@@ -248,7 +259,32 @@ def record_review(
     return updated
 
 
-def within_scope(decision: AnalysisDecision, asked: OpenPoints) -> AnalysisDecision:
+def _without_constructed_cases(
+    decision: AnalysisDecision, asked: OpenPoints, is_tracked: TrackedFile
+) -> AnalysisDecision:
+    if not asked.follow_up or decision.status != DECISION_REQUEST_CHANGES:
+        return decision
+    reported = decision.what_came_up_short
+    back = [text for text in reported if _may_start_a_round(text, is_tracked)]
+    left = points_left_open(asked.points, decision.earlier_points)
+    nothing_held = len(back) == len(reported)
+    if nothing_held and not any(point.sent_back and point.constructed for point in left):
+        return decision
+    starts_a_round = back or any(_goes_back(asked, point) for point in left)
+    return replace(
+        decision,
+        status=DECISION_REQUEST_CHANGES if starts_a_round else DECISION_OPEN_POINTS,
+        what_came_up_short=back,
+        open_points=[*decision.open_points, *(text for text in reported if text not in back)],
+    )
+
+
+def within_scope(
+    submitted: AnalysisDecision,
+    asked: OpenPoints,
+    is_tracked: TrackedFile = no_file_is_tracked,
+) -> AnalysisDecision:
+    decision = _without_constructed_cases(submitted, asked, is_tracked)
     if decision.status == DECISION_OPEN_POINTS and not asked.follow_up:
         return replace(
             decision,
@@ -256,7 +292,7 @@ def within_scope(decision: AnalysisDecision, asked: OpenPoints) -> AnalysisDecis
             what_came_up_short=[*decision.what_came_up_short, *decision.open_points],
             open_points=[],
         )
-    left = _left_open(asked, decision.earlier_points)
+    left = points_left_open(asked.points, decision.earlier_points)
     if not left or decision.status not in {DECISION_COMPLETED, DECISION_OPEN_POINTS}:
         return decision
     sent_back = any(_goes_back(asked, point) for point in left)
@@ -266,10 +302,25 @@ def within_scope(decision: AnalysisDecision, asked: OpenPoints) -> AnalysisDecis
 def with_points_sent_back(decision: AnalysisDecision, asked: OpenPoints) -> AnalysisDecision:
     again = [
         point.history.replace("Criterion:", f"Criterion: [{point.identifier}]", 1)
-        for point in _left_open(asked, decision.earlier_points)
+        for point in points_left_open(asked.points, decision.earlier_points)
         if _goes_back(asked, point)
     ]
     return replace(decision, what_came_up_short=[*decision.what_came_up_short, *again])
+
+
+def _what_closes(point: OpenPoint) -> str:
+    if point.escaped:
+        return (
+            "it counts as an escape, which closes only with 'State: caught', when its seed now "
+            "fails, and under no other kind"
+        )
+    own = f"it was recorded as 'Kind: {point.kind}' and closes under that kind"
+    if point.kind == FALSE_ALARM:
+        return f"{own}, with 'Now passes:' and 'Still fails:'"
+    return (
+        f"{own}, or as 'Kind: duplicate' of one other earlier point that stays open, or whose "
+        "seed is caught, and that can send the work back as well"
+    )
 
 
 def scope_refusals(
@@ -291,7 +342,7 @@ def scope_refusals(
         refused.append(
             "each earlier point needs its own item in Earlier Points, such as "
             f"'- [{missing[0]}] State: caught. Evidence: <seed and both exit codes>', or "
-            f"'State: open' unless its seed is caught; missing: {', '.join(missing)}"
+            f"'State: open' unless it is closed; missing: {', '.join(missing)}"
         )
     unknown = [identifier for identifier in named if identifier not in known]
     if unknown:
@@ -299,7 +350,14 @@ def scope_refusals(
             "remove these items from Earlier Points and report what is new as a PR item; the "
             f"prompt lists no earlier point: {', '.join(unknown)}"
         )
-    again = [p.identifier for p in _left_open(record, judged) if _goes_back(record, p)]
+    left = points_left_open(record.points, judged)
+    closed = {point.identifier for point in judged if point.closed}
+    refused.extend(
+        f"[{point.identifier}] stays open: {_what_closes(point)}; otherwise use 'State: open'"
+        for point in left
+        if point.identifier in closed
+    )
+    again = [point.identifier for point in left if _goes_back(record, point)]
     if status == DECISION_OPEN_POINTS and record.follow_up and again and not missing:
         refused.append(
             "use status 'request_changes': these points were sent back and are still open: "
@@ -325,11 +383,26 @@ def _count_text(number: int) -> str:
     return f"{number} open point{'' if number == 1 else 's'}"
 
 
+def _constructed_last(record: OpenPoints) -> list[OpenPoint]:
+    real = [point for point in record.points if not point.constructed]
+    return [*real, *(point for point in record.points if point.constructed)]
+
+
+def _is_marked(record: OpenPoints, point: OpenPoint) -> bool:
+    return point.sent_back and not (record.follow_up and point.constructed)
+
+
 def review_lines(record: OpenPoints) -> list[str]:
     return [
-        f"- [{point.identifier}]{' (sent back)' if point.sent_back else ''} {point.history}"
-        for point in record.points
+        f"- [{point.identifier}]{' (sent back)' if _is_marked(record, point) else ''} "
+        f"{point.history}"
+        for point in _constructed_last(record)
     ]
+
+
+def _planned_line(point: OpenPoint) -> str:
+    label = f" ({point.label})" if point.label else ""
+    return f"- [{point.identifier}]{label} {point.title}"
 
 
 def _write_document(workspace: Workspace, record: OpenPoints) -> bool:
@@ -356,7 +429,7 @@ def planning_notice(workspace: Workspace) -> str:
         return ""
     written = _write_document(workspace, record)
     listed = (
-        [f"- [{point.identifier}] {point.title}" for point in record.points]
+        [_planned_line(point) for point in _constructed_last(record)]
         if written
         else review_lines(record)
     )
@@ -377,7 +450,9 @@ def planning_notice(workspace: Workspace) -> str:
             "The request comes first. Plan these points as a unit of their own that changes only "
             "guard rails and the policy, or name in the plan the ones it leaves open. The code "
             "may have changed since the review, so run a point's seed before planning its "
-            "repair. Ralph Workflow's next policy review closes a point when its seed is caught.",
+            "repair. Points with a constructed input come last: no file of the project shows "
+            "the problem, so work on the request goes before them. "
+            "Ralph Workflow's next policy review closes a point when its repair is proven.",
         )
     )
 

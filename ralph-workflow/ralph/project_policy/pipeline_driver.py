@@ -13,6 +13,7 @@ from ralph.project_policy import (
     remediation,
     validators,
 )
+from ralph.project_policy._point_kind import TrackedFile, no_file_is_tracked
 from ralph.project_policy._readiness_assessment import ReadinessAssessment
 from ralph.project_policy._review_scope import ReviewScope
 from ralph.project_policy._wiring import wiring_problem, wiring_report
@@ -94,6 +95,7 @@ def _review(
     assessment: ReadinessAssessment,
     landing_refusals: Sequence[str],
     may_send_back: bool,
+    is_tracked: TrackedFile,
 ) -> AnalysisDecision:
     decision = analysis.run_analysis_phase(
         workspace,
@@ -106,11 +108,16 @@ def _review(
     )
     if decision.artifact_missing:
         return decision
-    submitted, decision = decision, open_points.within_scope(decision, asked)
+    submitted, decision = decision, open_points.within_scope(decision, asked, is_tracked)
     if submitted.is_completed() and not decision.is_completed():
         emit(
-            "project-policy-readiness: 'completed' is no approval while an earlier point is not "
-            f"'caught'; treated as '{decision.status}'"
+            "project-policy-readiness: 'completed' is no approval while an earlier point is "
+            f"still open; treated as '{decision.status}'"
+        )
+    if submitted.status == DECISION_REQUEST_CHANGES and submitted != decision:
+        emit(
+            "project-policy-readiness: a false alarm whose input is no tracked file of the "
+            f"project is planned and starts no round; the review counts as '{decision.status}'"
         )
     after = open_points.record_review(
         workspace,
@@ -120,6 +127,7 @@ def _review(
         begun=replace(
             asked, record_lost=asked.record_lost and decision.status not in _COMPLETE_REVIEWS
         ),
+        is_tracked=is_tracked,
     )
     if after.points:
         emit(f"project-policy-readiness: the review leaves {after.summary}")
@@ -155,6 +163,7 @@ def run_policy_pipeline(
     only_points: bool = False,
     reviewable_tree: ReviewableTree = _unknown_tree,
     probe_capture: remediation.CaptureProbe = remediation.no_capture_probe,
+    is_tracked: TrackedFile = no_file_is_tracked,
 ) -> ReadinessResult:
     phase = _opening_phase(workspace, entry_phase, reviewable_tree(), emit, only_points=only_points)
     reviewed = only_points
@@ -220,6 +229,7 @@ def run_policy_pipeline(
                 assessment=_assess(workspace, stack, current, _collect_command_outcomes(workspace)),
                 landing_refusals=refusals,
                 may_send_back=not only_points,
+                is_tracked=is_tracked,
             )
             if decision.artifact_missing:
                 missing_artifacts += 1

@@ -23,6 +23,7 @@ from ralph.project_policy._assessment import (
 )
 from ralph.project_policy._assessment_error import EvidenceParseError
 from ralph.project_policy._judged_point import judged_points
+from ralph.project_policy._point_kind import TrackedFile, no_file_is_tracked
 from ralph.project_policy.analysis_decision import AnalysisDecision
 from ralph.project_policy.pipeline_graph import (
     DECISION_FAILED,
@@ -201,14 +202,18 @@ def decision_text(workspace: Workspace) -> str:
     return workspace.read(ANALYSIS_ARTIFACT_REL_PATH)
 
 
-def keep_unrecorded_points(workspace: Workspace) -> None:
+def keep_unrecorded_points(
+    workspace: Workspace, is_tracked: TrackedFile = no_file_is_tracked
+) -> None:
     text = decision_text(workspace)
     if not text or open_points.already_recorded(workspace, text):
         return
     decision = read_analysis_decision(workspace)
     if decision.artifact_missing or decision.is_completed():
         return
-    open_points.record_review(workspace, decision, tree="", decision_text=text)
+    open_points.record_review(
+        workspace, decision, tree="", decision_text=text, is_tracked=is_tracked
+    )
 
 
 def _analysis_vocabulary() -> frozenset[str]:

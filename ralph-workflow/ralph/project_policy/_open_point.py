@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, replace
 from typing import Final
 
+from ralph.mcp.artifacts.markdown._labelled_fields import labelled_fields
+from ralph.project_policy._point_kind import ESCAPE, FALSE_ALARM
+
 _MAX_TITLE_CHARS: Final = 160
 _MAX_REPORTS: Final = 5
-_CRITERION: Final = re.compile(
-    r"Criterion:\s*(.*?)(?=\s*Expected observation:|$)", re.IGNORECASE | re.DOTALL
-)
 
 
 @dataclass(frozen=True)
@@ -17,6 +16,22 @@ class OpenPoint:
     text: str
     sent_back: bool = False
     reports: tuple[str, ...] = ()
+    kind: str = ""
+    real_file: bool = False
+
+    @property
+    def constructed(self) -> bool:
+        return self.kind == FALSE_ALARM and not self.real_file
+
+    @property
+    def label(self) -> str:
+        if self.kind != FALSE_ALARM:
+            return self.kind.replace("_", " ")
+        return f"false alarm, {'project file' if self.real_file else 'constructed input'}"
+
+    @property
+    def escaped(self) -> bool:
+        return self.kind in {"", ESCAPE}
 
     @property
     def identifier(self) -> str:
@@ -24,9 +39,8 @@ class OpenPoint:
 
     @property
     def title(self) -> str:
-        match = _CRITERION.search(self.text)
-        named = str(match.group(1)) if match else self.text
-        flat = " ".join(named.split()).rstrip(".")
+        _before, fields = labelled_fields(self.text, ("Criterion:", "Expected observation:"))
+        flat = fields.get("Criterion:", " ".join(self.text.split())).rstrip(".")
         return flat if len(flat) <= _MAX_TITLE_CHARS else f"{flat[: _MAX_TITLE_CHARS - 1]}\u2026"
 
     @property

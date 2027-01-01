@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -66,6 +67,7 @@ from ralph.project_policy.round_landing import (
     ReadinessLanding,
     agent_round_landing,
     committed_tree,
+    is_tracked_file,
 )
 from ralph.project_policy.round_landing import (
     land_readiness_commits as default_land_readiness_commits,
@@ -606,6 +608,7 @@ def _dispatch_preflight_result(
                     entry_phase=mode.entry_phase(),
                     only_points=only_points,
                     reviewable_tree=lambda: committed_tree(Path(workspace_scope.root)),
+                    is_tracked=partial(is_tracked_file, Path(workspace_scope.root)),
                     analysis_cap=DEFAULT_ANALYSIS_CAP,
                     emit=emit,
                     on_remediation_attempt=_on_remediation_attempt,
@@ -893,7 +896,8 @@ def _run_policy_readiness(
             return _EXIT_SUCCESS
 
     stack = get_project_stack(workspace)
-    result = run_policy_readiness_preflight(workspace, stack, emit=emit)
+    is_tracked = partial(is_tracked_file, Path(workspace_scope.root))
+    result = run_policy_readiness_preflight(workspace, stack, emit=emit, is_tracked=is_tracked)
     if not mode.is_explicit():
         result = defer_verify_command_repair(result, load_result.initial_state, emit)
 

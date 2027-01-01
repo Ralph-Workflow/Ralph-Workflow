@@ -54,9 +54,16 @@ status: request_changes
 - `## Earlier Points` is required when the prompt lists earlier points, with
   exactly one item for each, under its own ID:
   `- [OP-3] State: caught. Evidence: <the seed and both exit codes>`. `State:` is
-  `caught` only when the guard rail now fails on the seed and passes without it,
-  and otherwise `open`. Only this field closes a point. Do not repeat the point
-  as a `PR-###` item.
+  `caught` only when the guard rail now fails on the seed and passes without it.
+  A point without such a seed closes with `repaired` and its kind:
+  `Kind: false_alarm. State: repaired. Now passes: <input, exit code>. Still
+  fails: <violation of the same rule, exit code>. Evidence: <...>` with both
+  fields, or `Kind: wrong_statement` or `Kind: repeated_check` with
+  `State: repaired. Evidence: <...>`. Either of these two also closes as
+  `Kind: duplicate. State: repaired. Same as: [OP-3]. Evidence: <...>` when that
+  other point stays open or its seed is caught. A point recorded as an escape or
+  without a kind closes only with `caught`. Otherwise it is `open`. Only these
+  fields close a point. Do not repeat the point as a `PR-###` item.
 - `## What Came Up Short` is required and non-empty for `failed`, and for
   `request_changes` unless an earlier point is still `open`; it mirrors attributable localized non-met criterion verdicts and is
   omitted for `completed`.
@@ -64,6 +71,19 @@ status: request_changes
   It holds the `not met` verdicts that do not send the work back, each with the
   same ID and fields as its verdict and the seed first in `Evidence:`. An item is
   either here or in `## What Came Up Short`, never in both.
+- An item under `## What Came Up Short` or `## Open Points` starts with its kind
+  when one fits: `Kind: escape.`, `Kind: false_alarm. Input: <path>.`,
+  `Kind: wrong_statement.` or `Kind: repeated_check.`, followed by `Criterion:`.
+  Another spelling is refused, and an item without a kind counts as an escape.
+  `Input:` holds only the path of a file the repository tracks, from the
+  repository root and without a line number, and is left out for a constructed
+  input. In a follow-up review a false alarm without such a
+  file is kept as an open point and sends nothing back. A recorded kind decides
+  how the point closes later. Ralph Workflow cannot tell whether the review that
+  reported the point chose the right kind, nor whether the two fields of a false
+  alarm are true.
+  A `Kind:` written after `Criterion:` is read as
+  plain text, so that item counts as an escape and closes only with `caught`.
 - `## How To Fix` is not permitted. A working gate that exposes a product
   failure is attribution, not a policy shortfall.
 - `## Execution evidence` holds one `RALPH-EVIDENCE:` line per declared

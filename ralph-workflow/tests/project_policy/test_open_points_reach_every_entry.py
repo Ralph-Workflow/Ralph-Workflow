@@ -68,12 +68,14 @@ def _with_an_open_point(workspace: Workspace) -> None:
     assert len(open_points.load(workspace).points) == 1
 
 
-def _reviewer(phases: list[str]) -> Callable[[Workspace], InvokePolicyAgent]:
+def _reviewer(
+    phases: list[str], review: str = _STILL_OPEN
+) -> Callable[[Workspace], InvokePolicyAgent]:
     def _factory(workspace: Workspace) -> InvokePolicyAgent:
         def _agent(*, phase: str, prompt_path: str, progress_check: object = None) -> bool:
             del prompt_path, progress_check
             phases.append(phase)
-            workspace.write(analysis.ANALYSIS_ARTIFACT_REL_PATH, _STILL_OPEN)
+            workspace.write(analysis.ANALYSIS_ARTIFACT_REL_PATH, review)
             return True
 
         return _agent
@@ -87,6 +89,7 @@ def _start(
     *,
     phase: str = "planning",
     said: list[str] | None = None,
+    review: str = _STILL_OPEN,
 ) -> list[str]:
     root = "/test/open-points"
     phases: list[str] = []
@@ -101,7 +104,7 @@ def _start(
         display_context=make_display_context(),
         workspace_factory=lambda: workspace,
         emit_factory=(said if said is not None else []).append,
-        invoke_remediation_agent_factory=_reviewer(phases),
+        invoke_remediation_agent_factory=_reviewer(phases, review),
         is_tty=lambda: False,
         working_tree_snapshot=lambda _scope: frozenset(),
         commit_policy_updates=lambda _scope, _dirty: (),
@@ -212,21 +215,96 @@ def test_a_deferred_project_check_does_not_approve_open_points(
     assert defer_verify_command_repair(blocked, resumed, lambda _line: None).status is status
 
 
+def _refused(root: Path, content: str) -> dict[object, object]:
+    reply = handle_verify_md_artifact(
+        MockSession(),
+        MockWorkspace(root),
+        {"artifact_type": analysis.ANALYSIS_ARTIFACT_TYPE, "content": content},
+    )
+    payload = must_mapping(json.loads(reply.content[0].text))
+    return {item["rule_id"]: item["message"] for item in must_dict_list(payload["diagnostics"])}
+
+
 def test_the_submission_refuses_a_decision_that_skips_an_earlier_point(tmp_path: Path) -> None:
     policy = FsWorkspace(tmp_path)
     _with_an_open_point(policy)
     open_points.begin_review(policy, follow_up=True, may_send_back=True)
 
     def _rules(content: str) -> set[object]:
-        reply = handle_verify_md_artifact(
-            MockSession(),
-            MockWorkspace(tmp_path),
-            {"artifact_type": analysis.ANALYSIS_ARTIFACT_TYPE, "content": content},
-        )
-        payload = must_mapping(json.loads(reply.content[0].text))
-        return {item["rule_id"] for item in must_dict_list(payload["diagnostics"])}
+        return set(_refused(tmp_path, content))
 
     assert _rules(_SENT_BACK) == {"ANALYSIS022"}
     assert _rules(_SENT_BACK.replace("Criterion: a", "Criterion: [OP-1] a")) == {"ANALYSIS022"}
     judged = _SENT_BACK.replace("## What Came", f"{_EARLIER}## What Came")
     assert _rules(judged) == set()
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        "Kind: false alarm. ",
+        "Kind: escpae. ",
+        "Kind: duplicate. ",
+        "Kind: **escape**. ",
+        "Kind: . ",
+        "Kind: escape, I think. ",
+        "New. Kind: escape. ",
+        "Input: web/app.css. Kind: false_alarm. ",
+    ],
+)
+@pytest.mark.parametrize("heading", ["What Came Up Short", "Open Points"])
+def test_the_submission_refuses_a_kind_it_cannot_read(
+    tmp_path: Path, heading: str, fields: str
+) -> None:
+    follow_up = heading == "Open Points"
+    open_points.begin_review(FsWorkspace(tmp_path), follow_up=follow_up, may_send_back=True)
+    status = "open_points" if follow_up else "request_changes"
+    content = _decision(status, heading, "a rule").replace("Criterion:", f"{fields}Criterion:")
+
+    refused = _refused(tmp_path, content)
+
+    assert list(refused) == ["ANALYSIS022"]
+    assert "escape, false_alarm, wrong_statement, repeated_check" in str(refused["ANALYSIS022"])
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        "",
+        "Kind: escape. ",
+        "Kind: escape ",
+        "kind: `Wrong_Statement`. ",
+        "Kind: repeated_check. ",
+        "Kind: false_alarm. ",
+        "Kind: false_alarm. Input: `web/app.css`. ",
+    ],
+)
+def test_the_submission_takes_a_known_kind_or_none(tmp_path: Path, fields: str) -> None:
+    content = _SENT_BACK.replace("Criterion:", f"{fields}Criterion:")
+
+    assert _refused(tmp_path, content) == {}
+
+
+def test_git_says_which_rejected_input_is_a_project_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[tuple[str, str]] = []
+
+    def _is_tracked(root: Path, path: str) -> bool:
+        asked.append((str(root), path))
+        return True
+
+    monkeypatch.setattr(cli_integration, "is_tracked_file", _is_tracked)
+    workspace = MemoryWorkspace()
+    seed_complete_corpus(workspace)
+    kept = _SENT_BACK.replace("Criterion:", "Kind: false_alarm. Input: `web/one.css`. Criterion:")
+    found = _decision("open_points", "Open Points", "a clean file is rejected").replace(
+        "Criterion:", "Kind: false_alarm. Input: web/two.css. Criterion:"
+    )
+    workspace.write(analysis.ANALYSIS_ARTIFACT_REL_PATH, kept)
+
+    _start(workspace, review=found.replace("## Open Points", f"{_EARLIER}## Open Points"))
+
+    assert [point.real_file for point in open_points.load(workspace).points] == [True, True]
+    assert set(asked) == {
+        ("/test/open-points", "web/one.css"),
+        ("/test/open-points", "web/two.css"),
+    }

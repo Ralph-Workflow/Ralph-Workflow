@@ -24,6 +24,7 @@ from ralph.project_policy import (
 )
 from ralph.project_policy._auto_commit import commit_policy_writes
 from ralph.project_policy._findings import counted
+from ralph.project_policy._point_kind import TrackedFile, no_file_is_tracked
 from ralph.project_policy.analysis import keep_unrecorded_points
 from ralph.project_policy.models import PolicyFinding, ReadinessResult, ReadinessStatus
 from ralph.project_policy.verify_command import check_workspace_verify_command
@@ -48,6 +49,7 @@ def run_policy_readiness_preflight(
     stack: ProjectStack,
     *,
     emit: EmitFn = _noop_emit,
+    is_tracked: TrackedFile = no_file_is_tracked,
 ) -> ReadinessResult:
     if agents_md.is_opted_out(workspace):
         return ReadinessResult(
@@ -55,7 +57,7 @@ def run_policy_readiness_preflight(
             report_lines=["project explicitly opted out"],
         )
 
-    keep_unrecorded_points(workspace)
+    keep_unrecorded_points(workspace, is_tracked)
     record = open_points.load(workspace)
     if not record.needs_review and cache.read_cached_ready(workspace, stack):
         cached_assessment, cached_outcomes = cache.read_cached_assessment(workspace, stack)

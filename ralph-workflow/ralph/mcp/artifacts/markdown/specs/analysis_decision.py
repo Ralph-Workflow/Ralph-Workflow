@@ -6,6 +6,11 @@ from typing import TYPE_CHECKING
 from ralph.mcp.artifacts.markdown import MdArtifactSpec, SectionRule
 from ralph.mcp.artifacts.markdown._diagnostic import Diagnostic
 from ralph.mcp.artifacts.markdown._frontmatter_vocabulary import FrontmatterVocabulary
+from ralph.mcp.artifacts.markdown._labelled_fields import (
+    labelled_fields,
+    text_before,
+    without_full_stop,
+)
 from ralph.mcp.artifacts.markdown.registry import register_spec
 from ralph.mcp.artifacts.typed_artifacts import normalize_analysis_decision_content
 
@@ -24,9 +29,11 @@ _STATUSES = ("completed", "request_changes", "failed")
 _POLICY_REVIEW = "policy_remediation_analysis_decision"
 _POLICY_STATUSES = (*_STATUSES, "open_points")
 _POINT_ID_PATTERN = re.compile(r"OP-[1-9][0-9]*")
-_POINT_PATTERN = re.compile(
-    r"State:\s*(caught|open)\.?\s+Evidence:\s*(\S.*)", re.IGNORECASE | re.DOTALL
-)
+_SAME_POINT_PATTERN = re.compile(r"\[?(OP-[1-9][0-9]*)\]?")
+_POINT_LABELS = ("Kind:", "State:", "Now passes:", "Still fails:", "Same as:")
+_POINT_STATES = frozenset({"caught", "repaired", "open"})
+_PLACEHOLDER = re.compile(r"<[^<>]*>")
+_KINDS_CLOSED_BY_A_CORRECTION = frozenset({"wrong_statement", "repeated_check"})
 _FINDING_TARGET_PATTERN = re.compile(r"(?:Step:\s*)?\[(S-[1-9][0-9]*)\]|Plan-level:", re.IGNORECASE)
 _STEP_REFERENCE_PATTERN = re.compile(r"Step:\s*\[(S-[1-9][0-9]*)\]")
 _REQUIRED_VERDICT_FIELDS = (
@@ -63,8 +70,6 @@ def _extract_verdict(text: str) -> str | None:
     return value.casefold() if isinstance(value, str) else None
 
 
-_EVIDENCE_PATTERN = re.compile(r"Evidence:\s*(.*?)(?=\s*Location:|$)", re.IGNORECASE)
-_LOCATION_PATTERN = re.compile(r"Location:\s*(.*?)\s*$", re.IGNORECASE)
 _PLAN_REFERENCE_PATTERN = re.compile(r"Plan reference:\s*\[[^\]]+\]", re.IGNORECASE)
 _VERIFICATION_ID_PATTERNS = {
     "planning_analysis_decision": re.compile(r"PA-[0-9]+"),
@@ -72,16 +77,26 @@ _VERIFICATION_ID_PATTERNS = {
 }
 
 
-_FACT_CRITERION_PATTERN = re.compile(
-    r"Criterion:(?:(?!Expected observation:|\b(?:guard|command)s?\b).)*\bfact\b", re.IGNORECASE
+_CRITERION_WORDS = re.compile(
+    r"Criterion:|Expected observation:|\b(?:guard|command)s?\b|\bfact\b", re.IGNORECASE
 )
+
+
+def _judges_a_fact(text: str) -> bool:
+    in_criterion = False
+    for word in _CRITERION_WORDS.finditer(text):
+        named = word.group().casefold()
+        if named == "fact" and in_criterion:
+            return True
+        in_criterion = named == "criterion:"
+    return False
 
 
 def _is_unproven_policy_fact(artifact_type: str, text: str) -> bool:
     return (
         artifact_type == "policy_remediation_analysis_decision"
         and _extract_verdict(text) == "not evaluable"
-        and _FACT_CRITERION_PATTERN.search(text) is not None
+        and _judges_a_fact(text)
     )
 
 
@@ -99,14 +114,58 @@ def _earlier_items(document: ParsedDocument) -> tuple[ParsedItem, ...]:
     return section.items
 
 
+def _point_fields(item: ParsedItem) -> dict[str, str] | None:
+    text = " ".join(item.text.split())
+    head = text_before("Evidence:", text)
+    if head is None:
+        return None
+    before, fields = labelled_fields(head, _POINT_LABELS)
+    evidence = text[len(head) + len("Evidence:") :].strip()
+    state = without_full_stop(fields.get("State:", "")).casefold()
+    kind = without_full_stop(fields.get("Kind:", "")).strip("` ").casefold()
+    unreadable = before or not evidence or ("Kind:" in fields and not kind)
+    if unreadable or state not in _POINT_STATES:
+        return None
+    return {**fields, "Kind:": kind, "State:": state, "Evidence:": evidence}
+
+
+def _says_something(field: str) -> bool:
+    return any(character.isalnum() for character in _PLACEHOLDER.sub("", field))
+
+
+def _same_point(fields: dict[str, str]) -> str:
+    named = _SAME_POINT_PATTERN.fullmatch(without_full_stop(fields.get("Same as:", "")))
+    return "" if named is None else str(named.group(1))
+
+
+def _closes(fields: dict[str, str]) -> bool:
+    kind, state = fields["Kind:"], fields["State:"]
+    if kind in {"", "escape"}:
+        return state == "caught"
+    if kind == "false_alarm":
+        shown = (fields.get(label, "") for label in ("Now passes:", "Still fails:"))
+        return state != "open" and all(_says_something(field) for field in shown)
+    if kind == "duplicate":
+        return state != "open" and bool(_same_point(fields))
+    return state != "open" and kind in _KINDS_CLOSED_BY_A_CORRECTION
+
+
 def _judged_point(item: ParsedItem) -> dict[str, str]:
-    match = _POINT_PATTERN.fullmatch(item.text)
-    state, evidence = ("open", item.text) if match is None else match.groups()
+    fields = _point_fields(item)
+    if fields is None:
+        return {"id": item.identifier, "state": "open", "evidence": item.text.strip()}
     return {
         "id": item.identifier,
-        "state": str(state).casefold(),
-        "evidence": str(evidence).strip(),
+        "state": fields["State:"] if _closes(fields) else "open",
+        "evidence": fields["Evidence:"],
+        "kind": fields["Kind:"],
+        "same_as": _same_point(fields),
     }
+
+
+def _claims_more_than_it_shows(item: ParsedItem) -> bool:
+    fields = _point_fields(item)
+    return fields is not None and fields["State:"] != "open" and not _closes(fields)
 
 
 def _has_open_earlier_point(document: ParsedDocument) -> bool:
@@ -118,17 +177,29 @@ def _validate_earlier_points(document: ParsedDocument) -> list[Diagnostic]:
         (
             item.line,
             "write an earlier point as '- [OP-3] State: caught. Evidence: <seed and both exit "
-            "codes>', or 'State: open' unless its seed is caught",
+            "codes>', or 'State: open' unless it is closed",
         )
         for item in _earlier_items(document)
-        if _POINT_ID_PATTERN.fullmatch(item.identifier) is None
-        or _POINT_PATTERN.fullmatch(item.text) is None
+        if _POINT_ID_PATTERN.fullmatch(item.identifier) is None or _point_fields(item) is None
     ]
+    found.extend(
+        (
+            item.line,
+            f"[{item.identifier}] stays open. An escape closes with 'State: caught', a "
+            "wrong_statement or repeated_check with 'State: repaired', a duplicate also names "
+            "the other point, as in 'Kind: duplicate. State: repaired. Same as: [OP-3]. "
+            "Evidence: <...>', and a false alarm needs both fields, as in 'Kind: false_alarm. "
+            "State: repaired. Now passes: <input, exit code>. Still fails: <violation of the "
+            "same rule, exit code>. Evidence: <...>', filled in. Spell the kinds like that",
+        )
+        for item in _earlier_items(document)
+        if _claims_more_than_it_shows(item)
+    )
     if document.frontmatter["status"] == "completed" and _has_open_earlier_point(document):
         found.append(
             (
                 1,
-                "status 'completed' needs every earlier point to be 'caught'; use 'open_points', "
+                "status 'completed' needs every earlier point to be closed; use 'open_points', "
                 "or 'request_changes' for a point that was sent back",
             )
         )
@@ -292,9 +363,8 @@ def _validate_verification_verdicts(document: ParsedDocument) -> list[Diagnostic
         if not isinstance(matched_verdict, str):
             continue
         verdict = matched_verdict.casefold()
-        evidence_match = _EVIDENCE_PATTERN.search(item.text)
-        evidence = "" if evidence_match is None else str(evidence_match.group(1)).strip()
-        if not evidence:
+        _before, cited = labelled_fields(item.text, ("Evidence:", "Location:"))
+        if not cited.get("Evidence:"):
             diagnostics.append(
                 _validation_diagnostic(
                     item.line,
@@ -303,11 +373,8 @@ def _validate_verification_verdicts(document: ParsedDocument) -> list[Diagnostic
                     "criterion verdict must cite non-empty Evidence:",
                 )
             )
-        location_match = _LOCATION_PATTERN.search(item.text)
-        location = (
-            "" if location_match is None else str(location_match.group(1)).strip().rstrip(".")
-        )
-        if not location:
+        _before, located = labelled_fields(item.text, ("Location:",))
+        if not located.get("Location:", "").rstrip("."):
             diagnostics.append(
                 _validation_diagnostic(
                     item.line,

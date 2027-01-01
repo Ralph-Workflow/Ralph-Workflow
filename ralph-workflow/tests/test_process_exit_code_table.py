@@ -319,13 +319,19 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "of that probe, because a widened answer set turns those codes into expected "
         "answers instead of process failures"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.tracked_input_of_a_false_alarm": (
+        "policy-review:input asks ls-tree whether the input of a false alarm is a file of the "
+        "reviewed commit, so the label-site digest is refreshed; a non-zero exit is a real error "
+        "and counts as no proof, so the finding starts no round"
+    ),
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "0f6f779b2aeb12a43815730a58e0e8b34e695bfa653d9444d2d76850e29498f2"
+    "6577539c4ac2004934e64a2428eff639a7b995b40de534ab8ca1488a38475848"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
-    "The reviewed inventory adds git-resolved-conflict-commits (log of HEAD or of one commit, for "
+    "The reviewed inventory adds policy-review:input (ls-tree of one path in the reviewed commit; "
+    "a failure is a real error), git-resolved-conflict-commits (log of HEAD or of one commit, for "
     "the notice about resolved conflicts; rc=128 is git's answer that there is no such commit, and the code warns itself). "
     "It adds git-conflict-project-files (ls-files when a conflict begins; a "
     "failure is a real error) and git-deleted-conflict-version (cat-file of a side whose file a "

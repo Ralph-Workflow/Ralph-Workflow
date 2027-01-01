@@ -8,7 +8,7 @@ from git import Repo
 from ralph.git.git_command_queue import route_git_method
 from ralph.project_policy import open_points
 from ralph.project_policy.publication import publish_policy_work
-from ralph.project_policy.round_landing import committed_tree
+from ralph.project_policy.round_landing import committed_tree, is_tracked_file
 from ralph.workspace.fs import FsWorkspace
 from ralph.workspace.scope import WorkspaceScope
 
@@ -72,3 +72,26 @@ def test_the_reviewed_tree_is_only_known_without_uncommitted_work(tmp_path: Path
     assert committed_tree(tmp_path) == ""
     _commit(repo, "tool")
     assert committed_tree(tmp_path) not in {"", clean}
+
+
+def test_only_a_file_of_the_reviewed_commit_counts_as_a_project_file(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _write(tmp_path, "web/app style.css", "a{}\n")
+    _commit(repo, "style")
+    _write(tmp_path, "web/new.css", "a{}\n")
+    route_git_method(repo, "add", ("-A",))
+
+    assert is_tracked_file(tmp_path, "web/app style.css")
+    assert is_tracked_file(tmp_path, "./web/app style.css")
+    for other in (
+        "web/new.css",
+        "web",
+        "web/",
+        "web/*.css",
+        ".agent/state.json",
+        "../app style.css",
+        "the css file web/app style.css",
+        "-r",
+        "",
+    ):
+        assert not is_tracked_file(tmp_path, other)
