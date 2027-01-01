@@ -1,15 +1,14 @@
 from __future__ import annotations
 
 import shlex
-from collections import deque
-from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from loguru import logger
 
 from ralph.git._held_back_state import worktree_git_dir
+from ralph.git._said_once import stop_saying, warn_once
 from ralph.git.git_call_policy import GIT_FAILURES
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
 from ralph.git.ignored_local_files import save_ignored_files
@@ -27,7 +26,7 @@ from ralph.pipeline.open_operation import held_by_an_operation
 
 _RECLAIM_REF_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
 _RECLAIM_REF_MAX_COUNT = 20
-_said: deque[tuple[Path, str]] = deque(maxlen=64)
+_NOT_CLEARED: Final = "the checkout is not cleared"
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -204,12 +203,18 @@ def _clear_saved_state(worktree: Path, snapshot: _Snapshot) -> bool:
         return False
     refused = _clear(worktree, snapshot.ref, only_try=True)
     if refused:
-        _say_once(worktree, refused)
+        warn_once(
+            _NOT_CLEARED,
+            worktree,
+            f"auto_integrate: {worktree} is not cleared, because it changed while its uncommitted "
+            "work was being saved. Nothing in it was touched, and the next landing tries again: "
+            f"{refused}",
+        )
         _forget_snapshot(worktree, snapshot)
         return False
     failed = _clear(worktree, snapshot.ref, only_try=False)
     if not failed:
-        _stop_saying(worktree)
+        stop_saying(_NOT_CLEARED, worktree)
         return True
     logger.warning(
         "auto_integrate: {} is not cleared, because git could not finish; the next landing tries "
@@ -247,25 +252,6 @@ def _clear(worktree: Path, ref: str, *, only_try: bool) -> str:
 def _forget_snapshot(worktree: Path, snapshot: _Snapshot) -> None:
     if _restore_index(worktree, snapshot.index):
         _delete_reclaim_ref(worktree, snapshot.ref)
-
-
-def _say_once(worktree: Path, reason: str) -> None:
-    if (worktree, reason) in tuple(_said):
-        return
-    _said.append((worktree, reason))
-    logger.warning(
-        "auto_integrate: {} is not cleared, because it changed while its uncommitted work was being "
-        "saved. Nothing in it was touched, and the next landing tries again: {}",
-        worktree,
-        reason,
-    )
-
-
-def _stop_saying(worktree: Path) -> None:
-    for entry in tuple(_said):
-        if entry[0] == worktree:
-            with suppress(ValueError):
-                _said.remove(entry)
 
 
 def _put_back_what_was_cleared(worktree: Path, ref: str) -> None:

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import stat
-from collections import deque
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from loguru import logger
-
+from ralph.git._said_once import stop_saying, warn_once
 from ralph.git.merge_obstructions import PATHS_PER_CALL, listed_paths, paths_identical_to
 from ralph.git.saved_local_files import SAVE_FAILURES, SavedFiles, save_files
 from ralph.git.subprocess_runner import run_git
@@ -25,7 +23,8 @@ __all__ = [
 
 _OWN_FOLDER: Final = ".agent"
 _NOT_SAVED: Final = "a local file that git does not track could not be saved, so the update waits"
-_waiting: deque[tuple[Path, str]] = deque(maxlen=64)
+_NOT_MOVED: Final = "local files stay where they are"
+_NOT_UPDATED: Final = "the folder is not updated"
 
 
 class LocalFileNotSavedError(RuntimeError):
@@ -138,7 +137,7 @@ def save_ignored_files(
         saved = save_files(root, replaced)
     except SAVE_FAILURES as exc:
         return _wait(root, exc)
-    _stop_waiting(root)
+    stop_saying(_NOT_UPDATED, root)
     saved.announce()
     return ""
 
@@ -152,7 +151,7 @@ def save_before_fast_forward(root: Path, incoming: str) -> SavedFiles | None:
         saved = save_files(root, replaced)
     except SAVE_FAILURES as exc:
         raise LocalFileNotSavedError(_wait(root, exc)) from exc
-    _stop_waiting(root)
+    stop_saying(_NOT_UPDATED, root)
     return saved
 
 
@@ -162,27 +161,21 @@ def local_files_out_of_the_way(root: Path, incoming: str) -> Iterator[None]:
         places = _places(root, incoming, replays_own_commits=False)
         saved = save_files(root, _replaced_files(root, incoming, places, untracked_too=True))
     except SAVE_FAILURES as exc:
-        logger.warning(
-            "{}: local files that git does not track stay where they are, and incoming commits "
-            "with a file at the same place wait: {}",
+        warn_once(
+            _NOT_MOVED,
             root,
-            exc,
+            f"{root}: local files that git does not track stay where they are, and incoming "
+            f"commits with a file at the same place wait: {exc}",
         )
         saved = SavedFiles(root)
+    else:
+        stop_saying(_NOT_MOVED, root)
     with saved.taken_away():
         yield
-
-
-def _stop_waiting(root: Path) -> None:
-    for entry in (entry for entry in tuple(_waiting) if entry[0] == root):
-        with suppress(ValueError):
-            _waiting.remove(entry)
 
 
 def _wait(root: Path, exc: Exception) -> str:
     why = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
     reason = f"{_NOT_SAVED}: {why}"
-    if (root, reason) not in tuple(_waiting):
-        _waiting.append((root, reason))
-        logger.warning("{} is not updated for now: {}", root, reason)
+    warn_once(_NOT_UPDATED, root, f"{root} is not updated for now: {reason}")
     return reason

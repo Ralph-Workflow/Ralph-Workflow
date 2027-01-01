@@ -13,6 +13,7 @@ from loguru import logger
 from ralph.config.models import UnifiedConfig
 from ralph.git import git_command_queue, saved_local_files
 from ralph.git.git_run_result import GitRunResult
+from ralph.git.saved_local_files import name_saved_files, save_files
 from ralph.pipeline.auto_integrate import auto_integrate_after_commit
 from ralph.pipeline.auto_integrate_rebase_merge import run_rebase_or_merge
 from ralph.pipeline.rebase_state import RebaseState
@@ -23,6 +24,33 @@ if TYPE_CHECKING:
 
     from ralph.git.git_call_policy import GitCallClass
     from ralph.git.subprocess_runner import GitRunOptions
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_landing_goes_on_and_the_users_version_is_saved_and_named": (
+        "the shown command copies into a new folder in the home folder now, where no commit of the "
+        "run can pick the file up; the test gives it a home folder and checks the same content"
+    ),
+    "test_a_file_and_a_folder_at_the_same_place": (
+        "the shown command copies into a new folder in the home folder now, where no commit of the "
+        "run can pick the file up; the test gives it a home folder and checks the same content"
+    ),
+    "test_the_shown_command_never_writes_through_a_link_from_main": (
+        "the shown command copies into a new folder in the home folder now, where no commit of the "
+        "run can pick the file up; the test gives it a home folder and checks the same content"
+    ),
+    "test_the_shown_command_writes_nothing_when_its_target_is_taken_meanwhile": (
+        "the shown command copies into a new folder in the home folder now, where no commit of the "
+        "run can pick the file up; the test gives it a home folder and checks the same content"
+    ),
+    "test_the_shown_command_works_for_a_name_with_spaces_and_quotes": (
+        "the shown command copies into a new folder in the home folder now, where no commit of the "
+        "run can pick the file up; the test gives it a home folder and checks the same content"
+    ),
+    "test_a_file_that_cannot_be_put_back_is_named": (
+        "the shown command copies into a new folder in the home folder now, where no commit of the "
+        "run can pick the file up; the test gives it a home folder and checks the same content"
+    ),
+}
 
 pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(60)]
 
@@ -94,6 +122,13 @@ def messages() -> Iterator[list[str]]:
     logger.remove(sink)
 
 
+@pytest.fixture(name="home")
+def _home(tmp_path: Path) -> Path:
+    folder = tmp_path / "my home"
+    folder.mkdir()
+    return folder
+
+
 def _after_saving(monkeypatch: pytest.MonkeyPatch, then: Callable[[], None]) -> None:
     save = saved_local_files.copy_whole_file
 
@@ -108,15 +143,29 @@ def _command_in(message: str) -> str:
     return message.split("in a new folder with `")[1].split("`", maxsplit=1)[0]
 
 
-def _taken_back(message: str) -> str:
+def _new_folder(command: str, home: Path) -> Path:
+    return home / shlex.split(command)[3].removeprefix("~/")
+
+
+def _run_it(command: str, home: Path) -> int:
+    return subprocess.run(
+        ["sh", "-c", command],
+        check=False,
+        capture_output=True,
+        timeout=20,
+        env={**os.environ, "HOME": str(home)},
+    ).returncode
+
+
+def _taken_back(message: str, home: Path) -> str:
     command = _command_in(message)
-    subprocess.run(["sh", "-c", command], check=True, timeout=20)
-    (taken_back,) = Path(shlex.split(command)[1]).iterdir()
+    assert _run_it(command, home) == 0
+    (taken_back,) = _new_folder(command, home).iterdir()
     return taken_back.read_text(encoding="utf-8")
 
 
 def test_a_landing_goes_on_and_the_users_version_is_saved_and_named(
-    run: _Run, messages: list[str]
+    run: _Run, home: Path, messages: list[str]
 ) -> None:
     run.commit(run.main, "notes.txt")
     run.commit(run.root, "own.txt")
@@ -130,7 +179,9 @@ def test_a_landing_goes_on_and_the_users_version_is_saved_and_named(
     copy = run.saved()["notes.txt"]
     (named,) = [message for message in messages if "notes.txt" in message]
     assert str(copy) in named
-    assert _taken_back(named) == _MINE
+    before = run.git("status", "--porcelain", "--ignored")
+    assert _taken_back(named, home) == _MINE
+    assert run.git("status", "--porcelain", "--ignored") == before
     assert (datetime.now(UTC) + timedelta(days=90)).date().isoformat() in named
     assert copy.read_text(encoding="utf-8") == _MINE
 
@@ -161,7 +212,7 @@ def test_the_same_content_needs_neither_copy_nor_message(
     ("landed", "mine"), [("place", "place/deep/file"), ("place/deep/file", "place")]
 )
 def test_a_file_and_a_folder_at_the_same_place(
-    run: _Run, messages: list[str], landed: str, mine: str, ignored: bool
+    run: _Run, home: Path, messages: list[str], landed: str, mine: str, ignored: bool
 ) -> None:
     run.commit(run.main, landed)
     run.commit(run.root, "own.txt")
@@ -174,7 +225,7 @@ def test_a_file_and_a_folder_at_the_same_place(
     assert run.landed()
     assert (run.root / landed).read_text(encoding="utf-8") == _LANDED
     (named,) = [message for message in messages if "are replaced" in message]
-    assert _taken_back(named) == _MINE
+    assert _taken_back(named, home) == _MINE
 
 
 @pytest.mark.parametrize(
@@ -182,7 +233,7 @@ def test_a_file_and_a_folder_at_the_same_place(
     [("notes", "other.txt", "other.txt"), ("notes/a.txt", "docs", "docs/a.txt")],
 )
 def test_the_shown_command_never_writes_through_a_link_from_main(
-    run: _Run, messages: list[str], place: str, link: str, leads_to: str
+    run: _Run, home: Path, messages: list[str], place: str, link: str, leads_to: str
 ) -> None:
     run.commit(run.main, leads_to, "not yours\n")
     (run.main / "notes").symlink_to(link)
@@ -195,13 +246,13 @@ def test_the_shown_command_never_writes_through_a_link_from_main(
 
     assert run.landed()
     (named,) = [message for message in messages if "are replaced" in message]
-    assert _taken_back(named) == _MINE
+    assert _taken_back(named, home) == _MINE
     assert (run.root / leads_to).read_text(encoding="utf-8") == "not yours\n"
 
 
 @pytest.mark.parametrize("appears", ["link to a file", "link to a folder", "link loop", "file"])
 def test_the_shown_command_writes_nothing_when_its_target_is_taken_meanwhile(
-    run: _Run, messages: list[str], tmp_path: Path, appears: str
+    run: _Run, home: Path, messages: list[str], tmp_path: Path, appears: str
 ) -> None:
     run.commit(run.main, "notes.txt")
     run.commit(run.root, "own.txt")
@@ -209,7 +260,7 @@ def test_the_shown_command_writes_nothing_when_its_target_is_taken_meanwhile(
     run.land()
     (named,) = [message for message in messages if "are replaced" in message]
     command = _command_in(named)
-    target = run.root / Path(shlex.split(command)[1]).name
+    target = _new_folder(command, home)
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (elsewhere / "file").write_text("not yours\n", encoding="utf-8")
@@ -219,16 +270,14 @@ def test_the_shown_command_writes_nothing_when_its_target_is_taken_meanwhile(
         leads_to = {"link to a file": elsewhere / "file", "link to a folder": elsewhere}
         target.symlink_to(leads_to.get(appears, target))
 
-    done = subprocess.run(["sh", "-c", command], check=False, capture_output=True, timeout=20)
-
-    assert done.returncode != 0
+    assert _run_it(command, home) != 0
     assert [entry.name for entry in elsewhere.iterdir()] == ["file"]
     assert (elsewhere / "file").read_text(encoding="utf-8") == "not yours\n"
     assert target.is_symlink() or target.read_text(encoding="utf-8") == "not yours\n"
 
 
 def test_the_shown_command_works_for_a_name_with_spaces_and_quotes(
-    run: _Run, messages: list[str]
+    run: _Run, home: Path, messages: list[str]
 ) -> None:
     name = "my 'own' \"notes\" $HOME.txt"
     run.commit(run.main, name)
@@ -238,7 +287,7 @@ def test_the_shown_command_works_for_a_name_with_spaces_and_quotes(
     run.land()
 
     (named,) = [message for message in messages if "are replaced" in message]
-    assert _taken_back(named) == _MINE
+    assert _taken_back(named, home) == _MINE
 
 
 def test_a_link_is_saved_as_a_link(run: _Run, tmp_path: Path) -> None:
@@ -352,7 +401,7 @@ def test_a_newer_file_at_the_place_is_not_overwritten(
 
 
 def test_a_file_that_cannot_be_put_back_is_named(
-    run: _Run, messages: list[str], monkeypatch: pytest.MonkeyPatch
+    run: _Run, home: Path, messages: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run.commit(run.main, "notes.txt")
     run.commit(run.main, "both.txt", "main\n")
@@ -372,7 +421,7 @@ def test_a_file_that_cannot_be_put_back_is_named(
     copy = run.saved()["notes.txt"]
     assert copy.read_text(encoding="utf-8") == _MINE
     (named,) = [message for message in messages if "could not be put back" in message]
-    assert _taken_back(named) == _MINE
+    assert _taken_back(named, home) == _MINE
 
 
 def test_a_git_call_that_fails_never_costs_the_file(
@@ -417,3 +466,95 @@ def test_a_git_call_that_fails_never_costs_the_file(
     assert calls > 5
     for failing in range(calls):
         assert _MINE in files_after_a_landing(f"call-{failing}-fails"), asked[failing]
+
+
+def test_only_the_user_can_read_what_the_shown_command_copies(
+    run: _Run, home: Path, messages: list[str]
+) -> None:
+    run.commit(run.main, ".env")
+    run.commit(run.root, "own.txt")
+    run.write(run.root, ".env")
+    (run.root / ".env").chmod(0o644)
+    run.land()
+    (named,) = [message for message in messages if "are replaced" in message]
+    command = _command_in(named)
+
+    assert _run_it(f"umask 0; {command}", home) == 0
+
+    assert _new_folder(command, home).stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.parametrize("fails", ["while saving", "while taking it away"])
+def test_a_file_that_keeps_its_place_is_named_once(
+    run: _Run, messages: list[str], monkeypatch: pytest.MonkeyPatch, fails: str
+) -> None:
+    run.commit(run.main, "notes.txt")
+    run.commit(run.root, "own.txt")
+    run.write(run.root, "notes.txt")
+
+    def fail(*_args: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    name = "copy_whole_file" if fails == "while saving" else "_is_the_saved_version"
+    with monkeypatch.context() as broken:
+        broken.setattr(saved_local_files, name, fail)
+        run_rebase_or_merge(run.root, "main", None)
+        run_rebase_or_merge(run.root, "main", None)
+
+    assert len([message for message in messages if "No space left on device" in message]) == 1
+    assert (run.root / "notes.txt").read_text(encoding="utf-8") == _MINE
+
+    run_rebase_or_merge(run.root, "main", None)
+
+    assert (run.root / "notes.txt").read_text(encoding="utf-8") == _LANDED
+
+
+def _killed_while_taking_away(run: _Run) -> Path:
+    run.commit(run.main, "notes.txt")
+    run.commit(run.root, "own.txt")
+    run.write(run.root, "notes.txt")
+    save_files(run.root, ["notes.txt"])
+    key = run.saved()["notes.txt"].parent.name
+    return (run.root / "notes.txt").rename(run.root / f".ralph-aside-{key}-1")
+
+
+@pytest.mark.parametrize("meanwhile", ["nothing", "a newer file", "the aside was edited"])
+def test_what_a_kill_left_behind_is_put_right_at_a_later_start(
+    run: _Run, messages: list[str], monkeypatch: pytest.MonkeyPatch, meanwhile: str
+) -> None:
+    aside = _killed_while_taking_away(run)
+    notes = run.root / "notes.txt"
+    if meanwhile == "a newer file":
+        notes.write_text("newer\n", encoding="utf-8")
+    if meanwhile == "the aside was edited":
+        aside.write_text("edited\n", encoding="utf-8")
+    left = notes.read_text(encoding="utf-8") if notes.exists() else None
+
+    name_saved_files(run.root)
+    assert aside.exists()
+
+    now = saved_local_files.time.time()
+    monkeypatch.setattr(saved_local_files.time, "time", lambda: now + 2 * 60 * 60)
+    name_saved_files(run.root)
+
+    if meanwhile == "the aside was edited":
+        assert aside.read_text(encoding="utf-8") == "edited\n"
+        assert any(str(aside) in message for message in messages)
+        return
+    assert not aside.exists()
+    assert notes.read_text(encoding="utf-8") == (left or _MINE)
+
+
+def test_a_start_names_the_first_saved_files(run: _Run, messages: list[str]) -> None:
+    names = [f"notes-{number}.txt" for number in range(7)]
+    for name in names:
+        run.commit(run.main, name)
+        run.write(run.root, name)
+    run.commit(run.root, "own.txt")
+    run.land()
+    messages.clear()
+
+    name_saved_files(run.root)
+
+    (line,) = messages
+    assert ", ".join(names[:5]) + " and 2 more" in line

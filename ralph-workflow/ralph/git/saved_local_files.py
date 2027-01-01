@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from loguru import logger
 
+from ralph.git._said_once import stop_saying, warn_once
 from ralph.git.merge_obstructions import listed_paths
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.process.manager import SubprocessError
@@ -32,6 +33,8 @@ _PRIVATE: Final = 0o700
 _KEY_LENGTH: Final = 16
 _DROPPED: Final = ".dropped"
 _ASIDE: Final = ".ralph-aside-"
+_LEFT_BEHIND_AFTER_SECONDS: Final = 60 * 60
+_STAYS: Final = "a local file stays where it is"
 _SHOWN_FILES: Final = 5
 
 
@@ -129,8 +132,12 @@ def _is_the_saved_version(file: Path, saved: _SavedCopy) -> bool:
     return _key(file, saved.path) == saved.folder.name
 
 
+def _aside(place: Path, saved: _SavedCopy) -> Path:
+    return place.with_name(f"{_ASIDE}{saved.folder.name}-{uuid4().hex}")
+
+
 def _took_away(place: Path, saved: _SavedCopy) -> bool:
-    aside = place.with_name(f"{_ASIDE}{uuid4().hex}")
+    aside = _aside(place, saved)
     try:
         if not _is_the_saved_version(saved.copy, saved):
             raise RuntimeError(f"its copy in {saved.folder} is not complete")
@@ -138,15 +145,17 @@ def _took_away(place: Path, saved: _SavedCopy) -> bool:
         with suppress(OSError):
             if _is_the_saved_version(aside, saved):
                 aside.unlink()
+                stop_saying(_STAYS, place)
                 return True
         _move_to_vacant_place(aside, place)
         raise RuntimeError("it changed while it was being saved")
     except SAVE_FAILURES as exc:
-        logger.warning(
-            "{} stays where it is, and incoming commits with a file at the same place wait: {}{}",
+        earlier = f". An earlier version is in {aside}" if _is_there(aside) else ""
+        warn_once(
+            _STAYS,
             place,
-            exc,
-            f". An earlier version is in {aside}" if _is_there(aside) else "",
+            f"{place} stays where it is, and incoming commits with a file at the same place wait: "
+            f"{exc}{earlier}",
         )
         return False
 
@@ -179,7 +188,7 @@ def _is_vacant(root: Path, path: str) -> bool:
 
 def _was_put_back(root: Path, saved: _SavedCopy) -> bool:
     place = root / saved.path
-    aside = place.with_name(f"{_ASIDE}{uuid4().hex}")
+    aside = _aside(place, saved)
     try:
         place.parent.mkdir(parents=True, exist_ok=True)
         _copy(saved.copy, aside)
@@ -195,7 +204,7 @@ def _was_put_back(root: Path, saved: _SavedCopy) -> bool:
             place,
             exc,
             _deleted_on(datetime.now(UTC).timestamp()),
-            _into_a_new_folder(root, saved),
+            _into_a_new_folder(saved),
         )
         return False
     return True
@@ -221,17 +230,16 @@ def _deleted_on(saved_at: float) -> str:
     return (datetime.fromtimestamp(saved_at, UTC) + _KEPT_FOR).date().isoformat()
 
 
-def _into_a_new_folder(root: Path, saved: _SavedCopy) -> str:
-    folder = root / f"{Path(saved.path).name}.{saved.folder.name}.saved"
-    create = shlex.join(("mkdir", str(folder)))
-    return f"{create} && {shlex.join(('cp', '-pP', str(saved.copy), f'{folder}/'))}"
+def _into_a_new_folder(saved: _SavedCopy) -> str:
+    folder = f"~/{shlex.quote(f'{Path(saved.path).name}.{saved.folder.name}.saved')}"
+    return f"mkdir -m 700 {folder} && cp -pP {shlex.quote(str(saved.copy))} {folder}/"
 
 
 def _way_back(root: Path, saved: _SavedCopy) -> str:
     compare = shlex.join(("diff", str(saved.copy), str(root / saved.path)))
     return (
         f"\n- {saved.path}: compare with `{compare}`, get yours in a new folder with "
-        f"`{_into_a_new_folder(root, saved)}`"
+        f"`{_into_a_new_folder(saved)}`"
     )
 
 
@@ -274,21 +282,69 @@ def _remove(store: Path, folders: Iterable[Path]) -> None:
             FsWorkspace(store).delete(folder.name, recursive=True)
 
 
+def _files_in(folder: Path) -> list[str]:
+    return [
+        str(place.relative_to(folder))
+        for place in DEFAULT_FILE_BACKEND.glob(folder, "**/*")
+        if place.is_symlink() or place.is_file()
+    ]
+
+
+def _some_names(names: Sequence[str]) -> str:
+    more = len(names) - _SHOWN_FILES
+    shown = ", ".join(names[:_SHOWN_FILES])
+    return f"{shown} and {more} more" if more > 0 else shown
+
+
+def _clear_up_after_a_kill(root: Path, store: Path) -> None:
+    for folder in DEFAULT_FILE_BACKEND.glob(store, "*"):
+        for path in _files_in(folder):
+            saved = _SavedCopy(path, folder / path, folder, 0)
+            beside = DEFAULT_FILE_BACKEND.glob((root / path).parent, f"{_ASIDE}{folder.name}-*")
+            for aside in list(beside):
+                _put_right(root / path, aside, saved)
+
+
+def _put_right(place: Path, aside: Path, saved: _SavedCopy) -> None:
+    try:
+        if time.time() - aside.lstat().st_ctime < _LEFT_BEHIND_AFTER_SECONDS:
+            return
+        complete = _is_the_saved_version(aside, saved)
+        if complete and not _is_there(place):
+            _move_to_vacant_place(aside, place)
+            return
+        if complete and _is_the_saved_version(saved.copy, saved):
+            aside.unlink()
+            return
+        reason = f"it differs from the copy in {saved.folder}"
+    except SAVE_FAILURES as exc:
+        reason = str(exc)
+    logger.warning(
+        "{} was left behind when Ralph Workflow was killed while it moved {}. It stays, because {}. "
+        "Delete it when you do not need it",
+        aside,
+        place,
+        reason,
+    )
+
+
 def name_saved_files(root: Path) -> None:
     ends_before = (datetime.now(UTC) - _KEPT_FOR).timestamp()
     try:
         store = _store_of(root)
+        _clear_up_after_a_kill(root, store)
         ages = {folder: folder.stat().st_mtime for folder in DEFAULT_FILE_BACKEND.glob(store, "*")}
         _remove(store, [folder for folder, saved_at in ages.items() if saved_at < ends_before])
     except SAVE_FAILURES as exc:
         logger.warning("saved local files of {} could not be checked: {}", root, exc)
         return
-    remaining = [saved_at for saved_at in ages.values() if saved_at >= ends_before]
+    remaining = {folder: at for folder, at in ages.items() if at >= ends_before}
     if remaining:
         logger.warning(
             "{} saved local file(s) that updates had replaced are in {}; the next one is deleted "
-            "on {}",
+            "on {}: {}",
             len(remaining),
             store,
-            _deleted_on(min(remaining)),
+            _deleted_on(min(remaining.values())),
+            _some_names(sorted({name for folder in remaining for name in _files_in(folder)})),
         )

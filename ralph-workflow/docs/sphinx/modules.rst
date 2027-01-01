@@ -4548,6 +4548,13 @@ ralph.git.git_call_policy
    :members:
    :show-inheritance:
 
+ralph.git._said_once
+~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git._said_once
+   :members:
+   :show-inheritance:
+
 ralph.git._worktree_lease
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
