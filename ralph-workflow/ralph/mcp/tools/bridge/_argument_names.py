@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from ralph.checked_accessors import as_mapping
+from ralph.mcp.tools._git_stat_advice import stat_advice
 from ralph.mcp.tools.bridge._argument_advice import advice_on_ignored, advice_on_refused
 from ralph.mcp.tools.bridge._argument_meanings import give_leftovers_their_meaning
 from ralph.mcp.tools.bridge._argument_missing import refuse_missing, shown_names
@@ -141,7 +142,8 @@ def with_schema_names(
     if lists:
         raise InvalidParamsError(f"{tool}: {shown_names(lists)} must be a single value, not list")
     if refused:
-        message = _unknown_message(tool, refused, properties)
+        asked = {name: unknown[name] for name in refused}
+        message = _unknown_message(tool, asked, properties)
         raise InvalidParamsError(name_tools_for_connected_client(message))
     _refuse_missing_everywhere(tool, schema, named, given)
     return NamedArguments(named, _ignored_note(tool, list(unknown)) if unknown else None)
@@ -297,12 +299,14 @@ def _ignored_note(tool: str, ignored: list[str]) -> str:
     )
 
 
-def _unknown_message(tool: str, unknown: list[str], properties: Mapping[str, object]) -> str:
+def _unknown_message(tool: str, unknown: JsonObject, properties: Mapping[str, object]) -> str:
     accepted = ", ".join(_shown(name, schema) for name, schema in properties.items()) or "none"
     return " ".join(
         (
-            f"{tool} does not accept: {shown_names(unknown)}. Accepted arguments: {accepted}.",
-            *advice_on_refused(tool, unknown),
+            f"{tool} does not accept: {shown_names(list(unknown))}. "
+            f"Accepted arguments: {accepted}.",
+            *advice_on_refused(tool, list(unknown)),
+            *stat_advice(tool, *unknown, *unknown.values()),
         )
     )
 

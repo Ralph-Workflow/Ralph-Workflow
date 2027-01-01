@@ -22,13 +22,20 @@ from ralph.mcp.explore.dirty_paths import (
     resolve_explore_index,
 )
 from ralph.mcp.tools._envelope_bytes import finalize_envelope_bytes_out
-from ralph.mcp.tools._git_change_cards import CONFLICT_NOTE, diff_cards, status_card
+from ralph.mcp.tools._git_change_cards import (
+    CONFLICT_NOTE,
+    args_for_counting,
+    diff_cards,
+    status_card,
+)
 from ralph.mcp.tools._git_cwd_validator import resolve_git_cwd
 from ralph.mcp.tools._git_diff_params import GitDiffParams
 from ralph.mcp.tools._git_execution_error import ExecutionError
 from ralph.mcp.tools._git_log_params import GitLogParams
 from ralph.mcp.tools._git_selection import GitSelection, git_ref, git_selection
 from ralph.mcp.tools._git_show_params import GitShowParams
+from ralph.mcp.tools._git_stat_advice import stat_advice
+from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
 from ralph.mcp.tools.coordination import (
     CoordinationSessionLike,
     InvalidParamsError,
@@ -46,6 +53,7 @@ from ralph.process.manager import (
 GIT_STATUS_READ_CAPABILITY = "GitStatusRead"
 GIT_DIFF_READ_CAPABILITY = "GitDiffRead"
 DEFAULT_LOG_COUNT = 10
+_DIFF_ANSWERED = (0, 1)
 type GitRunner = Callable[[list[str], Path], subprocess.CompletedProcess[bytes]]
 type CwdProvider = Callable[[], Path]
 
@@ -128,9 +136,7 @@ def parse_git_log_params(params: Mapping[str, object]) -> GitLogParams:
     count = count_value if isinstance(count_value, int) and count_value >= 0 else DEFAULT_LOG_COUNT
     format_value = params.get("format", "raw")
     if format_value not in ("raw", "summary"):
-        raise InvalidParamsError(
-            f"Invalid git_log format: {format_value!r}; expected 'raw' or 'summary'"
-        )
+        raise _unknown_format("git_log", "Invalid git_log format", format_value, "summary")
     return GitLogParams(count=count, format=format_value)
 
 
@@ -140,10 +146,14 @@ def parse_git_show_params(params: Mapping[str, object]) -> GitShowParams:
         raise InvalidParamsError("Missing 'ref' parameter")
     format_value = params.get("format", "raw")
     if format_value not in ("raw", "summary"):
-        raise InvalidParamsError(
-            f"Invalid git_show format: {format_value!r}; expected 'raw' or 'summary'"
-        )
+        raise _unknown_format("git_show", "Invalid git_show format", format_value, "summary")
     return GitShowParams(git_ref=ref_value, format=format_value)
+
+
+def _unknown_format(tool: str, problem: str, given: object, short: str) -> InvalidParamsError:
+    said = f"{problem}: {given!r}; expected 'raw' or '{short}'"
+    advice = map(name_tools_for_connected_client, stat_advice(tool, given))
+    return InvalidParamsError(". ".join([said, *advice]))
 
 
 def _decode_output(data: bytes) -> str:
@@ -333,7 +343,7 @@ def handle_git_status(
     warning_text = _outside_workspace_warning_text(workspace, resolved_cwd, top_level=top_level)
     format_value = params.get("format", "raw") if params else "raw"
     if not isinstance(format_value, str) or format_value not in {"raw", "compact"}:
-        raise InvalidParamsError(f"Invalid format: {format_value!r}; expected 'raw' or 'compact'")
+        raise _unknown_format("git_status", "Invalid format", format_value, "compact")
     if format_value == "raw":
         return _git_read_result_with_outside_warning(
             lambda: (
@@ -613,7 +623,7 @@ def handle_git_diff(
     diff_args = [*_staged_args(params), *selection.operands(parsed.args)]
     format_value = params.get("format", "raw") if params else "raw"
     if not isinstance(format_value, str) or format_value not in {"raw", "summary"}:
-        raise InvalidParamsError(f"Invalid format: {format_value!r}; expected 'raw' or 'summary'")
+        raise _unknown_format("git_diff", "Invalid format", format_value, "summary")
     if format_value == "raw":
         return _git_read_result_with_outside_warning(
             lambda: selection.or_nothing_found(
@@ -644,9 +654,18 @@ def _build_diff_summary_payload(
 ) -> str:
     raw_result = run_git_command_lenient(
         workspace,
-        ["diff", "--raw", "--numstat", *EVERY_CHANGE_ARGS, _SHOW_SUBMODULE_EDITS, *git_args],
+        [
+            "diff",
+            "--raw",
+            "--numstat",
+            *EVERY_CHANGE_ARGS,
+            _SHOW_SUBMODULE_EDITS,
+            *args_for_counting(git_args),
+        ],
         cwd=cwd,
     )
+    if raw_result.returncode not in _DIFF_ANSWERED:
+        raise ExecutionError(f"git command failed: {_decode_output(raw_result.stderr)}")
     cards = diff_cards(_decode_output(raw_result.stdout))
     full_text, truncated = _collect_git_diff_capped(workspace, git_args, max_bytes, cwd=cwd)
     added_total = sum(c["added"] for c in cards if isinstance(c["added"], int))

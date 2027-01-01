@@ -1,9 +1,21 @@
 from __future__ import annotations
 
-from typing import Final
+import re
+from itertools import islice
+from typing import TYPE_CHECKING, Final
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 _CONFLICT_CODES: Final = frozenset({"DD", "AU", "UD", "UA", "DU", "AA", "UU"})
 _NUMSTAT_FIELD_COUNT: Final = 3
+_OPTIONS_WITHOUT_COUNTS: Final = frozenset(
+    {"--name-only", "--name-status", "--no-patch", "--check", "--quiet"}
+)
+_LINE_PREFIX: Final = "--line-prefix"
+_OPTIONS_BEFORE_A_VALUE: Final = frozenset({"-S", "-G", "-O", "-l"})
+_JOINED_FLAGS: Final = re.compile(r"-(?P<flags>[abprstuwzRW]+)(?P<rest>.*)", re.DOTALL)
+_FLAGS_WITHOUT_COUNTS: Final = str.maketrans("", "", "sz")
 CONFLICT_NOTE: Final = (
     "Files marked conflicted were changed on both sides of a merge, rebase or stash, and the two "
     "sides are not reconciled yet. They are neither staged nor ready to commit."
@@ -29,6 +41,32 @@ def _role(code: str) -> str:
     if code in _CONFLICT_CODES:
         return "conflicted"
     return "unstaged" if code[0] in " ?" else "staged"
+
+
+def args_for_counting(args: Sequence[str]) -> list[str]:
+    options = args[: args.index("--")] if "--" in args else args
+    counted: list[str] = []
+    remaining = iter(options)
+    for option in remaining:
+        if option == _LINE_PREFIX:
+            next(remaining, None)
+            continue
+        if option in _OPTIONS_WITHOUT_COUNTS or option.startswith(f"{_LINE_PREFIX}="):
+            continue
+        kept = _without_flags_that_hide_counts(option)
+        if kept != "-" or option == "-":
+            counted.append(kept)
+        if kept in _OPTIONS_BEFORE_A_VALUE:
+            counted.extend(islice(remaining, 1))
+    return [*counted, *args[len(options) :]]
+
+
+def _without_flags_that_hide_counts(option: str) -> str:
+    joined = _JOINED_FLAGS.fullmatch(option)
+    if joined is None:
+        return option
+    flags = joined.expand(r"\g<flags>").translate(_FLAGS_WITHOUT_COUNTS)
+    return f"-{flags}{joined.expand(r'\g<rest>')}"
 
 
 def diff_cards(raw_and_numstat: str) -> list[dict[str, object]]:
@@ -65,4 +103,4 @@ def _count(value: str) -> int:
     return int(value) if value.isdecimal() else 0
 
 
-__all__ = ["CONFLICT_NOTE", "diff_cards", "status_card"]
+__all__ = ["CONFLICT_NOTE", "args_for_counting", "diff_cards", "status_card"]
