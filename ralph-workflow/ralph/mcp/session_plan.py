@@ -25,6 +25,7 @@ from ralph.mcp.tools.client_tool_names import (
     tool_name_prefix_for_transport,
 )
 from ralph.mcp.tools.names import RALPH_MCP_SERVER_NAME
+from ralph.mcp.tools.reply_budget import REPLY_BUDGET_ENV
 from ralph.mcp.transport.agy import load_existing_agy_upstream_servers
 from ralph.mcp.transport.claude import load_existing_claude_upstream_servers
 from ralph.mcp.transport.common import (
@@ -32,6 +33,7 @@ from ralph.mcp.transport.common import (
     merge_mcp_toml_into_upstreams,
     set_upstream_mcp_config,
 )
+from ralph.mcp.transport.opencode import OPENCODE_REPLY_BUDGET_MS
 from ralph.mcp.upstream.config import UpstreamMcpServer
 from ralph.mcp.upstream.tool_catalog_cache import (
     apply_tool_catalog_env,
@@ -223,6 +225,8 @@ def build_session_mcp_plan(
     server_env: dict[str, str] = (
         {TOOL_NAME_PREFIX_ENV: tool_name_prefix} if tool_name_prefix else {}
     )
+    if transport is AgentTransport.OPENCODE:
+        server_env[REPLY_BUDGET_ENV] = str(OPENCODE_REPLY_BUDGET_MS)
     effective_mcp = resolve_effective_session_mcp_plan(workspace_path)
     upstreams = effective_mcp.effective_servers
 

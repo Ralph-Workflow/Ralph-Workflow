@@ -299,6 +299,8 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "the scan only records run_git calls, and a module whose source does not contain run_git cannot hold one, so skipping it before ast.parse yields the same answer-code table while cutting about 3 s of collection"
     ),
     "test_every_emitted_label_has_an_exit_code_decision": (
+        "the reviewed inventory gains git-capture-state, whose rc=128 is the answer of a folder "
+        "without git; before that, "
         "the reviewed inventory gains git-ignored-folder, whose rc=1 is an answer, and "
         "git-file-list; before that, "
         "the reviewed inventory gains mcp:claude-version; before that, "
@@ -331,9 +333,11 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "6ea79dddba76a32131255f5f65b2555183d3d10f68fdba62b6dc75b3aa28362d"
+    "6735bdabf4475c44e5bdb5623e6a069f0e48908658809887ff1bdb0c2a3e05d7"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
+    "The reviewed inventory adds git-capture-state (status before and after the pictures of a "
+    "capture; rc=128 is the answer of a folder without git, and the whole set is then taken again). "
     "The reviewed inventory adds git-ignored-folder (check-ignore of a folder; rc=1 is git's answer "
     "that the folder is not ignored) and git-file-list (ls-files of the files that git does not "
     "ignore; a failure is a real error, and the caller walks the folders instead). "

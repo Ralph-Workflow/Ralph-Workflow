@@ -25,6 +25,7 @@ from ralph.mcp.tools.workspace._media_capture import (
     handle_media_capture,
     register_media_capture_result,
 )
+from ralph.mcp.tools.workspace.capture_in_steps import CaptureInSteps
 from ralph.project_policy.capture_failure_record import (
     check_recorded_capture_failure,
     record_capture_failure,
@@ -160,6 +161,26 @@ def _build_request(*, target: str) -> CaptureRequest:
         themes=themes,
         states=states,
     )
+
+
+def test_no_picture_may_take_longer_than_the_call_has_left(tmp_path: Path) -> None:
+    request = _build_request(target="checkout")
+    fake = _FakeExecutor()
+    times = iter([100.0, 112.0, 141.0])
+
+    result = handle_media_capture(
+        tmp_path,
+        run_id="run-1",
+        capture_request=request,
+        design_capture_command="bin/capture",
+        secret=_TEST_SECRET,
+        executor=fake,
+        clock=lambda: next(times),
+        in_steps=CaptureInSteps({}, frozenset(), reply_by=140.0, reply_by_after_a_failure=130.0),
+    )
+
+    assert [options.timeout for _, _, options in fake.calls if options] == [30.0, 28.0]
+    assert len(result.cells) == 2
 
 
 def test_handle_media_capture_mints_one_handle_per_cell(tmp_path: Path) -> None:

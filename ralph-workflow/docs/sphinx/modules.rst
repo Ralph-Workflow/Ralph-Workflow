@@ -3973,6 +3973,27 @@ ralph.mcp.tools.tool_error
    :members:
    :show-inheritance:
 
+ralph.mcp.tools.workspace.capture_in_steps
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.tools.workspace.capture_in_steps
+   :members:
+   :show-inheritance:
+
+ralph.mcp.tools.workspace.unfinished_capture
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.tools.workspace.unfinished_capture
+   :members:
+   :show-inheritance:
+
+ralph.mcp.tools.reply_budget
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.tools.reply_budget
+   :members:
+   :show-inheritance:
+
 ralph.mcp.tools.running_subagents
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

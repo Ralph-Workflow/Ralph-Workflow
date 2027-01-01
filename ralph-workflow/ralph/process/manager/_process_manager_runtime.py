@@ -36,6 +36,7 @@ EXPECTED_EXIT_CODES: Final[Mapping[str, frozenset[int]]] = {
     "commit:head-symbolic-ref": frozenset({1}),
     "git-branch-exists": frozenset({1}),
     "git-branch-sha": frozenset({1}),
+    "git-capture-state": frozenset({128}),
     "git-common-dir": frozenset({128}),
     "git-deleted-conflict-version": frozenset({128}),
     "git-detached-head-branch-tip": frozenset({128}),

@@ -45,6 +45,13 @@ _FINDINGS = {
     "fail": "- [F-1] cap-1 | 0,0,10,10 | clipping | blocker | The button is cut off\n",
 }
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_pass_on_an_incomplete_set_is_refused_with_the_missing_pictures": (
+        "one failed picture no longer ends the set, so the picture after it is taken and only the "
+        "failed one is missing"
+    ),
+}
+
 
 def _fail_at_one_picture(root: Path, env: Mapping[str, str]) -> int:
     picture = (env["RALPH_CAPTURE_VIEWPORT_WIDTH"], env["RALPH_CAPTURE_STATE"])
@@ -127,7 +134,7 @@ def test_a_pass_on_an_incomplete_set_is_refused_with_the_missing_pictures(
     text = _text(refused)
     assert "DV013" in text
     assert f"{partial} in {place}" in text
-    assert "1440x900 light error, 1440x900 light overflow." in text
+    assert "1440x900 light error." in text
     assert "Call mcp__ralph__media_capture with the same target once more" in text
     assert "submit no design_verdict" in text
 
@@ -141,6 +148,7 @@ def test_the_refusal_asks_for_one_repeat_and_not_for_more(workspace: FsWorkspace
     )
 
     assert "once more if you have not repeated it yet" in text
+    assert "or if its last `next_step` asks for it" in text
     assert "If it failed again, submit no design_verdict" in text
 
 

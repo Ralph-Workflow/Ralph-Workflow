@@ -16,6 +16,23 @@ from tests.mock_session_with_manifest import MockSessionWithManifest
 if TYPE_CHECKING:
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_reply_names_the_failed_picture_and_the_next_step": (
+        "one failed picture no longer ends the set, so the two pictures after it are taken: 9 of 10 "
+        "instead of 7, and nothing is left out"
+    ),
+    "test_the_finished_pictures_can_be_opened_but_are_no_evidence": (
+        "the set goes on after the failed picture, so its last pictures are those after the failure"
+    ),
+    "test_a_failure_of_the_first_picture_is_explained_too": (
+        "the set goes on after a failure of the first picture, so the nine others are taken"
+    ),
+    "test_from_the_second_failure_in_a_row_the_agent_is_told_to_go_on": (
+        "the reply counts incomplete sets, because a call can also end without a failure; the "
+        "failed picture is still named"
+    ),
+}
+
 _SECRET = "secret"
 _FAILS_AT = 'if [ "$RALPH_CAPTURE_VIEWPORT_WIDTH $RALPH_CAPTURE_STATE" = "%s" ]; then\n'
 _CAPTURE = 'echo x >> taken\ncat page.png > "$RALPH_CAPTURE_OUTPUT"\n'
@@ -68,7 +85,7 @@ def test_the_reply_names_the_failed_picture_and_the_next_step(
     is_error, reply = _capture(workspace)
 
     assert is_error
-    assert reply["incomplete_set"] == "7 of 10 pictures, 1 failed, 2 not attempted"
+    assert reply["incomplete_set"] == "9 of 10 pictures, 1 failed, 0 not attempted"
     failed = reply["failed_picture"]
     assert error in failed.pop("error")
     assert failed == {
@@ -79,7 +96,7 @@ def test_the_reply_names_the_failed_picture_and_the_next_step(
     }
     assert "Call media_capture once more" in reply["next_step"]
     assert "must not pass" in reply["next_step"]
-    assert len((workspace.root / "taken").read_text().splitlines()) == 7
+    assert len((workspace.root / "taken").read_text().splitlines()) == 9
 
 
 def test_the_finished_pictures_can_be_opened_but_are_no_evidence(workspace: FsWorkspace) -> None:
@@ -89,8 +106,8 @@ def test_the_finished_pictures_can_be_opened_but_are_no_evidence(workspace: FsWo
 
     captures = reply["captures"]
     assert [(row["viewport"], row["state"]) for row in captures[-2:]] == [
-        ("1440x900", "default"),
-        ("1440x900", "empty"),
+        ("1440x900", "error"),
+        ("1440x900", "overflow"),
     ]
     for row in captures:
         opened = handle_read_media(
@@ -125,7 +142,8 @@ def test_from_the_second_failure_in_a_row_the_agent_is_told_to_go_on(
         _, reply = _capture(workspace, session)
 
         next_step = reply["next_step"]
-        assert f"failed {times} times in a row, this time at 375x812 light default" in next_step
+        assert f"incomplete {times} times in a row" in next_step
+        assert "this time these pictures failed: 375x812 light default. Do not" in next_step
         assert "Do not call mcp__ralph__media_capture again unless you have changed" in next_step
         assert "once more" not in next_step
         assert "name the missing ones in your result" in next_step
@@ -164,8 +182,8 @@ def test_a_failure_of_the_first_picture_is_explained_too(workspace: FsWorkspace)
     is_error, reply = _capture(workspace)
 
     assert is_error
-    assert reply["incomplete_set"] == "0 of 10 pictures, 1 failed, 9 not attempted"
-    assert reply["captures"] == []
+    assert reply["incomplete_set"] == "9 of 10 pictures, 1 failed, 0 not attempted"
+    assert len(reply["captures"]) == 9
 
 
 def test_a_complete_set_is_reported_as_before(workspace: FsWorkspace) -> None:

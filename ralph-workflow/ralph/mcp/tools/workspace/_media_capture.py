@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import shlex
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 
 from ralph.executor._process_result import ProcessResult
 from ralph.executor._process_run_options import ProcessRunOptions
@@ -22,6 +24,7 @@ from ralph.mcp.multimodal.resources import (
 )
 from ralph.mcp.server._wire_ledger import WireLedgerIOError, append_wire_record
 from ralph.mcp.tools.client_tool_names import name_tools_for_connected_client
+from ralph.mcp.tools.reply_budget import reply_budget_seconds
 from ralph.mcp.tools.workspace._capture_output import CaptureOutputFolder
 from ralph.mcp.tools.workspace._media_io import (
     BEFORE_SET,
@@ -29,6 +32,9 @@ from ralph.mcp.tools.workspace._media_io import (
     write_durable_media_cache,
 )
 from ralph.mcp.tools.workspace._media_session import _workspace_artifact_loader
+from ralph.mcp.tools.workspace.capture_in_steps import CaptureInSteps
+from ralph.mcp.tools.workspace.unfinished_capture import UnfinishedCapture, project_state
+from ralph.timeout_defaults import EXEC_SOFT_REPLY_BUDGET_MS
 from ralph.visual.capture_request import CaptureRequest
 from ralph.visual.policy_facts import MAX_CAPTURE_COMMAND_TOKENS, parse_policy_facts
 
@@ -50,6 +56,8 @@ _PNG_HEADER_SIZE: int = 24
 
 _NAMED_PICTURES: int = 20
 
+_SECONDS_WITH_A_FAILURE: Final = EXEC_SOFT_REPLY_BUDGET_MS / 1000
+
 _TARGET_PLACEHOLDER: str = "{target}"
 
 _CAPTURE_OUTPUT_ENV: str = "RALPH_CAPTURE_OUTPUT"
@@ -63,7 +71,7 @@ _CAPTURE_CELL_ID_ENV: str = "RALPH_CAPTURE_CELL_ID"
 
 
 class MediaCaptureError(RuntimeError):
-    __slots__ = ("cell_id", "finished", "reason", "returncode", "target")
+    __slots__ = ("cell_id", "failed_later", "finished", "reason", "returncode", "target")
 
     def __init__(
         self,
@@ -79,6 +87,7 @@ class MediaCaptureError(RuntimeError):
         self.reason = reason
         self.returncode = returncode
         self.finished = finished
+        self.failed_later: tuple[MediaCaptureError, ...] = ()
         super().__init__(reason)
 
 
@@ -102,6 +111,7 @@ class _MediaCaptureCellResult:
     width: int | None
     height: int | None
     output_path: str
+    taken_at: str
 
 
 _MediaCaptureCellResult.__name__ = "MediaCaptureCellResult"
@@ -182,18 +192,8 @@ def _relative_posix(path: Path, *, root: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
-def _build_ledger_params(
-    *,
-    cell: CaptureCell,
-    artifact_id: str,
-    uri: str,
-    sha256: str,
-    size_bytes: int,
-    width: int | None,
-    height: int | None,
-    output_path: str,
-    matrix_key: str,
-) -> dict[str, object]:
+def _build_ledger_params(picture: MediaCaptureCellResult, matrix_key: str) -> dict[str, object]:
+    cell = picture.cell
     return {
         "cell_id": cell.cell_id,
         "target": cell.target,
@@ -203,13 +203,14 @@ def _build_ledger_params(
         "theme": cell.theme,
         "state": cell.state,
         "matrix_key": matrix_key,
-        "artifact_id": artifact_id,
-        "uri": uri,
-        "sha256": sha256,
-        "size_bytes": size_bytes,
-        "width": width,
-        "height": height,
-        "output_path": output_path,
+        "artifact_id": picture.artifact_id,
+        "uri": picture.uri,
+        "sha256": picture.sha256,
+        "size_bytes": picture.size_bytes,
+        "width": picture.width,
+        "height": picture.height,
+        "output_path": picture.output_path,
+        "taken_at": picture.taken_at,
     }
 
 
@@ -225,6 +226,7 @@ def handle_media_capture(
     per_cell_timeout_seconds: float = DEFAULT_PER_CELL_TIMEOUT_SECONDS,
     clock: Callable[[], float] = time.monotonic,
     trial_picture: bool = False,
+    in_steps: CaptureInSteps | None = None,
 ) -> MediaCaptureResult:
     if not isinstance(workspace_root, Path):
         raise TypeError("workspace_root must be a pathlib.Path")
@@ -249,38 +251,53 @@ def handle_media_capture(
             reason=f"the capture folder {output_dir_relpath} cannot be used: {exc}",
             finished=MediaCaptureResult(target=target, matrix_key=matrix_key, cells=()),
         ) from exc
-    results: list[_MediaCaptureCellResult] = []
-    pending_ledger: list[dict[str, object]] = []
-
-    for cell in capture_request.matrix[: 1 if trial_picture else None]:
+    pictures = dict(in_steps.finished) if in_steps else {}
+    cells = capture_request.matrix[: 1 if trial_picture else None]
+    failures: list[MediaCaptureError] = []
+    for cell in _in_order_of_need(cells, in_steps):
+        left = _seconds_left(in_steps, clock(), failed=bool(failures))
+        if left <= 0:
+            break
         try:
-            cell_result, ledger_params = _capture_one_cell(
+            pictures[cell.cell_id] = _capture_one_cell(
                 workspace_root=workspace_root,
                 outputs=outputs,
                 target=target,
                 cell=cell,
-                matrix_key=matrix_key,
                 design_capture_command=design_capture_command,
                 executor=executor,
-                per_cell_timeout_seconds=per_cell_timeout_seconds,
+                per_cell_timeout_seconds=min(per_cell_timeout_seconds, left),
             )
         except MediaCaptureError as exc:
-            exc.finished = MediaCaptureResult(
-                target=target, matrix_key=matrix_key, cells=tuple(results)
-            )
-            raise
-        results.append(cell_result)
-        pending_ledger.append(ledger_params)
+            cut_off = left < per_cell_timeout_seconds
+            if cut_off and _seconds_left(in_steps, clock(), failed=bool(failures)) <= 0:
+                break
+            failures.append(exc)
+            if in_steps is None:
+                break
+    result = MediaCaptureResult(
+        target=target,
+        matrix_key=matrix_key,
+        cells=tuple(pictures[cell.cell_id] for cell in cells if cell.cell_id in pictures),
+    )
+    if failures:
+        failures[0].finished = result
+        failures[0].failed_later = tuple(failures[1:])
+        raise failures[0]
 
-    captured = MediaCaptureResult(target=target, matrix_key=matrix_key, cells=tuple(results))
-    ledger_deadline = clock() + per_cell_timeout_seconds
+    if len(result.cells) < len(cells):
+        return result
+
+    ledger_deadline = min(
+        clock() + per_cell_timeout_seconds, in_steps.reply_by if in_steps else math.inf
+    )
     try:
-        for params in () if trial_picture else pending_ledger:
+        for picture in () if trial_picture else result.cells:
             append_wire_record(
                 workspace_root,
                 method="tools/call",
                 tool_name="media_capture",
-                params=params,
+                params=_build_ledger_params(picture, matrix_key),
                 run_id=run_id,
                 secret=secret,
                 lock_timeout_s=max(0.0, ledger_deadline - clock()),
@@ -290,9 +307,25 @@ def handle_media_capture(
             target=target,
             cell_id="<ledger>",
             reason=f"the pictures could not be recorded as evidence: {exc}",
-            finished=captured,
+            finished=result,
         ) from exc
-    return captured
+    return result
+
+
+def _seconds_left(in_steps: CaptureInSteps | None, now: float, *, failed: bool) -> float:
+    if in_steps is None:
+        return math.inf
+    return (in_steps.reply_by_after_a_failure if failed else in_steps.reply_by) - now
+
+
+def _in_order_of_need(
+    cells: Sequence[CaptureCell], in_steps: CaptureInSteps | None
+) -> list[CaptureCell]:
+    if in_steps is None:
+        return [*cells]
+    missing = [cell for cell in cells if cell.cell_id not in in_steps.finished]
+    failed = [cell for cell in missing if cell.cell_id in in_steps.failed_before]
+    return [*(cell for cell in missing if cell not in failed), *failed]
 
 
 def register_media_capture_result(
@@ -363,6 +396,8 @@ def handle_media_capture_tool(
     session: CoordinationSessionLike,
     workspace: Workspace,
     params: dict[str, object],
+    *,
+    clock: Callable[[], float] = time.monotonic,
 ) -> object:
     from ralph.mcp.tools.coordination import (
         InvalidParamsError,
@@ -401,8 +436,11 @@ def handle_media_capture_tool(
         raise InvalidParamsError(
             "media_capture requires an active session manifest for replayable captures"
         )
+    started = clock()
+    state = project_state(workspace_root, policy_markdown, facts.target)
+    earlier = _still_valid(manifest.unfinished_capture(facts.target), state, workspace)
     incomplete: dict[str, object] = {}
-    missing: tuple[CaptureCell, ...] = ()
+    failures: tuple[MediaCaptureError, ...] = ()
     try:
         result = handle_media_capture(
             workspace_root,
@@ -410,28 +448,71 @@ def handle_media_capture_tool(
             capture_request=request,
             design_capture_command=facts.design_capture_command,
             secret=session.broker_secret,
+            clock=clock,
+            in_steps=CaptureInSteps(
+                finished={picture.cell.cell_id: picture for picture in earlier.finished},
+                failed_before=earlier.failed,
+                reply_by=started + reply_budget_seconds(),
+                reply_by_after_a_failure=started
+                + min(reply_budget_seconds(), _SECONDS_WITH_A_FAILURE),
+            ),
         )
     except MediaCaptureError as exc:
-        failed = next((cell for cell in request.matrix if cell.cell_id == exc.cell_id), None)
-        if failed is None or exc.finished is None:
+        if exc.finished is None or all(cell.cell_id != exc.cell_id for cell in request.matrix):
             raise
         result = exc.finished
-        missing = tuple(request.matrix[len(result.cells) :])
-        incomplete = _incomplete_set(failed, exc.reason, len(result.cells), len(request.matrix))
-        incomplete["next_step"] = _next_step(failed, manifest.count_failed_capture(facts.target))
+        failures = (exc, *exc.failed_later)
+    taken = {picture.cell.cell_id for picture in result.cells}
+    missing = tuple(cell for cell in request.matrix if cell.cell_id not in taken)
+    if missing:
+        errors = {failure.cell_id: failure.reason for failure in failures}
+        unchanged = state is not None and state == project_state(
+            workspace_root, policy_markdown, facts.target
+        )
+        manifest.keep_unfinished_capture(
+            facts.target,
+            UnfinishedCapture(state, result.cells, earlier.failed.union(errors))
+            if state is not None and unchanged
+            else None,
+        )
+        incomplete = _incomplete_set(missing, errors, len(request.matrix))
+        incomplete["next_step"] = _next_step(
+            [cell for cell in missing if cell.cell_id in errors],
+            manifest.count_failed_capture(facts.target),
+            more_to_take=len(taken) > len(earlier.finished)
+            and any(cell.cell_id not in earlier.failed for cell in missing),
+            only_missing=unchanged,
+        )
     else:
         manifest.forget_failed_captures(facts.target)
     register_media_capture_result(manifest, workspace=workspace, result=result, missing=missing)
+    reused = {picture.uri for picture in earlier.finished}
     payload: dict[str, object] = {
         **incomplete,
+        **({"older_pictures": _older_pictures(len(reused), len(taken))} if reused else {}),
         "target": result.target,
         "matrix_key": result.matrix_key,
-        "captures": [_capture_row(cell, named=bool(incomplete)) for cell in result.cells],
+        "captures": [
+            _capture_row(picture, named=bool(incomplete), reused=picture.uri in reused)
+            for picture in result.cells
+        ],
     }
     return ToolResult(
         content=[ToolContent.text_content(json.dumps(payload, separators=(",", ":")))],
         is_error=bool(incomplete),
     )
+
+
+def _still_valid(earlier: object, state: str | None, workspace: Workspace) -> UnfinishedCapture:
+    nothing = UnfinishedCapture("", (), frozenset())
+    if not isinstance(earlier, UnfinishedCapture) or state != earlier.state:
+        return nothing
+    try:
+        for picture in earlier.finished:
+            _captured_bytes(workspace, picture.cell.target, picture)
+    except MediaCaptureError:
+        return nothing
+    return earlier
 
 
 def _picture(cell: CaptureCell) -> dict[str, object]:
@@ -451,7 +532,7 @@ def _picture_names(cells: Sequence[CaptureCell]) -> str:
     return ", ".join([*names, *([f"and {rest} more"] if rest else [])])
 
 
-def _capture_row(cell: MediaCaptureCellResult, *, named: bool) -> dict[str, object]:
+def _capture_row(cell: MediaCaptureCellResult, *, named: bool, reused: bool) -> dict[str, object]:
     return {
         "cell_id": cell.cell.cell_id,
         "uri": cell.uri,
@@ -459,28 +540,64 @@ def _capture_row(cell: MediaCaptureCellResult, *, named: bool) -> dict[str, obje
         "width": cell.width,
         "height": cell.height,
         **(_picture(cell.cell) if named else {}),
+        **({"from_an_earlier_call": cell.taken_at} if reused else {}),
     }
+
+
+def _older_pictures(older: int, finished: int) -> str:
+    return name_tools_for_connected_client(
+        f"{older} of {finished} pictures are from an earlier call. If you rebuilt or restarted the "
+        "app since then, they may show the old version. Once the set is complete, another "
+        "media_capture call takes all of them again."
+    )
 
 
 def _incomplete_set(
-    failed: CaptureCell, reason: str, finished: int, total: int
+    missing: Sequence[CaptureCell], errors: Mapping[str, str], total: int
 ) -> dict[str, object]:
+    failed = [
+        {"target": cell.target, **_picture(cell), "error": errors[cell.cell_id]}
+        for cell in missing
+        if cell.cell_id in errors
+    ]
+    not_attempted = [cell for cell in missing if cell.cell_id not in errors]
     return {
         "incomplete_set": (
-            f"{finished} of {total} pictures, 1 failed, {total - finished - 1} not attempted"
+            f"{total - len(missing)} of {total} pictures, {len(failed)} failed, "
+            f"{len(not_attempted)} not attempted"
         ),
-        "failed_picture": {"target": failed.target, **_picture(failed), "error": reason},
+        **({"failed_picture": failed[0]} if failed else {}),
+        **({"other_failed_pictures": failed[1:]} if failed[1:] else {}),
+        **({"not_attempted": _picture_names(not_attempted)} if not_attempted else {}),
     }
 
 
-def _next_step(failed: CaptureCell, failures_in_a_row: int) -> str:
+def _next_step(
+    failed: Sequence[CaptureCell],
+    incomplete_in_a_row: int,
+    *,
+    more_to_take: bool,
+    only_missing: bool,
+) -> str:
+    takes = (
+        "it takes only the missing pictures if no project file changes before that, and "
+        "otherwise the whole set. The finished pictures then stay as they are, even if you "
+        "rebuild or restart the app"
+        if only_missing
+        else "it captures the whole set again"
+    )
+    incomplete = f"This set was incomplete {incomplete_in_a_row} times in a row"
     repeat = (
-        "Call media_capture once more with the same target; it captures the whole set again. "
-        "If that fails too, go on"
-        if failures_in_a_row == 1
-        else f"This target has failed {failures_in_a_row} times in a row, this time at "
-        f"{_picture_names([failed])}. Do not call media_capture again unless you have changed "
+        f"{'' if failed else 'The time for one call is used up. '}"
+        f"Call media_capture once more with the same target; {takes}. If that fails too, go on"
+        if incomplete_in_a_row == 1 or (only_missing and more_to_take)
+        else f"{incomplete}, and this time these pictures failed: "
+        f"{_picture_names(failed)}. Do not call media_capture again unless you have changed "
         "what caused the error. Go on"
+        if failed
+        else f"{incomplete}, and this time the time for one call was used up. The next call would "
+        "begin again, because git could not confirm that no project file had changed. Do not call "
+        "media_capture again while that is so. Go on"
     )
     return name_tools_for_connected_client(
         f"{repeat} with the pictures under `captures` and name the missing ones in your result. "
@@ -505,11 +622,10 @@ def _capture_one_cell(
     outputs: CaptureOutputFolder,
     target: str,
     cell: CaptureCell,
-    matrix_key: str,
     design_capture_command: str,
     executor: _ExecutorLike,
     per_cell_timeout_seconds: float,
-) -> tuple[_MediaCaptureCellResult, dict[str, object]]:
+) -> MediaCaptureCellResult:
     try:
         cell_output_abs = outputs.free_path(cell.cell_id)
     except OSError as exc:
@@ -567,7 +683,6 @@ def _capture_one_cell(
             workspace_root=workspace_root,
             target=target,
             cell=cell,
-            matrix_key=matrix_key,
             cell_output_abs=cell_output_abs,
         )
     except MediaCaptureError as exc:
@@ -598,9 +713,8 @@ def _finalize_cell(
     workspace_root: Path,
     target: str,
     cell: CaptureCell,
-    matrix_key: str,
     cell_output_abs: Path,
-) -> tuple[_MediaCaptureCellResult, dict[str, object]]:
+) -> MediaCaptureCellResult:
     if not cell_output_abs.exists():
         raise MediaCaptureError(
             target=target,
@@ -660,7 +774,7 @@ def _finalize_cell(
     uri = build_media_uri(artifact_id)
     relpath = _relative_posix(real_output, root=workspace_root)
 
-    params = _build_ledger_params(
+    return MediaCaptureCellResult(
         cell=cell,
         artifact_id=artifact_id,
         uri=uri,
@@ -669,24 +783,14 @@ def _finalize_cell(
         width=width,
         height=height,
         output_path=relpath,
-        matrix_key=matrix_key,
+        taken_at=datetime.now().astimezone().isoformat(timespec="seconds"),
     )
-    result = MediaCaptureCellResult(
-        cell=cell,
-        artifact_id=artifact_id,
-        uri=uri,
-        sha256=sha256,
-        size_bytes=size_bytes,
-        width=width,
-        height=height,
-        output_path=relpath,
-    )
-    return (result, params)
 
 
 __all__ = [
     "DEFAULT_OUTPUT_DIR_RELPATH",
     "DEFAULT_PER_CELL_TIMEOUT_SECONDS",
+    "CaptureInSteps",
     "MediaCaptureCellResult",
     "MediaCaptureError",
     "MediaCaptureResult",
