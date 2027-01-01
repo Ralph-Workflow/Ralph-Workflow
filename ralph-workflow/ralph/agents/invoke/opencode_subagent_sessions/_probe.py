@@ -121,6 +121,10 @@ class OpenCodeSubagentSessionProbe:
             if now - updated_at <= within_seconds
         )
 
+    def unfinished_children(self, *, within_seconds: float) -> tuple[str, ...]:
+        active = self.recently_active_children(within_seconds=within_seconds)
+        return tuple(child for child in active if child not in self._ended_children)
+
     def close(self) -> None:
         if self._closed:
             return

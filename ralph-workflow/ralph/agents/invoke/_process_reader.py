@@ -1074,6 +1074,8 @@ class ProcessLineReader:
         with contextlib.suppress(Exception):
             if may_wait_for_children and self._children_still_working():
                 return False
+            if not may_wait_for_children:
+                self._note_children_left_by_the_exit()
             self._terminate_completed_process()
             return True
         return False
@@ -1113,12 +1115,35 @@ class ProcessLineReader:
                 agent,
                 ", ".join(active),
             )
-            self.termination_recorder.record_children_active_at_teardown(active)
-            if self._workspace_path is not None:
-                record_partial_child_edits(self._workspace_path, agent=agent, children=active)
+            self._record_partial_children(active)
         elif self._workspace_path is not None:
             clear_partial_child_edits(self._workspace_path)
         return False
+
+    def _note_children_left_by_the_exit(self) -> None:
+        probe = self._opencode_subagent_probe
+        if probe is None:
+            return
+        with contextlib.suppress(Exception):
+            left = probe.unfinished_children(within_seconds=CHILD_ACTIVITY_WINDOW_SECONDS)
+            if left:
+                logger.warning(
+                    "{} exited after declaring completion while {} child session(s) were still "
+                    "working ({}); the commit review is told the edits may be partial",
+                    _agent_command_name(self._config),
+                    len(left),
+                    ", ".join(left),
+                )
+                self._record_partial_children(left)
+            elif self._workspace_path is not None:
+                clear_partial_child_edits(self._workspace_path)
+
+    def _record_partial_children(self, children: tuple[str, ...]) -> None:
+        self.termination_recorder.record_children_active_at_teardown(children)
+        if self._workspace_path is not None:
+            record_partial_child_edits(
+                self._workspace_path, agent=_agent_command_name(self._config), children=children
+            )
 
     def _poll_opencode_subagent_probe(self) -> None:
         if (
