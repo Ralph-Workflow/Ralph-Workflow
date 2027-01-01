@@ -17,6 +17,13 @@ The diff is authoritative. If useful, read any of these supporting artifacts; no
 {{ OPTIONAL_CONTEXT_PATHS }}
 {% endif %}
 
+{% if (PARTIAL_CHILD_EDITS|default('')) or (ROUND_WAS_CUT|default('')) -%}
+## This work may be unfinished
+
+{% include 'shared/_unfinished_work.j2' %}
+Do not present unfinished work as finished: the message says that the work ended early and names what the diff shows as missing. It makes no claim that the code builds or that the task is done.
+{% endif %}
+
 Read the diff, choose a commit or skip document, and submit it with the tool named below. Do not call bash or ask the user for confirmation, including “Would you like me to…”.
 
 Delegate independent diff sections to concurrent read-only subagents for

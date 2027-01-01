@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, cast
 
-from ralph.agents.invoke.completion_quiesce import partial_child_edits
 from ralph.mcp.tools.client_tool_names import fill_tool_name_prefix
 from ralph.mcp.tools.names import SUBMIT_MD_ARTIFACT_TOOL
 from ralph.phases._commit_review_catalog import render_delete_decision_rules_markdown
@@ -21,6 +20,7 @@ from ralph.prompts.payload_refs import (
     write_payload_to_directory,
 )
 from ralph.prompts.template_engine import render_template
+from ralph.prompts.unfinished_work import unfinished_work_variables
 from ralph.recovery.retry_prompt import build_validation_retry_footer
 
 if TYPE_CHECKING:
@@ -117,9 +117,7 @@ def render_commit_review_prompt(
         "PROPOSAL_REF": proposal_ref or "",
         "TREE_SHA": tree_sha or "",
         "SOFT_TRIPWIRES": _format_soft_tripwires(soft_tripwires),
-        "PARTIAL_CHILD_EDITS": ", ".join(
-            f"`{child}`" for child in partial_child_edits(workspace_root)
-        ),
+        **unfinished_work_variables(workspace_root),
         "DELETE_DECISION_RULES": render_delete_decision_rules_markdown(),
         **build_prompt_payload_variables(
             {"DIFF": diff},

@@ -1,0 +1,6 @@
+{% if (PARTIAL_CHILD_EDITS|default('')) -%}
+- **Possibly partial edits**: the child sessions {{ PARTIAL_CHILD_EDITS }} were still working when Ralph Workflow ended an attempt that had declared completion, so their edits may be unfinished.
+{% endif -%}
+{% if (ROUND_WAS_CUT|default('')) -%}
+- **Round without an accepted result**: Ralph Workflow ended the development round behind this diff at its time limit, before a result of the round was accepted. The work may stop halfway, and the code may not build.
+{% endif -%}

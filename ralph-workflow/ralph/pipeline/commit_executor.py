@@ -60,7 +60,7 @@ from ralph.pipeline.effects import CommitEffect
 from ralph.pipeline.events import CommitResidualEvent, Event, PipelineEvent
 from ralph.pipeline.previous_agents import forget_ended_agents
 from ralph.policy.models import PolicyBundle
-from ralph.prompts.last_cycle import record_development_commit
+from ralph.prompts.last_cycle import record_development_commit, settle_cut_round
 from ralph.prompts.partial_development_result import record_partial_development_commit
 from ralph.workspace import FsWorkspace
 from ralph.workspace.scope import CONFIG_DIR_NAME
@@ -534,6 +534,7 @@ def execute_commit_effect(
             payload = _without_left_out_files(repo_root, payload, leave_new_secrets_out(repo_root))
         if not _has_commit_work_fn(repo_root):
             logger.info("Skipping commit because the worktree is empty")
+            settle_cut_round(FsWorkspace(repo_root))
             cleanup_commit_message_artifacts(repo_root)
             set_last_commit_error(None)
             return PipelineEvent.COMMIT_SUCCESS
@@ -573,24 +574,41 @@ def execute_commit_effect(
 
     _handle_post_commit_actions(repo_root, sha, display, verbosity, opts)
     if _has_residual_work_fn is not None:
-        try:
-            if _has_residual_work_fn(repo_root):
-                remaining_paths = tuple(_changed_commit_paths(repo_root))
-                committed_paths = tuple(
-                    path for path in (include_paths or list(before_paths)) if path in before_paths
-                )
-                if remaining_paths and set(committed_paths).isdisjoint(remaining_paths):
-                    logger.info("Commit left uncommitted changes; preparing another commit pass")
-                    return CommitResidualEvent(
-                        committed_paths=committed_paths,
-                        remaining_paths=remaining_paths,
-                        sha=sha,
-                    )
-                if remaining_paths:
-                    logger.warning("Residual commit paths overlap committed paths; no re-entry")
-        except (OSError, RuntimeError, ValueError) as exc:
-            logger.warning("Unable to inspect residual commit work: {}", exc)
+        residual = _residual_commit_work(
+            repo_root, sha, before_paths, include_paths, _has_residual_work_fn
+        )
+        if residual is not None:
+            return residual
+    settle_cut_round(FsWorkspace(repo_root))
     return PipelineEvent.COMMIT_SUCCESS
+
+
+def _residual_commit_work(
+    repo_root: Path,
+    sha: str,
+    before_paths: tuple[str, ...],
+    include_paths: list[str] | None,
+    has_residual_work_fn: _HasCommitWorkFn,
+) -> CommitResidualEvent | None:
+    try:
+        if not has_residual_work_fn(repo_root):
+            return None
+        remaining_paths = tuple(_changed_commit_paths(repo_root))
+        committed_paths = tuple(
+            path for path in (include_paths or list(before_paths)) if path in before_paths
+        )
+        if remaining_paths and set(committed_paths).isdisjoint(remaining_paths):
+            logger.info("Commit left uncommitted changes; preparing another commit pass")
+            return CommitResidualEvent(
+                committed_paths=committed_paths,
+                remaining_paths=remaining_paths,
+                sha=sha,
+            )
+        if remaining_paths:
+            logger.warning("Residual commit paths overlap committed paths; no re-entry")
+    except (OSError, RuntimeError, ValueError) as exc:
+        logger.warning("Unable to inspect residual commit work: {}", exc)
+    return None
 
 
 def _has_content(message_file: str) -> bool:

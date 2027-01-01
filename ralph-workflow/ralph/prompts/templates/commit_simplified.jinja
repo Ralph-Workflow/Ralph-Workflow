@@ -21,6 +21,13 @@ Each returns a compact interpretation with exact diff citations. Re-read
 those citations before relying on the lead, reconcile in this session, and
 submit one message. Helpers must not inspect anything outside this diff.
 
+{% if (PARTIAL_CHILD_EDITS|default('')) or (ROUND_WAS_CUT|default('')) -%}
+## This work may be unfinished
+
+{% include 'shared/_unfinished_work.j2' %}
+Do not present unfinished work as finished: the message says that the work ended early and names what the diff shows as missing. It makes no claim that the code builds or that the task is done.
+{% endif %}
+
 ## Write the message first
 
 Write the message a senior maintainer would want in permanent history. A reader should understand the problem, chosen outcome, and material consequences without reopening the diff. Recorded verification: {{ VERIFICATION_FACTS }}. If that says `none recorded`, omit verification entirely; never write “none recorded” in the message. Detail target: **{{ MESSAGE_BUDGET }}**.

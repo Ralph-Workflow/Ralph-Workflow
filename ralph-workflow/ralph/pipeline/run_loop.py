@@ -61,6 +61,7 @@ from ralph.pipeline._integration_owner_seam import (
     decide_seam_action,
 )
 from ralph.pipeline._integration_record_facts import busy_refusal_outcome
+from ralph.pipeline._phase_exit import development_round_was_cut
 from ralph.pipeline._pipeline_state_machine import PhaseDecision, decide_phase_transition
 from ralph.pipeline._terminal_authority import is_terminal_success_eligible
 from ralph.pipeline._terminal_emitter import critical
@@ -135,6 +136,7 @@ from ralph.pipeline.status_bar_authority import (
 from ralph.process.manager import get_process_manager
 from ralph.program_name import check_config_hint, started_command
 from ralph.project_policy.put_back_facts import forget_put_back_facts
+from ralph.prompts.last_cycle import record_cut_round
 from ralph.prompts.partial_development_result import discard_partial_development_result
 from ralph.recovery.connectivity import ConnectivityEvent, ConnectivityMonitor, ConnectivityState
 from ralph.recovery.controller import RecoveryController
@@ -4052,6 +4054,8 @@ def _settle_step_result(
 ]:
     pipeline_policy = ctx.policy_bundle.pipeline
     record_phase_exit(ctx.active_display, before, after, None, pipeline_policy)
+    if development_round_was_cut(before, after, pipeline_policy):
+        record_cut_round(FsWorkspace(ctx.workspace_scope.root), run=after.run_id)
     last_status_sig = _push_status_bar_if_changed(
         ctx.active_display,
         after,

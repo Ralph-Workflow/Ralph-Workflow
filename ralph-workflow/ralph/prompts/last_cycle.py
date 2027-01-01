@@ -48,6 +48,7 @@ class _LastResult:
     base_commit: str | None
     commit: str | None = None
     analysed: bool = False
+    before_cut: bool = False
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,8 @@ class _LastCycle:
     verdict: _LastVerdict | None = None
     result: _LastResult | None = None
     commits: list[str] = field(default_factory=list)
+    cut_commits: list[str] = field(default_factory=list)
+    cut_pending: bool = False
 
 
 def _root(workspace: Workspace) -> Path:
@@ -74,6 +77,8 @@ def _fields(cycle: _LastCycle) -> dict[str, object]:
     return {
         "task": cycle.task,
         "commits": cycle.commits,
+        "cut_commits": cycle.cut_commits,
+        "cut_pending": cycle.cut_pending,
         "verdict": None
         if verdict is None
         else {
@@ -90,6 +95,7 @@ def _fields(cycle: _LastCycle) -> dict[str, object]:
             "base_commit": result.base_commit,
             "commit": result.commit,
             "analysed": result.analysed,
+            "before_cut": result.before_cut,
         },
     }
 
@@ -123,6 +129,7 @@ def _result_of(value: object) -> _LastResult | None:
         base_commit=optional_str(fields["base_commit"]),
         commit=optional_str(fields["commit"]),
         analysed=as_bool(fields["analysed"]),
+        before_cut=as_bool(fields.get("before_cut", False)),
     )
 
 
@@ -136,6 +143,8 @@ def _load(workspace: Workspace) -> _LastCycle | None:
             verdict=_verdict_of(fields["verdict"]),
             result=_result_of(fields["result"]),
             commits=as_str_list(fields["commits"]),
+            cut_commits=as_str_list(fields.get("cut_commits", [])),
+            cut_pending=as_bool(fields.get("cut_pending", False)),
         )
     except (OSError, ValueError, TypeError, KeyError):
         return None
@@ -161,7 +170,25 @@ def record_development_result(
 ) -> None:
     text = _accepted_text(workspace, DEVELOPMENT_RESULT_ARTIFACT_TYPE, artifact_path)
     result = _LastResult(text=text, status=status, base_commit=base_commit)
-    _save(workspace, replace(_cycle_being_worked_on(workspace, run), result=result))
+    cycle = _cycle_being_worked_on(workspace, run)
+    _save(workspace, replace(cycle, result=result, cut_pending=False))
+
+
+def record_cut_round(workspace: Workspace, *, run: str) -> None:
+    cycle = _cycle_being_worked_on(workspace, run)
+    result = replace(cycle.result, before_cut=True) if cycle.result is not None else None
+    _save(workspace, replace(cycle, result=result, cut_pending=True))
+
+
+def round_was_cut(workspace: Workspace) -> bool:
+    cycle = _load(workspace)
+    return cycle is not None and cycle.cut_pending
+
+
+def settle_cut_round(workspace: Workspace) -> None:
+    cycle = _load(workspace)
+    if cycle is not None and cycle.cut_pending:
+        _save(workspace, replace(cycle, cut_pending=False))
 
 
 def record_development_commit(workspace: Workspace, sha: str, message: str) -> None:
@@ -169,11 +196,13 @@ def record_development_commit(workspace: Workspace, sha: str, message: str) -> N
     if cycle is None:
         return
     result = cycle.result
-    if result is not None and result.commit is None:
+    if result is not None and result.commit is None and not result.before_cut:
         result = replace(result, commit=sha)
     subject = " ".join(message.strip().partition("\n\n")[0].split())
-    commits = [f"{sha} {subject}", *cycle.commits]
-    _save(workspace, replace(cycle, result=result, commits=commits))
+    commit = f"{sha} {subject}"
+    cut_commits = [commit, *cycle.cut_commits] if cycle.cut_pending else cycle.cut_commits
+    commits = [commit, *cycle.commits]
+    _save(workspace, replace(cycle, result=result, commits=commits, cut_commits=cut_commits))
 
 
 def record_analysis_verdict(
@@ -190,7 +219,12 @@ def record_analysis_verdict(
     verdict = _LastVerdict(text=text, status=status, passed=passed, commit=commit)
     cycle = _cycle_being_worked_on(workspace, run)
     result = replace(cycle.result, analysed=True) if cycle.result is not None else None
-    _save(workspace, replace(cycle, verdict=verdict, result=result, commits=[]))
+    _save(
+        workspace,
+        replace(
+            cycle, verdict=verdict, result=result, commits=[], cut_commits=[], cut_pending=False
+        ),
+    )
 
 
 def commits_new_since(root: Path, commit: str) -> list[str] | None:
@@ -229,6 +263,10 @@ def _without(commits: list[str], known: list[str]) -> tuple[list[str], list[str]
         else:
             rest.append(commit)
     return rest, found
+
+
+def _as_they_are_now(recorded: list[str], own: list[str]) -> list[str]:
+    return [*_without(own, recorded)[1], *_without(recorded, own)[0]]
 
 
 def _subject(commit: str) -> str:
@@ -273,6 +311,24 @@ def _unchecked(cycle: _LastCycle, others: int | None) -> str:
     return f"{said}{_arrivals(others)}"
 
 
+def _cut_round(cycle: _LastCycle, cut_commits: list[str]) -> str:
+    if cut_commits:
+        ids = ", ".join(_short(commit.partition(" ")[0]) for commit in cut_commits)
+        work = f"Commit {ids} comes" if len(cut_commits) == 1 else f"Commits {ids} come"
+    elif cycle.cut_pending:
+        work = "The uncommitted work in this tree comes"
+    else:
+        return ""
+    return (
+        f"{work} from a development round that ended at Ralph's time limit without a result. The "
+        "code may not build: the round can have changed or removed a definition while other files "
+        "still use it. Make building the project the first work unit of the plan, as a unit of its "
+        "own that also repairs what does not build, before any unit that adds to the code. If the "
+        "project has no build, that unit runs the check that loads all of its code. Do not run the "
+        "build while planning, and do not conclude from reading single files that the code builds."
+    )
+
+
 def _one_line(text: str) -> str:
     printable = "".join(char if char.isprintable() else " " for char in text)
     flat = " ".join(printable.split())
@@ -293,12 +349,14 @@ def _fenced(text: str) -> list[str]:
 
 def _result_origin(result: _LastResult) -> str:
     base = f"Written on top of {_short(result.base_commit)}."
+    if result.commit is None and result.before_cut:
+        return f"{base} The next development round was cut off before Ralph committed this one."
     if result.commit is None:
         return f"{base} Ralph made no commit after it."
     return f"{base} Ralph then committed {_short(result.commit)}."
 
 
-def _document(cycle: _LastCycle, said: str, commits: list[str]) -> str:
+def _document(cycle: _LastCycle, said: str, cut: str, commits: list[str]) -> str:
     verdict = cycle.verdict
     result = cycle.result
     shown = commits[:_MAX_COMMITS]
@@ -313,6 +371,7 @@ def _document(cycle: _LastCycle, said: str, commits: list[str]) -> str:
         "",
         said,
         "",
+        *([cut, ""] if cut else []),
         *(
             f"- {_short(commit.partition(' ')[0])} {_one_line(_subject(commit))}"
             for commit in shown
@@ -329,9 +388,14 @@ def _document(cycle: _LastCycle, said: str, commits: list[str]) -> str:
         ]
     if result is not None:
         checked = "This analysis saw it." if result.analysed else "No analysis has seen it."
+        heading = (
+            "Development result of an earlier round, before the round that was cut off"
+            if result.before_cut
+            else "Last development result"
+        )
         lines += [
             "",
-            f"## Last development result: `{result.status}`",
+            f"## {heading}: `{result.status}`",
             "",
             f"{_result_origin(result)} {checked}",
             "",
@@ -345,6 +409,7 @@ def _passed_and_nothing_after(cycle: _LastCycle) -> bool:
         cycle.verdict is not None
         and cycle.verdict.passed
         and not cycle.commits
+        and not cycle.cut_pending
         and (cycle.result is None or cycle.result.analysed)
     )
 
@@ -365,7 +430,7 @@ def last_cycle_note(
     if (
         cycle is None
         or cycle.task != [run, current_prompt_digest(root) or ""]
-        or (cycle.verdict is None and cycle.result is None)
+        or not (cycle.verdict or cycle.result or cycle.cut_commits or cycle.cut_pending)
     ):
         _forget_handover(workspace)
         return ""
@@ -377,9 +442,10 @@ def last_cycle_note(
         document = f"# Hand-over from an earlier cycle\n\n{said}\n"
         lines = [said]
     else:
-        gone = _without(cycle.commits, own)[0]
-        document = _document(cycle, said, [*own, *gone])
+        cut = _cut_round(cycle, _as_they_are_now(cycle.cut_commits, own))
+        document = _document(cycle, said, cut, _as_they_are_now(cycle.commits, own))
         lines = [
+            *([f"- {cut}"] if cut else []),
             f"- What the last analysis and development reported: "
             f"`{workspace.absolute_path(LAST_CYCLE_PATH)}`",
             f"- {said}",
@@ -405,6 +471,9 @@ __all__ = [
     "commits_new_since",
     "last_cycle_note",
     "record_analysis_verdict",
+    "record_cut_round",
     "record_development_commit",
     "record_development_result",
+    "round_was_cut",
+    "settle_cut_round",
 ]

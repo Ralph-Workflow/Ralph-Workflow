@@ -109,6 +109,7 @@ _BRANCH_VALUES: dict[str, tuple[str, ...]] = {
     "full_gate_forbidden": ("true",),
     "SKILLS_INLINE_CONTENT": ("Use the audit-inline skill instructions.",),
     "PARTIAL_CHILD_EDITS": ("", "`ses_child_a`, `ses_child_b`"),
+    "ROUND_WAS_CUT": ("", "true"),
     "SOFT_TRIPWIRES": (
         "- oversized binary: assets/hero.png (1.4 MB)",
         "- mass deletion: 42 tracked files deleted (count: 42)\n"

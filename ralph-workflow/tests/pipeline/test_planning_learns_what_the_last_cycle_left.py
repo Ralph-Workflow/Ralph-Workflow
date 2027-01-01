@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -8,12 +9,14 @@ from unittest.mock import MagicMock
 import pytest
 
 from ralph.config.models import AgentConfig, UnifiedConfig
+from ralph.git import proposal_seal
 from ralph.git.commit_result import CommitCreationResult, CommitCreationStatus
 from ralph.pipeline.commit_executor import execute_commit_effect
 from ralph.pipeline.effects import CommitEffect, InvokeAgentEffect
 from ralph.pipeline.phase_agent_handler import phase_event_after_agent_run
 from ralph.pipeline.phase_entry_cleaner import clear_phase_entry_drains
 from ralph.pipeline.prompt_prep import materialize_agent_prompt_if_needed
+from ralph.pipeline.runner import execute_pending_rollback
 from ralph.pipeline.state import PipelineState
 from ralph.policy.loader import load_policy
 from ralph.prompts import last_cycle
@@ -21,7 +24,9 @@ from ralph.prompts.last_cycle import (
     LAST_CYCLE_PATH,
     LAST_CYCLE_RECORD_PATH,
     last_cycle_note,
+    record_cut_round,
     record_development_commit,
+    round_was_cut,
 )
 from ralph.workspace.fs import FsWorkspace
 
@@ -149,9 +154,26 @@ class _Project:
         record_development_commit(self.workspace, sha, f"{subject}\n\nBody.")
         self.commits.append((sha, subject))
 
-    def commit_like_a_run(self, sha: str, subject: str) -> None:
+    def cut_round(self, *, run: str = _RUN) -> None:
+        self.enter("development", "development_analysis")
+        record_cut_round(self.workspace, run=run)
+
+    def roll_back(self) -> None:
+        execute_pending_rollback(
+            PipelineState(
+                phase="development",
+                rollback_ref="refs/ralph/proposals/run/1",
+                rollback_pending=True,
+            ),
+            self.root,
+            _bundle().pipeline,
+            checkpoint_path=self.root / "rollback.json",
+        )
+
+    def commit_like_a_run(self, sha: str, subject: str, *, work: bool = True) -> None:
         self.enter("development_commit", "development_commit_review")
         message = self.root / ".agent" / "artifacts" / "commit_message.md"
+        message.parent.mkdir(parents=True, exist_ok=True)
         message.write_text(f"---\ntype: commit\nsubject: {subject}\n---\n", encoding="utf-8")
         execute_commit_effect(
             CommitEffect(message_file=str(message)),
@@ -160,7 +182,7 @@ class _Project:
                 CommitCreationStatus.CREATED, sha=sha
             ),
             stage_all_fn=lambda *_args, **_kwargs: None,
-            has_commit_work_fn=lambda _root: True,
+            has_commit_work_fn=lambda _root: work,
             render_commit_message_fn=lambda *_args: None,
             has_residual_work_fn=lambda _root: False,
         )
@@ -249,6 +271,136 @@ def test_a_failed_verdict_and_the_unchecked_fixes_reach_the_next_planning(
     assert "Ralph then committed `aaaaaaaaaaaa`. No analysis has seen it." in handover
     assert "- `aaaaaaaaaaaa` fix: count eligible observations" in handover
     assert "- `444444444444` fix: the prior" in handover
+
+
+_CUT = "ended at Ralph's time limit without a result"
+_BUILD_FIRST = "Make building the project the first work unit of the plan, as a unit of its own"
+
+
+def test_a_commit_of_a_cut_round_makes_the_build_the_first_work_unit(project: _Project) -> None:
+    project.develop("completed", "Built the first half.")
+    project.commit_like_a_run(_FIRST_FIX, "feat: first half")
+    project.analyse("failed")
+    project.cut_round()
+    project.commit_like_a_run(_SECOND_FIX, "fix: the fitting")
+
+    prompt = project.new_cycle()
+    handover = project.handover()
+
+    for text in (prompt, handover):
+        assert f"Commit `444444444444` comes from a development round that {_CUT}" in text
+        assert "The code may not build" in text
+        assert _BUILD_FIRST in text
+    assert (
+        "## Development result of an earlier round, before the round that was cut off: `completed`"
+        in handover
+    )
+    assert "Last development result" not in handover
+
+
+def test_the_commit_of_a_cut_round_is_not_said_to_belong_to_the_older_result(
+    project: _Project,
+) -> None:
+    project.develop("completed", "Built the first half.")
+    project.cut_round()
+    project.commit(_FIRST_FIX, "fix: the fitting")
+
+    project.new_cycle()
+
+    assert "Ralph then committed" not in project.handover()
+    assert "The next development round was cut off before Ralph committed this one" in (
+        project.handover()
+    )
+
+
+def test_the_cut_commit_is_named_by_its_id_after_a_rebase(project: _Project) -> None:
+    project.analyse("failed")
+    project.cut_round()
+    project.commit(_FIRST_FIX, "fix: the fitting")
+    project.commits[-1] = ("c" * 40, "fix: the fitting")
+
+    assert f"Commit `cccccccccccc` comes from a development round that {_CUT}" in (
+        project.new_cycle()
+    )
+
+
+def test_every_commit_of_a_cut_round_is_named(project: _Project) -> None:
+    project.cut_round()
+    project.commit(_FIRST_FIX, "fix: one part")
+    project.commit(_SECOND_FIX, "fix: the other part", phase="development_final_commit")
+
+    assert "Commits `444444444444`, `aaaaaaaaaaaa` come from a development round" in (
+        project.new_cycle()
+    )
+
+
+def test_cut_work_that_was_not_committed_is_named_too(project: _Project) -> None:
+    project.analyse("completed")
+    project.cut_round()
+
+    prompt = project.new_cycle()
+
+    assert f"The uncommitted work in this tree comes from a development round that {_CUT}" in prompt
+    assert "The last analysis passed" not in prompt
+
+
+def test_a_result_after_the_cut_round_is_the_last_result(project: _Project) -> None:
+    project.cut_round()
+    project.commit_like_a_run(_FIRST_FIX, "fix: the fitting")
+    project.develop("partial", "Went on.")
+
+    assert _BUILD_FIRST in project.new_cycle()
+    assert "## Last development result: `partial`" in project.handover()
+
+
+def test_an_analysis_after_the_cut_round_settles_it(project: _Project) -> None:
+    project.cut_round()
+    project.commit(_FIRST_FIX, "fix: the fitting")
+    project.analyse("failed")
+    project.commit(_SECOND_FIX, "fix: findings")
+
+    assert _CUT not in project.new_cycle()
+    assert _CUT not in project.handover()
+
+
+def test_a_commit_after_the_cut_work_was_committed_is_not_called_cut(project: _Project) -> None:
+    project.cut_round()
+    assert round_was_cut(project.workspace)
+    project.commit_like_a_run(_FIRST_FIX, "fix: the fitting")
+    assert not round_was_cut(project.workspace)
+    project.commit_like_a_run(_SECOND_FIX, "docs: other")
+
+    assert f"Commit `aaaaaaaaaaaa` comes from a development round that {_CUT}" in (
+        project.new_cycle()
+    )
+
+
+def test_cut_work_that_was_rolled_back_is_not_named(
+    project: _Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(proposal_seal, "rollback", lambda *_args, **_kwargs: None)
+    project.cut_round()
+
+    project.roll_back()
+
+    assert not round_was_cut(project.workspace)
+
+
+def test_a_cut_round_that_left_no_changes_is_not_named(project: _Project) -> None:
+    project.cut_round()
+
+    project.commit_like_a_run(_FIRST_FIX, "fix: nothing", work=False)
+
+    assert not round_was_cut(project.workspace)
+
+
+def test_a_record_of_an_older_version_is_still_read(project: _Project) -> None:
+    _failed_then_fixed_without_an_analysis(project)
+    record = json.loads(project.workspace.read(LAST_CYCLE_RECORD_PATH))
+    del record["cut_commits"], record["cut_pending"], record["result"]["before_cut"]
+    project.workspace.write(LAST_CYCLE_RECORD_PATH, json.dumps(record))
+
+    assert "No analysis since `666666666666`" in project.new_cycle()
 
 
 def test_a_passed_analysis_with_nothing_after_it_says_only_that(project: _Project) -> None:

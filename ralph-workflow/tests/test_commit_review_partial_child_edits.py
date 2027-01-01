@@ -14,12 +14,14 @@ from ralph.policy.models import (
     PhaseTransition,
     PipelinePolicy,
 )
+from ralph.prompts.last_cycle import record_cut_round
 from ralph.prompts.materialize import (
     PromptPhaseContext,
     PromptPhaseOptions,
     materialize_prompt_for_phase,
 )
 from ralph.prompts.types import SessionCapabilities
+from ralph.workspace.fs import FsWorkspace
 from ralph.workspace.memory import MemoryWorkspace
 
 if TYPE_CHECKING:
@@ -83,3 +85,15 @@ def test_the_commit_reviewer_is_told_when_child_edits_may_be_partial(tmp_path: P
 
 def test_no_partial_edit_note_without_torn_down_children(tmp_path: Path) -> None:
     assert "Possibly partial edits" not in _render(tmp_path)
+
+
+def test_the_commit_reviewer_is_told_when_the_round_was_cut(tmp_path: Path) -> None:
+    record_cut_round(FsWorkspace(tmp_path), run="run-1")
+    record_partial_child_edits(tmp_path, agent="opencode/glm", children=("ses_U4",))
+
+    rendered = _render(tmp_path)
+
+    assert (
+        "Ralph Workflow ended the development round behind this diff at its time limit" in rendered
+    )
+    assert "Possibly partial edits" in rendered

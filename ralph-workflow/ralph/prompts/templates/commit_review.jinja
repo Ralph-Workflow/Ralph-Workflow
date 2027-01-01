@@ -50,8 +50,9 @@ Rejection is safe and recoverable:
 {% else -%}
 - **Stage 1 soft tripwires**: No soft tripwires triggered.
 {% endif %}
-{% if (PARTIAL_CHILD_EDITS|default('')) -%}
-- **Possibly partial edits**: the authoring agent's child sessions {{ PARTIAL_CHILD_EDITS }} were still working when the attempt was torn down after its declared completion, so their edits may be unfinished. Check those changes for half-applied work before approving.
+{% if (PARTIAL_CHILD_EDITS|default('')) or (ROUND_WAS_CUT|default('')) -%}
+{% include 'shared/_unfinished_work.j2' %}
+Check those changes for half-applied work before approving. Unfinished source code alone is no reason to reject.
 {% endif %}
 
 {% if (PROPOSAL_REF|default('')) -%}

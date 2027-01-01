@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from ralph.mcp.tools.client_tool_names import fill_tool_name_prefix
 from ralph.mcp.tools.names import DECLARE_COMPLETE_TOOL, SUBMIT_MD_ARTIFACT_TOOL, WRITE_FILE_TOOL
 from ralph.phases.required_artifacts import read_validation_retry_hint
+from ralph.prompts.unfinished_work import unfinished_work_variables
 from ralph.skills.resolver import skill_template_variables
 
 from ..commit_evidence import CommitEvidenceBundle
@@ -79,6 +80,7 @@ def prompt_commit_message(
         "CHANGED_FILES": "\n".join(evidence.changed_files) if evidence is not None else "",
         "BEHAVIOR_FACTS": _evidence_facts(evidence, "behavior_facts"),
         "VERIFICATION_FACTS": _evidence_facts(evidence, "verification_facts"),
+        **unfinished_work_variables(workspace_root),
         "OPTIONAL_CONTEXT_PATHS": "\n".join(f"- `{path}`" for path in optional_context_paths),
     }
     variables.update(
@@ -131,6 +133,7 @@ def prompt_commit_message_for_opencode(
         "CHANGED_FILES": "\n".join(evidence.changed_files) if evidence is not None else "",
         "BEHAVIOR_FACTS": _evidence_facts(evidence, "behavior_facts"),
         "VERIFICATION_FACTS": _evidence_facts(evidence, "verification_facts"),
+        **unfinished_work_variables(workspace_root),
     }
     variables.update(
         _commit_payload_variables(

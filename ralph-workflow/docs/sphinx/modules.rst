@@ -5955,6 +5955,13 @@ ralph.prompts.types
 .. automodule:: ralph.prompts.types
    :members:
    :show-inheritance:
+
+ralph.prompts.unfinished_work
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.prompts.unfinished_work
+   :members:
+   :show-inheritance:
    :exclude-members: CapabilitySet,PolicyFlag,PolicyFlagSet
 
 Testing

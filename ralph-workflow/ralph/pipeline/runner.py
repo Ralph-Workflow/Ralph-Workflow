@@ -237,6 +237,7 @@ from ralph.project_policy.restored_work import (
     analysis_judged_the_work,
     forget_resolved_work,
 )
+from ralph.prompts.last_cycle import settle_cut_round
 from ralph.prompts.master_prompt import materialize_master_prompt
 from ralph.prompts.materialize import (
     MissingPlanHandoffError,
@@ -2396,6 +2397,7 @@ def execute_pending_rollback(
                 )
                 gate_failure = f"Rollback preflight failed: {exc}"
         if gate_failure is None:
+            settle_cut_round(FsWorkspace(workspace_root))
             _write_rejection_hint(state, workspace_root, pipeline_policy)
             return _cleared_rollback_or_gate_failure(state, pipeline_policy, marker_path)
     return rollback_gate_failure_state(state, pipeline_policy, gate_failure or "Rollback failed")

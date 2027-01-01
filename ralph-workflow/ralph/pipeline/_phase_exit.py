@@ -78,7 +78,26 @@ def _event_failed(event: Event | CommitReviewEvent | None) -> bool:
 
 
 def _time_limit_redirected(before: PipelineState, after: PipelineState) -> bool:
-    return after.cycle_timebox_redirects > before.cycle_timebox_redirects or (
+    return (
+        after.cycle_timebox_redirects > before.cycle_timebox_redirects
+        or _development_limit_redirected(before, after)
+    )
+
+
+def development_round_was_cut(
+    before: PipelineState, after: PipelineState, policy: PipelinePolicy
+) -> bool:
+    timebox = policy.development_timebox
+    return (
+        timebox is not None
+        and before.phase in (timebox.guarded_entry, policy.recovery.failed_route)
+        and after.phase == timebox.finalization_target
+        and _development_limit_redirected(before, after)
+    )
+
+
+def _development_limit_redirected(before: PipelineState, after: PipelineState) -> bool:
+    return (
         after.dev_timebox_redirect_reason is not None
         and after.dev_timebox_redirect_reason != before.dev_timebox_redirect_reason
     )
@@ -95,4 +114,9 @@ def _exit_without_event(
     return PhaseExitWord.COMPLETED
 
 
-__all__ = ["NO_ARTIFACT_VERDICT", "phase_exit_word", "shown_exit_word"]
+__all__ = [
+    "NO_ARTIFACT_VERDICT",
+    "development_round_was_cut",
+    "phase_exit_word",
+    "shown_exit_word",
+]

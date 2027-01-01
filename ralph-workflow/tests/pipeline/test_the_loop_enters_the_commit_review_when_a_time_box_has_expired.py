@@ -19,10 +19,12 @@ from ralph.pipeline.phase_transition import record_phase_transition_metadata
 from ralph.pipeline.run_loop import LoopContext, execute_with_cleanup
 from ralph.pipeline.state import AgentChainState, PipelineState
 from ralph.policy.loader import load_policy
+from ralph.prompts.last_cycle import round_was_cut
 from ralph.recovery.connectivity import ConnectivityState
 from ralph.recovery.controller import RecoveryController, RecoveryControllerOptions
 from ralph.recovery.storage_pressure import GIB, StorageGuard
 from ralph.recovery.unavailability_reason import UnavailabilityReason
+from ralph.workspace.fs import FsWorkspace
 from ralph.workspace.scope import WorkspaceScope
 from tests._pipeline_deps_factory import make_test_pipeline_deps
 
@@ -232,6 +234,36 @@ def test_development_with_time_left_still_runs(run: _Run) -> None:
 
     assert [state.phase for state in run.steps] == ["development"]
     assert run.shown()[0] == "Development"
+
+
+def test_a_round_that_ran_out_of_time_between_two_attempts_is_recorded_as_cut(run: _Run) -> None:
+    run.start(lambda _state: 0)
+
+    assert round_was_cut(FsWorkspace(run.root))
+
+
+@pytest.mark.parametrize(
+    ("before", "reason", "cut"),
+    [
+        ("development", "limit reached", True),
+        (_POLICY.pipeline.recovery.failed_route, "limit reached", True),
+        ("development", None, False),
+        ("development_analysis", "limit reached", False),
+        (_REVIEW, "limit reached", False),
+    ],
+)
+def test_only_a_round_that_the_time_limit_ended_is_recorded_as_cut(
+    run: _Run, before: str, reason: str | None, *, cut: bool
+) -> None:
+    def step(state: PipelineState) -> PipelineState | int:
+        if len(run.steps) > 1:
+            return 0
+        after = "development_commit" if before == _REVIEW else _REVIEW
+        return state.copy_with(phase=after, dev_timebox_redirect_reason=reason)
+
+    run.start(step, elapsed=60.0, stopped_at=lambda state: state.copy_with(phase=before))
+
+    assert round_was_cut(FsWorkspace(run.root)) is cut
 
 
 def _waiting_for_developers(run: _Run, state: PipelineState) -> PipelineState:
