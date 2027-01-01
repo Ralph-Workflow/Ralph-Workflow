@@ -108,10 +108,20 @@ _CONFIG_SOURCE = (
 )
 _TAG_LISTING = r"(?:-l|--list|-n\d*|--(?:no-)?(?:contains|merged)|--points-at)"
 _ASKS_FOR_HELP = re.compile(rf"[ \t]+--help{_READ_ENDS}")
+_REFLOG_OPTION = (
+    r"(?:-\d+|-n\d*|--max-count=\d+|--oneline|--all|--(?:no-)?abbrev(?:-commit|=\d+)?"
+    r"|--(?:date|since|until|after|before)=[\w:.%+-]+|--(?:format|pretty)=[\w%:.,/@+-]*)"
+)
+_REFLOG_OPERAND = r"(?:[\w%.@/][\w%:.,/@{}~^+-]*)"
 _READ_FORMS: Final[dict[str, re.Pattern[str]]] = {
     "config": re.compile(
         rf"[ \t]+(?:{_CONFIG_SOURCE}[ \t]+)*(?:--get(?:-all|-regexp|-urlmatch)?|--list|-l|get|list)"
         rf"[\"']*(?:[ \t]+(?:{_CONFIG_SOURCE}|{_OPERAND}))*{_READ_ENDS}"
+    ),
+    "reflog": re.compile(
+        r"[ \t]*(?:\Z|[;|)]|&&)"
+        rf"|[ \t]+(?:show|list|exists|{_REFLOG_OPTION})"
+        rf"(?:[ \t]+(?:{_REFLOG_OPTION}|{_REFLOG_OPERAND}))*[ \t]*(?:\Z|[;|)\n]|&&)"
     ),
     "remote": re.compile(
         rf"(?:[ \t]+(?:-v|--verbose)[\"']*)?{_READ_ENDS}"
@@ -127,6 +137,8 @@ _READ_FORMS: Final[dict[str, re.Pattern[str]]] = {
 }
 _READ_FORM_NAMES: Final[dict[str, str]] = {
     "config": "--get or --list",
+    "reflog": "show, list, exists or no subcommand, without quotes, variables or redirects "
+    "and with options such as -n, --date, --format or --all",
     "remote": "-v, show or get-url",
     "stash": "list or show",
     "tag": "--list",

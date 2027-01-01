@@ -31,6 +31,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_git_subcommand_blocklist_matches_policy": (
         "revert, checkout-index, update-ref and gc change the repository and join the list"
     ),
+    "test_denied_invocations_are_denied": (
+        "git reflog without a subcommand only prints the log, so it is allowed; the forms that "
+        "delete or rewrite entries stay refused"
+    ),
 }
 
 _ALLOWED_GIT_SUBCOMMANDS: tuple[str, ...] = (
@@ -145,7 +149,7 @@ _DENIED_INVOCATIONS: tuple[tuple[str, list[str], str], ...] = (
     ("git", ["init"], "init"),
     ("git", ["config", "user.name", "x"], "config"),
     ("git", ["remote", "add", "origin", "url"], "remote"),
-    ("git", ["reflog"], "reflog"),
+    ("git", ["reflog", "expire", "--all"], "reflog"),
     ("git", ["clean", "-fd"], "clean"),
     ("git", ["rm", "file"], "rm"),
     ("git", ["mv", "a", "b"], "mv"),
@@ -564,6 +568,59 @@ def test_quotes_do_not_hide_a_refused_git_command(tmp_path: Path, tool: str, spe
 )
 def test_ordinary_commands_with_quotes_still_run(tmp_path: Path, tool: str, command: str) -> None:
     assert not _is_refused(tmp_path, tool, command)
+
+
+@pytest.mark.parametrize("tool", ["exec", "unsafe_exec"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git reflog",
+        "git reflog -n 5",
+        "git reflog -5 --date=iso main",
+        "git reflog --format='%h %gd %gs' -n 3",
+        "git reflog show",
+        "git reflog show main -n 3",
+        "git reflog show HEAD@{1}",
+        "git reflog list",
+        "git reflog exists refs/heads/main",
+        "git -C sub reflog -n 5",
+        "git --no-pager reflog show | head -5",
+        "git reflog 2>&1 | head -5",
+        "git reflog; git status",
+        "git status && git reflog -n 1 && echo expire",
+        "git reflog\ngit status",
+        "sh -c 'git reflog'",
+        "sh -c 'cd sub && git reflog show -n 3 | head -2'",
+        "echo $(git reflog)",
+    ],
+)
+def test_reading_the_reflog_is_allowed(tmp_path: Path, tool: str, command: str) -> None:
+    assert not _is_refused(tmp_path, tool, command)
+
+
+@pytest.mark.parametrize("tool", ["exec", "unsafe_exec"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git reflog expire --expire=now --all",
+        "git reflog write refs/heads/a 1 2 x",
+        "git reflog something-new",
+        "git reflog main",
+        "git reflog --unknown",
+        "git reflog -n 5 --output=f",
+        "git reflog show '--format=a;b' --output=x",
+        "bash -c 'git reflog show > f'",
+        "git reflog $action",
+        "git reflog {expire,--all}",
+        "bash -c 'git reflog\nexpire --all'",
+        "bash -c 'git reflog >f expire --all'",
+        "bash -c 'git reflog & expire'",
+    ],
+)
+def test_a_reflog_command_that_is_not_clearly_a_read_is_refused(
+    tmp_path: Path, tool: str, command: str
+) -> None:
+    assert _is_refused(tmp_path, tool, command)
 
 
 def _is_refused(root: Path, tool: str, command: str) -> bool:

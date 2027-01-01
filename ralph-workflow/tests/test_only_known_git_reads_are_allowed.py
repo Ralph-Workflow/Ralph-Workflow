@@ -45,6 +45,7 @@ class _Finished:
         "git gc --prune=now",
         "git notes add -m x",
         "git worktree prune",
+        "find x -exec git reflog {} +",
         "find .. -name x -exec git worktree remove --force {} ';'",
         "git worktree move a b",
         "git some-alias",
