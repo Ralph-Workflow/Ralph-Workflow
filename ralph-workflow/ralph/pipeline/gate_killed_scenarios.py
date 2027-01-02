@@ -4,13 +4,16 @@ import re
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from ralph.pipeline.gate_listed_names import GHERKIN_STEP, indent_of
+from ralph.pipeline.gate_stopped_lanes import (
+    STOP_SIGNAL,
+    without_what_follows_from_a_stopped_lane,
+)
 from ralph.pipeline.gate_time_limit import ends_a_step, group_at_its_limit
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 _SIGNAL_MARK: Final[str] = "(SignalException)"
-_STOPPED = re.compile(r"^\s*SIG(?:TERM|KILL) \(SignalException\)\s*$")
 _SCENARIO = re.compile(
     r"^\s*(?:Scenario(?: Outline| Template)?|Example): .*\s#\s(?P<place>\S+\.feature:\d+)\s*$"
 )
@@ -41,7 +44,7 @@ def _lines_of_the_stop(lines: Sequence[str], heading: int, end: int) -> list[int
         for at in range(heading + 1, end)
         if not GHERKIN_STEP.match(lines[at]) and not lines[at].lstrip().startswith("|")
     ]
-    return extra if extra and _STOPPED.match(lines[extra[0]]) else []
+    return extra if extra and STOP_SIGNAL.match(lines[extra[0]]) else []
 
 
 class _Lane:
@@ -110,7 +113,8 @@ def without_killed_scenarios(lines: Sequence[str]) -> LinesWithoutKilled:
         elif group_at_its_limit(line) is not None or ends_a_step(line):
             lane = _Lane()
         at += 1
-    return LinesWithoutKilled(kept, killed)
+    rest = without_what_follows_from_a_stopped_lane(kept)
+    return LinesWithoutKilled(rest.lines, killed + rest.stopped)
 
 
 def killed_scenarios_fact(count: int) -> str:
@@ -119,7 +123,9 @@ def killed_scenarios_fact(count: int) -> str:
     counted, was = ("1 scenario", "was") if count == 1 else (f"{count} scenarios", "were")
     return (
         f"{counted} counted as failed {was} ended by a stop signal while running. The signal is "
-        "the first error in each, so errors after it there are taken for its consequence."
+        "the first error in each, so errors after it there, and connections to this machine lost "
+        "later in the same group, are taken for its consequence. Where a group printed no closing "
+        "summary, it ended early, and what it had not run yet is unknown."
     )
 
 

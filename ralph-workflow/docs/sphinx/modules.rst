@@ -2180,6 +2180,13 @@ ralph.pipeline.gate_result_of_another_state
    :members:
    :show-inheritance:
 
+ralph.pipeline.gate_stopped_lanes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_stopped_lanes
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_time_limit
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
