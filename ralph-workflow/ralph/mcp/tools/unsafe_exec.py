@@ -40,6 +40,7 @@ from ralph.mcp.tools.exec import (
     requested_directory,
     resolve_spill_dir,
     run_command,
+    segments_the_shell_runs,
 )
 from ralph.timeout_defaults import EXEC_SLOT_WAIT_MS, EXEC_SOFT_REPLY_BUDGET_MS
 
@@ -55,7 +56,7 @@ PROCESS_EXEC_UNBOUNDED_CAPABILITY: Final = "ProcessExecUnbounded"
 
 
 def _enforce_vcs_blacklist(command: str, directory: ExecDirectory) -> str | None:
-    segments = _shell_command_segments(command)
+    segments = segments_the_shell_runs(command)
 
     def check_part(part_command: str, part_args: list[str]) -> None:
         reason = check_version_control(part_command, part_args)

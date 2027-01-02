@@ -43,6 +43,7 @@ from ralph.mcp.tools._exec_safety import (
 )
 from ralph.mcp.tools._exec_shell_builtins import builtin_hint, lookup_shell_source, uses_variable
 from ralph.mcp.tools._exec_stringified_argv import decode_stringified_argv, require_strings
+from ralph.mcp.tools._exec_substitutions import substituted_scripts, words_after_shell_syntax
 from ralph.mcp.tools._exec_vcs_scanner import (
     _GIT_BLOCKED_SUBCOMMANDS,
     _VCS_COMMANDS,
@@ -330,6 +331,17 @@ def _shell_command_segments(command: str) -> list[tuple[str, list[str]]]:
     return mask_search_patterns(command, segments)
 
 
+def segments_the_shell_runs(command: str) -> list[tuple[str, list[str]]]:
+    segments = _shell_command_segments(command)
+    for script in substituted_scripts(command):
+        try:
+            segments += _shell_command_segments(script)
+        except InvalidParamsError:
+            segments += heredoc_text_segments([script])
+    called = [words_after_shell_syntax([head, *args]) for head, args in segments]
+    return segments + [(words[0], words[1:]) for words in called if words]
+
+
 def _env_wrapped_segment(args: list[str]) -> tuple[str, list[str]] | None:
     expanded = _expand_env_split_options(args)
     if expanded is None:
@@ -395,7 +407,7 @@ def _expand_env_split_options(args: list[str]) -> list[str] | None:
 def _enforce_exec_policy(parsed: ExecParams, directory: ExecDirectory) -> str | None:
     segments = mask_search_patterns(None, [(parsed.command, parsed.args)])
     if parsed.shell_command is not None:
-        segments = _shell_command_segments(parsed.shell_command)
+        segments = segments_the_shell_runs(parsed.shell_command)
     inspected: list[tuple[str, list[str]]] = []
 
     def check_part(command: str, args: list[str]) -> None:
