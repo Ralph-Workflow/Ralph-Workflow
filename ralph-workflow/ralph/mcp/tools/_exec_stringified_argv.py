@@ -17,7 +17,7 @@ _ONE_LINE_SHELL_TEST: Final = re.compile(r"\[[ \t]+\S")
 
 
 def _json_value(value: str) -> object:
-    parsed: object = json.loads(value)
+    parsed: object = json.loads(value, strict=False)
     return parsed
 
 

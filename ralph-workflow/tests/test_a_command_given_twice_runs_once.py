@@ -6,7 +6,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from ralph.mcp.tools.coordination import CapabilityDeniedError, ToolContent, ToolResult
+from ralph.mcp.tools.coordination import (
+    CapabilityDeniedError,
+    InvalidParamsError,
+    ToolContent,
+    ToolResult,
+)
 from ralph.mcp.tools.exec import (
     CompletedProcessAdapter,
     ExecRunDeps,
@@ -86,6 +91,16 @@ def test_a_command_repeated_in_args_runs_once_and_says_so(
     assert answer.count(_NOTE) == 1
 
 
+@pytest.mark.parametrize("line", ["ls -la 2>&1\n", "\n  ls -la 2>&1 ", "ls -la\n"])
+def test_blank_space_around_the_command_makes_no_difference(tmp_path: Path, line: str) -> None:
+    once, _answer = _run(tmp_path, {"command": line})
+
+    started, answer = _run(tmp_path, {"command": line, "args": line.split()})
+
+    assert started == once
+    assert _NOTE in answer
+
+
 def test_a_list_of_words_repeated_in_args_runs_once(tmp_path: Path) -> None:
     words = ["git", "show", "HEAD:a b.txt"]
 
@@ -123,6 +138,42 @@ def test_two_lines_are_not_the_same_as_their_words(tmp_path: Path) -> None:
 
     assert started == [["sh", "-c", "echo a\necho b echo a echo b"]]
     assert _NOTE not in answer
+
+
+_SCRIPT = "python3 -c \"\nimport sys\nif sys.argv:\n\tprint('a  b')\n\" | head -3"
+_SCRIPT_WORDS = ["bash", "-c", _SCRIPT]
+_WITH_REAL_LINE_BREAKS = json.dumps(_SCRIPT_WORDS).replace("\\n", "\n").replace("\\t", "\t")
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"command": "bash", "args": _WITH_REAL_LINE_BREAKS.replace('"bash", ', "")},
+        {"command": _WITH_REAL_LINE_BREAKS},
+        {"argv": _WITH_REAL_LINE_BREAKS},
+        {"command": shlex.join(_SCRIPT_WORDS), "args": _WITH_REAL_LINE_BREAKS},
+        {"command": shlex.join(_SCRIPT_WORDS), "args": json.dumps(_SCRIPT_WORDS)},
+        {"command": _WITH_REAL_LINE_BREAKS, "args": json.dumps(_SCRIPT_WORDS)},
+    ],
+)
+def test_a_list_written_as_text_may_hold_real_line_breaks(
+    tmp_path: Path, params: dict[str, object]
+) -> None:
+    started, _answer = _run(tmp_path, params)
+
+    assert started == [_SCRIPT_WORDS]
+
+
+@pytest.mark.parametrize("hidden", ["true\ngit push", "git\tpush"])
+def test_a_line_break_in_a_list_hides_no_refused_command(tmp_path: Path, hidden: str) -> None:
+    with pytest.raises(CapabilityDeniedError, match="push"):
+        _run(tmp_path, {"command": "bash", "args": f'["-c", "{hidden}"]'})
+
+
+@pytest.mark.parametrize("args", ['["-c", "echo\nb"', '["-c", "echo\nb]', '["-c" "echo\nb" x]'])
+def test_a_list_that_is_not_complete_is_still_refused(tmp_path: Path, args: str) -> None:
+    with pytest.raises(InvalidParamsError, match="not a complete one"):
+        _run(tmp_path, {"command": "bash", "args": args})
 
 
 @pytest.mark.parametrize("form", range(4))

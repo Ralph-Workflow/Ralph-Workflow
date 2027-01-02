@@ -164,7 +164,7 @@ def _is_given_twice(params: Mapping[str, object]) -> bool:
     except InvalidParamsError:
         return False
     line = _shell_source_text(decoded.get("command"), decoded.get("argv"))
-    as_written = words if line is None else _shell_lexer(line, punctuation_chars=False)
+    as_written = words if line is None else _shell_lexer(line.strip(), punctuation_chars=False)
     return len(args) > 1 and args in (words, list(as_written))
 
 
