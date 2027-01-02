@@ -43,10 +43,12 @@ def limit_as_lines(sel: _ReadSelector) -> _ReadSelector:
         return sel
     if _byte_offset(sel) or sel.head is not None or sel.tail is not None:
         return sel
-    if sel.end is None:
-        return sel._replace(end=sel.start + sel.lim - 1, lim=None)
-    repeats_the_range = sel.end - sel.start in {sel.lim - 1, sel.lim}
-    return sel._replace(lim=None) if repeats_the_range else sel
+    if sel.end is not None and sel.end < sel.start:
+        return sel
+    leaves_the_range_whole = sel.end is not None and sel.end - sel.start <= sel.lim
+    return sel._replace(
+        end=sel.end if leaves_the_range_whole else sel.start + sel.lim - 1, lim=None
+    )
 
 
 def refused_combination(sel: _ReadSelector) -> str | None:
@@ -115,12 +117,18 @@ def lines_note(given: _ReadSelector, meta: dict[str, object]) -> str:
     returned, total = meta.get("returned_lines"), meta.get("total_lines")
     if not isinstance(returned, int) or returned < 1:
         return f"Nothing to read from line {start}: the file has {total} lines."
+    last = start + returned - 1
+    if given.end is not None and isinstance(total, int) and last < min(given.end, total):
+        return (
+            f"limit={given.lim} ended this before line_end: this is lines {start}-{last} of "
+            f"{total}. Go on with line_start={last + 1}, line_end={given.end}."
+        )
     reason = (
         "With line_start, limit counts lines"
         if given.end is None
         else "line_start and line_end set the window, so limit was ignored"
     )
-    return f"{reason}: this is lines {start}-{start + returned - 1} of {total}."
+    return f"{reason}: this is lines {start}-{last} of {total}."
 
 
 def bytes_note(offset: int, limit: int | None, meta: dict[str, object]) -> str | None:

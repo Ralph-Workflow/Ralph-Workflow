@@ -119,7 +119,8 @@ returned as a single text content block with no JSON envelope.
 **2. Partial-read JSON envelope** — when any of `line_start`/`line_end`, `offset`/`limit`,
 `head`, or `tail` is supplied. **These groups are mutually exclusive; use exactly one.**
 The one exception is `limit` beside `line_start`: there it counts lines, and `note` names the
-lines returned. Without `line_start`, `offset` and `limit` count bytes; a cut-off window of at most
+lines returned. If `line_end` is given too and `limit` ends the read before it, `note` also names
+the `line_start` to go on with. Without `line_start`, `offset` and `limit` count bytes; a cut-off window of at most
 1000 bytes says so in `note` and names the call for the same numbers as lines.
 Combining two active groups (e.g. `line_start` with a non-zero `offset`) raises `InvalidParams`,
 and the message names the calls that work with the given numbers.

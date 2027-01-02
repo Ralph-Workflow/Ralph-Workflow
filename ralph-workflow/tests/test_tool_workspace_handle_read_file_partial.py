@@ -18,6 +18,14 @@ MEDIA_READ_CAPABILITY = "media.read"
 DEFAULT_MAX_INLINE_BYTES = 5_242_880
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "TestHandleReadFilePartial.test_line_range_conflicts_with_offset_limit_raise_invalid_params": (
+        "limit is the most lines to read beside a line range, and offset 0 changes nothing, so "
+        "that call is read now; an offset above 0 still contradicts a line range and is refused"
+    ),
+}
+
+
 class TestHandleReadFilePartial:
     def test_head_returns_first_n_lines(self) -> None:
         ws = MagicMock()
@@ -128,7 +136,7 @@ class TestHandleReadFilePartial:
             handle_read_file(
                 MockSession(WORKSPACE_READ_CAPABILITY),
                 ws,
-                {"path": "file.txt", "line_start": 1, "line_end": 5, "offset": 0, "limit": 10},
+                {"path": "file.txt", "line_start": 1, "line_end": 5, "offset": 3, "limit": 10},
             )
 
     def test_line_range_with_inert_zero_offset_and_limit_succeeds(
