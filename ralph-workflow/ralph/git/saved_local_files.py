@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shlex
 import stat
 import time
@@ -14,7 +15,15 @@ from uuid import uuid4
 
 from loguru import logger
 
+from ralph.git._files_taken_away import (
+    SAVED_FILES,
+    files_taken_away,
+    forget_taken_away,
+    note_taken_away,
+    shared_git_folder,
+)
 from ralph.git._said_once import stop_saying, warn_once
+from ralph.git.git_file_list import without_entries_behind_links
 from ralph.git.merge_obstructions import listed_paths
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.process.manager import SubprocessError
@@ -24,10 +33,9 @@ from ralph.workspace.fs import FsWorkspace
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
 
-__all__ = ["SAVE_FAILURES", "SavedFiles", "name_saved_files", "save_files"]
+__all__ = ["SAVE_FAILURES", "SavedFiles", "name_saved_files", "put_back_files", "save_files"]
 
 SAVE_FAILURES: Final = (SubprocessError, OSError, RuntimeError, ValueError)
-_STORE: Final = "ralph-saved-files"
 _KEPT_FOR: Final = timedelta(days=90)
 _PRIVATE: Final = 0o700
 _KEY_LENGTH: Final = 16
@@ -35,7 +43,9 @@ _DROPPED: Final = ".dropped"
 _ASIDE: Final = ".ralph-aside-"
 _LEFT_BEHIND_AFTER_SECONDS: Final = 60 * 60
 _STAYS: Final = "a local file stays where it is"
+_LINK_ABOVE: Final = "a folder above it is a link now"
 _SHOWN_FILES: Final = 5
+_TRACKED: Final = re.compile(r"[0-7]{6} [0-9a-f]{40,64} [0-3]\t(?P<path>.+)", re.DOTALL)
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,18 +78,20 @@ class SavedFiles:
         SavedFiles(self.root, tuple(replaced)).announce()
 
     @contextmanager
-    def taken_away(self) -> Iterator[None]:
-        every = (*self.copies, *self.saved_before)
-        stayed: set[str] = set()
+    def taken_away(self) -> Iterator[frozenset[str]]:
+        found = (*self.copies, *self.saved_before)
+        every = _noted(self.root, found)
+        stayed = {saved.path for saved in found if saved not in every}
         try:
             for saved in every:
-                if not _took_away(self.root / saved.path, saved):
+                if not _took_away(self.root, saved):
                     stayed.add(saved.path)
-            yield
+            yield frozenset(stayed)
         finally:
             taken = [saved for saved in every if saved.path not in stayed]
             vacant = [saved for saved in taken if _is_vacant(self.root, saved.path)]
             needed = [saved for saved in vacant if not _was_put_back(self.root, saved)]
+            _forget(self.root, {saved.path for saved in every if saved not in needed})
             replaced = [
                 saved for saved in taken if saved not in vacant and _is_replaced(self.root, saved)
             ]
@@ -89,8 +101,10 @@ class SavedFiles:
 
 
 def _store_of(root: Path) -> Path:
-    asked = listed_paths(root, "store", "rev-parse", "--git-common-dir")
-    return (root / "".join(asked).removesuffix("\n")).resolve() / _STORE
+    store = shared_git_folder(root) / SAVED_FILES
+    if store.is_symlink():
+        raise RuntimeError(f"{store} is a link, and Ralph Workflow saves no file behind a link")
+    return store
 
 
 def _key(source: Path, path: str) -> str:
@@ -104,13 +118,23 @@ def _key(source: Path, path: str) -> str:
     return digest.hexdigest()[:_KEY_LENGTH]
 
 
+def _is_behind_a_link(root: Path, path: str) -> bool:
+    return not [*without_entries_behind_links(root, (path,))]
+
+
+def _place_in(root: Path, path: str) -> Path:
+    if _is_behind_a_link(root, path):
+        raise RuntimeError(_LINK_ABOVE)
+    return root / path
+
+
 def _save(root: Path, store: Path, path: str) -> _SavedCopy:
-    source = root / path
+    source = _place_in(root, path)
     folder = store / _key(source, path)
     target = folder / path
     if target.is_symlink() or target.exists():
         now = time.time_ns()
-        os.utime(folder, ns=(now, now))
+        os.utime(folder, ns=(now, now), follow_symlinks=False)
         return _SavedCopy(path, target, folder, now, is_new=False)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -132,22 +156,49 @@ def _is_the_saved_version(file: Path, saved: _SavedCopy) -> bool:
     return _key(file, saved.path) == saved.folder.name
 
 
+def _noted(root: Path, every: tuple[_SavedCopy, ...]) -> tuple[_SavedCopy, ...]:
+    if not every:
+        return every
+    try:
+        note_taken_away(root, {saved.path: saved.folder.name for saved in every})
+    except SAVE_FAILURES as exc:
+        warn_once(
+            _STAYS,
+            root,
+            f"local files in {root} stay where they are, and incoming commits with a file at the "
+            f"same place wait: what is moved away could not be noted: {exc}",
+        )
+        return ()
+    stop_saying(_STAYS, root)
+    return every
+
+
+def _forget(root: Path, paths: set[str]) -> None:
+    if not paths:
+        return
+    try:
+        forget_taken_away(root, paths)
+    except SAVE_FAILURES as exc:
+        logger.warning("the note on files moved away in {} could not be updated: {}", root, exc)
+
+
 def _aside(place: Path, saved: _SavedCopy) -> Path:
     return place.with_name(f"{_ASIDE}{saved.folder.name}-{uuid4().hex}")
 
 
-def _took_away(place: Path, saved: _SavedCopy) -> bool:
+def _took_away(root: Path, saved: _SavedCopy) -> bool:
+    place = root / saved.path
     aside = _aside(place, saved)
     try:
         if not _is_the_saved_version(saved.copy, saved):
             raise RuntimeError(f"its copy in {saved.folder} is not complete")
-        place.rename(aside)
+        _place_in(root, saved.path).rename(aside)
         with suppress(OSError):
             if _is_the_saved_version(aside, saved):
                 aside.unlink()
                 stop_saying(_STAYS, place)
                 return True
-        _move_to_vacant_place(aside, place)
+        _move_to_vacant_place(aside, _place_in(root, saved.path))
         raise RuntimeError("it changed while it was being saved")
     except SAVE_FAILURES as exc:
         earlier = f". An earlier version is in {aside}" if _is_there(aside) else ""
@@ -181,8 +232,10 @@ def _move_to_vacant_place(file: Path, place: Path) -> None:
 
 def _is_vacant(root: Path, path: str) -> bool:
     above = [root / parent for parent in list(Path(path).parents)[:-1]]
-    return not _is_there(root / path) and not any(
-        folder.is_symlink() or (folder.exists() and not folder.is_dir()) for folder in above
+    return not (
+        _is_behind_a_link(root, path)
+        or _is_there(root / path)
+        or any(folder.exists() and not folder.is_dir() for folder in above)
     )
 
 
@@ -194,7 +247,7 @@ def _was_put_back(root: Path, saved: _SavedCopy) -> bool:
         _copy(saved.copy, aside)
         if not _is_the_saved_version(aside, saved):
             raise RuntimeError("the new copy is not complete")
-        _move_to_vacant_place(aside, place)
+        _move_to_vacant_place(aside, _place_in(root, saved.path))
     except SAVE_FAILURES as exc:
         with suppress(OSError):
             aside.unlink(missing_ok=True)
@@ -221,8 +274,8 @@ def _drop(saved: _SavedCopy) -> None:
 
 def _is_replaced(root: Path, saved: _SavedCopy) -> bool:
     try:
-        return not _is_the_saved_version(root / saved.path, saved)
-    except OSError:
+        return not _is_the_saved_version(_place_in(root, saved.path), saved)
+    except (OSError, RuntimeError):
         return True
 
 
@@ -328,6 +381,65 @@ def _put_right(place: Path, aside: Path, saved: _SavedCopy) -> None:
     )
 
 
+def put_back_files(root: Path) -> None:
+    try:
+        noted = files_taken_away(root)
+        if not noted:
+            return
+        store = _store_of(root)
+        tracked = _tracked_files(root)
+    except SAVE_FAILURES as exc:
+        logger.warning(
+            "files that Ralph Workflow moved away in {} could not be checked: {}", root, exc
+        )
+        return
+    copies = [_SavedCopy(path, store / key / path, store / key, 0) for path, key in noted.items()]
+    _forget(
+        root, {saved.path for saved in copies if _is_settled(root, saved, saved.path in tracked)}
+    )
+
+
+def _tracked_files(root: Path) -> set[str]:
+    rows = [
+        _TRACKED.fullmatch(row)
+        for row in listed_paths(root, "tracked", "ls-files", "-z", "--stage")
+    ]
+    names = {row["path"] for row in rows if row is not None}
+    if not rows or None in rows:
+        raise RuntimeError("git did not say which files it tracks")
+    return names
+
+
+def _is_settled(root: Path, saved: _SavedCopy, is_tracked: bool) -> bool:
+    place = root / saved.path
+    if not _is_replaced(root, saved):
+        return True
+    if not _is_there(saved.copy):
+        logger.warning(
+            "{} was moved away for an update that was killed, and its copy {} is gone",
+            place,
+            saved.copy,
+        )
+        return True
+    if not is_tracked and _is_vacant(root, saved.path):
+        return _was_put_back(root, saved)
+    logger.warning(
+        "{} was moved away for an update that was killed, and it is not put back, because {}. "
+        "Your version is saved until {}:{}",
+        place,
+        _why_not_put_back(root, saved, is_tracked),
+        _deleted_on(saved.folder.stat().st_mtime),
+        _way_back(root, saved),
+    )
+    return True
+
+
+def _why_not_put_back(root: Path, saved: _SavedCopy, is_tracked: bool) -> str:
+    if _is_behind_a_link(root, saved.path):
+        return _LINK_ABOVE
+    return "git tracks a file there now" if is_tracked else "something else is there now"
+
+
 def name_saved_files(root: Path) -> None:
     ends_before = (datetime.now(UTC) - _KEPT_FOR).timestamp()
     try:
@@ -341,8 +453,8 @@ def name_saved_files(root: Path) -> None:
     remaining = {folder: at for folder, at in ages.items() if at >= ends_before}
     if remaining:
         logger.warning(
-            "{} saved local file(s) that updates had replaced are in {}; the next one is deleted "
-            "on {}: {}",
+            "{} saved local file(s) are in {}; the next one is deleted on {}: {}. Ralph Workflow "
+            "saved them before updates",
             len(remaining),
             store,
             _deleted_on(min(remaining.values())),

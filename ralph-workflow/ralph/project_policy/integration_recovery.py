@@ -9,6 +9,7 @@ from ralph.git.saved_local_files import name_saved_files
 from ralph.pipeline.auto_integrate_record import record_path
 from ralph.pipeline.auto_integrate_recovery import build_recovery_context
 from ralph.pipeline.integration_preservation_bundle import name_changes_that_are_not_back
+from ralph.pipeline.open_operation import put_back_when_nothing_is_open
 from ralph.pipeline.run_loop import run_auto_integrate_recovery_preamble
 from ralph.pipeline.stalled_retained_hold import release_superseded_record
 from ralph.project_policy.development_set_aside import warn_of_work_left_in_a_stash
@@ -28,19 +29,23 @@ def recover_interrupted_integration(
 ) -> object:
     root = Path(scope.root)
     warn_of_work_left_in_a_stash(root)
+    put_back_when_nothing_is_open(root)
     files_to_leave_out(root)
     name_saved_files(root)
     name_changes_that_are_not_back(root, root / ".agent")
     remove_old_versions(root, record_path)
     release_superseded_record(root)
     on_conflict, on_rebase_stop, controller = build_recovery_context(scope, config)
-    return run_auto_integrate_recovery_preamble(
-        scope,
-        config,
-        conflict_resolver=_told_before_conflict(on_conflict, on_agents_start),
-        rebase_stop_resolver=_told_before_rebase_stop(on_rebase_stop, on_agents_start),
-        recovery_controller=controller,
-    )
+    try:
+        return run_auto_integrate_recovery_preamble(
+            scope,
+            config,
+            conflict_resolver=_told_before_conflict(on_conflict, on_agents_start),
+            rebase_stop_resolver=_told_before_rebase_stop(on_rebase_stop, on_agents_start),
+            recovery_controller=controller,
+        )
+    finally:
+        put_back_when_nothing_is_open(root)
 
 
 def _told_before_conflict(

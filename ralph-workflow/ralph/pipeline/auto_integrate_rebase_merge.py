@@ -73,6 +73,7 @@ from ralph.pipeline.integration_owner import (
     ladder_rung_for_action,
     load_integration_attempts,
 )
+from ralph.pipeline.open_operation import put_back_when_nothing_is_open
 from ralph.pipeline.rebase_state import RebaseState, StartupRetentionReason
 
 if TYPE_CHECKING:
@@ -266,6 +267,7 @@ def run_rebase_or_merge(
 
         effective_conflict_resolver = _adapted_resolver
 
+    put_back_when_nothing_is_open(root)
     with local_files_out_of_the_way(root, target):
         return _rebase_or_merge(
             root,

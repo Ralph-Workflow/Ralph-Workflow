@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Final
 
 from ralph.git._own_repository import not_the_own_repository
 from ralph.git.operations import _resolve_gitdir_paths
+from ralph.git.saved_local_files import put_back_files
 from ralph.pipeline.integration_observation import InProgressKind, read_in_progress_kind
 
 if TYPE_CHECKING:
@@ -90,4 +91,14 @@ def held_by_an_operation(checkout: Path) -> str:
     )
 
 
-__all__ = ["HELD_BY_AN_OPERATION", "held_by_an_operation", "open_operation"]
+def put_back_when_nothing_is_open(root: Path) -> None:
+    if not open_operation(root):
+        put_back_files(root)
+
+
+__all__ = [
+    "HELD_BY_AN_OPERATION",
+    "held_by_an_operation",
+    "open_operation",
+    "put_back_when_nothing_is_open",
+]

@@ -4646,6 +4646,13 @@ ralph.git.git_call_policy
    :members:
    :show-inheritance:
 
+ralph.git._files_taken_away
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git._files_taken_away
+   :members:
+   :show-inheritance:
+
 ralph.git._said_once
 ~~~~~~~~~~~~~~~~~~~~
 

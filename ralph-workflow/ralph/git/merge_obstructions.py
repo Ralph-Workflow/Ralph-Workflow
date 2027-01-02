@@ -42,6 +42,8 @@ def listed_paths(root: Path, step: str, *args: str) -> list[str]:
     )
     if result.returncode != 0:
         raise RuntimeError("git did not say which local files are affected")
+    if result.stdout and not result.stdout.endswith("\0"):
+        raise RuntimeError("the answer of git about local files is not complete")
     return _nul_fields(result.stdout)
 
 

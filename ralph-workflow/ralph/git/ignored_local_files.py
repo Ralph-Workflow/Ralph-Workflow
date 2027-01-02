@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import stat
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -25,6 +26,7 @@ _OWN_FOLDER: Final = ".agent"
 _NOT_SAVED: Final = "a local file that git does not track could not be saved, so the update waits"
 _NOT_MOVED: Final = "local files stay where they are"
 _NOT_UPDATED: Final = "the folder is not updated"
+_staying: ContextVar[frozenset[Path]] = ContextVar("ralph_files_that_stay", default=frozenset())
 
 
 class LocalFileNotSavedError(RuntimeError):
@@ -101,7 +103,7 @@ def would_replace_ignored_files(root: Path, incoming: str) -> bool:
 
 
 def _fast_forward_is_refused(root: Path, incoming: str, places: Sequence[str]) -> bool:
-    stashes = ("config", "--type=bool", "--default", "false", "--get", "merge.autoStash")
+    stashes = ("config", "-z", "--type=bool", "--default", "false", "--get", "merge.autoStash")
     if "".join(listed_paths(root, "autostash", *stashes)).strip() == "true":
         return False
     if not _something_is_in_the_way(root, incoming, places):
@@ -134,6 +136,9 @@ def save_ignored_files(
     try:
         places = _places(root, incoming, replays_own_commits=replays_own_commits)
         replaced = _replaced_files(root, incoming, places, untracked_too=untracked_too)
+        staying = sorted(_staying.get().intersection(root / path for path in replaced))
+        if staying:
+            raise RuntimeError(f"{staying[0]} could not be moved away")
         saved = save_files(root, replaced)
     except SAVE_FAILURES as exc:
         return _wait(root, exc)
@@ -170,8 +175,12 @@ def local_files_out_of_the_way(root: Path, incoming: str) -> Iterator[None]:
         saved = SavedFiles(root)
     else:
         stop_saying(_NOT_MOVED, root)
-    with saved.taken_away():
-        yield
+    with saved.taken_away() as stayed:
+        token = _staying.set(frozenset(root / path for path in stayed))
+        try:
+            yield
+        finally:
+            _staying.reset(token)
 
 
 def _wait(root: Path, exc: Exception) -> str:
