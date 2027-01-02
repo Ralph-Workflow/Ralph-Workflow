@@ -7,6 +7,8 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
+from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
+from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
 from ralph.mcp.upstream.config import (
     UPSTREAM_MCP_TOOL_CATALOG_ENV,
     UpstreamMcpServer,
@@ -48,20 +50,23 @@ def _ensure_catalog_dir(workspace_root: Path) -> None:
             logger.debug("could not chmod catalog dir %s", directory)
 
 
+def _make_private(path: Path) -> None:
+    if os.name == "posix":
+        path.chmod(_CATALOG_FILE_MODE)
+
+
 def _write_catalog_file(workspace_root: Path, catalog: dict[str, list[UpstreamTool]]) -> None:
     target = _catalog_file(workspace_root)
     try:
         _ensure_catalog_dir(workspace_root)
-        tmp = target.with_name(target.name + ".tmp")
-        payload = serialize_upstream_tool_catalog(catalog)
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _CATALOG_FILE_MODE)
-        try:
-            os.write(fd, payload.encode("utf-8"))
-        finally:
-            os.close(fd)
-        tmp.replace(target)
-        if os.name == "posix":
-            target.chmod(_CATALOG_FILE_MODE)
+        atomic_write_text_if_changed(
+            DEFAULT_FILE_BACKEND,
+            target,
+            serialize_upstream_tool_catalog(catalog),
+            tmp_path=target.with_name(f"{target.name}.tmp"),
+            prepare_replace=_make_private,
+        )
+        _make_private(target)
     except OSError:
         try:
             target.unlink(missing_ok=True)

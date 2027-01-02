@@ -214,7 +214,6 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
         ("ralph/mcp/tools/bridge/_tool_bridge.py", "ToolBridge.__init__", "unbounded_accumulator"),
         ("ralph/mcp/transport/codex.py", "<module>", "unbounded_accumulator"),
         ("ralph/mcp/upstream/tool_catalog_cache.py", "<module>", "unbounded_accumulator"),
-        ("ralph/mcp/upstream/tool_catalog_cache.py", "_write_catalog_file", "raw_os_fd"),
         ("ralph/phases/__init__.py", "<module>", "unbounded_accumulator"),
         (
             "ralph/pipeline/_auto_integrate_agent_phase.py",

@@ -4960,6 +4960,13 @@ ralph.workspace.skip
    :members:
    :show-inheritance:
 
+ralph.mcp.server.snapshot_retention
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.mcp.server.snapshot_retention
+   :members:
+   :show-inheritance:
+
 ralph.workspace.agent_dir_retention
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

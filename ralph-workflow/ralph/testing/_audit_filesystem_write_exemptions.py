@@ -72,7 +72,6 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
         ("ralph/mcp/explore/_pipeline_staged.py", "_staged_full_reindex", "raw_rmtree"),
         ("ralph/mcp/explore/_store_class.py", "ExploreStore.__init__", "raw_mkdir"),
         ("ralph/mcp/explore/index_guard.py", "repair_index", "raw_unlink"),
-        ("ralph/mcp/explore/recovery.py", "_write_state_file", "raw_write_text"),
         ("ralph/mcp/explore/recovery.py", "_discard_index_files", "raw_rmtree"),
         ("ralph/mcp/explore/recovery.py", "try_advisory_lock", "raw_open"),
         ("ralph/mcp/explore/reindex_bench.py", "_index_snapshot", "raw_rmtree"),
@@ -136,7 +135,6 @@ EXEMPT_CALL_SITES: frozenset[tuple[str, str, str]] = frozenset(
             "prepare_private_config_root.cleanup",
             "raw_rmtree",
         ),
-        ("ralph/mcp/upstream/tool_catalog_cache.py", "_write_catalog_file", "raw_open"),
         ("ralph/pipeline/_auto_integrate_recovery_git_state.py", "remove_path", "raw_rmtree"),
         (
             "ralph/pipeline/_integration_ladder_adapters.py",

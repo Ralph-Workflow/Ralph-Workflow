@@ -32,6 +32,13 @@ from ralph.mcp.upstream.config import UPSTREAM_MCP_TOOL_CATALOG_ENV
 
 _EXPECTED_CATALOG_PUBLISH_OVERRUN_EXIT_CODE: int = 34
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_real_child_catalog_publish_fifo_fails_closed_with_typed_exit": (
+        "the temporary file has a name of its own for each writer, so the pipe that makes the "
+        "write hang is the catalog file itself now; same exit code and messages asserted"
+    ),
+}
+
 pytestmark = pytest.mark.required_auto_integrate_e2e
 
 
@@ -94,7 +101,7 @@ def test_real_child_catalog_publish_fifo_fails_closed_with_typed_exit(
 
     catalog_dir = tmp_path / ".agent" / "mcp"
     catalog_dir.mkdir(parents=True, exist_ok=True)
-    fifo_path = catalog_dir / "parent_catalog.json.tmp"
+    fifo_path = catalog_dir / "parent_catalog.json"
     os.mkfifo(fifo_path)
 
     parent_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

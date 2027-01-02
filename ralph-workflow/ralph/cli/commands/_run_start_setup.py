@@ -286,6 +286,19 @@ def _universal_skill_update_worker(
         emit_warning(f"Universal skill update: {name} was preserved (local edits kept).")
 
 
+def _sweep_shared_snapshots(max_age_seconds: float) -> None:
+    from ralph.mcp.server._snapshots import shared_snapshot_root
+    from ralph.mcp.server.snapshot_retention import sweep_snapshot_folders
+
+    try:
+        removed = sweep_snapshot_folders(shared_snapshot_root(), max_age_seconds=max_age_seconds)
+    except (OSError, RuntimeError) as exc:
+        logger.debug("Old tool server snapshots could not be removed: {}", exc)
+        return
+    if removed:
+        logger.debug("Removed {} old tool server snapshots", removed)
+
+
 def run_start_retention_sweep(
     target_root: Path,
     *,
@@ -302,12 +315,16 @@ def run_start_retention_sweep(
             sweep_agent_dir,
         )
 
+        max_age_seconds = (
+            retention_max_age_seconds
+            if retention_max_age_seconds is not None
+            else DEFAULT_MAX_AGE_SECONDS
+        )
+        _sweep_shared_snapshots(max(max_age_seconds, DEFAULT_MAX_AGE_SECONDS))
         removed = sweep_agent_dir(
             target_root,
             keep_run_id=keep_run_id,
-            max_age_seconds=retention_max_age_seconds
-            if retention_max_age_seconds is not None
-            else DEFAULT_MAX_AGE_SECONDS,
+            max_age_seconds=max_age_seconds,
             coordinator=process_retention_coordinator(),
             only_run=holds_the_run_lock_of(target_root),
         )

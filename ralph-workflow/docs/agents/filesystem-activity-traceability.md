@@ -60,6 +60,7 @@ table.
 | Workflow records | `.agent` artifact/state owners | Per run; `sweep_agent_dir` protects the active run | Aged receipts, sentinels, scratch, session metadata, and DB rows are swept after seven days (configurable via `[general] retention_max_age_days`; impossible values are rejected at config load) | Best-effort cleanup preserves active recovery data. |
 | Workspace intelligence | `ExploreStore` | Workspace-scoped SQLite index; single reindex writer | `.agent/ralph-explore/` is disposable; jobs and tombstones have age/count caps | Last committed generation remains usable when refresh fails. |
 | Operational records | log/raw writers | Buffered per run | Existing bounded sink/overflow policies | Buffered visibility and completion flush preserve diagnostics. |
+| Tool server snapshots | `ralph.mcp.server.snapshot_retention` | One folder per project and run ID under `~/.cache/ralph-workflow/dev/mcp-snapshots`; held by the running tool server | Removed at run start after the same age, but never before seven days; removing takes at most half a second per start; links, folders with other content, and folders in use stay | Best-effort cleanup never stops a start. |
 | Temporary data | `.agent/tmp` retry/Codex homes | Active run only; recovery/startup sweep | Age-based removal; active run excluded | Best-effort cleanup removes interrupted work without affecting project content. |
 
 | Watch consumer | Scope / start | Release and sharing | Exclusions | Capacity failure |

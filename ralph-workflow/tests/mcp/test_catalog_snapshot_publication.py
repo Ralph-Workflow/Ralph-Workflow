@@ -35,6 +35,14 @@ def _catalog() -> dict[str, list[UpstreamTool]]:
     }
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_publish_failure_removes_stale_file": (
+        "the temporary file has a name of its own for each writer, so a folder with the old fixed "
+        "name no longer makes the write fail; the rename is refused instead, same assertions"
+    ),
+}
+
+
 def _catalog_file(workspace_root: Path) -> Path:
     return workspace_root / ".agent" / "mcp" / "parent_catalog.json"
 
@@ -61,12 +69,17 @@ class TestSnapshotContract:
             assert stat.S_IMODE(target.parent.stat().st_mode) == 0o700
         assert load_upstream_tool_catalog(target.read_text(encoding="utf-8")) == _catalog()
 
-    def test_publish_failure_removes_stale_file(self, tmp_path: Path) -> None:
+    def test_publish_failure_removes_stale_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         stale = _catalog_file(tmp_path)
         stale.parent.mkdir(parents=True)
         stale.write_text('{"old": []}', encoding="utf-8")
 
-        (stale.parent / "parent_catalog.json.tmp").mkdir()
+        def refuse(_self: Path, _target: Path) -> Path:
+            raise OSError("no space left")
+
+        monkeypatch.setattr(Path, "replace", refuse)
 
         with pytest.raises(OSError):
             publish_tool_catalog_to_parent(tmp_path, _catalog())

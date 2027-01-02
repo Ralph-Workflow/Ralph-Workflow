@@ -1119,7 +1119,11 @@ else). See [Watchdogs](concepts.md#watchdogs) for the watchdog rules.
 `retention_max_age_days` sets the Ralph-managed retention window. Aged run
 bookkeeping, receipts, scratch, Codex homes, session files, `state.db` rows and
 operational logs older than the window are reclaimed at run start and by cleanup
-planning; active runs are always protected. The value must be greater than `0`
+planning; active runs are always protected. Tool server
+snapshots of all projects in `~/.cache/ralph-workflow/dev/mcp-snapshots` are
+removed after the same age, but never before seven days, so that a short window
+in one project does not clear the snapshots of another. Each run start spends at most half a second removing old ones and keeps every
+folder that a running tool server uses. The value must be greater than `0`
 and at most `3650`; invalid values are rejected at config load. The same key
 applies to the project-level override in `.agent/ralph-workflow.toml`, where it
 governs the retention for that project only.

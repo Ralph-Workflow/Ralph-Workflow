@@ -120,6 +120,7 @@ from ralph.mcp.server._start_stage_tracker import (
     sweep_stale_stage_files as _sweep_stale_start_stages,
 )
 from ralph.mcp.server._startup_watch import StartupVerdict, StartupWatch
+from ralph.mcp.server.snapshot_retention import hold_snapshot
 from ralph.mcp.tool_contract import visible_owned_tool_names
 from ralph.mcp.upstream.tool_catalog_cache import (
     UpstreamToolCatalogSnapshot,
@@ -547,6 +548,7 @@ class RestartAwareMcpBridge:
         self._restart_fn = restart_fn
         self._restart_policy = restart_policy
         self._run_id = run_id
+        self._snapshot_in_use: IO[str] | None = None
         self._probe_fn = probe_fn
         self._probe_timeout_fn = probe_timeout_fn
         self._preflight_timeout_fn = preflight_timeout_fn
@@ -742,6 +744,9 @@ class RestartAwareMcpBridge:
                 if t is not threading.current_thread():
                     t.join(timeout=1.0)
         self._inner.shutdown()
+        if self._snapshot_in_use is not None:
+            self._snapshot_in_use.close()
+            self._snapshot_in_use = None
         listening_socket: _socket_type | None = getattr(self, "_listening_socket", None)
         if listening_socket is not None:
             with contextlib.suppress(OSError):
@@ -1979,7 +1984,9 @@ def start_mcp_server(
         else _reserve_listening_socket
     )
     _host, port, listening_socket = reserve()
+    snapshot_in_use: IO[str] | None = None
     try:
+        snapshot_in_use = hold_snapshot(snapshot_dir(root, session.run_id))
         pinned_broker_identity: list[str | None] = []
         inner = _spawn_mcp_process(
             root,
@@ -2032,11 +2039,14 @@ def start_mcp_server(
             effective_config_fingerprint=compute_effective_config_fingerprint(root),
         )
         bridge._listening_socket = listening_socket
+        bridge._snapshot_in_use = snapshot_in_use
         bridge._durable_sink_path = _configure_bridge_sink(root, uuid.uuid4().hex[:12])
         bridge.capture_tool_hash_baseline()
     except BaseException:
         with contextlib.suppress(OSError):
             listening_socket.close()
+        if snapshot_in_use is not None:
+            snapshot_in_use.close()
         raise
     return bridge
 

@@ -16,6 +16,15 @@ if TYPE_CHECKING:
     from ralph.config.mcp_models import McpConfig
 
 
+def shared_snapshot_root() -> Path:
+    return Path.home() / ".cache" / "ralph-workflow" / "dev" / "mcp-snapshots"
+
+
+def _project_folder_name(workspace_root: Path, bridge_run_id: str) -> str:
+    project = hashlib.sha256(str(workspace_root.expanduser().resolve()).encode()).hexdigest()
+    return f"{project[:12]}-{bridge_run_id}"
+
+
 def snapshot_dir(
     workspace_root: Path,
     bridge_run_id: str,
@@ -32,9 +41,7 @@ def snapshot_dir(
         if override:
             snap = Path(override) / bridge_run_id
         else:
-            snap = (
-                Path.home() / ".cache" / "ralph-workflow" / "dev" / "mcp-snapshots" / bridge_run_id
-            )
+            snap = shared_snapshot_root() / _project_folder_name(workspace_root, bridge_run_id)
     snap.mkdir(parents=True, exist_ok=True)
     return snap
 
@@ -109,6 +116,7 @@ __all__ = [
     "_finger",
     "compute_effective_config_fingerprint",
     "read_snapshot",
+    "shared_snapshot_root",
     "snapshot_dir",
     "snapshot_inputs",
     "write_snapshot",

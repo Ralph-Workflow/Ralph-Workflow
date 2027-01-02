@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ralph._typed_attrs import read_attr
+from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
+from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
 from ralph.mcp.explore._bounded_state import BoundedKeyValueStore
 from ralph.mcp.explore._recovery_types import HealthState, _RecoveryState
 from ralph.mcp.explore._store_types import DEFAULT_INDEX_DB
@@ -78,11 +80,14 @@ def _write_state_file(workspace_root: Path, state: _RecoveryState) -> None:
         "cooldown_remaining": state.cooldown_remaining,
     }
     try:
-        tmp_path = path.with_suffix(path.suffix + ".tmp")
-        tmp_path.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
-        tmp_path.replace(path)
-    except OSError:
-        return
+        atomic_write_text_if_changed(
+            DEFAULT_FILE_BACKEND,
+            path,
+            json.dumps(payload, sort_keys=True),
+            tmp_path=path.with_suffix(f"{path.suffix}.tmp"),
+        )
+    except OSError as exc:
+        logger.warning("The state of the code index could not be saved: %s", exc)
 
 
 @dataclass
