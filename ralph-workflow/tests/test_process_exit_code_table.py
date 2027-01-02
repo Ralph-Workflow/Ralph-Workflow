@@ -382,9 +382,13 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "9ae9137768be8ef126ba1d6793f4e6bba5cd73dec52189ed69b3d3474a97e6ed"
+    "bc3cdcbe746f4a5fbf08f72b366a9db793c11236ccd394fd37af9b02bb52f7fa"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
+    "The reviewed inventory adds git-no-longer-ignored (status, ls-files and diff-files before and "
+    "after an update; a failure means that git did not say which files it ignored, so the update "
+    "waits or no new file is committed) and a second auto-integrate:stale-resolution-status "
+    "(diff-tree of a saved snapshot; a failure is read as user work, which is then kept). "
     "The reviewed inventory adds git-state-before-agent, which records index and files before a "
     "conflict agent and puts them back; every non-zero exit is an error. It replaces the four labels "
     "of the former check for unrequested paths. "

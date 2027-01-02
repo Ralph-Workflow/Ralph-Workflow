@@ -61,6 +61,7 @@ from ralph.git.git_command_queue import (
 )
 from ralph.git.git_operation_error import GitOperationError
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
+from ralph.git.no_longer_ignored import leave_out_of_the_index
 from ralph.git.run_start_files import (
     add_hidden_new_files,
     hidden_new_files,
@@ -427,6 +428,10 @@ def _git_status_porcelain_lines(repo_root: Path) -> list[str]:
     ]
 
 
+def _leave_out_what_is_held(repo_root: Path | str, repo: Repo) -> None:
+    leave_out_of_the_index(Path(repo_root), partial(_queued_git_call, repo_root, repo))
+
+
 def stage_all(repo_root: Path | str) -> None:
     repo: Repo | None = None
     try:
@@ -434,6 +439,7 @@ def stage_all(repo_root: Path | str) -> None:
         active_repo = repo
 
         def _stage() -> None:
+            _leave_out_what_is_held(repo_root, active_repo)
             created = hidden_new_files(Path(repo_root))
             if created is None:
                 _ = _queued_git_call(repo_root, active_repo, "add", kwargs={"A": True})
@@ -442,6 +448,7 @@ def stage_all(repo_root: Path | str) -> None:
                 if created:
                     add_hidden_new_files(active_repo, created)
             keep_agent_state_of_head(partial(_queued_git_call, repo_root, active_repo))
+            _leave_out_what_is_held(repo_root, active_repo)
 
         _run_git_operation_with_stale_lock_recovery("stage_all", _stage, repo_root)
         logger.debug("Staged all changes in {}", repo_root)
@@ -481,9 +488,11 @@ def stage_files(repo_root: Path | str, files: list[str]) -> None:
         active_repo = repo
 
         def _stage() -> None:
+            _leave_out_what_is_held(repo_root, active_repo)
             _ = _queued_git_call(repo_root, active_repo, "add", ("--all", "--", *files))
             if stages_only_project_files(files):
                 keep_agent_state_of_head(partial(_queued_git_call, repo_root, active_repo))
+            _leave_out_what_is_held(repo_root, active_repo)
 
         _run_git_operation_with_stale_lock_recovery("stage_files", _stage, repo_root)
         logger.debug("Staged {} selected paths in {}", len(files), repo_root)

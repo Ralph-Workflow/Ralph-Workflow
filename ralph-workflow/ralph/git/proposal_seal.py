@@ -18,6 +18,7 @@ from ralph.git._diff_options import EVERY_CHANGE_ARGS
 from ralph.git.agent_state import keep_agent_state_of_head
 from ralph.git.diff_entry import DiffEntry
 from ralph.git.git_command_queue import route_git_method
+from ralph.git.no_longer_ignored import leave_out_of_the_index
 from ralph.git.proposal_preflight_error import ProposalPreflightError
 from ralph.git.proposal_seal_error import ProposalSealError
 from ralph.git.run_start_files import add_hidden_new_files, hidden_new_files
@@ -123,6 +124,7 @@ def seal_pending(repo_root: Path | str, run_id: str, iteration: int | str) -> Se
                         add_hidden_new_files(repo, created)
                     keep_agent_state_of_head(partial(route_git_method, repo))
                     drop_undeclared_gitlinks(repo, root_path)
+                    leave_out_of_the_index(root_path, partial(route_git_method, repo))
                     tree_sha_obj = route_git_method(repo, "write_tree")
                     tree_sha = str(tree_sha_obj).strip()
             except (GitCommandError, OSError, RuntimeError, ValueError) as exc:

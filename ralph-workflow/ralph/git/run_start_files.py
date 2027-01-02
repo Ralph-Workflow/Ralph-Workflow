@@ -12,6 +12,7 @@ from git.exc import GitError, InvalidGitRepositoryError
 from loguru import logger
 
 from ralph.git.git_command_queue import route_git_method
+from ralph.git.no_longer_ignored import files_to_leave_out
 from ralph.git.subprocess_runner import run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import (
@@ -226,6 +227,19 @@ def _baseline_in_force(repo: Repo, command_list: str | None) -> dict[str, str] |
 def hidden_new_files(
     repo_root: Path, *, getenv: Callable[[str], str | None] = os.getenv
 ) -> tuple[str, ...] | None:
+    left_out = files_to_leave_out(repo_root)
+    if left_out is None:
+        return ()
+    created = _created_files(repo_root, getenv)
+    if not left_out:
+        return created
+    if created is None:
+        with Repo(repo_root, search_parent_directories=True) as repo:
+            created = _untracked_files(repo)
+    return tuple(path for path in created if path not in left_out)
+
+
+def _created_files(repo_root: Path, getenv: Callable[[str], str | None]) -> tuple[str, ...] | None:
     if not repo_root.is_dir():
         return None
     hides = git_hides_new_files(repo_root)

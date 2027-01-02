@@ -10,6 +10,7 @@ from git.exc import GitCommandError, InvalidGitRepositoryError
 from ralph.git._own_repository import not_the_own_repository
 from ralph.git.ignored_local_files import save_ignored_files
 from ralph.git.merge import UNMERGED_PATH_QUERY_FAILED, observe_unmerged_paths
+from ralph.git.no_longer_ignored import watching_ignored_files
 from ralph.git.rebase._process_executor import ProcessExecutor
 from ralph.git.rebase.process_result import ProcessResult
 from ralph.git.rebase.rebase_conflicts import RebaseConflicts
@@ -108,6 +109,21 @@ def get_conflicted_files(
 
 
 def rebase_onto(
+    upstream_branch: str,
+    *,
+    repo_root: Path | str | None = None,
+    executor: ProcessExecutor | None = None,
+) -> RebaseResult:
+    path = _resolve_repo_root(repo_root)
+    with watching_ignored_files(path) as waits:
+        if waits:
+            return RebaseFailed(
+                RebaseErrorKind(kind=RebaseKind.ENVIRONMENT_FAILURE, metadata={"reason": waits})
+            )
+        return _rebase_onto(upstream_branch, repo_root=path, executor=executor)
+
+
+def _rebase_onto(
     upstream_branch: str,
     *,
     repo_root: Path | str | None = None,

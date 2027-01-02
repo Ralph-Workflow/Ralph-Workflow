@@ -8,6 +8,7 @@ from loguru import logger
 
 from ralph.git.git_run_result import GitRunResult
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
+from ralph.git.listing_answers import WITH_A_HEADER
 from ralph.git.merge import (
     MERGE_STATE_IN_PROGRESS,
     MERGE_STATE_NONE,
@@ -71,6 +72,15 @@ def _result(args: tuple[str, ...], returncode: int, stdout: str = "") -> GitRunR
     return GitRunResult(args=args, returncode=returncode, stdout=stdout, stderr="")
 
 
+_NO_NEW_FILES = {
+    ("status", "--porcelain", *WITH_A_HEADER, "-z", "--no-renames", *listed): (0, "## main\0")
+    for listed in (
+        ("--ignored=traditional", "--untracked-files=normal"),
+        ("--untracked-files=all",),
+    )
+}
+
+
 def _install_git_stub(
     monkeypatch: pytest.MonkeyPatch,
     responses: dict[tuple[str, ...], tuple[int, str]],
@@ -99,6 +109,7 @@ def _install_git_stub(
 
     monkeypatch.setattr("ralph.git.merge.run_git", _fake_run_git)
     monkeypatch.setattr("ralph.git.merge_obstructions.run_git", _fake_run_git)
+    monkeypatch.setattr("ralph.git.no_longer_ignored.run_git", _fake_run_git)
     return calls, call_records
 
 
@@ -482,6 +493,7 @@ def test_merge_cleanup_abort_is_silent_when_git_proves_the_tree_is_clean(
         {
             ("merge", "--no-edit", "--", "main"): (1, ""),
             ("rev-parse", "--git-dir"): (0, str(git_dir)),
+            **_NO_NEW_FILES,
         },
     )
     captured, sink_id = _capture_warnings()
@@ -491,5 +503,6 @@ def test_merge_cleanup_abort_is_silent_when_git_proves_the_tree_is_clean(
         logger.remove(sink_id)
 
     assert outcome.outcome == "conflict"
+    assert ("merge", "--no-edit", "--", "main") in calls
     assert ("merge", "--abort") not in calls
     assert captured == []

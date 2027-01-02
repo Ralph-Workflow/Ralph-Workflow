@@ -205,7 +205,20 @@ def _has_user_work(root: Path) -> bool:
     return False
 
 
+def _holds_user_work(root: Path, head_sha: str, snapshot_sha: str) -> bool:
+    changed = run_git(
+        ("diff-tree", "-r", "-z", "--name-only", "--no-renames", head_sha, snapshot_sha),
+        cwd=root,
+        label="auto-integrate:stale-resolution-status",
+    )
+    return changed.returncode != 0 or any(
+        path and not path.startswith(".agent/") for path in changed.stdout.split("\0")
+    )
+
+
 def _move_feature_to_snapshot(root: Path, current_head: str, feature_sha: str) -> bool:
+    if current_head != feature_sha and _holds_user_work(root, current_head, feature_sha):
+        return False
     if current_head != feature_sha:
         moved = run_git(
             (

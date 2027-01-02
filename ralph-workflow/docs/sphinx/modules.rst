@@ -4655,6 +4655,13 @@ ralph.git.listing_answers
    :members:
    :show-inheritance:
 
+ralph.git.no_longer_ignored
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.no_longer_ignored
+   :members:
+   :show-inheritance:
+
 ralph.git.merge_obstructions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -9,6 +9,7 @@ from loguru import logger
 from ralph.git.held_back_files import holding_back_agent_files
 from ralph.git.merge import MERGE_STATE_NONE, abort_merge, branch_sha, merge_state
 from ralph.git.merge_obstructions import ancestry_state
+from ralph.git.no_longer_ignored import watching_ignored_files
 from ralph.git.rebase.rebase import rebase_in_progress
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.pipeline._auto_integrate_config import configured_target as _configured_target
@@ -241,6 +242,7 @@ def recover_incomplete_integration(
     )
     with (
         shared_recovery_controller(recovery_controller),
+        watching_ignored_files(Path(workspace_scope.root)),
         holding_back_agent_files(Path(workspace_scope.root)),
         integration_transaction(Path(workspace_scope.root)) as outcome,
     ):

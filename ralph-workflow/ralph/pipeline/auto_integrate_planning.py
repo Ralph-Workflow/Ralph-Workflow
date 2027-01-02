@@ -8,6 +8,7 @@ from loguru import logger
 from ralph.git._lock_verdict_memo import lock_verdicts_of_one_tick
 from ralph.git.branch_relation import branch_relation
 from ralph.git.held_back_files import holding_back_agent_files
+from ralph.git.no_longer_ignored import watching_ignored_files
 from ralph.git.rebase.rebase_continuation import rebase_in_progress
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
 from ralph.phases.agent_commit_fold import fold_agent_commits_before_integration
@@ -163,7 +164,11 @@ def integrate_before_planning(
     )
 
     controller = entry_recovery_controller(scope.root, config, recovery_controller)
-    with shared_recovery_controller(controller), holding_back_agent_files(scope.root):
+    with (
+        shared_recovery_controller(controller),
+        watching_ignored_files(scope.root),
+        holding_back_agent_files(scope.root),
+    ):
         return _integrate_before_planning(
             config,
             scope,

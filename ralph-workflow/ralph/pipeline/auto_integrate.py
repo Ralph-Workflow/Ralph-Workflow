@@ -12,6 +12,7 @@ from ralph.git._lock_verdict_memo import lock_verdicts_of_one_tick
 from ralph.git.errors import GitOperationError
 from ralph.git.held_back_files import holding_back_agent_files
 from ralph.git.merge import branch_sha, is_ancestor
+from ralph.git.no_longer_ignored import watching_ignored_files
 from ralph.git.operations import get_head_sha
 from ralph.git.rebase import (
     RebasePreconditionError,
@@ -315,6 +316,7 @@ def auto_integrate_after_commit(
         )
         with (
             shared_recovery_controller(controller),
+            watching_ignored_files(Path(workspace_scope.root)),
             holding_back_agent_files(Path(workspace_scope.root)),
         ):
             return _auto_integrate_after_commit_entry(
@@ -479,6 +481,7 @@ def auto_integrate_on_phase_transition(
         )
         with (
             shared_recovery_controller(controller),
+            watching_ignored_files(Path(workspace_scope.root)),
             holding_back_agent_files(Path(workspace_scope.root)),
         ):
             return preserve_unresolved_resolution_state(

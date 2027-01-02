@@ -4,10 +4,11 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from loguru import logger
 
+from ralph.git._said_once import warn_once
 from ralph.git.agent_state import drop_agent_state_of_neither_side
 from ralph.git.conflict_stage_entries import (
     ConflictStageEntries,
@@ -22,6 +23,7 @@ from ralph.git.merge_obstructions import (
     listed_paths,
     merge_refusal,
 )
+from ralph.git.no_longer_ignored import watching_ignored_files
 from ralph.git.operations import _read_ref_from_disk, _resolve_gitdir_paths
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
 from ralph.git.subprocess_runner import GitRunOptions, run_git
@@ -40,6 +42,8 @@ _UNRESOLVED_CONFLICT_FENCES: frozenset[str] = frozenset({"<<<<<<< ", ">>>>>>> "}
 DEFAULT_CONFLICT_MARKER_SIZE = 7
 
 _MIN_GUESSED_FENCE = DEFAULT_CONFLICT_MARKER_SIZE
+
+_UPDATE_WAITS: Final = "update waits"
 
 
 def _fence_pattern(size: int) -> re.Pattern[str]:
@@ -270,6 +274,19 @@ def merge_in_progress(repo_root: Path | str) -> bool:
 
 
 def merge_target_into_current(
+    repo_root: Path | str, target: str, *, keep_conflicts: bool = False
+) -> MergeResult:
+    with watching_ignored_files(Path(repo_root)) as waits:
+        if waits:
+            return MergeResult(
+                outcome="conflict",
+                reason=waits,
+                failure_cause=ResolutionFailureCause.CONTEXT_FAILURE,
+            )
+        return _merge_target_into_current(repo_root, target, keep_conflicts=keep_conflicts)
+
+
+def _merge_target_into_current(
     repo_root: Path | str, target: str, *, keep_conflicts: bool = False
 ) -> MergeResult:
     repo_root_path = Path(repo_root)
@@ -531,6 +548,13 @@ def abort_merge(repo_root: Path | str) -> bool:
 
 
 def reset_keep(repo_root: Path | str, sha: str) -> None:
+    with watching_ignored_files(Path(repo_root)) as waits:
+        if waits:
+            raise GitOperationError("reset_keep", waits)
+        _reset_keep(repo_root, sha)
+
+
+def _reset_keep(repo_root: Path | str, sha: str) -> None:
     unsaved = save_ignored_files(Path(repo_root), sha)
     if unsaved:
         raise GitOperationError("reset_keep", unsaved)
@@ -548,6 +572,14 @@ def _paths_the_fast_forward_writes(root: Path, feature_sha: str) -> list[str]:
 
 
 def fast_forward_via_worktree(worktree_root: Path | str, feature_sha: str) -> bool:
+    with watching_ignored_files(Path(worktree_root)) as waits:
+        if waits:
+            warn_once(_UPDATE_WAITS, Path(worktree_root), waits)
+            return False
+        return _fast_forward_via_worktree(worktree_root, feature_sha)
+
+
+def _fast_forward_via_worktree(worktree_root: Path | str, feature_sha: str) -> bool:
     worktree_root_path = Path(worktree_root)
     saved = save_before_fast_forward(worktree_root_path, feature_sha)
     if saved is None:

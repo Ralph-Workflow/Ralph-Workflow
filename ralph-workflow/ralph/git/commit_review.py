@@ -23,6 +23,7 @@ from ralph.git.agent_state import (
 )
 from ralph.git.exclude_file import exact_pattern, exclude_file_of
 from ralph.git.git_command_queue import route_git_method
+from ralph.git.no_longer_ignored import files_to_leave_out
 from ralph.git.operations import _atomic_append_text, stage_all
 from ralph.git.run_start_files import hidden_new_files
 from ralph.git.secret_content import (
@@ -335,9 +336,10 @@ def stage_commit_changes_safely(repo_root: Path | str) -> tuple[str, ...]:
     left_out = new_secret_files(repo_root)
     with Repo(repo_root) as repo:
         call_git: Callable[[str, tuple[str, ...]], object] = partial(route_git_method, repo)
+        held = files_to_leave_out(Path(repo_root)) or frozenset()
         chosen = {
             name
-            for name in _listed(call_git, "--cached") - names_in_head(call_git)
+            for name in _listed(call_git, "--cached") - names_in_head(call_git) - held
             if is_never_committed_secret_path(name)
         }
         add_to_git_exclude(repo_root, list(NEVER_COMMITTED_SECRET_NAMES))
