@@ -23,6 +23,15 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.subprocess_e2e
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_upstream_workspace_threads_byte_loader": (
+        "the image itself now comes first and its link second, so the test found no stored entry in the first block and always skipped; it reads the link, and a missing entry fails instead of skipping"
+    ),
+    "test_upstream_no_workspace_keeps_raw_bytes": (
+        "the image itself now comes first and its link second, so the test found no stored entry in the first block and always skipped; it reads the link, and a missing entry fails instead of skipping"
+    ),
+}
+
 _ITERATION_COUNT = 3
 _ARTIFACT_SIZE_BYTES = 64 * 1024
 _RETAINED_DELTA_LIMIT = 2_000_000
@@ -53,14 +62,13 @@ def _make_embedded_image_block(payload: bytes) -> dict[str, object]:
     }
 
 
-def _resolve_entry(session: _SessionWithManifest, block: object) -> ManifestEntry | None:
-    if not isinstance(block, dict):
-        return None
-    uri_obj = block.get("uri")
-    if not isinstance(uri_obj, str):
-        return None
-    artifact_id = uri_obj.rsplit("/", maxsplit=1)[-1]
-    return session.media_manifest.get(artifact_id)
+def _stored_entry(session: _SessionWithManifest, result: dict[str, object]) -> ManifestEntry:
+    blocks = result["content"]
+    assert isinstance(blocks, list)
+    [link] = [block for block in blocks if block["type"] == "resource_link"]
+    entry = session.media_manifest.get(link["uri"].rsplit("/", maxsplit=1)[-1])
+    assert entry is not None, f"{link['uri']} names no stored media"
+    return entry
 
 
 @pytest.mark.integration
@@ -79,12 +87,7 @@ def test_upstream_workspace_threads_byte_loader(tmp_path: Path) -> None:
         session=session,
         workspace=workspace,
     )
-    blocks = result["content"]
-    assert isinstance(blocks, list)
-    block = blocks[0]
-    entry = _resolve_entry(session, block)
-    if entry is None:
-        pytest.skip("could not resolve artifact_id from URI")
+    entry = _stored_entry(session, result)
     assert entry.cache_path, "expected cache_path to be wired when workspace is threaded"
     assert entry._byte_loader is not None
     assert entry._raw_bytes is None, (
@@ -107,12 +110,7 @@ def test_upstream_no_workspace_keeps_raw_bytes() -> None:
         session=session,
         workspace=None,
     )
-    blocks = result["content"]
-    assert isinstance(blocks, list)
-    block = blocks[0]
-    entry = _resolve_entry(session, block)
-    if entry is None:
-        pytest.skip("could not resolve artifact_id from URI")
+    entry = _stored_entry(session, result)
     assert entry._raw_bytes == payload, "without a workspace, legacy contract must retain raw_bytes"
     assert entry.cache_path == ""
     assert entry._byte_loader is None
