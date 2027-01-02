@@ -9,8 +9,9 @@ if TYPE_CHECKING:
     from ralph.pipeline.publication_gate import PublicationGateResult
 
 CUT_OFF_STEP_RULE: Final[str] = (
-    "Never repeat the full gate to wait for a quiet machine: run each step that was cut off once "
-    "on its own."
+    "Never repeat the full gate on an unchanged tree because steps were cut off, neither by script "
+    "nor because the plan asks for a green run: with its full time limit, run each step that was "
+    "cut off once on its own."
 )
 _AFTER_RUNNING_THEM_ALONE: Final[str] = (
     "If they pass alone but not together, find out what they compete for: memory, processor time "

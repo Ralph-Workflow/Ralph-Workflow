@@ -9,6 +9,13 @@ from ralph.prompts.template_context import TemplateContext
 from ralph.prompts.template_engine import render_template
 from ralph.prompts.types import SessionCapabilities, capability_template_variables
 
+RALPH_TEST_CHANGE_REASONS = {
+    "test_a_step_cut_off_under_load_is_looked_into_and_never_counts_as_a_pass": (
+        "An agent knew the old sentence and still ran the full gate 26 times on one tree because "
+        "its plan asked for a green run. The rule is stricter now: it names the unchanged tree, "
+        "scripts and the plan."
+    ),
+}
 _READERS = pytest.mark.parametrize(
     ("name", "drain"),
     [
@@ -52,8 +59,12 @@ def test_a_step_cut_off_under_load_is_looked_into_and_never_counts_as_a_pass(
 ) -> None:
     prompt = _rendered(name, drain)
 
-    assert "Never repeat the full gate to wait for a quiet machine" in prompt
-    assert "run each step that was cut off once on its own. If it passes, say so" in prompt
+    assert "Never repeat the full gate on an unchanged tree because steps were cut off" in prompt
+    assert "neither by script nor because the plan asks for a green run" in prompt
+    assert (
+        "with its full time limit, run each step that was cut off once on its own. If it passes, say so"
+        in prompt
+    )
     assert "or this change could have made it slower, find out what takes the time" in prompt
     assert "Only if all you find is that the machine is busy, report the step" in prompt
     assert "with that evidence as one without a result, not as a pass" in prompt
@@ -83,6 +94,21 @@ def test_a_named_failure_next_to_a_cut_off_step_stays_a_failure(
 
     assert "A check or test that is named as failed is a real failure" in prompt
     assert "a red gate is yours to repair" in prompt
+
+
+@_READERS
+def test_the_result_names_every_run_and_every_failure(name: str, drain: SessionDrain) -> None:
+    prompt = _rendered(name, drain)
+
+    assert (
+        "A check or test that is named as failed is a real failure, also next to a step that was "
+        "cut off. Report how many full runs there were"
+    ) in prompt
+    assert (
+        "every check or test that failed by name in any run, even if it passed alone later"
+        in prompt
+    )
+    assert "If the project declares a full check, Ralph Workflow runs it itself" in prompt
 
 
 def test_the_time_out_text_of_a_gate_script_allows_for_a_busy_machine() -> None:

@@ -77,6 +77,18 @@ def test_every_planner_reads_and_leaves_long_checks_to_the_plan(
 
 
 @pytest.mark.parametrize("name", _PLANNERS)
+def test_a_plan_asks_for_the_full_gate_but_not_for_a_green_one_at_any_price(name: str) -> None:
+    prompt = _rendered(name, SessionDrain.PLANNING)
+
+    assert "Plan one run of the full gate and the repair of every failure it names" in prompt
+    assert (
+        "Do not make a green run the condition for finishing if steps were only cut off at a time "
+        "limit" in prompt
+    )
+    assert "development reports those as having no result, never as a pass" in prompt
+
+
+@pytest.mark.parametrize("name", _PLANNERS)
 def test_the_limit_comes_before_the_delegation_guidance_and_covers_subagents(name: str) -> None:
     prompt = _rendered(name, SessionDrain.PLANNING)
 
@@ -91,6 +103,7 @@ def test_the_developer_still_runs_focused_checks_and_the_full_gate(name: str) ->
     for sentence in _CHECKS_FOR_DEVELOPMENT:
         assert sentence in prompt
     assert "run only short checks that decide what to plan" not in prompt
+    assert 'only cut off, follow "No exemption for surfaced failures"' in prompt
 
 
 @pytest.mark.parametrize(

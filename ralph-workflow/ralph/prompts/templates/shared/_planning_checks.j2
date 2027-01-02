@@ -5,6 +5,9 @@ the logs, and run only short checks that decide what to plan. Do not start the f
 test run, a build, a render, or a game or browser run. If only such a run can settle a point,
 make that run the first step of the work unit that depends on it, and say what to do for each outcome.
 If several units depend on it, give it a unit of its own before them.
+Plan one run of the full gate and the repair of every failure it names. Do not make a green run the
+condition for finishing if steps were only cut off at a time limit: development reports those as
+having no result, never as a pass.
 Subagents have the same limits, whatever the delegation guidance below says about checks and the full gate.
 Never weaken a gate. Never add a lint or type-check suppression (`# noqa`, `# type: ignore`): review rejects it.
 Never cite volatile evidence (`tmp/`, `.agent/`, logs, `*.ndjson` ledgers) by line, count, or excerpt in a committed file.
