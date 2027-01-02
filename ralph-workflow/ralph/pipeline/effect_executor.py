@@ -31,7 +31,6 @@ from ralph.agents.invoke import (
 )
 from ralph.agents.invoke._agy_incomplete_exit_error import AgyIncompleteExitError
 from ralph.agents.invoke._direct_mcp_recovery import (
-    condense_failure_text,
     run_with_direct_mcp_recovery,
 )
 from ralph.agents.invoke._open_code_resumable_exit_error import OpenCodeResumableExitError
@@ -127,6 +126,7 @@ from ralph.pipeline.previous_agents import (
 )
 from ralph.pipeline.proposal_author import proposal_is_reviewed
 from ralph.pipeline.rebase_state import RebaseState
+from ralph.pipeline.refusal_words import readable_failure, refusal_words
 from ralph.pipeline.refused_fallback import keep_refused_fallback, take_result_file
 from ralph.pipeline.request_rate_pause import pause_before_resuming
 from ralph.pipeline.retryable_failure import retryable_agent_failure_reason
@@ -917,7 +917,7 @@ def _development_timebox_that_ended(
 def _log_invocation_failure(exc: Exception, facts: AttemptFacts) -> None:
     logger.error(
         "Agent invocation failed: {}",
-        render_attempt_failure_log_line(facts, condense_failure_text(str(exc))),
+        render_attempt_failure_log_line(facts, readable_failure(str(exc))),
     )
 
 
@@ -1008,10 +1008,11 @@ def _handle_recovery_attempt_failure(
     if cooldown is not None and charged_observation is not None:
         logger.warning(
             "Stopping agent '{}' retries: agent is on cooldown until {} (reason={}); "
-            "it is retried once the cooldown expires.",
+            "it is retried once the cooldown expires.{}",
             agent,
             cooldown_end_text(cooldown.until_ms, _cooldown_clock(controller, ledger)),
             cooldown.reason,
+            refusal_words(exc),
         )
         _set_last_captured_retry_intent(
             AgentRetryIntent(

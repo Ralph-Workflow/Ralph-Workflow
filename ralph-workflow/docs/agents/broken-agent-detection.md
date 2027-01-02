@@ -51,8 +51,10 @@ cooldown_decision phase=<phase> agent=<agent> reason=<reason> duration_ms=<n> ex
 When an attempt leaves the agent on cooldown, its in-effect retries stop with:
 
 ```
-Stopping agent '<agent>' retries: agent is on cooldown until <ms> ms (reason=<reason>); it is retried once the cooldown expires.
+Stopping agent '<agent>' retries: agent is on cooldown until <HH:MM>, <n> min left (reason=<reason>); it is retried once the cooldown expires. Reason given: <text>
 ```
+
+`Reason given` appears when the provider refused the agent: credits used up, too many requests, overloaded, or not signed in. It holds the refusal on one line, shortened, with keys and the query part of web addresses hidden.
 
 Agent selection reports every candidate it skipped and why. The skip reasons are `cooldown` (the agent is still cooling down, reported with the milliseconds remaining and, when known, the cooldown reason), `excluded_from_this_selection` (the caller excluded the agent for this one selection, for example a resolver already invoked in the current round), and `lower_priority` (the agent was eligible, but a higher-priority candidate was selected).
 

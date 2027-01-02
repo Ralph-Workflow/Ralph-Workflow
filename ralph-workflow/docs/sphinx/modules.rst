@@ -1287,6 +1287,13 @@ ralph.pipeline.rollback_baseline
    :members:
    :show-inheritance:
 
+ralph.pipeline.refusal_words
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.refusal_words
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.refused_fallback
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

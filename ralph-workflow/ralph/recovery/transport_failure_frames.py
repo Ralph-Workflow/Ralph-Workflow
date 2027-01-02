@@ -175,6 +175,17 @@ def transport_failure_messages(exc: BaseException | None) -> tuple[str, ...]:
     return tuple(text for frame in _frames(lines) for text in _frame_texts(frame))
 
 
+def last_transport_failure_message(exc: BaseException) -> str:
+    lines = read_attr(exc, "parsed_output", None)
+    if not isinstance(lines, list):
+        return ""
+    for frame in reversed(_frames(lines)):
+        texts = _frame_texts(frame)
+        if texts:
+            return texts[0]
+    return ""
+
+
 def terminal_transport_failure_messages(lines: Iterable[object]) -> tuple[str, ...]:
     frames = _frames(lines)
     return tuple(_frame_texts(frames[-1])) if frames else ()
@@ -183,6 +194,7 @@ def terminal_transport_failure_messages(lines: Iterable[object]) -> tuple[str, .
 __all__ = [
     "TRANSPORT_FAILURE_FRAME_SHAPES",
     "TransportFailureFrameShape",
+    "last_transport_failure_message",
     "terminal_transport_failure_messages",
     "transport_failure_messages",
 ]
