@@ -447,7 +447,7 @@ The ratchet and the whole-tree reconciliation are what keep the table honest.
 
 | cluster | files | setattr_private | private_import | private_attr | total | owner |
 | root | 464 | 392 | 845 | 853 | 2090 | follow-up: backlog white-box conversion unit |
-| mcp-bridge | 82 | 23 | 265 | 137 | 425 | follow-up: mcp public-seam unit |
+| mcp-bridge | 82 | 23 | 265 | 135 | 423 | follow-up: mcp public-seam unit |
 | agents | 100 | 34 | 281 | 100 | 415 | follow-up: agent public-seam unit |
 | auto-integrate | 41 | 162 | 38 | 54 | 254 | follow-up: auto-integrate public-seam unit |
 | project-policy | 28 | 4 | 53 | 158 | 215 | follow-up: policy public-seam unit |
@@ -672,7 +672,7 @@ file; `sa` = `setattr_private`, `pi` = `private_import`, `pa` = `private_attr`.
 | `tests/mcp/test_effective_config_fingerprint.py` | 1 | 3 | 1 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
 | `tests/mcp/test_fallback_standalone_health_route.py` | 0 | 1 | 1 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
 | `tests/mcp/test_fallback_standalone_server_close.py` | 1 | 3 | 0 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
-| `tests/mcp/test_handover_inflight_real_child.py` | 0 | 8 | 2 | mcp-bridge | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: mcp public-seam unit |
+| `tests/mcp/test_handover_inflight_real_child.py` | 0 | 8 | 0 | mcp-bridge | private-symbol-import | publish a public accessor or promote the private symbol to a public API | follow-up: mcp public-seam unit |
 | `tests/mcp/test_host_contention_current_signal.py` | 0 | 1 | 0 | mcp-bridge | private-symbol-import | publish a public accessor or promote the private symbol to a public API | follow-up: mcp public-seam unit |
 | `tests/mcp/test_host_contention_signal_producers.py` | 0 | 8 | 0 | mcp-bridge | private-symbol-import | publish a public accessor or promote the private symbol to a public API | follow-up: mcp public-seam unit |
 | `tests/mcp/test_host_contention_signal_round_trip.py` | 0 | 2 | 0 | mcp-bridge | private-symbol-import | publish a public accessor or promote the private symbol to a public API | follow-up: mcp public-seam unit |

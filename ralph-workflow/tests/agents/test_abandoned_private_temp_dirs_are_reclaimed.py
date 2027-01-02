@@ -15,6 +15,9 @@ from ralph.agents.invoke.agent_temp_dir import (
 from ralph.executor.process import ProcessRunOptions, run_process
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_temp_dir_whose_owner_died_is_reclaimed": (
+        "Include read-only agent output and ensure the sweep only counts successful removals."
+    ),
     "test_an_old_unstamped_temp_dir_from_before_stamping_is_reclaimed": (
         "a folder without a stamp may belong to a person, so only an empty one that looks like a "
         "new private temp folder is still removed; the test now makes it with that mode"
@@ -44,6 +47,17 @@ def _created_by_a_process_that_has_exited(root: Path) -> Path:
 def test_a_temp_dir_whose_owner_died_is_reclaimed(tmp_path: Path) -> None:
     abandoned = _created_by_a_process_that_has_exited(tmp_path)
     assert abandoned.exists()
+    locked = abandoned / "machine-poisoned"
+    locked.mkdir()
+    (locked / "note").write_text("left behind")
+    locked.chmod(0o555)
+    if hasattr(os, "geteuid") and os.geteuid() != 0:
+        tmp_path.chmod(0o555)
+        try:
+            assert sweep_abandoned_private_tmpdirs(tmp_path) == 0
+            assert abandoned.exists()
+        finally:
+            tmp_path.chmod(0o700)
 
     assert sweep_abandoned_private_tmpdirs(tmp_path) == 1
 

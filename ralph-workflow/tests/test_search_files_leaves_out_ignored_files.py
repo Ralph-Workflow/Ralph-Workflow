@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, TypedDict
 
@@ -20,12 +19,19 @@ from ralph.mcp.tools.workspace import (
     searchable_files,
 )
 from ralph.workspace.fs import FsWorkspace
+from tests._non_ascii_filename import write_non_ascii_file
 from tests.mock_session import MockSession
 from tests.test_pending_merge_commit_recovery import _git
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_repositories_inside_the_project_are_searched_by_their_own_rules": (
+        "Exercise non-ASCII paths even on filesystems that reject invalid UTF-8 bytes."
+    ),
+}
 
 _COPY = ".agent/scratch/seed/tests/test_a.py"
 _LEFT_OUT = "Files excluded by .gitignore were not searched."
@@ -277,8 +283,7 @@ def test_repositories_inside_the_project_are_searched_by_their_own_rules(
     _write(tmp_git_repo, "build/test_built.py")
     _git(inner, "init", "--quiet")
     _git(tmp_git_repo / "build", "init", "--quiet")
-    name = os.fsdecode(b"test_\xff.py")
-    (tmp_git_repo / name).write_text("", encoding="utf-8")
+    name = write_non_ascii_file(tmp_git_repo, b"test_\xff.py", "").name
 
     assert _search(tmp_git_repo)["matches"] == ["inner/test_in.py", name]
 

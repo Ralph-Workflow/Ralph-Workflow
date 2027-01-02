@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -15,6 +16,12 @@ from tests.test_an_open_git_operation_is_left_alone import _DefaultProject
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_branch_name_in_another_encoding_stops_no_landing": (
+        "On macOS supply the non-UTF-8 branch in the rebase record because APFS rejects its ref filename."
+    ),
+}
 
 pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(60)]
 
@@ -87,7 +94,13 @@ def _rebasing_checkout(project: _DefaultProject, branch: str | bytes, *options: 
 
 
 def test_a_branch_name_in_another_encoding_stops_no_landing(project: _DefaultProject) -> None:
-    _rebasing_checkout(project, b"caf\xe9")
+    branch = b"caf\xe9"
+    if sys.platform == "darwin":
+        checkout = _rebasing_checkout(project, "cafe")
+        git_dir = project.git(checkout, "rev-parse", "--absolute-git-dir")
+        (Path(git_dir) / "rebase-merge/head-name").write_bytes(b"refs/heads/" + branch + b"\n")
+    else:
+        _rebasing_checkout(project, branch)
     tip = project.commit(project.run, "work.txt", "landed\n")
 
     assert project.land(remote=False).fast_forwarded

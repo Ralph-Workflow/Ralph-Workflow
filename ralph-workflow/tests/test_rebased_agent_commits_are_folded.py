@@ -21,6 +21,13 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.timeout_seconds(20), pytest.mark.subprocess_e2e]
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_commits_replayed_on_the_same_start_are_folded": (
+        "Swap the first two commits with a sequence editor compatible with BSD and GNU sed."
+    ),
+}
+
+
 def _git(root: Path, *args: str) -> str:
     done = subprocess.run(
         ("git", *args), cwd=root, text=True, capture_output=True, check=False, timeout=30
@@ -143,7 +150,7 @@ def test_commits_replayed_on_the_same_start_are_folded(checkout: Path) -> None:
         "-c",
         "user.name=T",
         "-c",
-        "sequence.editor=sed -i '1{h;d};2{G}'",
+        "sequence.editor=sed -i.bak -e 1h -e 1d -e 2G",
         "rebase",
         "-q",
         "-i",

@@ -22,6 +22,12 @@ from tests.test_pending_merge_commit_recovery import _git
 if TYPE_CHECKING:
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_very_long_path_still_leaves_the_answer_within_the_limit": (
+        "Use JSON escapes to keep the encoded path long on filesystems with a short path limit."
+    ),
+}
+
 _LIMIT = AnswerLimit(size=6_000, lines=60)
 _AGENTS_POLICY = AgentsPolicy(
     agent_chains={"development": AgentChainConfig(agents=["any"], max_retries=1, retry_delay_ms=0)},
@@ -159,12 +165,13 @@ def test_a_shortened_file_keeps_what_else_was_asked_for(tmp_path: Path, client: 
 def test_a_very_long_path_still_leaves_the_answer_within_the_limit(
     tmp_path: Path, client: _Client
 ) -> None:
-    path = "/".join(["d" * 200] * 9 + ["file.txt"])
+    component = "\x01" * 34 if os.pathconf(tmp_path, "PC_PATH_MAX") == 1024 else "d" * 200
+    path = "/".join([component] * 9 + ["file.txt"])
     (tmp_path / path).parent.mkdir(parents=True)
     (tmp_path / path).write_text(_LINES, encoding="utf-8")
 
     assert _read_to_the_end(client, {"path": path, "head": 10_000}) == _LINES
-    longer = "/".join(["d" * 200] * 9 + ["e" * 200] * 3 + ["file.txt"])
+    longer = "/".join([component] * 12 + ["file.txt"])
     (tmp_path / longer).parent.mkdir(parents=True)
     (tmp_path / longer).write_text("x" * 9_000, encoding="utf-8")
     assert _LIMIT.fits(_text(client.call("read_file", {"path": longer})))

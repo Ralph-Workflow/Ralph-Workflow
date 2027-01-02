@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import tempfile
 import threading
 import time
 from collections import deque
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -67,8 +68,7 @@ def _reclaimed(candidate: Path, now: float) -> bool:
         owner_is_gone = owner_was_here_before_the_last_restart(candidate)
     if not owner_is_gone or not stamp_is_of_this_folder(candidate):
         return False
-    remove_private_tmpdir(candidate)
-    return True
+    return remove_private_tmpdir(candidate)
 
 
 def sweep_abandoned_private_tmpdirs(root: Path | None = None, *, now: float | None = None) -> int:
@@ -115,12 +115,18 @@ def create_private_tmpdir(root: Path | None = None) -> Path:
     return tmpdir
 
 
-def remove_private_tmpdir(tmpdir: Path) -> None:
-    shutil.rmtree(tmpdir, ignore_errors=True)
-    if DEFAULT_FILE_BACKEND.exists(tmpdir):
-        logger.warning("agent temp dir {} could not be fully removed", tmpdir)
-        return
-    drop_owner_stamp(tmpdir)
+def remove_private_tmpdir(tmpdir: Path) -> bool:
+    for attempt in range(2):
+        if attempt:
+            with suppress(OSError):
+                for _, _, _, fd in os.fwalk(tmpdir, follow_symlinks=False):
+                    os.fchmod(fd, 0o700)
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        if not DEFAULT_FILE_BACKEND.exists(tmpdir):
+            drop_owner_stamp(tmpdir)
+            return True
+    logger.warning("agent temp dir {} could not be fully removed", tmpdir)
+    return False
 
 
 _REUSABLE_BUILD_SERVERS_THAT_OUTLIVE_A_RUN_OFF: Final[dict[str, str]] = {

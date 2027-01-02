@@ -30,6 +30,7 @@ def _age(folder: Path) -> None:
 
 def _old_folder(folder: Path, *, mode: int = 0o700, content: str | None = None) -> Path:
     folder.mkdir(mode=mode, parents=True)
+    folder.chmod(mode)
     if content is not None:
         (folder / "work").mkdir()
         (folder / "work" / content).write_text("mine", encoding="utf-8")

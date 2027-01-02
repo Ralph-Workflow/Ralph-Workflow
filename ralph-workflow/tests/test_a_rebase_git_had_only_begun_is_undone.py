@@ -116,8 +116,7 @@ class _Begun(_Project):
         self.killed_long_ago()
 
     def stopped_after_the_list(self) -> None:
-        kill = "sh -c 'kill -9 $(ps -o ppid= -p $PPID) $PPID'"
-        self.stopped("-c", f"sequence.editor={kill}", "rebase", "-i", "main")
+        self.stopped("-c", f"sequence.editor={_KILL_GIT}; :", "rebase", "-i", "main")
         assert self.has("rebase-merge/git-rebase-todo")
         self.killed_long_ago()
 
@@ -532,6 +531,33 @@ def test_a_git_program_nobody_can_look_into_counts_until_it_has_ended(
     found = git_may_be_at_work(project.run, project.git_dir(), proc_root=program.parent)
 
     assert found is at_work
+
+
+def test_a_git_program_that_reaches_the_project_from_elsewhere_counts(
+    project: _Begun, tmp_path: Path
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "inner").mkdir(parents=True)
+    git_dir = project.git_dir()
+    reached = os.path.relpath(git_dir, elsewhere / "inner")
+
+    with subprocess.Popen(
+        ["git", "-C", "inner", f"--git-dir={reached}", "cat-file", "--batch-check"],
+        cwd=elsewhere,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as program:
+        assert program.stdin is not None
+        assert program.stdout is not None
+        program.stdin.write(b"HEAD\n")
+        program.stdin.flush()
+        assert b"commit" in program.stdout.readline()
+        while_it_runs = git_may_be_at_work(project.run, git_dir)
+        program.stdin.close()
+        program.wait()
+
+    assert while_it_runs
+    assert not git_may_be_at_work(project.run, git_dir)
 
 
 def test_a_rebase_killed_while_it_set_changes_aside_is_not_just_ended(project: _Begun) -> None:

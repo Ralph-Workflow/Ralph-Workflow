@@ -7,6 +7,7 @@ from pathlib import PurePath, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
 from ralph._typed_attrs import read_attr, read_callable_attr
+from ralph.mcp import _relative_path
 from ralph.mcp.artifacts.policy_outcomes import is_policy_approved
 from ralph.mcp.tools._text_param import optional_text_param
 from ralph.mcp.tools.coordination import (
@@ -90,11 +91,7 @@ def _int_opt_param(params: dict[str, object], name: str) -> int | None:
     return int(str(value))
 
 
-def normalize_relative_path(path: str) -> str:
-    normalized = str(PurePosixPath(path))
-    if normalized in ("", "."):
-        return ""
-    return normalized
+normalize_relative_path = _relative_path.normalize_relative_path
 
 
 def join_path(base: str, entry: str) -> str:

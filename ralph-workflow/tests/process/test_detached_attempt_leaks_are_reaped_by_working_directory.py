@@ -18,6 +18,12 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_detached_process_carrying_another_scope_is_left_alone": (
+        "Wait for the scoped child to finish exec before inspecting its environment on macOS."
+    ),
+}
+
 pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(20)]
 
 
@@ -98,8 +104,13 @@ def test_a_detached_process_carrying_another_scope_is_left_alone(
     sibling = int(launched.stdout.strip())
     sleepers.append(sibling)
     deadline = time.monotonic() + 5
-    while not psutil.Process(sibling).environ() and time.monotonic() < deadline:
+    while time.monotonic() < deadline:
+        with suppress(psutil.AccessDenied):
+            if psutil.Process(sibling).environ().get("RALPH_PROCESS_SCOPE") == "agent-someoneelse":
+                break
         time.sleep(0.05)
+    else:
+        pytest.fail("the detached child never exposed its process scope")
 
     reaped = reap_detached_leaks_in(
         (scratch,), started_after=attempt_started, scope_id="agent-mine", grace_seconds=2.0

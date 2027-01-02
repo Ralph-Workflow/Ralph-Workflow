@@ -300,9 +300,10 @@ def test_a_whole_ignored_folder_is_saved_before_a_file_takes_its_place(repo: _Re
 
 
 def _many_long_paths(repo: _Repo) -> list[str]:
-    folder = "/".join(["cache", *["d" * 200] * 9])
+    depth = 3 if os.pathconf(repo.root, "PC_PATH_MAX") == 1024 else 9
+    folder = "/".join(["cache", *["d" * 200] * depth])
     (repo.root / folder).mkdir(parents=True, exist_ok=True)
-    names = [f"{folder}/{number}" for number in range(1300)]
+    names = [f"{folder}/{number}" for number in range(1300 * 9 // depth)]
     for name in names:
         (repo.root / name).write_text(_MINE, encoding="utf-8")
     return names

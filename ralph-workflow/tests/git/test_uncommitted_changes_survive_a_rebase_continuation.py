@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import shlex
 import subprocess
 from typing import TYPE_CHECKING
@@ -18,6 +17,7 @@ from ralph.git.rebase.rebase_continuation import (
 from ralph.git.rebase.set_aside import set_aside_note
 from ralph.git.subprocess_runner import GitRunResult, run_git
 from ralph.pipeline.conflict_resolution.rebase_loop import finish_resolved_rebase_stops
+from tests._non_ascii_filename import write_non_ascii_file
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -27,6 +27,7 @@ pytestmark = pytest.mark.subprocess_e2e
 _STEP = "git-rebase:set-aside-"
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "paused": ("Exercise non-ASCII paths even on filesystems that reject invalid UTF-8 bytes."),
     "test_a_failed_step_leaves_every_change_where_it_was": (
         "the changes are now saved by ralph.git.worktree_snapshot, which every snapshot of the "
         "worktree shares, so the stand-in for a failing git also covers that module; the "
@@ -54,7 +55,7 @@ def paused(tmp_git_repo: Path) -> Path:
     (root / "picture.bin").write_bytes(b"\0\1\2")
     (root / "removed.txt").write_text("removed\n")
     (root / "tool.sh").write_text("run\n")
-    (root / os.fsdecode(b"gr\xf6sse.txt")).write_text("small\n")
+    odd = write_non_ascii_file(root, b"gr\xf6sse.txt", "small\n")
     _commit(root, "base\n")
     _git(root, "branch", "target")
     _commit(root, "feature\n")
@@ -70,7 +71,7 @@ def paused(tmp_git_repo: Path) -> Path:
     (root / "picture.bin").write_bytes(b"\0\3")
     (root / "removed.txt").unlink()
     (root / "tool.sh").chmod(0o755)
-    (root / os.fsdecode(b"gr\xf6sse.txt")).write_text("large\n")
+    odd.write_text("large\n")
     return root
 
 

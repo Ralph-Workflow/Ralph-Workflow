@@ -30,10 +30,17 @@ from tests._integration_ladder_fakes import (
     _seed_salvage,
     _seed_terminal_rungs,
 )
+from tests._non_ascii_filename import write_non_ascii_file
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_every_kind_of_change_is_back_after_the_reset": (
+        "Exercise non-ASCII paths even on filesystems that reject invalid UTF-8 bytes."
+    ),
+}
 
 pytestmark = [pytest.mark.subprocess_e2e, pytest.mark.timeout_seconds(30)]
 
@@ -288,9 +295,8 @@ def test_every_kind_of_change_is_back_after_the_reset(project: Path, shown: list
     (project / "link").symlink_to("other.txt")
     (project / "kind.txt").unlink()
     (project / "kind.txt").symlink_to("other.txt")
-    odd = project / os.fsdecode(b"odd [n]\xff.txt")
-    odd.write_text("new\n", encoding="utf-8")
-    _git(project, "add", "--", os.fsdecode(b":(literal)odd [n]\xff.txt"))
+    odd = write_non_ascii_file(project, b"odd [n]\xff.txt", "new\n")
+    _git(project, "add", "--", f":(literal){odd.name}")
 
     _last_resort(project)
 

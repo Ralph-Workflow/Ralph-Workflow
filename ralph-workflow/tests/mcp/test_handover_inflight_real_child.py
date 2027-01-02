@@ -41,6 +41,9 @@ if TYPE_CHECKING:
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_e14_duplicate_submission_across_swap_applied_once": (
+        "Use real startup preflight before testing tools/list so the request cannot race child startup."
+    ),
     "child servers publish their port file atomically": (
         "the children now write the port to a .tmp file and rename it into place, so the parent can no longer read an empty file between creation and write; every assertion is unchanged"
     ),
@@ -330,8 +333,6 @@ status: completed
 
 
 def test_e14_duplicate_submission_across_swap_applied_once(tmp_path: Path) -> None:
-    from datetime import timedelta
-
     from ralph.mcp.protocol.session import AgentSession as _AgentSession
 
     spec = get_spec("development_result")
@@ -371,20 +372,9 @@ def test_e14_duplicate_submission_across_swap_applied_once(tmp_path: Path) -> No
         capabilities={"WorkspaceRead"},
     )
     workspace = FsWorkspace(tmp_path)
-    real_spawn = lifecycle._default_lifecycle_deps().spawn_process
-
-    def noop_preflight(
-        endpoint: str, required_tools: list[str], timeout: timedelta, stop: object
-    ) -> None:
-        del endpoint, required_tools, timeout
-
-    deps_bridge = lifecycle._default_lifecycle_deps().__replace__(
-        preflight=noop_preflight, spawn_process=real_spawn
-    )
     bridge = lifecycle.start_mcp_server(
         session,
         workspace,
-        deps=deps_bridge,
         extras=lifecycle.McpServerExtras(
             restart_policy=McpRestartPolicy(cooldown_seconds=0.0),
         ),

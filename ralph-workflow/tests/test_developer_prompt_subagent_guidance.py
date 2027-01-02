@@ -50,6 +50,12 @@ _PROTECTED_ROOTS = (".agent", ".git", ".worktrees")
 _OWNERSHIP_FIELDS = ("Paths:", "Directories:", "Files:")
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_lead_is_told_how_to_wait_for_pi_workers": (
+        "Pi rejects overlapping foreground calls, so require background dispatch and retry."
+    ),
+    "test_every_worker_brief_carries_the_scratch_directory_rule": (
+        "A successful tail can hide a failed check in a worker report."
+    ),
     "test_native_orchestration_is_authorized_and_missing_support_is_installed": (
         "Codex replaced features.multi_agent with agents.enabled, so the prompt names only that"
     ),
@@ -200,6 +206,8 @@ def test_the_lead_is_told_how_to_wait_for_pi_workers(tmp_path: Path, template_na
         ).split()
     )
 
+    assert "`async: true` on every parallel Pi call" in section
+    assert "retry rejected launches" in section
     assert "`subagent_wait` with `stopOnAttention: false`" in section
     assert "`nonBlocking` never works" in section
     assert "never poll with `sleep`" in section
@@ -538,6 +546,7 @@ def test_every_worker_brief_carries_the_scratch_directory_rule(
     )
 
     flat = " ".join(rendered.split())
+    assert "preserve the check's exit status" in flat
     assert "tell it to keep temporary files under `$RALPH_SCRATCH_DIR`, not `/tmp`" in flat
     assert (
         "tell it never to add a lint or type-check suppression (`# noqa`, `# type: ignore`)"

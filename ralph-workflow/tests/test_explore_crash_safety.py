@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import random
+import signal
 import sys
 from pathlib import Path
 
@@ -12,43 +13,51 @@ from ralph.executor.process import ProcessRunOptions, run_process
 pytestmark = [pytest.mark.timeout_seconds(60)]
 
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_repeated_random_kill_during_build_self_recovers": (
+        "Kill at a seeded build checkpoint so a fast index cannot beat a timer."
+    ),
+    "test_kill_during_atomic_promote_does_not_serve_partial_generation": (
+        "Hold a write lock and kill during publication contention, independently of build speed."
+    ),
+}
+
 SCRIPT_TEMPLATE = """
-import json
 import os
 import signal
-import sys
-import tempfile
-import time
+import sqlite3
 from pathlib import Path
-
-WORKSPACE = Path(__WORKSPACE__)
-INDEX_DIR = WORKSPACE / \".agent\" / \"ralph-explore\"
-INDEX_DIR.mkdir(parents=True, exist_ok=True)
 
 from ralph.mcp.explore.pipeline import ReindexOptions, reindex
 from ralph.mcp.explore.store import ExploreStore
 
-store = ExploreStore(INDEX_DIR)
+WORKSPACE = Path(__WORKSPACE__)
+INDEX_DIR = WORKSPACE / ".agent" / "ralph-explore"
+checkpoint = __CHECKPOINT__
 
-if __KILL_AFTER__ > 0:
-    # Schedule a SIGKILL after a short delay so the build is interrupted.
-    pid = os.getpid()
-    def _kill():
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except OSError:
-            pass
-    import threading
-    t = threading.Timer(__KILL_AFTER__, _kill)
-    t.daemon = True
-    t.start()
 
-try:
-    reindex(store, WORKSPACE, options=ReindexOptions(mode=\"full\", timeout_ms=10_000))
-except Exception as exc:
-    sys.stderr.write(str(exc))
-    sys.exit(1)
-sys.exit(0)
+def interrupt():
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def check_progress():
+    global checkpoint
+    checkpoint -= 1
+    if checkpoint == 0:
+        interrupt()
+    return False
+
+
+class ContendedStore(ExploreStore):
+    def publish_from(self, staged_db, *, while_waiting):
+        blocker = sqlite3.connect(self.db_path)
+        blocker.execute("BEGIN IMMEDIATE")
+        super().publish_from(staged_db, while_waiting=interrupt)
+
+
+store = (ContendedStore if checkpoint == 0 else ExploreStore)(INDEX_DIR)
+reindex(store, WORKSPACE, options=ReindexOptions(mode="full", timeout_ms=10_000),
+        cancel=check_progress)
 """
 
 VERIFY_SCRIPT_TEMPLATE = """
@@ -116,9 +125,9 @@ def _seed(tmp_path: Path, *, files: int = 20) -> Path:
     return workspace
 
 
-def _run_kill_round(workspace: Path, kill_after_seconds: float) -> int:
+def _run_kill_round(workspace: Path, checkpoint: int) -> int:
     script = SCRIPT_TEMPLATE.replace("__WORKSPACE__", repr(str(workspace))).replace(
-        "__KILL_AFTER__", repr(kill_after_seconds)
+        "__CHECKPOINT__", repr(checkpoint)
     )
     result = run_process(
         sys.executable,
@@ -152,29 +161,17 @@ def _verify_recovery(workspace: Path) -> dict[str, object]:
 def test_repeated_random_kill_during_build_self_recovers(tmp_path: Path) -> None:
     rng = random.Random(0xC0FFEE)
     workspace = _seed(tmp_path, files=120)
-    for round_idx in range(1):
-        import shutil
-
-        index_dir = workspace / ".agent" / "ralph-explore"
-        if index_dir.exists():
-            shutil.rmtree(index_dir, ignore_errors=True)
-        index_dir.mkdir(parents=True, exist_ok=True)
-        kill_delay = rng.uniform(0.005, 0.05)
-        rc = _run_kill_round(workspace, kill_delay)
-        assert rc != 0, (
-            f"round {round_idx}: SIGKILL did not interrupt build (rc={rc}, kill_delay={kill_delay})"
-        )
-        verify = _verify_recovery(workspace)
-        assert verify["status"] == "ok", f"round {round_idx}: recovery failed, verify={verify}"
-        assert verify["match_count"] > 0, (
-            f"round {round_idx}: fresh index served 0 matches: {verify}"
-        )
+    rc = _run_kill_round(workspace, checkpoint=rng.randint(2, 100))
+    assert rc == -signal.SIGKILL
+    verify = _verify_recovery(workspace)
+    assert verify["status"] == "ok", verify
+    assert verify["match_count"] > 0, verify
 
 
 def test_kill_during_atomic_promote_does_not_serve_partial_generation(tmp_path: Path) -> None:
     workspace = _seed(tmp_path, files=6)
-    rc = _run_kill_round(workspace, kill_after_seconds=0.02)
-    assert rc != 0
+    rc = _run_kill_round(workspace, checkpoint=0)
+    assert rc == -signal.SIGKILL
     verify = _verify_recovery(workspace)
     assert verify["status"] == "ok", verify
     assert verify["match_count"] > 0, verify

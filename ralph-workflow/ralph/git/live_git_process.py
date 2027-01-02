@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import os
+import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+import psutil
 from loguru import logger
 
 from ralph.git._lock_proc_inspect import (
@@ -30,7 +32,44 @@ _CLOCK_TOLERANCE_SECONDS: Final = 1.0
 _NANOSECONDS: Final = 1_000_000_000
 
 
+def _targets_worktree(process: psutil.Process, places: set[Path]) -> bool:
+    folders = [Path(process.cwd()).resolve()]
+    env = process.environ()
+    paths = [env[key] for key in ("GIT_DIR", "GIT_WORK_TREE") if key in env]
+    args = iter(process.cmdline()[1:])
+    for arg in args:
+        if arg == "-C":
+            folders.append((folders[-1] / next(args, "")).resolve())
+        elif arg in {"--git-dir", "--work-tree"}:
+            paths.append(next(args, ""))
+        elif arg.startswith(("--git-dir=", "--work-tree=")):
+            paths.append(arg.split("=", 1)[1])
+    reached = [*folders, *((folder / path).resolve() for folder in folders for path in paths)]
+    return any(target.is_relative_to(place) for target in reached for place in places)
+
+
+def _mac_git_may_be_at_work(root: Path, git_dir: Path) -> bool:
+    try:
+        places = {root.resolve(), git_dir.resolve()}
+        for process in psutil.process_iter():
+            try:
+                name = process.name().lower().lstrip(".")
+                if (
+                    (name == "git" or name.startswith("git-"))
+                    and process.status() != psutil.STATUS_ZOMBIE
+                    and _targets_worktree(process, places)
+                ):
+                    return True
+            except psutil.NoSuchProcess:
+                continue
+    except (psutil.Error, OSError, ValueError):
+        return True
+    return False
+
+
 def git_may_be_at_work(root: Path, git_dir: Path, *, proc_root: Path = _PROC) -> bool:
+    if sys.platform == "darwin" and proc_root == _PROC:
+        return _mac_git_may_be_at_work(root, git_dir)
     pids = [str(pid) for pid in _list_pids(proc_root)]
     if not pids:
         return check_lock_holder(git_dir, git_dir, git_dir).verdict != "dead"
@@ -78,6 +117,11 @@ def name_left_locks(git_dir: Path) -> str:
 
 
 def _start_of_this_process(proc_root: Path) -> float:
+    if sys.platform == "darwin" and proc_root == _PROC:
+        try:
+            return psutil.Process().create_time()
+        except (psutil.Error, OSError):
+            return 0.0
     started = start_ticks_of(os.getpid(), proc_root)
     now = boot_ticks_now(proc_root)
     if started is None or now is None:

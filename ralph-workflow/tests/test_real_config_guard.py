@@ -32,6 +32,9 @@ from tests.conftest import (
 pytest_plugins = ("pytester",)
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_real_config_guard_catches_chmod_in_pytester": (
+        "Start read-only so chmod to 0600 changes the mode even under umask 077."
+    ),
     "test_bundled_defaults_agents_toml_is_protected_and_valid": (
         "the bundled agents template ships the inactive agent definitions as "
         "structured [inactive_agents.<name>] TOML tables instead of the retired "
@@ -281,6 +284,7 @@ def test_real_config_guard_catches_chmod_in_pytester(
     guarded_dir.mkdir(parents=True)
     existing_file = guarded_dir / "ralph-workflow.toml"
     existing_file.write_text("initial = 1\n", encoding="utf-8")
+    existing_file.chmod(0o400)
 
     monkeypatch.setenv("RALPH_TEST_GUARDED_CONFIG_DIRS", str(guarded_dir))
 

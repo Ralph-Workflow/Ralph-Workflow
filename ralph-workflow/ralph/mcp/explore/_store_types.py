@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Protocol
 
+from ralph.mcp._relative_path import normalize_relative_path
 from ralph.mcp.explore._narrowing import (
     coerce_float,
     coerce_int,
@@ -303,7 +304,6 @@ def real_clock_seconds() -> float:
 def normalize_index_path(path: str) -> str:
     if not isinstance(path, str):
         raise TypeError(f"normalize_index_path: path must be a str, got {type(path).__name__}")
-    from ralph.mcp.tools.workspace._utils import normalize_relative_path
 
     if path.startswith("/"):
         raise ValueError(f"normalize_index_path: absolute path {path!r} is not allowed")

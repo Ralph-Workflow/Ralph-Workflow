@@ -176,7 +176,7 @@ tests/mcp/test_e72_footprint_real_child.py|0,3,1
 tests/mcp/test_effective_config_fingerprint.py|1,3,1
 tests/mcp/test_fallback_standalone_health_route.py|0,1,1
 tests/mcp/test_fallback_standalone_server_close.py|1,3,0
-tests/mcp/test_handover_inflight_real_child.py|0,8,2
+tests/mcp/test_handover_inflight_real_child.py|0,8,0
 tests/mcp/test_host_contention_current_signal.py|0,1,0
 tests/mcp/test_host_contention_signal_producers.py|0,8,0
 tests/mcp/test_host_contention_signal_round_trip.py|0,2,0
