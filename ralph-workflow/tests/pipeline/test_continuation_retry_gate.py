@@ -9,6 +9,7 @@ from loguru import logger
 
 from ralph.agents.timeout_clock import FakeClock
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
+from ralph.pipeline import auto_integrate_resolve
 from ralph.pipeline.auto_integrate_record import (
     IntegrationRecord,
     parse_record_payload,
@@ -21,6 +22,7 @@ from ralph.pipeline.auto_integrate_recovery_record import (
     recover_pending_merge,
 )
 from ralph.pipeline.conflict_resolution import ResolutionTerminationReason
+from ralph.pipeline.conflict_resolution.state_before_agent import StateBeforeAgent
 from ralph.pipeline.rebase_resolution_result import RebaseResolutionResult
 from ralph.recovery.controller import RecoveryController
 from ralph.recovery.recovery_controller_options import RecoveryControllerOptions
@@ -34,6 +36,11 @@ if TYPE_CHECKING:
     from ralph.workspace.scope import WorkspaceScope
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_merge_continuation_retry_gate": (
+        "a merge now records index and files before the resolver, which the invented repository of "
+        "this test cannot answer, so the recorded state is a stand-in; every expected result is the "
+        "same"
+    ),
     "_clean_gate_state": (
         "the autouse fixture only called reset_continuation_gate_state, which cleared the "
         "retained-round presentation cache that 6a173a2f8 deleted and left as a no-op; the "
@@ -555,7 +562,13 @@ def test_legacy_record_without_gate_key_is_ungated(
 
 def test_merge_continuation_retry_gate(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(
+        auto_integrate_resolve,
+        "record_state_before_agent",
+        lambda _root: StateBeforeAgent({}, {}, frozenset(), frozenset(), {}),
+    )
     root, _cfg = _setup_repo_and_config(tmp_path)
     ctrl, _clk = _setup_controller()
 

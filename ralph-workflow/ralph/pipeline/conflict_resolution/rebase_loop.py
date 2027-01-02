@@ -58,6 +58,7 @@ from ralph.pipeline.conflict_resolution.session import ResolutionSession
 from ralph.pipeline.conflict_resolution.sight import ConflictKind, classify_conflict_kinds
 from ralph.pipeline.conflict_resolution.state_before_agent import (
     StateBeforeAgent,
+    only_the_resolution_is_left,
     put_back_unrequested,
     record_state_before_agent,
 )
@@ -602,25 +603,9 @@ def _touched_nothing_unexpected(root: Path, stop: RebaseStop, before: StateBefor
             stop.stop_index,
         )
         return True
-    put_back = put_back_unrequested(root, before, resolution_scope(stop))
-    if put_back is None:
-        return False
-    _, left, stuck = put_back
-    if left:
-        logger.warning(
-            "conflict_resolution: resolver changed submodule(s) at stop {}: {}; they were not "
-            "reverted, but the commit does not contain the change",
-            stop.stop_index,
-            left,
-        )
-    if stuck:
-        logger.warning(
-            "conflict_resolution: resolver changed unrequested path(s) at stop {}: {}; they could "
-            "not be reverted, rejecting the resolution",
-            stop.stop_index,
-            stuck,
-        )
-    return not stuck
+    return only_the_resolution_is_left(
+        put_back_unrequested(root, before, resolution_scope(stop)), f"stop {stop.stop_index}"
+    )
 
 
 def _landed_shas_at_entry(root: Path) -> tuple[str, ...]:

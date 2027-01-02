@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from loguru import logger
 
+from ralph.pipeline.auto_integrate_resolve import endpoint_merge_with_resolution
 from ralph.pipeline.conflict_resolution import state_before_agent
 from ralph.pipeline.conflict_resolution.rebase_loop import RebaseStop, resolve_rebase_in_progress
 from ralph.pipeline.conflict_resolution.state_before_agent import (
@@ -151,6 +152,31 @@ def test_a_rebase_goes_on_after_the_agent_put_a_link_in_place_of_a_folder(
 
     assert _git(paused, "diff", "--name-only", "target", "HEAD") == "conflict\n"
     assert (_files_in(paused / "data"), _files_in(outside)) == (mine, theirs)
+
+
+def test_a_merge_does_not_follow_a_link_either(project: Path, outside: Path) -> None:
+    _git(project, "config", "user.name", "Test")
+    _git(project, "config", "user.email", "test@example.com")
+    for branch, start in (("work", "HEAD"), ("target", "HEAD~1")):
+        _git(project, "checkout", "--quiet", "-b", branch, start)
+        (project / "conflict").write_text(f"{branch}\n", encoding="utf-8")
+        _git(project, "commit", "--quiet", "-am", branch)
+    _git(project, "checkout", "--quiet", "work")
+    mine, theirs = _files_in(project / "data"), _files_in(outside)
+
+    def _resolve(root: Path, _target: str) -> bool:
+        shutil.rmtree(root / "data")
+        (root / "data").symlink_to(outside)
+        _git(root, "add", "--all", "data")
+        _solve(root)
+        return True
+
+    merged = endpoint_merge_with_resolution(project, "target", _resolve)
+
+    assert merged is not None
+    assert merged.outcome == "success", merged
+    assert _git(project, "diff", "--name-only", "HEAD^1", "HEAD") == "conflict\n"
+    assert (_files_in(project / "data"), _files_in(outside)) == (mine, theirs)
 
 
 @pytest.mark.parametrize("obstacle", ["", "disk", "ignored"])

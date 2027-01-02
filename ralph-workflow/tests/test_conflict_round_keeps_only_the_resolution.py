@@ -8,6 +8,11 @@ from typing import TYPE_CHECKING
 import pytest
 from loguru import logger
 
+from ralph.pipeline import auto_integrate_resolve
+from ralph.pipeline.auto_integrate_resolve import (
+    endpoint_merge_with_resolution,
+    resolve_and_commit_with_reason,
+)
 from ralph.pipeline.conflict_resolution import state_before_agent
 from ralph.pipeline.conflict_resolution.rebase_loop import RebaseStop, resolve_rebase_in_progress
 from ralph.pipeline.conflict_resolution.state_before_agent import (
@@ -21,6 +26,13 @@ if TYPE_CHECKING:
     from ralph.git.git_run_result import GitRunResult
 
 pytestmark = pytest.mark.subprocess_e2e
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_what_the_user_had_staged_edited_or_not_added_comes_back": (
+        "the warning now lists the files without list marks and says that no version of them is "
+        "kept; the test still requires the same file to be named in that warning"
+    ),
+}
 
 _IDENTITY = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
 _FILES = ("conflict", "other", "gone", "moved", "tool", "picked", "left", "unstaged")
@@ -209,7 +221,7 @@ def test_what_the_user_had_staged_edited_or_not_added_comes_back(project: Path) 
     assert told[1:] == ([], [])
     (project / "notes.old").touch()
     assert _state(project) == expected
-    assert "worked: ['notes.old']; they are left" in "".join(said)
+    assert "worked: notes.old. Ralph Workflow keeps no version" in "".join(said)
     assert f"kept in {_kept(project)} for 90 days: `git show {_kept(project)}`" in "".join(said)
     assert (project / "other").read_bytes() == b"mine, newer \xff\r\n"
     assert (project / "tool").read_text(encoding="utf-8") == "mine\n"
@@ -286,6 +298,114 @@ def test_what_git_ignored_before_the_agent_is_never_removed_or_kept(
     assert not [name for name in _PRIVATE if f"/{name}\n" in kept]
     assert "git no longer ignores" in "".join(told)
     assert "'local'" in "".join(told).partition("git no longer ignores")[2]
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+def test_a_secret_is_not_kept_in_a_later_round_either(project: Path, resumed: bool) -> None:
+    _git(project, "checkout", "--quiet", "-b", "target")
+    for name, text in ((".gitignore", "theirs\n.env\n"), ("conflict", "theirs\n")):
+        (project / name).write_text(text, encoding="utf-8")
+    _git(project, "add", ".gitignore", "conflict")
+    _git(project, "commit", "--quiet", "-m", "theirs")
+    _git(project, "checkout", "--quiet", "-b", "work", "HEAD~1")
+    for name, text in ((".gitignore", "mine\n.env\n"), ("conflict", "mine\n")):
+        (project / name).write_text(text, encoding="utf-8")
+        _git(project, "add", name)
+        _git(project, "commit", "--quiet", "-m", name)
+    (project / ".env").write_text("secret\n", encoding="utf-8")
+    (project / ".env").chmod(0o600)
+    _git(project, "rebase", "target", ok=False)
+    rounds: list[str] = []
+
+    def _resolve(root: Path, _target: str, stop: RebaseStop) -> bool:
+        rounds.append(stop.subject)
+        if stop.subject == ".gitignore":
+            (root / ".gitignore").write_text("both\n", encoding="utf-8")
+            return True
+        (root / "other").write_text("stray\n", encoding="utf-8")
+        _git(root, "add", "--all")
+        _solve(root)
+        return not resumed or len(rounds) > 2
+
+    resolved = resolve_rebase_in_progress(project, "target", _resolve)
+    if resumed:
+        assert resolved is False
+        resolved = resolve_rebase_in_progress(project, "target", _resolve)
+
+    assert resolved is True
+    assert rounds == [".gitignore", "conflict"] + ["conflict"] * resumed
+    assert _state(project)[1] == "?? .env\n"
+    assert (project / ".env").read_text(encoding="utf-8") == "secret\n"
+    assert (project / ".env").stat().st_mode & 0o777 == 0o600
+    for commit in (*_kept(project).split(), *_git(project, "rev-list", "target..work").split()):
+        assert ".env" not in _git(project, "ls-tree", "-r", "--name-only", commit)
+    assert _git(project, "show", f"{_kept(project).split()[0]}:files/other") == "stray\n"
+
+
+@pytest.mark.parametrize("staged", [False, True])
+@pytest.mark.parametrize("saved", [True, False])
+def test_an_untracked_file_the_agent_changed_is_named_once_and_never_kept(
+    project: Path, monkeypatch: pytest.MonkeyPatch, staged: bool, saved: bool
+) -> None:
+    def _full_disk(*_given: object, **_named: object) -> str:
+        raise OSError("no space left")
+
+    _ignore_private_files(project)
+    for name in ("draft", "plan", "same"):
+        (project / name).write_text("mine\n", encoding="utf-8")
+    before = record_state_before_agent(project)
+    assert before is not None
+    (project / "draft").write_text("edited by the agent\n", encoding="utf-8")
+    (project / ".env").write_text("edited by the agent\n", encoding="utf-8")
+    (project / "plan").unlink()
+    (project / "local").unlink()
+    (project / "created").write_text("by the agent\n", encoding="utf-8")
+    if staged:
+        _git(project, "add", "--force", ".env", "draft", "same", "created")
+    if not saved:
+        monkeypatch.setattr(state_before_agent, "keep_versions", _full_disk)
+    told: list[str] = []
+
+    sink = logger.add(told.append, level="WARNING")
+    try:
+        put_back = put_back_unrequested(project, before, set())
+    finally:
+        logger.remove(sink)
+
+    assert put_back is not None
+    assert ("created" in put_back[2]) is not saved
+    assert (project / "created").exists() is not saved
+    for name in (".env", "draft"):
+        assert (project / name).read_text(encoding="utf-8") == "edited by the agent\n"
+    changed = [line for line in told if "worked: .env, draft, local, plan. " in line]
+    assert len(changed) == 1
+    assert "keeps no version of such files" in changed[0]
+    assert len([line for line in told if "draft" in line]) == 1
+    assert any("same are no longer staged" in line for line in told) is (staged and saved)
+    assert any("are kept in" in line for line in told) is saved
+    if saved:
+        files = _git(project, "ls-tree", "-r", "--name-only", _kept(project)).split()
+        assert {name.partition("/")[2] for name in files} == {"created"}
+        assert _git(project, "show", f"{_kept(project)}:files/created") == "by the agent\n"
+    else:
+        assert _kept(project) == ""
+
+
+def test_the_ignore_file_of_the_user_counts_too(project: Path) -> None:
+    rules = project.parent / "ignored everywhere"
+    rules.write_text("*.key\n", encoding="utf-8")
+    _git(project, "config", "core.excludesFile", str(rules))
+    (project / "my.key").write_text("secret\n", encoding="utf-8")
+    before = record_state_before_agent(project)
+    assert before is not None
+    rules.write_text("", encoding="utf-8")
+    _git(project, "add", "my.key")
+
+    assert put_back_unrequested(project, before, set()) == (["my.key"], [], [])
+
+    assert (project / "my.key").read_text(encoding="utf-8") == "secret\n"
+    assert _state(project)[1] == "?? my.key\n"
+    assert _kept(project) == ""
 
 
 def test_a_secret_that_was_forced_into_the_index_is_only_taken_out_again(project: Path) -> None:
@@ -646,3 +766,126 @@ def test_no_failing_git_call_is_reported_as_put_back(
         assert told is not None
         assert told[1:] == ([], [])
         assert _state(project) == expected
+
+
+@pytest.fixture
+def merging(project: Path) -> Path:
+    _git(project, "config", "user.name", "Test")
+    _git(project, "config", "user.email", "test@example.com")
+    _git(project, "checkout", "--quiet", "-b", "work")
+    for name in ("conflict", "picked", "left", ".agent/shared"):
+        (project / name).write_text("the commit\n", encoding="utf-8")
+    _git(project, "commit", "--quiet", "-am", "work")
+    _git(project, "checkout", "--quiet", "-b", "target", "HEAD~1")
+    for name in ("conflict", "landed"):
+        (project / name).write_text("landed\n", encoding="utf-8")
+    _git(project, "add", "landed")
+    _git(project, "commit", "--quiet", "-am", "landed")
+    _git(project, "checkout", "--quiet", "work")
+    return project
+
+
+def _change_everything_and_what_landed(root: Path) -> None:
+    _change_everything(root)
+    (root / "landed").write_text("stray\n", encoding="utf-8")
+    _git(root, "add", "landed")
+
+
+def test_a_merge_commits_the_resolution_and_what_landed(merging: Path) -> None:
+    def _resolve(root: Path, _target: str) -> bool:
+        _solve(root)
+        _change_everything_and_what_landed(root)
+        return True
+
+    merged = endpoint_merge_with_resolution(merging, "target", _resolve)
+
+    assert merged is not None
+    assert merged.outcome == "success", merged
+    changed = _git(merging, "diff", "--name-status", "--no-renames", "HEAD^1", "HEAD")
+    assert changed.split() == ["M", "conflict", "A", "landed"]
+    assert _git(merging, "show", "HEAD:conflict", "HEAD:landed") == "both\nlanded\n"
+    assert _state(merging)[1] == " M .agent/shared\n"
+    assert _git(merging, "show", f"{_kept(merging)}:staged/landed") == "stray\n"
+
+
+@pytest.mark.parametrize("error", [None, ValueError])
+def test_a_merge_that_was_given_up_waits_without_the_strays(
+    merging: Path, error: type[Exception] | None
+) -> None:
+    before: list[tuple[str, str]] = []
+
+    def _give_up(root: Path, _target: str) -> bool:
+        before.append(_state(root))
+        _change_everything_and_what_landed(root)
+        if error is not None:
+            raise error
+        return False
+
+    merged = endpoint_merge_with_resolution(merging, "target", _give_up)
+
+    assert merged is not None
+    assert merged.outcome == "merge_commit_pending"
+    (merging / ".agent/shared").write_text("the commit\n", encoding="utf-8")
+    assert [_state(merging)] == before
+
+
+@pytest.mark.parametrize("failing", ["record_state_before_agent", "put_back_unrequested"])
+def test_no_merge_is_committed_when_the_strays_stay(
+    merging: Path, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    asked: list[str] = []
+
+    def _resolve(root: Path, target: str) -> bool:
+        asked.append(target)
+        _solve(root)
+        return True
+
+    monkeypatch.setattr(auto_integrate_resolve, failing, lambda *_given: None)
+    head = _git(merging, "rev-parse", "HEAD")
+
+    merged = endpoint_merge_with_resolution(merging, "target", _resolve)
+
+    assert merged is not None
+    assert merged.outcome == "merge_commit_pending"
+    assert _git(merging, "rev-parse", "HEAD") == head
+    assert (merging / ".git/MERGE_HEAD").exists()
+    assert len(asked) == (failing == "put_back_unrequested")
+
+
+def test_a_merge_goes_on_with_what_an_earlier_round_resolved(merging: Path) -> None:
+    for name in ("one", "two"):
+        _git(merging, "checkout", "--quiet", name.replace("one", "work").replace("two", "target"))
+        (merging / "left").write_text(f"{name}\n", encoding="utf-8")
+        _git(merging, "commit", "--quiet", "-am", name)
+    _git(merging, "checkout", "--quiet", "work")
+
+    def _half(root: Path, _target: str) -> bool:
+        (root / "left").write_text("half\n", encoding="utf-8")
+        _git(root, "add", "left")
+        raise RuntimeError("the agent broke off")
+
+    def _rest(root: Path, _target: str) -> bool:
+        _solve(root)
+        (root / "left").write_text("better\n", encoding="utf-8")
+        _git(root, "add", "left")
+        return True
+
+    first = endpoint_merge_with_resolution(merging, "target", _half)
+    assert first is not None
+    assert first.outcome == "merge_commit_pending"
+    assert resolve_and_commit_with_reason(merging, "target", _rest).outcome == "success"
+
+    assert _git(merging, "show", "HEAD:conflict", "HEAD:left") == "both\nbetter\n"
+
+
+def test_a_merge_the_agent_committed_itself_is_not_set_back(merging: Path) -> None:
+    def _resolve(root: Path, _target: str) -> bool:
+        _solve(root)
+        _git(root, "commit", "--quiet", "-am", "by the agent")
+        (root / "other").write_text("later\n", encoding="utf-8")
+        _git(root, "commit", "--quiet", "-am", "later")
+        return True
+
+    endpoint_merge_with_resolution(merging, "target", _resolve)
+
+    assert _git(merging, "show", "HEAD:conflict", "HEAD:other") == "both\nlater\n"

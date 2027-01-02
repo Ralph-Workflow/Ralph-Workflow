@@ -7,6 +7,14 @@ import pytest
 
 import ralph
 from ralph.pipeline.auto_integrate_record import read_record
+from ralph.pipeline.conflict_resolution.state_before_agent import StateBeforeAgent
+
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_merge_door_persists_the_gate_key_and_blocks_the_repeated_attempt": (
+        "a merge now records index and files before the resolver, which the plain folder of this "
+        "test cannot answer, so the recorded state is a stand-in; every expected result is the same"
+    ),
+}
 
 _TRIGGER_NAME = "StopResolutionTrigger"
 _RECORD_POSITION = 4
@@ -77,6 +85,11 @@ def test_merge_door_persists_the_gate_key_and_blocks_the_repeated_attempt(
 
     monkeypatch.setattr(auto_integrate_resolve, "unmerged_paths", lambda _root: ["conflict.py"])
     monkeypatch.setattr(auto_integrate_resolve, "staged_conflict_marker_paths", lambda _root: [])
+    monkeypatch.setattr(
+        auto_integrate_resolve,
+        "record_state_before_agent",
+        lambda _root: StateBeforeAgent({}, {}, frozenset(), frozenset(), {}),
+    )
 
     launched: list[str] = []
 

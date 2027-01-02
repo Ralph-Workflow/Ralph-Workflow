@@ -20,7 +20,12 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping
     from pathlib import Path
 
-__all__ = ["StateBeforeAgent", "put_back_unrequested", "record_state_before_agent"]
+__all__ = [
+    "StateBeforeAgent",
+    "only_the_resolution_is_left",
+    "put_back_unrequested",
+    "record_state_before_agent",
+]
 
 _MODULE: Final = "160000"
 _GONE: Final = ("gone", "")
@@ -49,11 +54,12 @@ def record_state_before_agent(root: Path) -> StateBeforeAgent | None:
     try:
         index = _index(root)
         edited, untracked = _status(root)
+        ignored = _ignored(root)
         return StateBeforeAgent(
             index,
             _files(root, edited),
-            _sizes_and_times(root, untracked),
-            _ignored(root),
+            _sizes_and_times(root, untracked | ignored),
+            ignored,
             _permissions(root, index),
         )
     except GIT_CALL_FAILURES as exc:
@@ -65,7 +71,7 @@ def put_back_unrequested(
     root: Path, before: StateBeforeAgent, scope: Collection[str]
 ) -> tuple[list[str], list[str], list[str]] | None:
     try:
-        _tell_changed_untracked_files(root, before, scope)
+        untracked = _changed_untracked_files(root, before, scope)
         staged = _staged_differently(root, before, scope)
         edited, new, no_longer_ignored = _changed_files(root, before, scope, staged)
         if not (staged or edited or new):
@@ -84,6 +90,7 @@ def put_back_unrequested(
         stays = _put_back(root, before, edited, new, stamps)
         _put_permissions_back(root, before, {*scope, *stays})
         wrongly_staged = _staged_differently(root, before, scope)
+        _tell_unstaged_files(before, {*staged}.difference(wrongly_staged, untracked))
         still_edited, _, no_longer_ignored = _changed_files(root, before, scope)
         _tell_files_no_longer_ignored(no_longer_ignored)
         _tell_how_folders_come_back(root, ref, {*edited}.difference(still_edited, stays), stamps)
@@ -96,16 +103,33 @@ def put_back_unrequested(
     return sorted(put_back), sorted(beside), sorted(stuck)
 
 
+def only_the_resolution_is_left(
+    put_back: tuple[list[str], list[str], list[str]] | None, place: str
+) -> bool:
+    if put_back is None:
+        return False
+    _, left, stuck = put_back
+    if left:
+        logger.warning(
+            "conflict_resolution: resolver changed submodule(s) at {}: {}; they were not "
+            "reverted, but the commit does not contain the change",
+            place,
+            left,
+        )
+    if stuck:
+        logger.warning(
+            "conflict_resolution: resolver changed unrequested path(s) at {}: {}; they could "
+            "not be reverted, rejecting the resolution",
+            place,
+            stuck,
+        )
+    return not stuck
+
+
 def _keep(
     root: Path, before: StateBeforeAgent, staged: list[str], paths: Collection[str]
 ) -> str | None:
-    names = sorted(path for path in paths if not _is_in(before.ignored, path))
-    if private := sorted({*paths}.difference(names)):
-        logger.warning(
-            "conflict_resolution: git ignored {} before the round, but the resolver staged it; it is "
-            "no longer staged, the files stay as they are, and no version of them is kept",
-            private,
-        )
+    names = sorted(_not_there(before, paths))
     if not names:
         return ""
     shown = _first_names(names)
@@ -397,15 +421,27 @@ def _size_and_time(file: Path) -> tuple[int, int]:
     return (0, 0) if stat.S_ISDIR(found.st_mode) else (found.st_size, found.st_mtime_ns)
 
 
-def _tell_changed_untracked_files(
+def _changed_untracked_files(
     root: Path, before: StateBeforeAgent, scope: Collection[str]
-) -> None:
+) -> list[str]:
     now = _sizes_and_times(root, (path for path, _size, _time in before.untracked))
     if changed := _unrequested((path for path, _size, _time in before.untracked - now), scope):
         logger.warning(
-            "conflict_resolution: file(s) that git does not track changed while the resolver "
-            "worked: {}; they are left as they are and are not part of the commit",
-            changed,
+            "conflict_resolution: {} file(s) that git did not track before the round changed or "
+            "were deleted while the resolver worked: {}. Ralph Workflow keeps no version of such "
+            "files, so they are left as they are; they are not part of the commit",
+            len(changed),
+            _first_names(changed),
+        )
+    return changed
+
+
+def _tell_unstaged_files(before: StateBeforeAgent, paths: Collection[str]) -> None:
+    if unstaged := sorted({*paths}.difference(_not_there(before, paths))):
+        logger.warning(
+            "conflict_resolution: {} are no longer staged; git did not track them before the round, "
+            "so the files stay as they are and no version is kept",
+            _first_names(unstaged),
         )
 
 

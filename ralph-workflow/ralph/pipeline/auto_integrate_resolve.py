@@ -26,6 +26,12 @@ from ralph.pipeline._pending_merge_commit import (
 )
 from ralph.pipeline._retained_resolution_scope import retained_merge_paths
 from ralph.pipeline.auto_integrate_record import read_record
+from ralph.pipeline.conflict_resolution.state_before_agent import (
+    StateBeforeAgent,
+    only_the_resolution_is_left,
+    put_back_unrequested,
+    record_state_before_agent,
+)
 from ralph.pipeline.mechanical_finish import merged_commit_paths, unstaged_resolution_edits
 from ralph.pipeline.resolution_outcome import (
     ConfigFailureOutcome,
@@ -203,8 +209,40 @@ def _merge_resolution_result(
     resolver: ConflictResolver,
     conflicted: tuple[str, ...],
 ) -> MergeResult:
-    outcome = resolver(root, target)
-    return handle_unsuccessful_resolution(outcome, None, conflicted=conflicted)
+    before = record_state_before_agent(root)
+    if before is None:
+        return _not_only_the_resolution("the state before the resolution could not be recorded")
+    only_the_resolution = False
+    try:
+        outcome = resolver(root, target)
+    finally:
+        only_the_resolution = _put_the_rest_back(root, before, conflicted)
+    result = handle_unsuccessful_resolution(outcome, None, conflicted=conflicted)
+    if result.outcome == "success" and not only_the_resolution:
+        return _not_only_the_resolution(
+            "changes outside the conflict could not be put back; the log names the paths"
+        )
+    return result
+
+
+def _put_the_rest_back(root: Path, before: StateBeforeAgent, conflicted: tuple[str, ...]) -> bool:
+    if merge_state(root) != MERGE_STATE_IN_PROGRESS:
+        logger.warning(
+            "conflict_resolution: the resolver ended the merge itself; its changes outside the "
+            "conflict were not checked"
+        )
+        return True
+    record = read_record(root)
+    earlier = () if record is None else record.resolving_paths
+    return only_the_resolution_is_left(
+        put_back_unrequested(root, before, {*conflicted, *earlier}), "the merge"
+    )
+
+
+def _not_only_the_resolution(reason: str) -> MergeResult:
+    return MergeResult(
+        MERGE_COMMIT_PENDING, reason, failure_cause=ResolutionFailureCause.CONTEXT_FAILURE
+    )
 
 
 def _handle_sealed_outcome(
