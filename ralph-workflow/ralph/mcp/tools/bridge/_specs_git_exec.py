@@ -88,7 +88,8 @@ def _git_path_property() -> dict[str, object]:
     return {
         "oneOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}],
         "description": (
-            "File or folder, or a list of them, to limit the result to. Absolute or relative to "
+            'File or folder, or a list of them such as ["src", "README.md"], to limit the '
+            "result to. Absolute or relative to "
             "cwd, inside a folder that list_allowed_roots names."
         ),
     }

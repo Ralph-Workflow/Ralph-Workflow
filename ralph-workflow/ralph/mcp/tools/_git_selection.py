@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, NamedTuple
 
 from ralph.mcp.tools._allowed_paths import allowed_roots, path_inside
+from ralph.mcp.tools._exec_stringified_argv import strings_written_as_list
 from ralph.mcp.tools.invalid_params_error import InvalidParamsError
 
 if TYPE_CHECKING:
@@ -75,7 +76,8 @@ def git_ref(value: object) -> str | None:
 def _given_paths(value: object) -> list[str]:
     if value is None or value == "":
         return []
-    entries: list[object] = list(value) if isinstance(value, list) else [value]
+    listed = (strings_written_as_list(value) or value) if isinstance(value, str) else value
+    entries: list[object] = list(listed) if isinstance(listed, list) else [listed]
     paths = [entry for entry in entries if isinstance(entry, str) and entry]
     if len(paths) != len(entries):
         raise InvalidParamsError("Invalid path: expected a path or a list of paths")

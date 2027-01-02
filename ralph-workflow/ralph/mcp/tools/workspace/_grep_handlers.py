@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from ralph._typed_attrs import read_attr
 from ralph.checked_accessors import as_object_list
-from ralph.mcp.tools._exec_stringified_argv import list_written_as_text
+from ralph.mcp.tools._exec_stringified_argv import strings_written_as_list
 from ralph.mcp.tools.coordination import (
     CoordinationSessionLike,
     InvalidParamsError,
@@ -143,9 +143,7 @@ def _paths_param(params: dict[str, object]) -> list[str]:
     if value is None:
         return ["."]
     if isinstance(value, str):
-        written = list_written_as_text(value.strip()) or []
-        listed = [path for path in written if isinstance(path, str)]
-        return listed if listed and len(listed) == len(written) else [value]
+        return strings_written_as_list(value) or [value]
     given = as_object_list(value) if isinstance(value, list) else []
     paths = [path for path in given if isinstance(path, str)]
     if not paths or len(paths) < len(given):

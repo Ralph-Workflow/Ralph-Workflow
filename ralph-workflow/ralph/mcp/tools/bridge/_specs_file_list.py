@@ -12,6 +12,16 @@ from ralph.mcp.tools.names import (
 )
 
 
+def _patterns_property(purpose: str) -> dict[str, object]:
+    return {
+        "oneOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}],
+        "description": (
+            f"{purpose}, such as '*.{{rb,erb}}' or 'src/**/*.ts', or one of a list of them, "
+            'such as ["*.rb", "src/**/*.ts"].'
+        ),
+    }
+
+
 def file_list_specs() -> list[ToolSpec]:
     return [
         ToolSpec(
@@ -134,11 +144,9 @@ def file_list_specs() -> list[ToolSpec]:
                                 "(example values: '.', 'ralph', 'tests')."
                             ),
                         },
-                        "exclude": {
-                            "type": "array",
-                            "items": {"type": "string"},
-                            "description": "List of glob patterns to exclude from results, such as '*.{png,svg}'.",
-                        },
+                        "exclude": _patterns_property(
+                            "Leave out files that match this glob pattern"
+                        ),
                         "include_ignored": {
                             "type": "boolean",
                             "description": "Also search files excluded by .gitignore; slower (default False).",
@@ -219,7 +227,7 @@ def file_list_specs() -> list[ToolSpec]:
                     "A summary that starts with TRUNCATED says how to narrow the search. "
                     "If some of the listed paths do not exist, the others are searched and a "
                     "first line that starts with NOT SEARCHED names the missing ones. "
-                    'Example: {"pattern": "def main", "path": "src", "include": ["*.py"]}.'
+                    'Example: {"pattern": "def main", "path": "src", "include": "*.py"}.'
                 ),
                 input_schema={
                     "type": "object",
@@ -253,16 +261,12 @@ def file_list_specs() -> list[ToolSpec]:
                             "description": "Match whole words only (default False).",
                             "default": False,
                         },
-                        "include": {
-                            "type": "array",
-                            "items": {"type": "string"},
-                            "description": "Search only files that match one of these globs, such as 'src/**/*.{ts,tsx}'.",
-                        },
-                        "exclude": {
-                            "type": "array",
-                            "items": {"type": "string"},
-                            "description": "Leave out files that match one of these globs, such as '*.{png,svg}'.",
-                        },
+                        "include": _patterns_property(
+                            "Search only files that match this glob pattern"
+                        ),
+                        "exclude": _patterns_property(
+                            "Leave out files that match this glob pattern"
+                        ),
                         "include_ignored": {
                             "type": "boolean",
                             "description": "Also search files excluded by .gitignore (default False).",
@@ -333,7 +337,7 @@ def file_list_specs() -> list[ToolSpec]:
                     "Folders and files excluded by .gitignore are named but not listed; pass such "
                     "a folder as path to list it. "
                     "Optional params: max_depth (integer, unlimited if None), "
-                    "exclude_patterns (list of glob patterns to exclude), "
+                    "exclude_patterns (glob pattern to leave out, or a list of them), "
                     "view ('raw'|'compact'|'ranked'|'outline', default 'raw'), "
                     "include_counts (bool), include_symbols (bool), "
                     "changed_only (bool, default false), limit_children (integer), "
@@ -357,11 +361,9 @@ def file_list_specs() -> list[ToolSpec]:
                             "type": "integer",
                             "description": "Maximum depth to recurse to (None = unlimited).",
                         },
-                        "exclude_patterns": {
-                            "type": "array",
-                            "items": {"type": "string"},
-                            "description": "Glob patterns to exclude from the tree, such as '{build,dist}'.",
-                        },
+                        "exclude_patterns": _patterns_property(
+                            "Leave out entries that match this glob pattern"
+                        ),
                         "view": {
                             "type": "string",
                             "enum": ["raw", "compact", "ranked", "outline"],

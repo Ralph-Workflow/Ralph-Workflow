@@ -10,6 +10,14 @@ from tests.test_tool_argument_names import received_by
 if TYPE_CHECKING:
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_a_name_with_one_meaning_reaches_the_tool": (
+        "grep_files declares include as one pattern or a list, so a single pattern given as "
+        "file_pattern arrives as it was sent and the handler takes it, instead of being put "
+        "into a list first."
+    ),
+}
+
 _EDIT = {"path": "a", "edits": [{"oldText": "1", "newText": "2"}]}
 
 
@@ -78,7 +86,7 @@ def test_a_number_of_lines_becomes_a_line_window(
 @pytest.mark.parametrize(
     ("tool", "given", "meant"),
     [
-        ("grep_files", {"file_pattern": "*.py"}, {"include": ["*.py"]}),
+        ("grep_files", {"file_pattern": "*.py"}, {"include": "*.py"}),
         ("grep_files", {"glob": ["*.py"]}, {"include": ["*.py"]}),
         ("grep_files", {"context": "2"}, {"context_before": 2, "context_after": 2}),
         ("grep_files", {"max_count": 5}, {"limit": 5}),

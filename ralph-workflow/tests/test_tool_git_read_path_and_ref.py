@@ -48,13 +48,29 @@ def _read(read: Read, root: Path, **params: object) -> str:
     return str(result.content[0].text)
 
 
-@pytest.mark.parametrize("path", ["sub/a", "./sub/../sub/a", "{root}/sub/a", ["sub/a"]])
+@pytest.mark.parametrize(
+    "path", ["sub/a", "./sub/../sub/a", "{root}/sub/a", '["sub/a"]', ["sub/a"]]
+)
 def test_the_log_of_one_file_has_only_its_commits(root: Path, path: str | list[str]) -> None:
     given = path.format(root=root) if isinstance(path, str) else path
     text = _read(handle_git_log, root, path=given)
     assert "first a" in text
     assert "second a" in text
     assert "only b" not in text
+
+
+@_ALL
+@pytest.mark.parametrize("name", ["a,b.txt", "[id].tsx", "[a, b].txt", "[1]"])
+def test_a_name_with_brackets_or_commas_stays_one_path(root: Path, read: Read, name: str) -> None:
+    repo = Repo(root)
+    for message in ("brackets one", "brackets two"):
+        (root / name).write_text(message)
+        repo.git.execute(["git", "--literal-pathspecs", "add", "--", name])
+        repo.index.commit(message)
+    (root / name).write_text("brackets work")
+    text = _read(read, root, ref="HEAD", path=name)
+    assert "brackets" in text
+    assert "work b" not in text
 
 
 @_ALL

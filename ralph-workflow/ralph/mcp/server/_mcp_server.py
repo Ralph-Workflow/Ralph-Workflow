@@ -182,7 +182,12 @@ _SLOW_PRE_DISPATCH_S: Final[float] = 5.0
 
 _LISTS_ACCEPTED_AS_TEXT: Final[dict[str, tuple[str, ...]]] = {
     RalphToolName.EXEC: LIST_ARGUMENTS_ACCEPTED_AS_TEXT,
-    RalphToolName.GREP_FILES: ("path",),
+    RalphToolName.GREP_FILES: ("path", "include", "exclude"),
+    RalphToolName.SEARCH_FILES: ("exclude",),
+    RalphToolName.DIRECTORY_TREE: ("exclude_patterns",),
+    RalphToolName.GIT_DIFF: ("path",),
+    RalphToolName.GIT_LOG: ("path",),
+    RalphToolName.GIT_SHOW: ("path",),
 }
 
 

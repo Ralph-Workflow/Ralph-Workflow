@@ -19,7 +19,24 @@ from tests._support.typed_accessors import must_mapping
 if TYPE_CHECKING:
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_function_calling_clients_see_the_places_of_a_search_as_a_plain_string": (
+        "Replaced by test_function_calling_clients_see_one_or_a_list_as_a_plain_string, which "
+        "checks the same for path of grep_files and for seven more arguments."
+    ),
+}
+
 _LIST_ARGUMENTS = ("command", "argv", "args")
+_ONE_OR_A_LIST = (
+    ("grep_files", "path"),
+    ("grep_files", "include"),
+    ("grep_files", "exclude"),
+    ("search_files", "exclude"),
+    ("directory_tree", "exclude_patterns"),
+    ("git_diff", "path"),
+    ("git_log", "path"),
+    ("git_show", "path"),
+)
 
 
 def _properties(root: Path, client_name: str, tool_name: str) -> dict[str, dict[str, object]]:
@@ -27,7 +44,7 @@ def _properties(root: Path, client_name: str, tool_name: str) -> dict[str, dict[
         session_id="session-1",
         run_id="run-1",
         drain="development",
-        capabilities={"WorkspaceRead", "ProcessExecBounded"},
+        capabilities={"WorkspaceRead", "ProcessExecBounded", "GitStatusRead", "GitDiffRead"},
         broker_secret="exec-secret",
     )
     workspace = FsWorkspace(root)
@@ -77,14 +94,23 @@ def test_other_clients_still_see_string_or_array(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("client_name", ["opencode", "kimi-code"])
-def test_function_calling_clients_see_the_places_of_a_search_as_a_plain_string(
-    tmp_path: Path, client_name: str
+@pytest.mark.parametrize(("tool", "name"), _ONE_OR_A_LIST)
+def test_function_calling_clients_see_one_or_a_list_as_a_plain_string(
+    tmp_path: Path, client_name: str, tool: str, name: str
 ) -> None:
-    path = _properties(tmp_path, client_name, "grep_files")["path"]
+    given = _properties(tmp_path, client_name, tool)[name]
 
-    assert path["type"] == "string"
-    assert "items" not in path
-    assert '["' in str(path["description"])
+    assert given["type"] == "string"
+    assert "items" not in given
+    assert '["' in str(given["description"])
+
+
+@pytest.mark.parametrize(("tool", "name"), _ONE_OR_A_LIST)
+def test_other_clients_see_one_or_a_list_as_both(tmp_path: Path, tool: str, name: str) -> None:
+    assert _properties(tmp_path, "claude-code", tool)[name]["oneOf"] == [
+        {"type": "string"},
+        {"type": "array", "items": {"type": "string"}},
+    ]
 
 
 @pytest.mark.parametrize(

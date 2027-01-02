@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import fnmatch
+import json
 import re
 from functools import lru_cache
 from typing import Final
 
 from ralph.checked_accessors import as_object_list
+from ralph.mcp.tools._exec_stringified_argv import (
+    starts_like_a_list,
+    strings_written_as_list,
+)
 from ralph.mcp.tools.coordination import InvalidParamsError
 
 PATTERN_SYNTAX: Final[str] = "*, ?, ** (any depth), [abc] and {a,b}"
@@ -24,8 +29,16 @@ def path_patterns_param(params: dict[str, object], name: str) -> list[str]:
     if value is None:
         return []
     if not isinstance(value, str | list):
-        raise InvalidParamsError(f"'{name}' must be a list of glob patterns")
-    patterns = [value] if isinstance(value, str) else [str(item) for item in as_object_list(value)]
+        raise InvalidParamsError(f"'{name}' must be a list of glob patterns or one pattern")
+    written = strings_written_as_list(value) if isinstance(value, str) else None
+    if isinstance(value, str) and written is None and starts_like_a_list(value):
+        raise InvalidParamsError(
+            f"'{name}' starts like a list but is not a complete list of strings: "
+            f"{value[:_MAX_LENGTH]!r}. Pass one pattern such as *.py, or a list such as "
+            f'["*.py", "*.md"]. To use this text as one pattern, pass [{json.dumps(value)}].'
+        )
+    given = [value] if isinstance(value, str) else as_object_list(value)
+    patterns = [str(item) for item in given] if written is None else written
     for pattern in patterns:
         require_usable_pattern(name, pattern)
     return patterns

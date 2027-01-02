@@ -39,6 +39,18 @@ def list_written_as_text(text: str) -> list[object] | None:
     return None
 
 
+def strings_written_as_list(text: str) -> list[str] | None:
+    values = list_written_as_text(text.strip())
+    if values is None:
+        return None
+    strings = [value for value in values if isinstance(value, str)]
+    return strings if len(strings) == len(values) else None
+
+
+def starts_like_a_list(text: str) -> bool:
+    return _QUOTED_LIST_START.match(text.strip()) is not None
+
+
 def _json_text(tokens: list[str]) -> str:
     return json.dumps(tokens, ensure_ascii=False)
 

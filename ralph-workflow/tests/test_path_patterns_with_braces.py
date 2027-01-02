@@ -119,6 +119,36 @@ def test_every_tool_reads_a_path_pattern_alike(
     assert _tree(root, exclude_patterns=[pattern]) == others
 
 
+@pytest.mark.parametrize(
+    ("given", "left_out"),
+    [
+        ("*.py", {"a/one.py", "b/two.py", "c/three.py", "deep/a/four.py"}),
+        ('["c.md", "a.gd"]', {"c.md", "a.gd"}),
+        ("['c.md', 'a.gd']", {"c.md", "a.gd"}),
+        (' [\n  "c.md"\n] ', {"c.md"}),
+        ("[bc].*", {"b.tscn", "c.md"}),
+        ("[]", set()),
+        ([], set()),
+    ],
+)
+def test_one_pattern_or_a_list_may_come_as_text(
+    root: Path, given: object, left_out: set[str]
+) -> None:
+    others = sorted(set(_FILES) - left_out)
+    assert _grepped(root, include=given) == (sorted(left_out) or others)
+    assert _grepped(root, exclude=given) == others
+    assert _searched(root, pattern="*", exclude=given) == others
+    assert _tree(root, exclude_patterns=given) == others
+
+
+@pytest.mark.parametrize("text", ['["*.py"', '["*.py", *.md]', "['*.py', 5]", '[ "*.py" *.md ]'])
+def test_an_incomplete_list_is_refused_with_the_right_form(root: Path, text: str) -> None:
+    for name, search in (("include", _grepped), ("exclude", _grepped), ("exclude_patterns", _tree)):
+        with pytest.raises(InvalidParamsError, match="not a complete list") as refused:
+            search(root, **{name: text})
+        assert '["*.py", "*.md"]' in str(refused.value)
+
+
 @pytest.mark.subprocess_e2e
 @pytest.mark.skipif(shutil.which("rg") is None, reason="rg is not installed")
 @pytest.mark.parametrize("pattern", [pattern for pattern in _PATTERNS if pattern != "deep/"])
