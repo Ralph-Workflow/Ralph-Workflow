@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
+from uuid import uuid4
 
 from loguru import logger
 
@@ -929,7 +930,7 @@ def _retire_state_when_done(root: Path, git: CleanupGitPort) -> None:
 
 
 def _quarantine_dir(root: Path) -> Path:
-    return root / ".agent" / _QUARANTINE_DIRNAME
+    return root / ".agent" / _QUARANTINE_DIRNAME / uuid4().hex
 
 
 def restore_quarantined_untracked(

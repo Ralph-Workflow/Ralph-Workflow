@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import filecmp
 import hashlib
 import json
 import time
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
+from uuid import uuid4
 
 from loguru import logger
 
@@ -406,23 +409,56 @@ def preserve_via_temp_index(
     preserved_dir.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256("\0".join(paths).encode(errors="surrogateescape")).hexdigest()
     token = f"{digest[:12]}-{head[:8] if head else 'nohead'}"
-    patch_path = preserved_dir / f"{token}.patch"
-    tar_path = preserved_dir / f"{token}.tar"
+    patch_path = preserved_dir / f"{token}-{uuid4().hex}.patch"
+    tar_path = patch_path.with_suffix(".tar")
     patch_ok = _done(lambda: git.write_patch(root, paths, patch_path))
     tar_ok = git.archive_paths(root, paths, tar_path)
     verified = (
         patch_ok and tar_ok and fs.path_is_readable(patch_path) and fs.path_is_readable(tar_path)
     )
     if verified:
+        patch_path = _kept_once(patch_path, token)
         value = f"succeeded:sidecar={patch_path}"
         _record_evidence(ledger, key, value)
         _record_evidence(ledger, "preserved:alternate_preservation", str(patch_path))
         return LadderStepResult(
             rung, "succeeded", value, preserved_sidecar=str(patch_path), evidence={key: value}
         )
+    _delete_copy(patch_path)
     value = "failed:no-durable-copy"
     _record_evidence(ledger, key, value)
     return LadderStepResult(rung, "failed", value, evidence={key: value})
+
+
+def _files_of_copy(patch: Path) -> dict[str, Path]:
+    return {
+        file.name.removeprefix(patch.stem): file
+        for file in DEFAULT_FILE_BACKEND.glob(patch.parent, f"{patch.stem}.*")
+    }
+
+
+def _delete_copy(patch: Path) -> None:
+    with suppress(OSError):
+        for file in _files_of_copy(patch).values():
+            DEFAULT_FILE_BACKEND.unlink(file, missing_ok=True)
+
+
+def _is_the_same_copy(one: Path, other: Path) -> bool:
+    files, others = _files_of_copy(one), _files_of_copy(other)
+    return files.keys() == others.keys() and all(
+        filecmp.cmp(file, others[ending], shallow=False) for ending, file in files.items()
+    )
+
+
+def _kept_once(patch: Path, token: str) -> Path:
+    try:
+        for earlier in DEFAULT_FILE_BACKEND.glob(patch.parent, f"{token}-*.patch"):
+            if earlier != patch and _is_the_same_copy(patch, earlier):
+                _delete_copy(patch)
+                return earlier
+    except OSError as exc:
+        logger.debug("integration ladder: earlier copies could not be compared: {}", exc)
+    return patch
 
 
 def _done(step: Callable[[], bool]) -> bool:
@@ -459,7 +495,7 @@ def quarantine_and_restore(
         _record_evidence(ledger, key, value)
         return LadderStepResult(rung, "failed", value, evidence={key: value})
     _record_evidence(ledger, key, "intent")
-    quarantine_dir = state_dir / "quarantine" / f"tick-{clock.now():.0f}"
+    quarantine_dir = state_dir / "quarantine" / f"tick-{clock.now():.0f}-{uuid4().hex}"
     quarantined: list[str] = []
     for path in paths:
         dest = fs.rename_into_quarantine(root, quarantine_dir, path)

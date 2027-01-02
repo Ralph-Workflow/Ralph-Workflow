@@ -55,6 +55,10 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "making room deleted .agent/tmp with the drafts and partial results of running agents; "
         "the step deletes nothing any more, and tests/test_no_cleanup_step_drops_work.py pins that"
     ),
+    "test_rung3_renames_and_restores_baseline": (
+        "the quarantine folder was named after whole seconds only, so a second quarantine in the "
+        "same second replaced the files of the first; the name now ends in a unique part"
+    ),
     "test_rung2_ref_failure": (
         "renamed, because the step no longer deletes temporary files before it writes the sidecar"
     ),
@@ -159,10 +163,11 @@ def test_rung3_renames_and_restores_baseline(tmp_path: Path) -> None:
     )
 
     assert result.outcome == "succeeded"
-    assert result.quarantined_paths == (
-        f"{tmp_path}/.agent/quarantine/tick-1000/src/locked.py",
-        f"{tmp_path}/.agent/quarantine/tick-1000/dir-for-file",
-    )
+    locked, folder_for_file = map(Path, result.quarantined_paths)
+    assert folder_for_file.name == "dir-for-file"
+    assert folder_for_file.parent.parent == tmp_path / ".agent" / "quarantine"
+    assert folder_for_file.parent.name.startswith("tick-1000-")
+    assert locked == folder_for_file.parent / "src" / "locked.py"
     assert "restore_tree_to_head" in git.calls
     assert _evidence(tmp_path)["rung:quarantine_and_restore"].startswith("succeeded:")
 

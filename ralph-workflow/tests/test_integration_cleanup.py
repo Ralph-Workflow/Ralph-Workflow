@@ -92,6 +92,7 @@ class _FakeCleanupGit:
         self.ancestors: set[tuple[str, str]] = set()
         self.preserve_calls: list[tuple[str, ...]] = []
         self.quarantine_calls: list[tuple[str, ...]] = []
+        self.quarantine_dirs: list[Path] = []
         self.quarantined: dict[str, str] = {}
         self.state: dict[str, object] | None = None
         self.fail_restore = False
@@ -196,6 +197,7 @@ class _FakeCleanupGit:
         quarantine_dir: Path,
     ) -> tuple[str, ...]:
         self.quarantine_calls.append(tuple(paths))
+        self.quarantine_dirs.append(quarantine_dir)
         moved: list[str] = []
         for path in paths:
             if path in self.worktree:
@@ -720,6 +722,18 @@ def test_quarantine_rung_moves_files_aside_before_restore() -> None:
     assert git.quarantine_calls == [("src/app.py",)]
     assert git.quarantined == {"src/app.py": "planning wrote here"}
     assert git.worktree["src/app.py"] == "base"
+
+
+def test_every_quarantine_gets_a_folder_of_its_own() -> None:
+    git = _FakeCleanupGit()
+    baseline = _baseline(git)
+    for text in ("first", "second"):
+        git.worktree["src/app.py"] = text
+        _run(git, baseline, _FakeLedger(actions=[NextAction.QUARANTINE_AND_RESTORE]))
+
+    first, second = git.quarantine_dirs
+    assert first.parent == second.parent
+    assert first != second
 
 
 def test_degraded_rung_executes_at_quarantine_strength_and_reports() -> None:

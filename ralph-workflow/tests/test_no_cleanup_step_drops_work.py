@@ -532,3 +532,88 @@ def test_the_last_fallback_claims_no_copy_when_a_patch_fails(
 
     assert step.outcome == "failed"
     assert step.preserved_sidecar is None
+
+
+def _copies(step: LadderStepResult) -> list[Path]:
+    assert step.preserved_sidecar is not None
+    return sorted(Path(step.preserved_sidecar).parent.iterdir())
+
+
+def _without_changes(folder: Path) -> None:
+    _git(folder, "reset", "--quiet", "--hard")
+    _git(folder, "clean", "--quiet", "-fd", "--exclude=.agent")
+
+
+def _write_work(folder: Path, text: str) -> None:
+    (folder / "app.txt").write_text(f"staged {text}", encoding="utf-8")
+    _git(folder, "add", "app.txt")
+    (folder / "app.txt").write_text(text, encoding="utf-8")
+    (folder / "untracked.txt").write_text(text, encoding="utf-8")
+
+
+def test_a_second_rescue_keeps_the_copy_of_the_first(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    steps: dict[str, LadderStepResult] = {}
+    for text in ("first\n", "second\n"):
+        _write_work(folder, text)
+        steps[text] = _last_fallback(folder, monkeypatch)
+        _without_changes(folder)
+
+    for text, step in steps.items():
+        _take_back(folder, step)
+        assert (folder / "app.txt").read_text(encoding="utf-8") == text
+        assert (folder / "untracked.txt").read_text(encoding="utf-8") == text
+        _without_changes(folder)
+        staged = Path(str(step.preserved_sidecar)).with_suffix(".staged.patch")
+        _git(folder, "apply", str(staged))
+        assert (folder / "app.txt").read_text(encoding="utf-8") == f"staged {text}"
+        _without_changes(folder)
+
+
+def test_a_repeated_rescue_of_the_same_work_keeps_one_copy(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_work(folder, "mine\n")
+
+    first = _last_fallback(folder, monkeypatch)
+    files = _copies(first)
+    second = _last_fallback(folder, monkeypatch)
+
+    assert second.preserved_sidecar == first.preserved_sidecar
+    assert _copies(second) == files
+
+
+def test_a_failed_rescue_leaves_the_earlier_copy_as_it_is(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_work(folder, "first\n")
+    first = _last_fallback(folder, monkeypatch)
+    before = {file: file.read_bytes() for file in _copies(first)}
+    _write_work(folder, "second\n")
+    git = default_git_plumbing()
+    write_patch = type(git).write_patch
+    monkeypatch.setattr(type(git), "write_patch", lambda *args: write_patch(*args) and False)
+
+    second = _last_fallback(folder, monkeypatch)
+
+    assert second.outcome == "failed"
+    assert {file: file.read_bytes() for file in _copies(first)} == before
+
+
+def test_two_quarantines_in_the_same_second_keep_both_files(folder: Path) -> None:
+    for text in ("first\n", "second\n"):
+        (folder / "stray.txt").write_text(text, encoding="utf-8")
+        step = run_ladder_rung(
+            CleanupLadderRung.QUARANTINE,
+            root=folder,
+            ledger=AttemptLedger(folder),
+            clock=FakeClock(),
+            target="main",
+            paths=("stray.txt",),
+        )
+        assert len(step.quarantined_paths) == 1
+
+    kept = (folder / ".agent" / "quarantine").glob("*/stray.txt")
+
+    assert sorted(file.read_text(encoding="utf-8") for file in kept) == ["first\n", "second\n"]
