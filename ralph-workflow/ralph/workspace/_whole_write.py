@@ -132,7 +132,9 @@ def append_whole_text(path: Path, content: str) -> None:
             raise _failure(exc, path, needed, outcome) from exc
 
 
-def copy_whole_file(backend: FileBackend, source: Path, path: Path) -> None:
+def copy_whole_file(
+    backend: FileBackend, source: Path, path: Path, *, staging_name: str = ""
+) -> None:
     target = Path(os.path.realpath(path / source.name if path.is_dir() else path))
     found = _stat_or_none(target)
     wanted = source.stat()
@@ -140,7 +142,7 @@ def copy_whole_file(backend: FileBackend, source: Path, path: Path) -> None:
         raise shutil.SameFileError(f"{source} and {path} are the same file")
     needed = wanted.st_size
     if found is None or _can_be_swapped(target, found):
-        staging = target.with_name(f"{WRITE_STAGING_NAME}.{uuid4().hex}")
+        staging = target.with_name(staging_name or f"{WRITE_STAGING_NAME}.{uuid4().hex}")
         try:
             backend.mkdir(target.parent, parents=True, exist_ok=True)
             shutil.copy2(source, staging)

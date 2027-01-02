@@ -24,6 +24,7 @@ from ralph.cli.commands._run_start_setup import (
     run_start_retention_sweep,
     sync_shipped_skills,
 )
+from ralph.cli.commands.stopped_run import settle_a_stopped_run
 from ralph.config.enums import Verbosity
 from ralph.config.loader import load_config
 from ralph.display.context import make_display_context
@@ -106,6 +107,12 @@ if TYPE_CHECKING:
         run: _RunnerFunc
 
 
+class _Configured(NamedTuple):
+    config: UnifiedConfig
+    workspace_scope: WorkspaceScope | None
+    prompt_can_be_compared: bool
+
+
 _state = _RunFuncState()
 
 
@@ -130,6 +137,7 @@ _EXIT_SUCCESS = 0
 _EXIT_CONFIG_ERROR = 1
 _EXIT_INTERRUPT = 130
 _EXIT_PREFLIGHT = 2
+_CONFIG_ERRORS = (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError)
 load_policy = _dir_load_policy
 
 _GENERATED_AGENT_STATE_DIRS: tuple[str, ...] = (
@@ -229,6 +237,53 @@ def _is_set_up(root: Path) -> bool:
     return resolve_effective_prompt_path(root, os.environ).exists() or (root / ".agent").exists()
 
 
+def _configured(
+    config_path: Path | None,
+    cli_overrides: ConfigOverrides,
+    resume: object,
+    display: ParallelDisplay,
+) -> _Configured | int:
+    here = resolve_workspace_scope()
+    refused = not_the_own_repository(here.root) or why_a_project_cannot_run_in(here.root)
+    if refused:
+        display.emit_warning(_preflight_error_text(refused).plain)
+        return _EXIT_PREFLIGHT
+    if _is_set_up(here.root):
+        remember_repository(here.root)
+    workspace_scope = None if config_path is not None else here
+
+    def load() -> UnifiedConfig:
+        return load_config(
+            config_path,
+            cli_overrides,
+            workspace_scope=workspace_scope,
+            unknown_field_warning=display.emit_warning,
+        )
+
+    failure: Exception | None = None
+    config: UnifiedConfig | None = None
+    try:
+        config = load()
+    except _CONFIG_ERRORS as exc:
+        failure = exc
+    settled = settle_a_stopped_run(here, config, resume=bool(resume))
+    for notice in settled.notices:
+        display.emit_warning(notice)
+    if settled.blocker:
+        display.emit_warning(
+            f"Nothing was started: {settled.blocker}. The saved run and the stash are unchanged. "
+            f"Once that is settled, continue with `{started_command('--resume')}`"
+        )
+        return _EXIT_PREFLIGHT
+    if settled.files_changed:
+        config = load()
+    if config is None:
+        raise failure or RuntimeError("no configuration was read")
+    return _Configured(
+        config, workspace_scope, prompt_can_be_compared=not settled.integration_is_open
+    )
+
+
 def _load_configuration(
     config_path: Path | None,
     cli_overrides: ConfigOverrides,
@@ -238,23 +293,13 @@ def _load_configuration(
 ) -> _LoadResult | int:
     display = resolve_active_display(None, display_context)
     try:
-        here = resolve_workspace_scope()
-        refused = not_the_own_repository(here.root) or why_a_project_cannot_run_in(here.root)
-        if refused:
-            display.emit_warning(_preflight_error_text(refused).plain)
-            return _EXIT_PREFLIGHT
-        if _is_set_up(here.root):
-            remember_repository(here.root)
-        workspace_scope = None if config_path is not None else here
-        config = load_config(
-            config_path,
-            cli_overrides,
-            workspace_scope=workspace_scope,
-            unknown_field_warning=display.emit_warning,
-        )
-    except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError) as e:
+        configured = _configured(config_path, cli_overrides, resume, display)
+    except _CONFIG_ERRORS as e:
         logger.error("Failed to load configuration: {}", e)
         return _EXIT_CONFIG_ERROR
+    if isinstance(configured, int):
+        return configured
+    config, workspace_scope, prompt_can_be_compared = configured
 
     _record_config_telemetry(
         config,
@@ -265,7 +310,7 @@ def _load_configuration(
 
     prompt_reconciliation = (
         _invalidate_pipeline_state_if_prompt_changed(workspace_scope.root)
-        if workspace_scope is not None
+        if workspace_scope is not None and prompt_can_be_compared
         else PromptCopyReconciliation.UNCHANGED
     )
     if prompt_reconciliation is PromptCopyReconciliation.PROMPT_CHANGED:

@@ -1970,6 +1970,48 @@ ralph.project_policy.integration_recovery
    :members:
    :show-inheritance:
 
+ralph.process.open_files
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.process.open_files
+   :members:
+   :show-inheritance:
+
+ralph.project_policy.landing_copies
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.landing_copies
+   :members:
+   :show-inheritance:
+
+ralph.project_policy.landing_lock
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.landing_lock
+   :members:
+   :show-inheritance:
+
+ralph.project_policy.landing_recovery
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.landing_recovery
+   :members:
+   :show-inheritance:
+
+ralph.project_policy.stash_drop
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.project_policy.stash_drop
+   :members:
+   :show-inheritance:
+
+ralph.cli.commands.stopped_run
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.cli.commands.stopped_run
+   :members:
+   :show-inheritance:
+
 ralph.project_policy.resumed_development
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

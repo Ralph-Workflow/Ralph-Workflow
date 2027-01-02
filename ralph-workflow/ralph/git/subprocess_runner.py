@@ -98,6 +98,8 @@ class GitRunOptions:
     output_limit_bytes: int | None = None
     input_data: str | bytes | None = None
     call_class: GitCallClass | None = None
+    pass_fds: tuple[int, ...] = ()
+    stdout_fd: int | None = None
 
 
 def run_git(
@@ -228,10 +230,15 @@ def _spawn_git(
             stdin=subprocess.PIPE
             if effective_options.input_data is not None
             else subprocess.DEVNULL,
-            stdout=subprocess.PIPE if effective_options.capture_output else None,
+            stdout=effective_options.stdout_fd
+            if effective_options.stdout_fd is not None
+            else subprocess.PIPE
+            if effective_options.capture_output
+            else None,
             stderr=subprocess.PIPE if effective_options.capture_output else None,
             label=effective_label,
             text=effective_options.text and input_data is None,
+            pass_fds=effective_options.pass_fds,
         ),
     )
     try:

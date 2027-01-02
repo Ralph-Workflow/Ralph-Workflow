@@ -134,6 +134,8 @@ EXPECTED_EXIT_CODES: Final[Mapping[str, frozenset[int]]] = {
     "planning-residue:ref-exists": frozenset({1}),
     "planning-residue:tracked-diff": frozenset({128}),
     "recovery-git-dir": frozenset({128}),
+    "policy-round:kept-names": frozenset({128}),
+    "policy-round:merge-check": frozenset({1}),
     "policy-round:restore": frozenset({1}),
     "recovery:branch-tip": frozenset({128}),
     "recovery:branch-verify": frozenset({128}),

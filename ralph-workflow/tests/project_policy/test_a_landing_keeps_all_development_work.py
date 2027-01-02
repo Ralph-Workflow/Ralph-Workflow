@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 import pytest
 from loguru import logger
 
-from ralph.project_policy import development_set_aside
+from ralph.project_policy import development_set_aside, stash_drop
 from ralph.project_policy.development_set_aside import (
     development_work_set_aside,
     warn_of_work_left_in_a_stash,
@@ -152,7 +152,7 @@ def test_another_worktrees_stash_at_the_drop_is_kept_and_the_drop_repeated(
 ) -> None:
     other = _other_worktree(at_work)
     pushed: list[str] = []
-    really_run = development_set_aside.run_git
+    really_run = stash_drop.run_git
 
     def _run(args: Sequence[str], **options: object) -> object:
         if tuple(args[:2]) == ("stash", "drop") and len(pushed) < busy:
@@ -161,7 +161,7 @@ def test_another_worktrees_stash_at_the_drop_is_kept_and_the_drop_repeated(
             pushed.append("theirs")
         return really_run(args, **options)
 
-    monkeypatch.setattr(development_set_aside, "run_git", _run)
+    monkeypatch.setattr(stash_drop, "run_git", _run)
 
     with development_work_set_aside(at_work):
         _land(at_work, "other.txt", "landed\n")

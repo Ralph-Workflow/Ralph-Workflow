@@ -382,7 +382,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "754bb50b4fcfb85204139c0cfa77bcac631a5f2bb8a3b09af0566fe658d2f79d"
+    "9ae9137768be8ef126ba1d6793f4e6bba5cd73dec52189ed69b3d3474a97e6ed"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds git-state-before-agent, which records index and files before a "

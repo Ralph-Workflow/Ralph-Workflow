@@ -4,6 +4,7 @@ import os
 import re
 import shlex
 import stat
+import uuid
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -15,16 +16,36 @@ from ralph.git._dirty_paths import list_dirty_paths
 from ralph.git.merge import conflict_stage_entries, stage_paths, unmerged_paths
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.process.owner_stamp import own_identity
-from ralph.project_policy.restored_work import name_kept_versions, remember_resolved_work
+from ralph.project_policy.landing_lock import begin_landing
+from ralph.project_policy.restored_work import (
+    name_kept_versions,
+    remember_open_work,
+    remember_resolved_work,
+)
+from ralph.project_policy.stash_drop import drop_stash
 
 if TYPE_CHECKING:
     from ralph.git.git_run_result import GitRunResult
+    from ralph.project_policy.landing_lock import Landing
 
 __all__ = [
+    "ERRORS",
     "RestoreConflictResolver",
+    "content_is_back",
     "development_work_set_aside",
+    "file_blobs",
     "finish_late_restore",
+    "how_to_get_it",
+    "how_to_remove_it",
+    "keeps_modes",
+    "link_blob",
+    "merged_with_landed",
+    "names",
+    "only_staged_not_back",
+    "output",
+    "ralph_stashes",
     "stash_behind_conflict",
+    "stash_with_message",
     "warn_of_work_left_in_a_stash",
 ]
 
@@ -34,9 +55,8 @@ _EXECUTABLE_MODE: Final = "100755"
 _LIST_CHANGES: Final = ("diff", "--name-only", "--no-renames", "--no-relative", "-z")
 _PLAIN_NAME: Final = re.compile(r'[^"\r\n][^\r\n]*')
 _SHOWN_PATHS: Final = 5
-_DROP_ATTEMPTS: Final = 3
 _THEIRS: Final = 3
-_ERRORS: Final = (OSError, RuntimeError, ValueError)
+ERRORS: Final = (OSError, RuntimeError, ValueError)
 
 RestoreConflictResolver = Callable[[Path], bool]
 
@@ -45,7 +65,16 @@ def _git(root: Path, step: str, *args: str) -> GitRunResult:
     return run_git(args, cwd=root, label=f"policy-round:{step}")
 
 
-def _output(root: Path, step: str, *args: str) -> str:
+def _with_lock(root: Path, step: str, lock: int, *args: str) -> GitRunResult:
+    return run_git(
+        ("-c", "core.fsmonitor=false", "stash", *args),
+        cwd=root,
+        label=f"policy-round:{step}",
+        options=GitRunOptions(pass_fds=(lock,)),
+    )
+
+
+def output(root: Path, step: str, *args: str) -> str:
     result = _git(root, step, *args)
     if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout).strip()[:200])
@@ -56,7 +85,7 @@ def _reason(result: GitRunResult) -> str:
     return (result.stderr or result.stdout).strip()[:200]
 
 
-def _names(listing: str) -> frozenset[str]:
+def names(listing: str) -> frozenset[str]:
     return frozenset(name for name in listing.split("\0") if name)
 
 
@@ -64,17 +93,22 @@ def _place(root: Path) -> str:
     return f"in {root.resolve()}"
 
 
-def _ralph_stashes(root: Path) -> dict[str, str]:
-    listed = _output(root, "list", "stash", "list", "--format=%H %gs").splitlines()
+def ralph_stashes(root: Path) -> dict[str, str]:
+    listed = output(root, "list", "stash", "list", "--format=%H %gs").splitlines()
     entries = (line.partition(" ") for line in listed)
     return {sha: subject for sha, _, subject in entries if f": {_MESSAGE}" in subject}
 
 
+def stash_with_message(root: Path, message: str) -> str:
+    stashes = ralph_stashes(root).items()
+    return next((sha for sha, subject in stashes if subject.endswith(f": {message}")), "")
+
+
 def _own_stashes(root: Path) -> list[str]:
-    return [sha for sha, subject in _ralph_stashes(root).items() if subject.endswith(_place(root))]
+    return [sha for sha, subject in ralph_stashes(root).items() if subject.endswith(_place(root))]
 
 
-def _how_to_get_it(root: Path, sha: str) -> str:
+def how_to_get_it(root: Path, sha: str) -> str:
     folder = str(root.resolve().with_name(f"{root.resolve().name}-set-aside-{sha[:9]}"))
     create = shlex.join(("git", "-C", str(root), "worktree", "add", "--detach", folder, f"{sha}^1"))
     fill = shlex.join(("git", "-C", folder, "stash", "apply", "--index", sha))
@@ -83,7 +117,7 @@ def _how_to_get_it(root: Path, sha: str) -> str:
     )
 
 
-def _how_to_remove_it(root: Path, sha: str) -> str:
+def how_to_remove_it(root: Path, sha: str) -> str:
     where = shlex.join(("git", "-C", str(root), "stash"))
     return (
         f"Once you have everything, find the line with {sha} in "
@@ -91,28 +125,14 @@ def _how_to_remove_it(root: Path, sha: str) -> str:
     )
 
 
-def _dropped(root: Path, sha: str) -> bool:
-    listed = _output(root, "list", "stash", "list", "--format=%H").split()
-    if sha not in listed:
-        return True
-    dropped = _output(root, "drop-restored", "stash", "drop", f"stash@{{{listed.index(sha)}}}")
-    named = re.search(r"\(([0-9a-f]{40,64})\)", dropped)
-    other = sha if named is None else str(named.group(1))
-    if other == sha:
-        return True
-    subject = _output(root, "read-dropped", "log", "-1", "--format=%s", other).strip()
-    _output(root, "return-dropped", "stash", "store", "-m", subject, other)
-    return False
-
-
 def _drop(root: Path, sha: str) -> None:
-    if not any(_dropped(root, sha) for _attempt in range(_DROP_ATTEMPTS)):
+    if not drop_stash(root, sha):
         logger.warning(
             "all work is back in {}, but other worktrees kept using the stash, so {} is still in "
             "the list. {}",
             root,
             sha,
-            _how_to_remove_it(root, sha),
+            how_to_remove_it(root, sha),
         )
 
 
@@ -138,37 +158,42 @@ def _resolve_conflicted_restore(
     return True
 
 
-def _merged_with_landed(root: Path, sha: str) -> GitRunResult:
+def merged_with_landed(root: Path, sha: str) -> GitRunResult:
     merge = ("merge-tree", "--write-tree", "--no-messages", "--name-only", "-z")
     return _git(root, "merge-check", *merge, f"--merge-base={sha}^1", "HEAD", sha)
 
 
 def _tracked_not_back(root: Path, sha: str, *, applied: bool) -> frozenset[str]:
-    merged = _merged_with_landed(root, sha)
+    merged = merged_with_landed(root, sha)
     if merged.returncode > 1:
         if applied:
             return frozenset()
         raise RuntimeError(f"git could not confirm that all files are back: {_reason(merged)}")
     tree, _, conflicted = merged.stdout.partition("\0")
-    saved = _names(_output(root, "saved-changes", *_LIST_CHANGES, "HEAD", tree, "--"))
-    differs = _names(_output(root, "compare", *_LIST_CHANGES, tree, "--"))
-    return (saved & differs) - _names(conflicted)
+    saved = names(output(root, "saved-changes", *_LIST_CHANGES, "HEAD", tree, "--"))
+    differs = names(output(root, "compare", *_LIST_CHANGES, tree, "--"))
+    return (saved & differs) - names(conflicted)
 
 
-def _only_staged_not_back(root: Path, sha: str) -> frozenset[str]:
-    staged = _names(_output(root, "saved-index", *_LIST_CHANGES, f"{sha}^1", f"{sha}^2", "--"))
-    only_staged = staged & _names(
-        _output(root, "saved-index", *_LIST_CHANGES, f"{sha}^2", sha, "--")
-    )
+def only_staged_not_back(root: Path, sha: str) -> frozenset[str]:
+    staged = names(output(root, "saved-index", *_LIST_CHANGES, f"{sha}^1", f"{sha}^2", "--"))
+    only_staged = staged & names(output(root, "saved-index", *_LIST_CHANGES, f"{sha}^2", sha, "--"))
     if not only_staged:
         return only_staged
-    listed = _output(root, "compare-index", *_LIST_CHANGES, "--cached", f"{sha}^2", "--")
-    return only_staged & _names(listed)
+    listed = output(root, "compare-index", *_LIST_CHANGES, "--cached", f"{sha}^2", "--")
+    return only_staged & names(listed)
 
 
-def _file_blobs(root: Path, paths: list[str]) -> dict[str, str]:
-    if not paths:
-        return {}
+def file_blobs(root: Path, paths: list[str]) -> dict[str, str]:
+    plain = [path for path in paths if _PLAIN_NAME.fullmatch(path)]
+    blobs = _blobs_at_once(root, plain) if plain else {}
+    for path in paths:
+        if path not in blobs:
+            blobs[path] = output(root, "hash-restored-one", "hash-object", "--", path).strip()
+    return blobs
+
+
+def _blobs_at_once(root: Path, paths: list[str]) -> dict[str, str]:
     options = GitRunOptions(input_data=os.fsencode("\n".join(paths) + "\n"))
     label = "policy-round:hash-restored"
     hashed = run_git(("hash-object", "--stdin-paths"), cwd=root, label=label, options=options)
@@ -177,7 +202,7 @@ def _file_blobs(root: Path, paths: list[str]) -> dict[str, str]:
     return dict(zip(paths, hashed.stdout.split(), strict=True))
 
 
-def _link_blob(root: Path, path: str) -> str:
+def link_blob(root: Path, path: str) -> str:
     options = GitRunOptions(input_data=os.fsencode((root / path).readlink()))
     label = "policy-round:hash-restored-link"
     return run_git(
@@ -185,7 +210,7 @@ def _link_blob(root: Path, path: str) -> str:
     ).stdout.strip()
 
 
-def _keeps_modes(root: Path) -> bool:
+def keeps_modes(root: Path) -> bool:
     answer = _git(root, "file-modes", "config", "--type=bool", "--default=true", "core.fileMode")
     return answer.stdout.strip() != "false"
 
@@ -195,13 +220,13 @@ def _is_executable(path: Path) -> bool:
 
 
 def _untracked_not_back(root: Path, sha: str) -> frozenset[str]:
-    parents = _output(root, "saved-parents", "rev-list", "--parents", "--max-count=1", sha).split()
+    parents = output(root, "saved-parents", "rev-list", "--parents", "--max-count=1", sha).split()
     if len(parents) <= len(("commit", "base", "index")):
         return frozenset()
     saved: dict[str, str] = {}
     links: set[str] = set()
     executable: set[str] = set()
-    for row in _output(root, "saved-untracked", "ls-tree", "-r", "-z", parents[-1]).split("\0"):
+    for row in output(root, "saved-untracked", "ls-tree", "-r", "-z", parents[-1]).split("\0"):
         details, separator, path = row.partition("\t")
         if not separator:
             continue
@@ -216,43 +241,50 @@ def _untracked_not_back(root: Path, sha: str) -> frozenset[str]:
         for path in saved
         if path not in links and (root / path).is_file() and not (root / path).is_symlink()
     ]
-    found = _file_blobs(root, [path for path in files if _PLAIN_NAME.fullmatch(path)])
-    for path in files:
-        if path not in found:
-            found[path] = _git(root, "hash-restored-one", "hash-object", "--", path).stdout.strip()
-    found.update((path, _link_blob(root, path)) for path in links if (root / path).is_symlink())
+    found = file_blobs(root, files)
+    found.update((path, link_blob(root, path)) for path in links if (root / path).is_symlink())
     missing = {path for path, blob in saved.items() if found.get(path) != blob}
-    if _keeps_modes(root):
+    if keeps_modes(root):
         missing.update(p for p in files if _is_executable(root / p) != (p in executable))
     return frozenset(missing)
+
+
+def content_is_back(root: Path, sha: str) -> bool:
+    saved = names(output(root, "saved-changes", *_LIST_CHANGES, f"{sha}^1", sha, "--"))
+    differs = names(output(root, "compare", *_LIST_CHANGES, sha, "--"))
+    return not (saved & differs or _untracked_not_back(root, sha))
 
 
 def _not_back(root: Path, sha: str, *, applied: bool) -> list[str]:
     return sorted(
         _tracked_not_back(root, sha, applied=applied)
-        | _only_staged_not_back(root, sha)
+        | only_staged_not_back(root, sha)
         | _untracked_not_back(root, sha)
     )
 
 
-def _finish(root: Path, sha: str, *, applied: bool) -> str:
+def _finish(root: Path, sha: str, *, applied: bool, landing: Landing | None = None) -> str:
     missing = _not_back(root, sha, applied=applied)
     if missing:
         more = f" and {len(missing) - _SHOWN_PATHS} more" if len(missing) > _SHOWN_PATHS else ""
         shown = ", ".join(missing[:_SHOWN_PATHS])
         return f"these files are not back as they were saved: {shown}{more}"
+    if landing is not None:
+        landing.note_that_content_is_back()
     _drop(root, sha)
     return ""
 
 
-def _put_back(root: Path, sha: str, resolver: RestoreConflictResolver | None) -> str:
-    exact = _git(root, "restore", "stash", "apply", "--index", sha)
-    last = exact if exact.returncode == 0 else _git(root, "restore", "stash", "apply", sha)
+def _put_back(
+    root: Path, landing: Landing, sha: str, resolver: RestoreConflictResolver | None, lock: int
+) -> str:
+    exact = _with_lock(root, "restore", lock, "apply", "--index", sha)
+    last = exact if exact.returncode == 0 else _with_lock(root, "restore", lock, "apply", sha)
     if last.returncode == 0:
-        return _finish(root, sha, applied=True)
+        return _finish(root, sha, applied=True, landing=landing)
     if _resolve_conflicted_restore(root, sha, resolver):
         return _finish(root, sha, applied=False)
-    if _merged_with_landed(root, sha).returncode == 0 and not unmerged_paths(root):
+    if merged_with_landed(root, sha).returncode == 0 and not unmerged_paths(root):
         return _finish(root, sha, applied=False) and _both_reasons(exact, last)
     return _both_reasons(exact, last)
 
@@ -264,39 +296,51 @@ def _both_reasons(exact: GitRunResult, last: GitRunResult) -> str:
     return first or second or "git gave no reason"
 
 
+def _tell_the_next_agents(root: Path, sha: str) -> None:
+    try:
+        missing = _not_back(root, sha, applied=False) or [*_unmerged(root)]
+        if missing:
+            remember_open_work(root, sha, missing)
+    except ERRORS as exc:
+        logger.warning("the next agents could not be told about {}: {}", sha, exc)
+
+
 def _done(root: Path, sha: str, step: Callable[[], str]) -> bool:
     try:
         reason = step()
-    except _ERRORS as exc:
+    except ERRORS as exc:
         reason = str(exc)
     if reason:
+        _tell_the_next_agents(root, sha)
         logger.error(
             "development work could not be put back completely in {} ({}). All of it stays in the "
             "stash {}. {}\n{}",
             root,
             reason,
             sha,
-            _how_to_get_it(root, sha),
-            _how_to_remove_it(root, sha),
+            how_to_get_it(root, sha),
+            how_to_remove_it(root, sha),
         )
     return not reason
 
 
-def _restored(root: Path, sha: str, resolver: RestoreConflictResolver | None) -> bool:
-    return _done(root, sha, lambda: _put_back(root, sha, resolver))
+def _restored(
+    root: Path, landing: Landing, sha: str, resolver: RestoreConflictResolver | None, lock: int
+) -> bool:
+    return _done(root, sha, lambda: _put_back(root, landing, sha, resolver, lock))
 
 
 def _saved_blobs(root: Path, sha: str, paths: Sequence[str]) -> dict[str, str]:
-    rows = _output(root, "saved-blobs", "ls-tree", "-r", "-z", sha, "--", *paths).split("\0")
+    rows = output(root, "saved-blobs", "ls-tree", "-r", "-z", sha, "--", *paths).split("\0")
     entries = (row.partition("\t") for row in rows if row)
     return {path: details.split()[2] for details, _, path in entries}
 
 
 def _conflicts_with_landed(root: Path, sha: str) -> frozenset[str]:
-    merged = _merged_with_landed(root, sha)
+    merged = merged_with_landed(root, sha)
     if merged.returncode != 1:
         return frozenset()
-    return _names(merged.stdout.partition("\0")[2])
+    return names(merged.stdout.partition("\0")[2])
 
 
 def stash_behind_conflict(root: Path, paths: Sequence[str]) -> str:
@@ -316,7 +360,7 @@ def stash_behind_conflict(root: Path, paths: Sequence[str]) -> str:
             ),
             "",
         )
-    except _ERRORS as exc:
+    except ERRORS as exc:
         logger.warning("the stash behind the conflict could not be found: {}", exc)
         return ""
 
@@ -337,38 +381,53 @@ def development_work_set_aside(
     if not list_dirty_paths(root):
         yield False
         return
-    earlier = _own_stashes(root)
-    message = f"{_MESSAGE} ({own_identity()}) {_place(root)}"
-    pushed = _git(root, "set-aside", "stash", "push", "--include-untracked", "--message", message)
+    name = uuid.uuid4().hex
+    message = f"{_MESSAGE} ({own_identity()} {name}) {_place(root)}"
+    with begin_landing(root, name, message) as (landing, lock):
+        saved = _set_aside(root, landing, resolver, lock)
+        if not saved:
+            landing.finish()
+        try:
+            yield bool(saved)
+        finally:
+            if saved:
+                _restored(root, landing, saved, resolver, lock)
+                landing.finish()
+
+
+def _set_aside(
+    root: Path, landing: Landing, resolver: RestoreConflictResolver | None, lock: int
+) -> str:
+    message = landing.message
+    push = ("push", "--include-untracked", "--message", message)
+    pushed = _with_lock(root, "set-aside", lock, *push)
     try:
-        saved = next((sha for sha in _own_stashes(root) if sha not in earlier), None)
-    except _ERRORS as exc:
+        saved = stash_with_message(root, message)
+    except ERRORS as exc:
         raise RuntimeError(
             f"the stash list could not be read ({exc}); if files are missing, they are in the "
             f"stash '{message}'"
         ) from exc
-    if pushed.returncode != 0:
-        detail = (pushed.stderr or pushed.stdout).strip()[:200]
-        if saved is None:
-            raise RuntimeError(f"could not set development work aside, nothing moved: {detail}")
-        whereabouts = (
-            "it is back in the working tree"
-            if _restored(root, saved, resolver)
-            else f"it is in the stash {saved}"
-        )
-        raise RuntimeError(f"could not set development work aside, {whereabouts}: {detail}")
-    try:
-        yield saved is not None
-    finally:
-        if saved is not None:
-            _restored(root, saved, resolver)
+    if pushed.returncode == 0:
+        return saved
+    detail = (pushed.stderr or pushed.stdout).strip()[:200]
+    if not saved:
+        landing.finish()
+        raise RuntimeError(f"could not set development work aside, nothing moved: {detail}")
+    whereabouts = (
+        "it is back in the working tree"
+        if _restored(root, landing, saved, resolver, lock)
+        else f"it is in the stash {saved}"
+    )
+    landing.finish()
+    raise RuntimeError(f"could not set development work aside, {whereabouts}: {detail}")
 
 
 def warn_of_work_left_in_a_stash(root: Path) -> None:
     name_kept_versions(root)
     try:
-        stashes = _ralph_stashes(root)
-    except _ERRORS as exc:
+        stashes = ralph_stashes(root)
+    except ERRORS as exc:
         logger.debug("the stash list could not be read: {}", exc)
         return
     for sha, subject in stashes.items():
@@ -384,6 +443,6 @@ def warn_of_work_left_in_a_stash(root: Path) -> None:
             whose,
             sha,
             subject,
-            _how_to_get_it(root, sha),
-            _how_to_remove_it(root, sha),
+            how_to_get_it(root, sha),
+            how_to_remove_it(root, sha),
         )
