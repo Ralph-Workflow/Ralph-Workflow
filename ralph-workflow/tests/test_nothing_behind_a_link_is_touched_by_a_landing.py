@@ -279,3 +279,39 @@ def test_a_landing_waits_while_the_folder_for_saved_files_is_a_link(
     assert list(goal.iterdir()) == []
     assert (root / _FILE).read_text(encoding="utf-8") == _MINE
     assert any(f"{store} is a link" in message for message in messages)
+
+
+@pytest.mark.parametrize("there", [False, True])
+def test_a_landing_waits_while_the_folder_for_files_on_the_move_is_a_link(
+    root: Path, messages: list[str], there: bool
+) -> None:
+    goal = root.parent / "outside"
+    if there:
+        _write(goal / "private.txt", _MINE)
+    folder = Path(_git(root, "rev-parse", "--absolute-git-dir")) / "ralph-moved-away"
+    folder.symlink_to(goal)
+    _commit(root.parent / "main", _FILE, _LANDED)
+    _write(root / _FILE, _MINE)
+    before = _seen(goal)
+
+    _land(root)
+    _start(root)
+
+    assert goal.exists() is there
+    assert _seen(goal) == before
+    assert (root / _FILE).read_text(encoding="utf-8") == _MINE
+    assert any(f"{folder} is a link" in message for message in messages)
+
+
+@pytest.mark.parametrize("content", [_MINE, "different\n"])
+def test_an_old_leftover_behind_a_link_stays(root: Path, content: str) -> None:
+    _kill_a_landing(root)
+    goal = _goal(root, "outside")
+    _write(goal / ".ralph-aside-0123456789abcdef-4711", content)
+    shutil.rmtree(root / "kept", ignore_errors=True)
+    (root / "kept").symlink_to(goal)
+    before = _seen(goal)
+
+    _start(root)
+
+    assert _seen(goal) == before

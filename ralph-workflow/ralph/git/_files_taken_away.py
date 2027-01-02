@@ -18,6 +18,8 @@ __all__ = [
     "files_taken_away",
     "forget_taken_away",
     "note_taken_away",
+    "on_one_disk",
+    "own_git_folder",
     "shared_git_folder",
 ]
 
@@ -39,12 +41,16 @@ def shared_git_folder(root: Path) -> Path:
     return _git_folders(root)[1].resolve()
 
 
-def _note_of(root: Path) -> Path:
-    return _git_folders(root)[0] / _NOTE
+def own_git_folder(root: Path) -> Path:
+    return _git_folders(root)[0]
+
+
+def on_one_disk(one: Path, other: Path) -> bool:
+    return one.stat().st_dev == other.stat().st_dev
 
 
 def files_taken_away(root: Path) -> dict[str, str]:
-    note = _note_of(root)
+    note = own_git_folder(root) / _NOTE
     try:
         content = b"" if note.is_symlink() else DEFAULT_FILE_BACKEND.read_bytes(note)
     except FileNotFoundError:
@@ -78,4 +84,4 @@ def forget_taken_away(root: Path, paths: Iterable[str]) -> None:
 
 
 def _write(root: Path, noted: Mapping[str, str]) -> None:
-    write_whole_text(DEFAULT_FILE_BACKEND, _note_of(root), json.dumps(noted))
+    write_whole_text(DEFAULT_FILE_BACKEND, own_git_folder(root) / _NOTE, json.dumps(noted))

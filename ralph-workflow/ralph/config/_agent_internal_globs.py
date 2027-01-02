@@ -31,11 +31,13 @@ AGENT_INTERNAL_ROOT_BASENAMES: frozenset[str] = (
 AGENT_INTERNAL_TOP_LEVEL_BASENAMES: frozenset[str] = (
     _agent_internal_paths_module.AGENT_INTERNAL_TOP_LEVEL_BASENAMES
 )
+MOVED_AWAY_GLOB: str = _agent_internal_paths_module.MOVED_AWAY_GLOB
 WRITE_STAGING_GLOB: str = _agent_internal_paths_module.WRITE_STAGING_GLOB
 
 __all__ = [
     "AGENT_INTERNAL_DIR_GLOBS",
     "AGENT_INTERNAL_ROOT_BASENAMES",
     "AGENT_INTERNAL_TOP_LEVEL_BASENAMES",
+    "MOVED_AWAY_GLOB",
     "WRITE_STAGING_GLOB",
 ]

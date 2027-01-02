@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from ralph.git.kept_versions import remove_old_versions
 from ralph.git.no_longer_ignored import files_to_leave_out
-from ralph.git.saved_local_files import name_saved_files
+from ralph.git.saved_local_files import name_saved_files, take_in_leftovers
 from ralph.pipeline.auto_integrate_record import record_path
 from ralph.pipeline.auto_integrate_recovery import build_recovery_context
 from ralph.pipeline.integration_preservation_bundle import name_changes_that_are_not_back
@@ -29,6 +29,7 @@ def recover_interrupted_integration(
 ) -> object:
     root = Path(scope.root)
     warn_of_work_left_in_a_stash(root)
+    take_in_leftovers(root)
     put_back_when_nothing_is_open(root)
     files_to_leave_out(root)
     name_saved_files(root)

@@ -57,6 +57,7 @@ _AGENT_INTERNAL_COMPLETION_SENTINEL_GLOB: str = "completion_seen_*.json"
 
 WRITE_STAGING_NAME: str = ".ralph-write"
 WRITE_STAGING_GLOB: str = f"{WRITE_STAGING_NAME}.*"
+MOVED_AWAY_GLOB: str = ".ralph-aside-*"
 
 _AGENT_INTERNAL_DIR_FILE_EXTENSIONS: dict[str, frozenset[str]] = {
     "raw": frozenset({".log"}),

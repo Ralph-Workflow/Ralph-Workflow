@@ -18,6 +18,7 @@ from ralph.config._agent_internal_globs import (
     AGENT_INTERNAL_DIR_GLOBS,
     AGENT_INTERNAL_ROOT_BASENAMES,
     AGENT_INTERNAL_TOP_LEVEL_BASENAMES,
+    MOVED_AWAY_GLOB,
     WRITE_STAGING_GLOB,
 )
 from ralph.config._bootstrap_backup import (
@@ -91,6 +92,7 @@ _DEFAULT_GIT_EXCLUDE_PATTERNS: tuple[str, ...] = (
     *tuple(f".agent/{name}" for name in sorted(AGENT_INTERNAL_TOP_LEVEL_BASENAMES)),
     *tuple(f"/{name}" for name in sorted(AGENT_INTERNAL_ROOT_BASENAMES)),
     WRITE_STAGING_GLOB,
+    MOVED_AWAY_GLOB,
 )
 
 

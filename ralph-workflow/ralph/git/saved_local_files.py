@@ -20,12 +20,16 @@ from ralph.git._files_taken_away import (
     files_taken_away,
     forget_taken_away,
     note_taken_away,
+    on_one_disk,
+    own_git_folder,
     shared_git_folder,
 )
 from ralph.git._said_once import stop_saying, warn_once
 from ralph.git.git_file_list import without_entries_behind_links
 from ralph.git.merge_obstructions import listed_paths
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
+from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
+from ralph.phases._agent_internal_paths import MOVED_AWAY_GLOB, WRITE_STAGING_NAME
 from ralph.process.manager import SubprocessError
 from ralph.workspace._whole_write import copy_whole_file
 from ralph.workspace.fs import FsWorkspace
@@ -33,15 +37,22 @@ from ralph.workspace.fs import FsWorkspace
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
 
-__all__ = ["SAVE_FAILURES", "SavedFiles", "name_saved_files", "put_back_files", "save_files"]
+__all__ = [
+    "SAVE_FAILURES",
+    "SavedFiles",
+    "name_saved_files",
+    "put_back_files",
+    "save_files",
+    "take_in_leftovers",
+]
 
 SAVE_FAILURES: Final = (SubprocessError, OSError, RuntimeError, ValueError)
 _KEPT_FOR: Final = timedelta(days=90)
 _PRIVATE: Final = 0o700
 _KEY_LENGTH: Final = 16
 _DROPPED: Final = ".dropped"
-_ASIDE: Final = ".ralph-aside-"
-_LEFT_BEHIND_AFTER_SECONDS: Final = 60 * 60
+_MOVED_AWAY: Final = "ralph-moved-away"
+_IGNORES: Final = ".gitignore"
 _STAYS: Final = "a local file stays where it is"
 _LINK_ABOVE: Final = "a folder above it is a link now"
 _SHOWN_FILES: Final = 5
@@ -101,10 +112,13 @@ class SavedFiles:
 
 
 def _store_of(root: Path) -> Path:
-    store = shared_git_folder(root) / SAVED_FILES
-    if store.is_symlink():
-        raise RuntimeError(f"{store} is a link, and Ralph Workflow saves no file behind a link")
-    return store
+    return _no_link(shared_git_folder(root) / SAVED_FILES)
+
+
+def _no_link(folder: Path) -> Path:
+    if folder.is_symlink():
+        raise RuntimeError(f"{folder} is a link, and Ralph Workflow saves no file behind a link")
+    return folder
 
 
 def _key(source: Path, path: str) -> str:
@@ -182,14 +196,28 @@ def _forget(root: Path, paths: set[str]) -> None:
         logger.warning("the note on files moved away in {} could not be updated: {}", root, exc)
 
 
-def _aside(place: Path, saved: _SavedCopy) -> Path:
-    return place.with_name(f"{_ASIDE}{saved.folder.name}-{uuid4().hex}")
+def _moved_away(root: Path) -> Path:
+    git_folder = own_git_folder(root)
+    if on_one_disk(root, git_folder):
+        folder = _no_link(git_folder / _MOVED_AWAY)
+        folder.mkdir(mode=_PRIVATE, exist_ok=True)
+        return folder
+    folder = _no_link(_no_link(root / ".agent") / _MOVED_AWAY)
+    folder.parent.mkdir(exist_ok=True)
+    folder.mkdir(mode=_PRIVATE, exist_ok=True)
+    write_text_if_changed(DEFAULT_FILE_BACKEND, folder / _IGNORES, "*\n")
+    return folder
+
+
+def _aside(root: Path, saved: _SavedCopy) -> Path:
+    return _moved_away(root) / f"{saved.folder.name}-{uuid4().hex}"
 
 
 def _took_away(root: Path, saved: _SavedCopy) -> bool:
     place = root / saved.path
-    aside = _aside(place, saved)
+    aside: Path | None = None
     try:
+        aside = _aside(root, saved)
         if not _is_the_saved_version(saved.copy, saved):
             raise RuntimeError(f"its copy in {saved.folder} is not complete")
         _place_in(root, saved.path).rename(aside)
@@ -201,7 +229,9 @@ def _took_away(root: Path, saved: _SavedCopy) -> bool:
         _move_to_vacant_place(aside, _place_in(root, saved.path))
         raise RuntimeError("it changed while it was being saved")
     except SAVE_FAILURES as exc:
-        earlier = f". An earlier version is in {aside}" if _is_there(aside) else ""
+        earlier = (
+            f". An earlier version is in {aside}" if aside is not None and _is_there(aside) else ""
+        )
         warn_once(
             _STAYS,
             place,
@@ -241,8 +271,9 @@ def _is_vacant(root: Path, path: str) -> bool:
 
 def _was_put_back(root: Path, saved: _SavedCopy) -> bool:
     place = root / saved.path
-    aside = _aside(place, saved)
+    aside: Path | None = None
     try:
+        aside = _aside(root, saved)
         place.parent.mkdir(parents=True, exist_ok=True)
         _copy(saved.copy, aside)
         if not _is_the_saved_version(aside, saved):
@@ -250,7 +281,8 @@ def _was_put_back(root: Path, saved: _SavedCopy) -> bool:
         _move_to_vacant_place(aside, _place_in(root, saved.path))
     except SAVE_FAILURES as exc:
         with suppress(OSError):
-            aside.unlink(missing_ok=True)
+            if aside is not None:
+                aside.unlink(missing_ok=True)
         logger.error(
             "{} could not be put back after an update that did not happen: {}. It is saved until "
             "{}; get it in a new folder with `{}`",
@@ -349,36 +381,65 @@ def _some_names(names: Sequence[str]) -> str:
     return f"{shown} and {more} more" if more > 0 else shown
 
 
-def _clear_up_after_a_kill(root: Path, store: Path) -> None:
-    for folder in DEFAULT_FILE_BACKEND.glob(store, "*"):
-        for path in _files_in(folder):
-            saved = _SavedCopy(path, folder / path, folder, 0)
-            beside = DEFAULT_FILE_BACKEND.glob((root / path).parent, f"{_ASIDE}{folder.name}-*")
-            for aside in list(beside):
-                _put_right(root / path, aside, saved)
-
-
-def _put_right(place: Path, aside: Path, saved: _SavedCopy) -> None:
+def take_in_leftovers(root: Path) -> None:
+    beside: dict[Path, list[_SavedCopy]] = {}
     try:
-        if time.time() - aside.lstat().st_ctime < _LEFT_BEHIND_AFTER_SECONDS:
-            return
-        complete = _is_the_saved_version(aside, saved)
-        if complete and not _is_there(place):
-            _move_to_vacant_place(aside, place)
-            return
-        if complete and _is_the_saved_version(saved.copy, saved):
-            aside.unlink()
-            return
-        reason = f"it differs from the copy in {saved.folder}"
+        for folder in DEFAULT_FILE_BACKEND.glob(_store_of(root), "*"):
+            for path in without_entries_behind_links(root, _files_in(folder)):
+                copy = _SavedCopy(path, folder / path, folder, 0)
+                beside.setdefault((root / path).parent, []).append(copy)
     except SAVE_FAILURES as exc:
-        reason = str(exc)
-    logger.warning(
-        "{} was left behind when Ralph Workflow was killed while it moved {}. It stays, because {}. "
-        "Delete it when you do not need it",
-        aside,
-        place,
-        reason,
-    )
+        logger.warning("files left behind in {} could not be looked for: {}", root, exc)
+        return
+    for parent, copies in beside.items():
+        for leftover in list(DEFAULT_FILE_BACKEND.glob(parent, MOVED_AWAY_GLOB)):
+            if not _is_behind_a_link(root, copies[0].path):
+                _take_in(root, leftover, copies)
+
+
+def _take_in(root: Path, leftover: Path, copies: Sequence[_SavedCopy]) -> None:
+    try:
+        same = [saved for saved in copies if _is_saved_as(leftover, saved)]
+        if same:
+            note_taken_away(root, {saved.path: saved.folder.name for saved in same})
+            leftover.unlink()
+        else:
+            leftover.rename(_moved_away(root) / leftover.name)
+    except SAVE_FAILURES as exc:
+        logger.warning(
+            "{} was left behind when Ralph Workflow was killed while it moved a local file, and it "
+            "could not be taken out of the project: {}. Do not commit it",
+            leftover,
+            exc,
+        )
+
+
+def _clear_up_after_a_kill(root: Path, store: Path) -> None:
+    for leftover in list(DEFAULT_FILE_BACKEND.glob(_moved_away(root), "*")):
+        if leftover.name == _IGNORES:
+            continue
+        if leftover.name.startswith(WRITE_STAGING_NAME) or _has_a_copy(store, leftover):
+            leftover.unlink()
+            continue
+        logger.warning(
+            "{} was left behind when Ralph Workflow was killed while it moved a local file in {}. "
+            "It stays, because it differs from every saved copy. Delete it when you do not need it",
+            leftover,
+            root,
+        )
+
+
+def _has_a_copy(store: Path, leftover: Path) -> bool:
+    folder = store / leftover.name.partition("-")[0]
+    copies = [_SavedCopy(path, folder / path, folder, 0) for path in _files_in(folder)]
+    return any(_is_saved_as(leftover, saved) for saved in copies)
+
+
+def _is_saved_as(leftover: Path, saved: _SavedCopy) -> bool:
+    try:
+        return _is_the_saved_version(leftover, saved) and _is_the_saved_version(saved.copy, saved)
+    except OSError:
+        return False
 
 
 def put_back_files(root: Path) -> None:

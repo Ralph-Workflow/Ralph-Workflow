@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import os
 import shlex
+import signal
 import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 import pytest
 from loguru import logger
@@ -13,10 +16,12 @@ from loguru import logger
 from ralph.config.models import UnifiedConfig
 from ralph.git import git_command_queue, saved_local_files
 from ralph.git.git_run_result import GitRunResult
+from ralph.git.operations import stage_all
 from ralph.git.saved_local_files import name_saved_files, save_files
 from ralph.pipeline.auto_integrate import auto_integrate_after_commit
 from ralph.pipeline.auto_integrate_rebase_merge import run_rebase_or_merge
 from ralph.pipeline.rebase_state import RebaseState
+from ralph.project_policy.integration_recovery import recover_interrupted_integration
 from ralph.workspace.scope import WorkspaceScope
 
 if TYPE_CHECKING:
@@ -26,6 +31,10 @@ if TYPE_CHECKING:
     from ralph.git.subprocess_runner import GitRunOptions
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_what_a_kill_left_behind_is_put_right_at_a_later_start": (
+        "a start takes leftovers out of the project at once, not after an hour, because a commit "
+        "could pick them up until then; an edited one is kept in the git folder and named there"
+    ),
     "test_a_landing_goes_on_and_the_users_version_is_saved_and_named": (
         "the shown command copies into a new folder in the home folder now, where no commit of the "
         "run can pick the file up; the test gives it a home folder and checks the same content"
@@ -514,13 +523,12 @@ def _killed_while_taking_away(run: _Run) -> Path:
     run.commit(run.root, "own.txt")
     run.write(run.root, "notes.txt")
     save_files(run.root, ["notes.txt"])
-    key = run.saved()["notes.txt"].parent.name
-    return (run.root / "notes.txt").rename(run.root / f".ralph-aside-{key}-1")
+    return (run.root / "notes.txt").rename(run.root / f".ralph-aside-{uuid4().hex}")
 
 
 @pytest.mark.parametrize("meanwhile", ["nothing", "a newer file", "the aside was edited"])
 def test_what_a_kill_left_behind_is_put_right_at_a_later_start(
-    run: _Run, messages: list[str], monkeypatch: pytest.MonkeyPatch, meanwhile: str
+    run: _Run, messages: list[str], meanwhile: str
 ) -> None:
     aside = _killed_while_taking_away(run)
     notes = run.root / "notes.txt"
@@ -528,21 +536,80 @@ def test_what_a_kill_left_behind_is_put_right_at_a_later_start(
         notes.write_text("newer\n", encoding="utf-8")
     if meanwhile == "the aside was edited":
         aside.write_text("edited\n", encoding="utf-8")
-    left = notes.read_text(encoding="utf-8") if notes.exists() else None
 
-    name_saved_files(run.root)
-    assert aside.exists()
+    _start(run)
 
-    now = saved_local_files.time.time()
-    monkeypatch.setattr(saved_local_files.time, "time", lambda: now + 2 * 60 * 60)
-    name_saved_files(run.root)
-
+    assert list(run.root.glob(".ralph-aside-*")) == []
+    compared = [message for message in messages if "notes.txt: compare with" in message]
+    if meanwhile == "nothing":
+        assert notes.read_text(encoding="utf-8") == _MINE
+        assert compared == []
+    if meanwhile == "a newer file":
+        assert notes.read_text(encoding="utf-8") == "newer\n"
+        assert len(compared) == 1
     if meanwhile == "the aside was edited":
-        assert aside.read_text(encoding="utf-8") == "edited\n"
-        assert any(str(aside) in message for message in messages)
-        return
-    assert not aside.exists()
-    assert notes.read_text(encoding="utf-8") == (left or _MINE)
+        kept = Path(run.git("rev-parse", "--absolute-git-dir")) / "ralph-moved-away" / aside.name
+        assert kept.read_text(encoding="utf-8") == "edited\n"
+        assert any(str(kept) in message for message in messages)
+
+
+_KILLED_WHILE_MOVING = """
+import os, signal, sys
+from pathlib import Path
+from ralph.git import saved_local_files
+from ralph.pipeline.auto_integrate_rebase_merge import run_rebase_or_merge
+
+root = Path(sys.argv[1])
+rename = os.rename
+if sys.argv[2]:
+    saved_local_files.on_one_disk = lambda *_places: False
+
+def rename_and_die(source, target, **kwargs):
+    rename(source, target, **kwargs)
+    if Path(str(source)) == root / ".env":
+        os.kill(os.getpid(), signal.SIGKILL)
+
+os.rename = rename_and_die
+run_rebase_or_merge(root, "main", None)
+"""
+
+
+@pytest.mark.parametrize("other_disk", [False, True])
+@pytest.mark.parametrize("started_again", [False, True])
+def test_a_kill_while_an_ignored_file_is_moved_puts_nothing_into_a_commit(
+    run: _Run, monkeypatch: pytest.MonkeyPatch, started_again: bool, other_disk: bool
+) -> None:
+    if other_disk:
+        monkeypatch.setattr(saved_local_files, "on_one_disk", lambda *_places: False)
+    run.write(run.root, ".gitignore", ".env\n.agent/\n")
+    run.git("add", "-A")
+    run.git("commit", "-qm", "ignore")
+    run.commit(run.main, ".env", "example\n")
+    run.write(run.root, ".env")
+    (run.root / ".env").chmod(0o600)
+    killed = subprocess.run(
+        [sys.executable, "-c", _KILLED_WHILE_MOVING, str(run.root), "other" * other_disk],
+        check=False,
+        capture_output=True,
+        timeout=50,
+    )
+    assert killed.returncode == -signal.SIGKILL
+    assert not (run.root / ".env").exists()
+
+    if started_again:
+        _start(run)
+    run.git("add", "--all")
+    stage_all(run.root)
+
+    assert run.git("diff", "--cached", "--name-only") == ""
+    assert (run.root / ".env").exists() is started_again
+    if started_again:
+        assert (run.root / ".env").stat().st_mode & 0o777 == 0o600
+
+
+def _start(run: _Run) -> None:
+    config = UnifiedConfig.model_validate({"general": {"auto_integrate_target": "main"}})
+    recover_interrupted_integration(WorkspaceScope(run.root), config, lambda: None)
 
 
 def test_a_start_names_the_first_saved_files(run: _Run, messages: list[str]) -> None:
