@@ -36,6 +36,7 @@ _INFRASTRUCTURE_DAEMONS = (
 )
 _RALPH_ENGINE_CMDLINE_MARKERS = (b"ralph._launcher_environment", b"\x00-m\x00ralph.")
 _RALPH_ENGINE_LOCK_HOLD_BOUND_S = 120.0
+LOCK_ONLY_GIT_TAKES = "packed-refs.lock"
 
 
 def _is_git_process(proc_root: Path, pid_str: str) -> bool:
@@ -532,6 +533,8 @@ def _rule_out_unreadable(
     uids: tuple[int, ...] | None,
     lock_uid: int | None,
     lock_age_s: float | None,
+    *,
+    only_git_takes_it: bool = False,
 ) -> Literal["dead", "unknown"]:
     if lock_uid is not None and uids is not None and lock_uid not in uids:
         return "dead"
@@ -540,10 +543,9 @@ def _rule_out_unreadable(
     if lock_age_s is not None and lock_age_s > _UNPROVABLE_LOCK_CEILING_S:
         return "dead"
     if (
-        lock_age_s is not None
-        and lock_age_s > _RALPH_ENGINE_LOCK_HOLD_BOUND_S
-        and _is_ralph_engine(proc_root, pid_str)
-    ):
+        only_git_takes_it
+        or (lock_age_s is not None and lock_age_s > _RALPH_ENGINE_LOCK_HOLD_BOUND_S)
+    ) and _is_ralph_engine(proc_root, pid_str):
         return "dead"
     return "unknown"
 
@@ -611,7 +613,14 @@ def _check_pid_liveness(
         )
         return "unknown" if may_hold else "dead"
     if fd_status == "unknown":
-        return _rule_out_unreadable(proc_root, pid_str, uids, lock_uid, lock_age_s)
+        return _rule_out_unreadable(
+            proc_root,
+            pid_str,
+            uids,
+            lock_uid,
+            lock_age_s,
+            only_git_takes_it=Path(lock_resolved).name == LOCK_ONLY_GIT_TAKES,
+        )
     is_non_git = _can_rule_out_non_git_process(proc_root, pid_str)
     if is_non_git and not _non_git_touches_repo(
         proc_root, pid_str, pid_dir, live_cwds, common_worktrees_dir, gitdir, gitdir_common

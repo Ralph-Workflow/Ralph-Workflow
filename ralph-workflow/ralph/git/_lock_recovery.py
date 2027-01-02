@@ -79,6 +79,7 @@ from ralph.git._lock_proc_inspect import (
     _INFRASTRUCTURE_DAEMONS,
     _READ_ONLY_GIT_SUBCOMMANDS,
     _UNPROVABLE_LOCK_CEILING_S,
+    LOCK_ONLY_GIT_TAKES,
     _can_rule_out_non_git_process,
     _check_git_liveness,
     _check_pid_liveness,
@@ -110,6 +111,7 @@ from ralph.timeout_defaults import GIT_SUBPROCESS_TIMEOUT_SECONDS, GIT_TERMINATE
 _STALE_GIT_LOCK_AGE_SECONDS = 10.0
 _STALE_LOCK_PROBE_TIMEOUT_S = 10.0
 _STALE_LOCK_PROBE_AGE_DIVISOR_S = 300.0
+_LOCK_ONLY_GIT_TAKES_PROBE_TIMEOUT_S = 3.0
 _LIVE_HOLDER_PATIENCE_S = GIT_SUBPROCESS_TIMEOUT_SECONDS + GIT_TERMINATE_GRACE_SECONDS
 LIVE_HOLDER_PATIENCE_S: Final[float] = _LIVE_HOLDER_PATIENCE_S
 _LIVE_HOLDER_POLL_S = 3.0
@@ -342,9 +344,12 @@ def _stale_probe_timeout_s(age_seconds: float) -> float:
 
 def _probe_timeout_for(lock_path: Path) -> float:
     try:
-        return _stale_probe_timeout_s(time.time() - lock_path.stat().st_mtime)
+        by_age = _stale_probe_timeout_s(time.time() - lock_path.stat().st_mtime)
     except OSError:
         return _PROBE_TIMEOUT_S
+    if lock_path.name == LOCK_ONLY_GIT_TAKES:
+        return max(by_age, _LOCK_ONLY_GIT_TAKES_PROBE_TIMEOUT_S)
+    return by_age
 
 
 def check_lock_holder(
