@@ -103,11 +103,11 @@ FORBIDDEN_PRESENT_TENSE_CLAIMS: tuple[str, ...] = (
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
-    "test_repaired_citation_points_at_named_token": "transport/pi.py moved when Pi leads and workers started sharing their session guards and again when it started completing worker launches and keeping workers from reverting the shared tree; exec.py moved two lines when the exec tool started routing declared gate runs through host-wide gate slots, lifecycle.py moved when MCP start-stage cleanup was wired in and again when the broker secret went to the server through a pipe and when a failed start began to stop its preflight thread and again when the client's tool names moved into one table, and _exec_jobs.py and exec.py moved when exec started waiting briefly for a free job slot and again when it started reporting stopped background work and when unpolled jobs that work or wait their turn stopped being abandoned after 120 s and when the idle rules moved into one place, and _exec_jobs.py moved again when short file reads got their own slot and its view of the process tree went into its own modules and exec.py when shell builtins got a hint, and both when exec started honouring cwd, and runtime.py moved when a slow server stop started logging its stacks and again when its signal handler stopped taking locks, and exec.py when a search without a match stopped being an error and again when long output got one file per stream, and _exec_jobs.py and exec.py when the runtime limit moved into its own module, where the kill check is now is_past_limit, and exec.py again when its replies started naming the tool as the client does and when unknown git subcommands were refused and when a refused line started naming each refused part and when a command given twice started running once and when exec started checking every command that a shell runs and when it started checking the text given to a shell; the doc and this table cite the verified current lines",
+    "test_repaired_citation_points_at_named_token": "transport/pi.py moved when Pi leads and workers started sharing their session guards and again when it started completing worker launches and keeping workers from reverting the shared tree; exec.py moved two lines when the exec tool started routing declared gate runs through host-wide gate slots, lifecycle.py moved when MCP start-stage cleanup was wired in and again when the broker secret went to the server through a pipe and when a failed start began to stop its preflight thread and again when the client's tool names moved into one table, and _exec_jobs.py and exec.py moved when exec started waiting briefly for a free job slot and again when it started reporting stopped background work and when unpolled jobs that work or wait their turn stopped being abandoned after 120 s and when the idle rules moved into one place, and _exec_jobs.py moved again when short file reads got their own slot and its view of the process tree went into its own modules and exec.py when shell builtins got a hint, and both when exec started honouring cwd, and runtime.py moved when a slow server stop started logging its stacks and again when its signal handler stopped taking locks, and exec.py when a search without a match stopped being an error and again when long output got one file per stream, and _exec_jobs.py and exec.py when the runtime limit moved into its own module, where the kill check is now is_past_limit, and exec.py again when its replies started naming the tool as the client does and when unknown git subcommands were refused and when a refused line started naming each refused part and when a command given twice started running once and when exec started checking every command that a shell runs and when it started checking the text given to a shell and when it started refusing two commands in one call; the doc and this table cite the verified current lines",
     "test_every_backticked_citation_line_exists": "line numbers in cited document shifted following removal of comments and docstrings across python sources",
     "test_progress_token_handling_is_cited_as_current": "the citation refresh re-pointed the progress-token citations at the verified current lines of exec_sse_streaming.py",
     "test_historical_evidence_is_labelled_historical": "the historical output-only inactivity subsection was removed from the doc; the gate now forbids a (HISTORICAL) label and still requires the (CURRENT) labels the gate protects",
-    "test_injected_runner_seam_is_not_the_production_path": "exec.py moved two lines when the exec tool started routing declared gate runs through host-wide gate slots and one more when it started reporting stopped background work and another when the job snapshot payload became shared and again when shell builtins got a hint and when exec started honouring cwd, and exec.py when a search without a match stopped being an error and when the runtime limit moved into its own module, and exec.py again when its replies started naming the tool as the client does and when unknown git subcommands were refused and when a refused line started naming each refused part and when a command given twice started running once and when exec started checking every command that a shell runs and when it started checking the text given to a shell; the doc cites the verified current production entry path and injected runner seam",
+    "test_injected_runner_seam_is_not_the_production_path": "exec.py moved two lines when the exec tool started routing declared gate runs through host-wide gate slots and one more when it started reporting stopped background work and another when the job snapshot payload became shared and again when shell builtins got a hint and when exec started honouring cwd, and exec.py when a search without a match stopped being an error and when the runtime limit moved into its own module, and exec.py again when its replies started naming the tool as the client does and when unknown git subcommands were refused and when a refused line started naming each refused part and when a command given twice started running once and when exec started checking every command that a shell runs and when it started checking the text given to a shell and when it started refusing two commands in one call; the doc cites the verified current production entry path and injected runner seam",
     "test_exec_wait_and_exec_cancel_named_as_present": "the names.py tool-name literals moved; the doc cites the verified current registration lines",
 }
 
@@ -117,9 +117,9 @@ REPAIRED_CITATIONS: tuple[tuple[str, int, str], ...] = (
     ("ralph/mcp/server/exec_sse_streaming.py", 157, '"method": "notifications/message"'),
     ("ralph/process/manager/_managed_process.py", 287, "last_output_at_ref[0] = _time.monotonic()"),
     ("ralph/process/manager/_managed_process.py", 366, 'timeout_cause = "inactivity"'),
-    ("ralph/mcp/tools/exec.py", 729, "job_id = effective_registry.start("),
-    ("ralph/mcp/tools/exec.py", 742, "wait_ms=EXEC_SOFT_REPLY_BUDGET_MS"),
-    ("ralph/mcp/tools/exec.py", 602, "hard_timeout=EXEC_MAX_TIMEOUT_MS / 1000"),
+    ("ralph/mcp/tools/exec.py", 740, "job_id = effective_registry.start("),
+    ("ralph/mcp/tools/exec.py", 753, "wait_ms=EXEC_SOFT_REPLY_BUDGET_MS"),
+    ("ralph/mcp/tools/exec.py", 613, "hard_timeout=EXEC_MAX_TIMEOUT_MS / 1000"),
     ("ralph/mcp/tools/_exec_jobs.py", 215, "EXEC_JOB_CEILING_MAX_S"),
     ("ralph/mcp/tools/_exec_jobs.py", 546, "is_past_limit(job, now)"),
     ("ralph/mcp/transport/pi.py", 283, "MCP_STARTUP_TIMEOUT_MS = 10_000"),
@@ -356,12 +356,12 @@ class TestRootCauseDocCitations:
 
     def test_injected_runner_seam_is_not_the_production_path(self) -> None:
         text = _read_doc()
-        for required in ("exec.py:717-750", "exec.py:703-716", "injected runner"):
+        for required in ("exec.py:728-761", "exec.py:714-727", "injected runner"):
             assert required in text, (
                 f"root-cause doc must contain {required!r}. The doc previously "
                 "claimed short/normal calls keep output-only inactivity kills. "
-                "That was false: exec.py:717-750 always starts a registry job "
-                "and exec.py:703-716 is only an injected runner seam."
+                "That was false: exec.py:728-761 always starts a registry job "
+                "and exec.py:714-727 is only an injected runner seam."
             )
 
     def test_exec_wait_and_exec_cancel_named_as_present(self) -> None:

@@ -131,6 +131,37 @@ def test_any_other_args_are_added_to_the_command(
     assert _NOTE not in answer
 
 
+@pytest.mark.parametrize("command", ["bash -c 'ls a'", "sh -lc 'ls a' | head -3"])
+@pytest.mark.parametrize(
+    "args", [["bash", "-c", "ls b"], '["bash", "-c", "ls b"]', "/bin/sh -c 'ls b'"]
+)
+def test_two_different_shell_commands_in_one_call_are_refused(
+    tmp_path: Path, command: str, args: object
+) -> None:
+    with pytest.raises(InvalidParamsError, match="two different commands") as refused:
+        _run(tmp_path, {"command": command, "args": args})
+
+    assert "two calls" in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("command", "args"),
+    [
+        ("bash", ["-c", "ls a"]),
+        ("bash -c", ["ls a"]),
+        ("bash -c 'echo $0 $1'", ["a", "b"]),
+        ("echo", ["bash", "-c", "ls b"]),
+        ("timeout 10", ["bash", "-c", "ls b"]),
+    ],
+)
+def test_arguments_of_a_shell_are_still_added(
+    tmp_path: Path, command: str, args: list[str]
+) -> None:
+    started, _answer = _run(tmp_path, {"command": command, "args": args})
+
+    assert started == [[*shlex.split(command), *args]]
+
+
 def test_two_lines_are_not_the_same_as_their_words(tmp_path: Path) -> None:
     params: dict[str, object] = {"command": "echo a\necho b", "args": ["echo", "a", "echo", "b"]}
 

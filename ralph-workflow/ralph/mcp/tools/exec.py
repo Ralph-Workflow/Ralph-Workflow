@@ -136,6 +136,7 @@ def parse_exec_params(params: Mapping[str, object]) -> ExecParams:
     _reject_nul_params(params)
     if _is_given_twice(params):
         params = {name: value for name, value in params.items() if name != "args"}
+    _refuse_two_commands(params)
     timeout_ms = parse_exec_timeout(params)
     max_runtime_ms = parse_exec_max_runtime(params)
 
@@ -175,6 +176,16 @@ def _is_given_twice(params: Mapping[str, object]) -> bool:
     line = _shell_source_text(decoded.get("command"), decoded.get("argv"))
     as_written = words if line is None else _shell_lexer(line.strip(), punctuation_chars=False)
     return len(args) > 1 and args in (words, list(as_written))
+
+
+def _refuse_two_commands(params: Mapping[str, object]) -> None:
+    args = _parse_exec_args(params.get("args"))
+    if shell_text(args) is None or shell_text(_parse_exec_command_tokens(params)) is None:
+        return
+    raise InvalidParamsError(
+        "Nothing ran: `command` and `args` hold two different commands. Send them as two calls, "
+        "each with its whole command in `command` and without `args`."
+    )
 
 
 def parse_exec_timeout(params: Mapping[str, object]) -> int:
