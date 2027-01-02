@@ -13,6 +13,11 @@ from ralph.recovery.canary_probe import (
     ProbeResult,
     run_canary_probe,
 )
+from ralph.recovery.probe_allowance import (
+    DEFAULT_MAX_PROBES_PER_RUN,
+    ProbeAllowance,
+    probe_allowance_of_this_run,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -21,7 +26,6 @@ if TYPE_CHECKING:
     from ralph.config.agent_config import AgentConfig
     from ralph.config.models import UnifiedConfig
 
-DEFAULT_MAX_PROBES_PER_RUN = 3
 PROBE_REASON_AGENT_RESOLUTION_FAILED: Final[str] = "agent_resolution_failed"
 PROBE_REASON_AGENT_UNRESOLVED: Final[str] = "agent_unresolved"
 PROBE_REASON_PROBE_NOT_CONFIGURED: Final[str] = "probe_not_configured"
@@ -42,11 +46,10 @@ def build_dead_agent_probe_runner(
     *,
     max_probes: int = DEFAULT_MAX_PROBES_PER_RUN,
 ) -> Callable[[str, str], ProbeResult | None]:
-    probes_started = 0
+    allowance = probe_allowance_of_this_run() or ProbeAllowance(max_probes)
 
     def run(phase: str, agent: str) -> ProbeResult | None:
-        nonlocal probes_started
-        if probes_started >= max_probes:
+        if allowance.none_left:
             return fail_open_probe_result(PROBE_REASON_BUDGET_EXHAUSTED)
         try:
             config = resolve_agent(agent)
@@ -55,7 +58,7 @@ def build_dead_agent_probe_runner(
             return fail_open_probe_result(PROBE_REASON_AGENT_RESOLUTION_FAILED)
         if config is None:
             return fail_open_probe_result(PROBE_REASON_AGENT_UNRESOLVED)
-        probes_started += 1
+        allowance.take_one()
         try:
             result = probe(config)
         except (OSError, RuntimeError, ValueError, KeyError) as exc:

@@ -5170,6 +5170,13 @@ ralph.recovery.transport_failure_frames
    :members:
    :show-inheritance:
 
+ralph.recovery.probe_allowance
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.recovery.probe_allowance
+   :members:
+   :show-inheritance:
+
 ralph.recovery.retry_prompt
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

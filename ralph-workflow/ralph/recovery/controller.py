@@ -1351,23 +1351,20 @@ class RecoveryController:
                     typed_signal is not None and typed_signal.provider_originated
                 ),
             )
+        if self._dead_agent_verdict_runner is None and effective_facts is not None:
+            without_probe = build_dead_agent_verdict(
+                effective_facts,
+                attribution=attribution,
+                typed_signal=typed_signal,
+            )
+            if _verdict_starts_cooldown(without_probe) or not _verdict_counts_toward_agent_state(
+                without_probe
+            ):
+                return without_probe
         raw_probe: ProbeResult | ProbeOutcome | None = None
         if self._dead_agent_probe_runner is not None and agent is not None:
             raw_probe = self._run_probe_fail_open(phase, agent)
         probe_outcome, probe_reason, probe_elapsed_ms = _unpack_probe_result(raw_probe)
-        if self._dead_agent_verdict_runner is None and effective_facts is not None:
-            preliminary = build_dead_agent_verdict(
-                effective_facts,
-                attribution=attribution,
-                probe_outcome=probe_outcome,
-                typed_signal=typed_signal,
-                probe_reason=probe_reason,
-                probe_elapsed_ms=probe_elapsed_ms,
-            )
-            if _verdict_starts_cooldown(preliminary) or not _verdict_counts_toward_agent_state(
-                preliminary
-            ):
-                return preliminary
         if self._dead_agent_verdict_runner is not None:
             return self._dead_agent_verdict_runner(
                 facts=effective_facts,

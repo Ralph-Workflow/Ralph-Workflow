@@ -70,6 +70,7 @@ from ralph.pro_support.prompt import resolve_effective_prompt_path
 from ralph.program_name import started_command
 from ralph.project_policy.policy_mode import PolicyMode
 from ralph.prompts.prompt_digest import PromptCopyReconciliation, reconcile_materialized_prompt
+from ralph.recovery.probe_allowance import one_probe_allowance_per_run
 from ralph.skills._installer import (
     _project_skills_need_install,
     install_project_baseline_skills,
@@ -766,6 +767,7 @@ def _detail_text(label: str, detail: str) -> Text:
 
 
 @broker_secret_scope()
+@one_probe_allowance_per_run()
 def run_pipeline(
     request: RunPipelineRequest | None = None,
     *,
