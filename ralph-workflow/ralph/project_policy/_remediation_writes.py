@@ -4,11 +4,14 @@ import hashlib
 import json
 from typing import TYPE_CHECKING, cast
 
+from loguru import logger
+
+from ralph.git.changes_unknown_error import ChangesUnknownError
 from ralph.project_policy import markers
 from ralph.project_policy.publication import AGENT_STATE_PREFIX
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable
+    from collections.abc import Callable, Collection, Iterable
 
     from ralph.workspace.protocol import Workspace
 
@@ -102,6 +105,31 @@ def forget_committed_writes(
 ) -> None:
     kept = {path: digest for path, digest in _read_record(workspace).items() if path in dirty}
     _write_record(workspace, kept | _digests(workspace, dirty.intersection(engine_wrote)))
+
+
+def record_writes_when_known(
+    workspace: Workspace, user_owned: frozenset[str], ask: Callable[[], frozenset[str]]
+) -> None:
+    try:
+        dirty = ask()
+    except ChangesUnknownError as exc:
+        logger.debug("what the policy round wrote could not be recorded: {}", exc)
+        return
+    record_remediation_writes(workspace, user_owned, dirty)
+
+
+def forget_writes_when_known(
+    workspace: Workspace,
+    ask: Callable[[], frozenset[str]],
+    *,
+    engine_wrote: Collection[str] = (),
+) -> None:
+    try:
+        dirty = ask()
+    except ChangesUnknownError as exc:
+        logger.debug("the record of the policy round stays as it is: {}", exc)
+        return
+    forget_committed_writes(workspace, dirty, engine_wrote=engine_wrote)
 
 
 def _digests(workspace: Workspace, paths: Iterable[str]) -> dict[str, str]:

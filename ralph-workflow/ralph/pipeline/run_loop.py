@@ -2603,11 +2603,11 @@ _NAMED_LEFTOVERS: Final[int] = 5
 def _settle_work_left_by_commit(
     state: PipelineState, ctx: LoopContext, resume: str
 ) -> PipelineState:
-    from ralph.git._dirty_paths import list_dirty_paths
+    from ralph.git._dirty_paths import snapshot_dirty_paths_strict
 
     left = sorted(
         path
-        for path in list_dirty_paths(ctx.workspace_scope.root)
+        for path in snapshot_dirty_paths_strict(ctx.workspace_scope.root) or ()
         if not path.startswith(".agent/")
     )
     shown = ", ".join(left[:_NAMED_LEFTOVERS]) or "files git could not name"

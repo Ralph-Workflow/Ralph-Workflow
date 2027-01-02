@@ -47,9 +47,9 @@ PolicyRoundLanding = Callable[
 
 
 def committed_tree(root: Path) -> str:
-    if any(not path.startswith(AGENT_STATE_PREFIX) for path in list_dirty_paths(root)):
-        return ""
     try:
+        if any(not path.startswith(AGENT_STATE_PREFIX) for path in list_dirty_paths(root)):
+            return ""
         return commit_tree(root, "HEAD")
     except (OSError, RuntimeError, ValueError) as exc:
         logger.debug("the tree of the policy review could not be read: {}", exc)

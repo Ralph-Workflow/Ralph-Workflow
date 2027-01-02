@@ -15,6 +15,7 @@ from ralph.cli.commands._load_result import LoadResult
 from ralph.display.parallel_display import resolve_active_display
 from ralph.executor.process import ProcessRunOptions, run_process
 from ralph.git._dirty_paths import list_dirty_paths
+from ralph.git.changes_unknown_error import ChangesUnknownError
 from ralph.git.git_call_policy import GIT_FAILURES
 from ralph.language_detector import get_project_stack
 from ralph.pipeline.agent_entry_point import AgentEntryPoint
@@ -423,11 +424,7 @@ def _build_workspace(
 
 
 def _snapshot_working_tree(workspace_scope: WorkspaceScope) -> frozenset[str]:
-    try:
-        return list_dirty_paths(workspace_scope.root)
-    except (OSError, RuntimeError, ValueError) as exc:
-        logger.debug("working-tree snapshot failed (non-fatal): {}", exc)
-        return frozenset()
+    return list_dirty_paths(workspace_scope.root)
 
 
 RECORD_INTERVAL_SECONDS = 5.0
@@ -445,7 +442,9 @@ def _publish_policy_work(
     emit: Callable[[str], None],
 ) -> tuple[str, ...]:
     refusals = tuple(commit_policy_updates(workspace_scope, user_owned) or ())
-    remediation_writes.forget_committed_writes(workspace, working_tree_snapshot(workspace_scope))
+    remediation_writes.forget_writes_when_known(
+        workspace, partial(working_tree_snapshot, workspace_scope)
+    )
     if refusals:
         emit(refusal_report(refusals))
     wiring = uncommitted_wiring_report(
@@ -553,8 +552,8 @@ def _dispatch_preflight_result(
         user_owned = pre_run_dirty
 
         def _record_round() -> None:
-            remediation_writes.record_remediation_writes(
-                workspace, user_owned, working_tree_snapshot(workspace_scope)
+            remediation_writes.record_writes_when_known(
+                workspace, user_owned, partial(working_tree_snapshot, workspace_scope)
             )
 
         recorder = RoundRecorder(_record_round, RECORD_INTERVAL_SECONDS)
@@ -565,8 +564,8 @@ def _dispatch_preflight_result(
             try:
                 return landing(workspace_scope, load_result.config, user_owned)
             finally:
-                remediation_writes.forget_committed_writes(
-                    workspace, working_tree_snapshot(workspace_scope)
+                remediation_writes.forget_writes_when_known(
+                    workspace, partial(working_tree_snapshot, workspace_scope)
                 )
 
         def _on_remediation_attempt(attempt: int) -> None:
@@ -644,9 +643,9 @@ def _dispatch_preflight_result(
             command_outcomes=final.command_outcomes,
             after_a_round=True,
         )
-        remediation_writes.forget_committed_writes(
+        remediation_writes.forget_writes_when_known(
             workspace,
-            working_tree_snapshot(workspace_scope),
+            partial(working_tree_snapshot, workspace_scope),
             engine_wrote={policy_markers.AGENTS_MD} - user_owned,
         )
         return _EXIT_SUCCESS
@@ -779,6 +778,16 @@ def _guarded_policy_readiness(
             land_policy_round=land_policy_round,
             on_agents_start=on_agents_start,
         )
+    except ChangesUnknownError as exc:
+        _emit_safely(
+            display_context,
+            emit_factory,
+            f"project-policy-readiness: the policy round stops here, because {exc}. Without the "
+            "list of changed files, Ralph Workflow cannot tell your changes from its own, so it "
+            "commits nothing more. The run goes on, and the next start tries again. If this "
+            "message comes back, run `git status` there to see what is wrong.",
+        )
+        return _exit_code_for_not_ready(mode)
     except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError) as exc:
         logger.opt(exception=True).warning(
             "project-policy preflight crashed ({}); continuing to the "
@@ -938,9 +947,9 @@ def _run_policy_readiness(
             assessment=result.assessment,
             command_outcomes=result.command_outcomes,
         )
-        remediation_writes.forget_committed_writes(
+        remediation_writes.forget_writes_when_known(
             workspace,
-            working_tree_snapshot(workspace_scope),
+            partial(working_tree_snapshot, workspace_scope),
             engine_wrote={policy_markers.AGENTS_MD} - pre_run_dirty,
         )
         return _EXIT_SUCCESS

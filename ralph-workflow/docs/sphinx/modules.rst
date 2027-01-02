@@ -2418,6 +2418,13 @@ ralph.git.commit_review
    :members:
    :show-inheritance:
 
+ralph.git.changes_unknown_error
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.changes_unknown_error
+   :members:
+   :show-inheritance:
+
 ralph.git.git_file_list
 ~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -4596,6 +4603,13 @@ ralph.git.branch_relation
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.git.branch_relation
+   :members:
+   :show-inheritance:
+
+ralph.git.listing_answers
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.listing_answers
    :members:
    :show-inheritance:
 
