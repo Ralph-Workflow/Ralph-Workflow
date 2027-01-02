@@ -29,8 +29,13 @@ pytestmark = pytest.mark.subprocess_e2e
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_what_the_user_had_staged_edited_or_not_added_comes_back": (
-        "the warning now lists the files without list marks and says that no version of them is "
-        "kept; the test still requires the same file to be named in that warning"
+        "the warning now lists the files without list marks, says that no version of them is kept "
+        "and speaks of the time since the round began, because a round can go on after a restart; "
+        "the test still requires the same file to be named in that warning"
+    ),
+    "test_nothing_is_committed_when_a_stray_file_cannot_be_kept": (
+        "a round now keeps the state from before it until it has ended, so one kept ref is right "
+        "here; the test still requires that no ref for stray files exists"
     ),
 }
 
@@ -221,7 +226,7 @@ def test_what_the_user_had_staged_edited_or_not_added_comes_back(project: Path) 
     assert told[1:] == ([], [])
     (project / "notes.old").touch()
     assert _state(project) == expected
-    assert "worked: notes.old. Ralph Workflow keeps no version" in "".join(said)
+    assert "began: notes.old. Ralph Workflow keeps no version" in "".join(said)
     assert f"kept in {_kept(project)} for 90 days: `git show {_kept(project)}`" in "".join(said)
     assert (project / "other").read_bytes() == b"mine, newer \xff\r\n"
     assert (project / "tool").read_text(encoding="utf-8") == "mine\n"
@@ -377,7 +382,7 @@ def test_an_untracked_file_the_agent_changed_is_named_once_and_never_kept(
     assert (project / "created").exists() is not saved
     for name in (".env", "draft"):
         assert (project / name).read_text(encoding="utf-8") == "edited by the agent\n"
-    changed = [line for line in told if "worked: .env, draft, local, plan. " in line]
+    changed = [line for line in told if "began: .env, draft, local, plan. " in line]
     assert len(changed) == 1
     assert "keeps no version of such files" in changed[0]
     assert len([line for line in told if "draft" in line]) == 1
@@ -635,7 +640,7 @@ def test_nothing_is_committed_when_a_stray_file_cannot_be_kept(
     assert (paused / "notes").read_text(encoding="utf-8") == "hours of notes\n"
     assert (paused / "conflict").read_text(encoding="utf-8") == "both\n"
     assert _state(paused) == (index, status + "?? notes\n")
-    assert _kept(paused) == ""
+    assert "/conflict-round/" not in _kept(paused)
 
 
 def test_a_submodule_that_could_not_be_unstaged_is_named(

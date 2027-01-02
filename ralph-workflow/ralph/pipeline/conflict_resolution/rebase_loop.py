@@ -47,6 +47,11 @@ from ralph.pipeline.conflict_resolution.graph import (
     TERMINAL_RESOLVED,
     route_after_stop,
 )
+from ralph.pipeline.conflict_resolution.interrupted_round import (
+    forget_round,
+    remember_round,
+    settle_interrupted_round,
+)
 from ralph.pipeline.conflict_resolution.ort_residue import remove_ort_residue
 from ralph.pipeline.conflict_resolution.progress import (
     RebaseResolutionProgress,
@@ -219,6 +224,11 @@ def _resolve_stops(
     stop_cap: int,
     session: ResolutionSession | None = None,
 ) -> bool:
+    if unsettled := settle_interrupted_round(root):
+        logger.warning("conflict_resolution: {}", unsettled)
+        if session is not None:
+            session.halt_reason = unsettled
+        return False
     base = _rebase_base_sha(root) or target
     entry_landed = frozenset(_landed_shas_at_entry(root))
     entry_landed_sorted: list[str] = sorted(entry_landed)
@@ -384,10 +394,13 @@ def _resolve_one_stop(
             stop.stop_index,
         )
     only_the_conflict = False
+    remember_round(root, before, resolution_scope(stop))
     try:
         outcome = resolver(root, target, stop)
     finally:
         only_the_conflict = _touched_nothing_unexpected(root, stop, before)
+        if only_the_conflict:
+            forget_round(root)
     _record_resolver_outcome_on_session(outcome, session)
     if not _resolution_succeeded(outcome):
         logger.info(
@@ -694,6 +707,10 @@ def finish_resolved_rebase_stops(root: Path, target: str) -> bool:
     snapshot = observe_operation_snapshot(root, target=target)
     if snapshot.operation_state is not OperationState.REBASE_PAUSED:
         return False
+    if unsettled := settle_interrupted_round(root):
+        logger.warning("conflict_resolution: {}", unsettled)
+        return False
+    snapshot = observe_operation_snapshot(root, target=target)
     succeeded = False
     while True:
         if not snapshot.unmerged_query_ok:

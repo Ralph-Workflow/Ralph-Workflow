@@ -160,6 +160,10 @@ def retain_pending_rebase_error(root: Path, error: Exception) -> None:
 
 
 def resume_pending_rebase(root: Path, record: IntegrationRecord) -> IntegrationRecord | str:
+    from ralph.pipeline.conflict_resolution.interrupted_round import settle_interrupted_round
+
+    if unsettled := settle_interrupted_round(root):
+        return unsettled
     if record.repair_commit_controls is not None:
         from ralph.pipeline._pending_repair_edits import capture_commit_controls
 

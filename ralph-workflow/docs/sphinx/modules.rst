@@ -1574,6 +1574,13 @@ ralph.pipeline.conflict_resolution.deterministic_resolution
    :members:
    :show-inheritance:
 
+ralph.pipeline.conflict_resolution.interrupted_round
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.conflict_resolution.interrupted_round
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.conflict_resolution.state_before_agent
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

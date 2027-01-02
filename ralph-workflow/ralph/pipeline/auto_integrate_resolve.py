@@ -26,6 +26,11 @@ from ralph.pipeline._pending_merge_commit import (
 )
 from ralph.pipeline._retained_resolution_scope import retained_merge_paths
 from ralph.pipeline.auto_integrate_record import read_record
+from ralph.pipeline.conflict_resolution.interrupted_round import (
+    forget_round,
+    remember_round,
+    settle_interrupted_round,
+)
 from ralph.pipeline.conflict_resolution.state_before_agent import (
     StateBeforeAgent,
     only_the_resolution_is_left,
@@ -99,6 +104,9 @@ def resolve_and_commit_with_reason(
     target: str,
     resolver: ConflictResolver,
 ) -> MergeResult:
+    if unsettled := settle_interrupted_round(root):
+        logger.warning("conflict_resolution: {}", unsettled)
+        return _not_only_the_resolution(unsettled)
     unmerged = unmerged_paths(root)
     staged_markers = staged_conflict_marker_paths(root)
     conflicted = [*unmerged, *staged_markers]
@@ -212,11 +220,16 @@ def _merge_resolution_result(
     before = record_state_before_agent(root)
     if before is None:
         return _not_only_the_resolution("the state before the resolution could not be recorded")
+    record = read_record(root)
+    scope = {*conflicted, *(() if record is None else record.resolving_paths)}
     only_the_resolution = False
+    remember_round(root, before, scope)
     try:
         outcome = resolver(root, target)
     finally:
-        only_the_resolution = _put_the_rest_back(root, before, conflicted)
+        only_the_resolution = _put_the_rest_back(root, before, scope)
+        if only_the_resolution:
+            forget_round(root)
     result = handle_unsuccessful_resolution(outcome, None, conflicted=conflicted)
     if result.outcome == "success" and not only_the_resolution:
         return _not_only_the_resolution(
@@ -225,18 +238,14 @@ def _merge_resolution_result(
     return result
 
 
-def _put_the_rest_back(root: Path, before: StateBeforeAgent, conflicted: tuple[str, ...]) -> bool:
+def _put_the_rest_back(root: Path, before: StateBeforeAgent, scope: set[str]) -> bool:
     if merge_state(root) != MERGE_STATE_IN_PROGRESS:
         logger.warning(
             "conflict_resolution: the resolver ended the merge itself; its changes outside the "
             "conflict were not checked"
         )
         return True
-    record = read_record(root)
-    earlier = () if record is None else record.resolving_paths
-    return only_the_resolution_is_left(
-        put_back_unrequested(root, before, {*conflicted, *earlier}), "the merge"
-    )
+    return only_the_resolution_is_left(put_back_unrequested(root, before, scope), "the merge")
 
 
 def _not_only_the_resolution(reason: str) -> MergeResult:

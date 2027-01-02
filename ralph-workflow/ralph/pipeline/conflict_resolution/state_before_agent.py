@@ -25,6 +25,7 @@ __all__ = [
     "only_the_resolution_is_left",
     "put_back_unrequested",
     "record_state_before_agent",
+    "versions_to_keep",
 ]
 
 _MODULE: Final = "160000"
@@ -136,12 +137,7 @@ def _keep(
     try:
         files = _files(root, names)
         parts = {"files": {path: file for path, file in files.items() if file[0].isdigit()}}
-        index = _index(root)
-        for path in {*staged}.intersection(names):
-            for entry in index.get(path, ()):
-                _, mode, oid, stage = entry.split(" ")
-                part = "staged" if stage == "0" else f"stage-{stage}"
-                parts.setdefault(part, {})[path] = (mode, oid)
+        parts |= _staged_versions(_index(root), {*staged}.intersection(names))
         notes = [f"deleted: {path}" for path, file in files.items() if file == _GONE]
         notes += [
             f"mode {mode:04o}: {path}"
@@ -321,6 +317,24 @@ def _tell_how_folders_come_back(
         )
 
 
+def versions_to_keep(root: Path, before: StateBeforeAgent) -> dict[str, dict[str, tuple[str, str]]]:
+    staged = _git(root, "diff-index", "--cached", "--name-only", "--no-renames", "-z", "HEAD")
+    files = {path: file for path, file in before.edited.items() if file[0].isdigit()}
+    return {"files": files, **_staged_versions(before.index, staged.split("\0"))}
+
+
+def _staged_versions(
+    index: Mapping[str, tuple[str, ...]], paths: Iterable[str]
+) -> dict[str, dict[str, tuple[str, str]]]:
+    parts: dict[str, dict[str, tuple[str, str]]] = {}
+    for path in paths:
+        for entry in index.get(path, ()):
+            _, mode, oid, stage = entry.split(" ")
+            part = "staged" if stage == "0" else f"stage-{stage}"
+            parts.setdefault(part, {})[path] = (mode, oid)
+    return parts
+
+
 def _new_files_that_were_staged(
     root: Path, before: StateBeforeAgent, staged: list[str]
 ) -> list[str]:
@@ -428,7 +442,7 @@ def _changed_untracked_files(
     if changed := _unrequested((path for path, _size, _time in before.untracked - now), scope):
         logger.warning(
             "conflict_resolution: {} file(s) that git did not track before the round changed or "
-            "were deleted while the resolver worked: {}. Ralph Workflow keeps no version of such "
+            "were deleted since the round began: {}. Ralph Workflow keeps no version of such "
             "files, so they are left as they are; they are not part of the commit",
             len(changed),
             _first_names(changed),

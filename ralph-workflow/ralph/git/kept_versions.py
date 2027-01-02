@@ -26,6 +26,7 @@ __all__ = [
     "build_tree",
     "commit_tree",
     "keep_versions",
+    "remove_kept_version",
     "remove_old_versions",
     "store_files",
 ]
@@ -80,6 +81,10 @@ def keep_versions(
     if {line for line in listed.split("\0") if line} != expected:
         raise RuntimeError(f"{ref} does not hold every version it should keep")
     return ref
+
+
+def remove_kept_version(root: Path, ref: str) -> None:
+    _answer(root, ("update-ref", "--no-deref", "-d", ref))
 
 
 def remove_old_versions(
