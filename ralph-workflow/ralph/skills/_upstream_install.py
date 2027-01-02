@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import tarfile
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -519,6 +520,66 @@ def publish_staged(entry: _StagedSkill, live: Path) -> Path | None:
     return backup if replaced else None
 
 
+def staging_path(live: Path) -> Path:
+    return live.with_name(f"{STAGING_PREFIX}{live.name}-{os.urandom(6).hex()}")
+
+
+def _move(source: Path, target: Path) -> None:
+    try:
+        source.replace(target)
+    except OSError:
+        if source.is_symlink():
+            raise
+        staged = staging_path(target)
+        try:
+            shutil.copytree(source, staged, symlinks=True)
+            try:
+                staged.replace(target)
+            except OSError:
+                shutil.copytree(staged, target, symlinks=True)
+        finally:
+            discard_tree(staged)
+        remove_file(source / SKILL_FILE_NAME)
+        discard_tree(source)
+
+
+def put_in_place(staged: Path, live: Path) -> None:
+    in_two_steps = (live.is_dir() and not live.is_symlink()) or (
+        live.is_symlink() and not staged.is_symlink()
+    )
+    backup = backup_path(live)
+    if in_two_steps:
+        discard_tree(backup)
+        _move(live, backup)
+    try:
+        staged.replace(live)
+    except BaseException:
+        if in_two_steps:
+            restore_backup(backup, live)
+        raise
+    if in_two_steps:
+        discard_tree(backup)
+
+
+def place_link(live: Path, target: Path, *, link_text: Path | None = None) -> None:
+    ensure_dir(live.parent)
+    staged = staging_path(live)
+    try:
+        _link_skill(staged, target, link_text or target)
+        put_in_place(staged, live)
+    except BaseException:
+        discard_tree(staged)
+        raise
+
+
+def finish_interrupted_swaps(root: Path, names: tuple[str, ...]) -> None:
+    for name in names:
+        recover_publication(root, name)
+        if (root / name).exists():
+            discard_tree(backup_path(root / name))
+    sweep_staging(root)
+
+
 def backup_path(live: Path) -> Path:
     return live.with_name(f".{live.name}{BACKUP_SUFFIX}")
 
@@ -538,25 +599,18 @@ def restore_backup(backup: Path, live: Path) -> None:
     discard_tree(live)
     if live.exists() or live.is_symlink():
         return
-    try:
-        backup.replace(live)
-    except OSError:
-        pass
-    else:
-        return
-    try:
-        shutil.copytree(backup, live)
-    except OSError:
-        return
-    discard_tree(backup)
+    with suppress(OSError):
+        _move(backup, live)
 
 
 def recover_publication(root: Path, name: str) -> None:
     live = root / name
-    if live.exists() or live.is_symlink():
-        return
     backup = backup_path(live)
-    if not backup.is_dir():
+    if live.is_symlink() or not backup.is_dir():
+        return
+    if live.exists() and (
+        (live / SKILL_FILE_NAME).exists() or not (backup / SKILL_FILE_NAME).exists()
+    ):
         return
     restore_backup(backup, live)
 
@@ -633,19 +687,14 @@ def mirror_skill_into(canonical_root: Path, skill_name: str, sibling_root: Path)
             "the agent already has its own copy in another root of the same family"
         )
         return messages
-    if sibling_dir.exists() or sibling_dir.is_symlink():
-        if not _may_replace_sibling(sibling_dir):
-            messages.append(
-                f"{skill_name}: the sibling entry in {sibling_root} is preserved; "
-                "it is not provably Ralph-managed"
-            )
-            return messages
-        if sibling_dir.is_symlink():
-            remove_file(sibling_dir)
-        else:
-            discard_tree(sibling_dir)
-    ensure_dir(sibling_root)
-    _link_skill(sibling_dir, canonical_dir)
+    occupied = sibling_dir.exists() or sibling_dir.is_symlink()
+    if occupied and not _may_replace_sibling(sibling_dir):
+        messages.append(
+            f"{skill_name}: the sibling entry in {sibling_root} is preserved; "
+            "it is not provably Ralph-managed"
+        )
+        return messages
+    place_link(sibling_dir, canonical_dir)
     return messages
 
 
@@ -776,9 +825,9 @@ def mirror_references_canonical(
     )
 
 
-def _link_skill(sibling_dir: Path, canonical_dir: Path) -> None:
+def _link_skill(sibling_dir: Path, canonical_dir: Path, link_text: Path) -> None:
     try:
-        sibling_dir.symlink_to(canonical_dir, target_is_directory=True)
+        sibling_dir.symlink_to(link_text, target_is_directory=True)
     except OSError:
         shutil.copytree(canonical_dir, sibling_dir)
 

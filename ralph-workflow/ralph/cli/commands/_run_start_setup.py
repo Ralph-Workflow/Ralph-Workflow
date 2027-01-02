@@ -93,8 +93,7 @@ def sync_shipped_skills(
                 else:
                     pre_contents = dict.fromkeys(candidates, None)
                 _, failures = dependencies.install_project_skills(target_root)
-                if failures:
-                    dependencies.print_project_skill_conflict_hint(failures)
+                _tell_what_was_not_installed(target_root, failures, dependencies)
                 if pre_tree is not None:
                     written_paths = _skill_sync_written_paths(target_root, candidates, pre_contents)
                     if written_paths:
@@ -153,6 +152,17 @@ def sync_shipped_skills(
     )
 
 
+def _tell_what_was_not_installed(
+    target_root: Path, failures: list[str], dependencies: SetupDependencies
+) -> None:
+    from ralph.skills._linked_skills import failures_without_a_link, first_linked_skills_notice
+
+    if notice := first_linked_skills_notice(target_root):
+        dependencies.emit_warning(notice)
+    if unexplained := failures_without_a_link(target_root, failures):
+        dependencies.print_project_skill_conflict_hint(unexplained)
+
+
 def _auto_seed_project_ignores(target_root: Path, emit_warning: Callable[[str], None]) -> None:
     try:
         from ralph.config.bootstrap import (
@@ -194,9 +204,9 @@ _UNIVERSAL_SKILL_UPDATE_THREAD_NAME = "ralph-universal-skill-update"
 
 def _run_user_global_skill_migration(emit_warning: Callable[[str], None]) -> None:
     try:
-        from ralph.skills._prune import _prune_user_global_skill_roots
+        from ralph.skills._prune import prune_home_skills_unless_busy
 
-        failures = _prune_user_global_skill_roots()
+        failures = prune_home_skills_unless_busy()
     except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError) as exc:
         logger.debug("User-global skill migration failed (non-fatal): {}", exc)
         emit_warning(

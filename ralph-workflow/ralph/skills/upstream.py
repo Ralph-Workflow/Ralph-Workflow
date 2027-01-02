@@ -30,6 +30,12 @@ from ralph.skills._agent_paths import (
     is_skill_present_for_agent,
     sibling_agent_skill_roots,
 )
+from ralph.skills._folder_lock import (
+    CACHE_FILE_NAME,
+    PUBLICATION_LOCK_NAME,
+    attempt_cache_path,
+    publication_lock_path,
+)
 from ralph.skills._ownership import (
     MANAGED_MARKER_NAME,
     UNIVERSAL_MANAGED_BY,
@@ -136,9 +142,7 @@ LOCK_WAIT_SECONDS = 30.0
 LOCK_POLL_SECONDS = 0.05
 LOCK_STALE_SECONDS = 120.0
 LOCK_CLAIM_SUFFIX = ".claim"
-CACHE_FILE_NAME = "skill-updates.json"
 ATTEMPT_LOCK_SUFFIX = ".lock"
-PUBLICATION_LOCK_NAME = "skill-publish.lock"
 STATE_FILE_NAME = "ralph-workflow-universal-skills.json"
 
 type HttpResponse = tuple[int, bytes]
@@ -223,17 +227,8 @@ def sibling_skills_roots() -> tuple[Path, ...]:
     return tuple(entry.resolve() for entry in sibling_agent_skill_roots())
 
 
-def attempt_cache_path() -> Path:
-    xdg = os.environ.get("XDG_CACHE_HOME")
-    return (Path(xdg) if xdg else Path.home() / ".cache") / "ralph-workflow" / CACHE_FILE_NAME
-
-
 def attempt_lock_path() -> Path:
     return attempt_cache_path().with_name(attempt_cache_path().name + ATTEMPT_LOCK_SUFFIX)
-
-
-def publication_lock_path() -> Path:
-    return attempt_cache_path().parent / PUBLICATION_LOCK_NAME
 
 
 def universal_state_path() -> Path:
@@ -705,9 +700,10 @@ def _install_release(
         )
     messages = list(plan.messages)
     notes = list(plan.notes)
-    mirror_messages, failed_skills = publish_sibling_mirrors(
-        canonical_root, tuple(installed), sibling_skills_roots()
-    )
+    with _advisory_lock(publication_lock_path()):
+        mirror_messages, failed_skills = publish_sibling_mirrors(
+            canonical_root, tuple(installed), sibling_skills_roots()
+        )
     messages.extend(mirror_messages)
     if decision.restored:
         restored = [
@@ -834,9 +830,10 @@ def _settle_mirrors(source: UpstreamSource, tag: str) -> UpdateOutcome:
     source_tag = source_entry.get("installed_tag")
     effective_tag = str(source_tag) if isinstance(source_tag, str) and source_tag else tag
     canonical_root = canonical_skills_root()
-    settlement = settle_mirrors(
-        canonical_root, source.skill_names, sibling_skills_roots(), effective_tag
-    )
+    with _advisory_lock(publication_lock_path()):
+        settlement = settle_mirrors(
+            canonical_root, source.skill_names, sibling_skills_roots(), effective_tag
+        )
     return UpdateOutcome(
         status=settlement.status,
         attempted=True,

@@ -4,8 +4,10 @@ import hashlib
 import json
 import os
 import shutil
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from git import GitCommandError, InvalidGitRepositoryError, NoSuchPathError, Repo
@@ -13,8 +15,6 @@ from git import GitCommandError, InvalidGitRepositoryError, NoSuchPathError, Rep
 from ralph._typed_attrs import read_attr
 from ralph.checked_accessors import optional_str
 from ralph.git.scoped_auto_commit import capture_pre_write_contents, snapshot_dirty_paths_strict
-from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
-from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
 from ralph.skills._agent_paths import (
     AgentSkillRoot,
     agent_skill_roots,
@@ -29,19 +29,36 @@ from ralph.skills._content import (
     _MANAGED_MARKER,
     BASELINE_SKILL_NAMES,
     get_skill_content,
-    managed_skill_marker,
     materialize_skills_to_claude_dir,
+    write_skill_folder,
+)
+from ralph.skills._folder_lock import (
+    EXPLICIT_INSTALL_WAIT_SECONDS,
+    FolderLock,
+    publication_lock_path,
+    skill_folders_lock,
 )
 from ralph.skills._installer_candidates import _candidate_skill_paths, _diff_written_paths
-from ralph.skills._ownership import Ownership, classify_entry, may_replace
+from ralph.skills._ownership import (
+    Ownership,
+    classify_entry,
+    is_linked_skill,
+    may_replace,
+)
 from ralph.skills._prune import (
     _prune_failure_codes,
     _prune_removed_baseline_skills,
     _prune_user_global_skill_roots,
 )
+from ralph.skills._upstream_install import (
+    discard_tree,
+    place_link,
+    put_in_place,
+    staging_path,
+)
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Iterator
 
     from ralph.skills._project_paths import ProjectAgentSkillRoot
 
@@ -62,7 +79,13 @@ def install_project_baseline_skills_with_diff(
     pre_contents = capture_pre_write_contents(workspace_root, candidates)
     dirty_paths = _dirty_tracked_paths(workspace_root, candidates)
     user_dirty_descendants = dirty_paths if dirty_paths is not None else frozenset(candidates)
-    entry, failures = install_project_baseline_skills(workspace_root)
+    with _project_skills_lock(workspace_root, wait_seconds=EXPLICIT_INSTALL_WAIT_SECONDS) as lock:
+        if lock is FolderLock.BUSY:
+            entry, failures = _skills_are_busy()
+        else:
+            entry, failures = _install_project_skills(
+                workspace_root, finish_swaps=lock is FolderLock.HELD
+            )
     written = _skill_sync_written_paths(workspace_root, candidates, pre_contents)
     transition_roots = {
         path
@@ -162,7 +185,7 @@ def _find_conflicts(target_dir: Path) -> list[str]:
     conflicts: list[str] = []
     for name in BASELINE_SKILL_NAMES:
         skill_file = target_dir / name / "SKILL.md"
-        if not skill_file.exists():
+        if not skill_file.exists() or is_linked_skill(target_dir / name):
             continue
         marker_file = target_dir / name / _MANAGED_MARKER
         if marker_file.exists():
@@ -184,8 +207,59 @@ def _compute_skill_hash(name: str) -> str:
     return hashlib.sha256(get_skill_content(name).encode("utf-8")).hexdigest()
 
 
-def _create_symlink(path: Path, target: Path, *, target_is_directory: bool = False) -> None:
-    path.symlink_to(target, target_is_directory=target_is_directory)
+def _next_link(link: Path) -> Path:
+    named = link.parent.resolve() / link.readlink()
+    return named.parent.resolve() / named.name
+
+
+def _leads_back_to_itself(entry: Path) -> bool:
+    start = link = entry.parent.resolve() / entry.name
+    seen: set[Path] = set()
+    try:
+        while link.is_symlink() and link not in seen:
+            seen.add(link)
+            link = _next_link(link)
+    except (OSError, RuntimeError):
+        return False
+    return bool(seen) and link == start
+
+
+def _remove_links_in_a_circle(root: Path) -> None:
+    entries = [root / name for name in BASELINE_SKILL_NAMES]
+    for entry in [entry for entry in entries if _leads_back_to_itself(entry)]:
+        entry.unlink()
+
+
+@contextmanager
+def _project_skills_lock(
+    workspace_root: Path, *, wait_seconds: float = 0.0
+) -> Iterator[FolderLock]:
+    root = project_skill_root(workspace_root)
+    if _project_root_outside_workspace(workspace_root) is None:
+        with suppress(OSError):
+            root.mkdir(parents=True, exist_ok=True)
+    if not root.is_dir():
+        yield FolderLock.UNAVAILABLE
+        return
+    with skill_folders_lock(root, wait_seconds=wait_seconds) as lock:
+        yield lock
+
+
+def _is_the_same(first: Path, second: Path) -> bool:
+    try:
+        return first.resolve(strict=True) == second.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return False
+
+
+def _takes_no_mirror(sibling_root: Path, canonical_root: Path) -> bool:
+    dangling = sibling_root.is_symlink() and not sibling_root.exists()
+    return dangling or _is_the_same(sibling_root, canonical_root)
+
+
+def _needs_no_link(sibling_dir: Path, canonical_target: Path) -> bool:
+    dangling = canonical_target.is_symlink() and not canonical_target.exists()
+    return dangling or _is_the_same(sibling_dir, canonical_target)
 
 
 def _may_mirror_sibling_entry(sibling_dir: Path, canonical_target: Path) -> bool:
@@ -200,40 +274,46 @@ def _mirror_skill_to_sibling_root(
     *, skill_name: str, sibling_root: AgentSkillRoot, canonical_root: Path
 ) -> str | None:
     sibling_dir = sibling_root.resolve() / skill_name
+    if _needs_no_link(sibling_dir, canonical_root / skill_name):
+        return None
     if not _may_mirror_sibling_entry(sibling_dir, canonical_root / skill_name):
         return f"sibling-conflict-{skill_name}"
-    sibling_dir.parent.mkdir(parents=True, exist_ok=True)
-    if sibling_dir.is_symlink():
-        sibling_dir.unlink()
-    elif sibling_dir.is_dir():
-        shutil.rmtree(sibling_dir)
     try:
-        _create_symlink(sibling_dir, canonical_root / skill_name, target_is_directory=True)
+        place_link(sibling_dir, canonical_root / skill_name)
     except OSError:
-        try:
-            shutil.copytree(canonical_root / skill_name, sibling_dir)
-        except OSError:
-            return f"sibling-materialize-failed-{skill_name}"
+        return f"sibling-materialize-failed-{skill_name}"
     return None
+
+
+def _mirror_metadata(sibling_metadata: Path, canonical_metadata: Path) -> bool:
+    if sibling_metadata.is_symlink() and sibling_metadata.exists():
+        return True
+    if canonical_metadata.is_symlink() or sibling_metadata.is_dir():
+        return canonical_metadata.is_symlink()
+    staged = staging_path(sibling_metadata)
+    try:
+        try:
+            staged.symlink_to(canonical_metadata)
+        except OSError:
+            shutil.copy2(canonical_metadata, staged)
+        put_in_place(staged, sibling_metadata)
+    except OSError:
+        discard_tree(staged)
+        return False
+    return True
 
 
 def _mirror_baseline_skills_to_siblings(canonical_root: Path) -> list[str]:
     failures: list[str] = []
     for sibling in sibling_agent_skill_roots():
         sibling_resolved = sibling.resolve()
+        if _takes_no_mirror(sibling_resolved, canonical_root):
+            continue
         sibling_resolved.mkdir(parents=True, exist_ok=True)
-        sibling_metadata = sibling_resolved / "metadata.json"
-        if sibling_metadata.is_symlink() or sibling_metadata.is_file():
-            sibling_metadata.unlink()
-        elif sibling_metadata.is_dir():
-            shutil.rmtree(sibling_metadata)
-        try:
-            _create_symlink(sibling_metadata, canonical_root / "metadata.json")
-        except OSError:
-            try:
-                shutil.copy2(canonical_root / "metadata.json", sibling_metadata)
-            except OSError:
-                failures.append("sibling-materialize-failed-metadata")
+        if not _mirror_metadata(
+            sibling_resolved / "metadata.json", canonical_root / "metadata.json"
+        ):
+            failures.append("sibling-materialize-failed-metadata")
         for name in BASELINE_SKILL_NAMES:
             failure = _mirror_skill_to_sibling_root(
                 skill_name=name, sibling_root=sibling, canonical_root=canonical_root
@@ -243,10 +323,29 @@ def _mirror_baseline_skills_to_siblings(canonical_root: Path) -> list[str]:
     return failures
 
 
+def _skills_are_busy() -> tuple[CapabilityEntry, list[str]]:
+    return (
+        CapabilityEntry(status=CapabilityStatus.NEEDS_REPAIR, last_check_fail_iso=_now_iso()),
+        ["skills-busy-in-another-run"],
+    )
+
+
 def install_baseline_skills(
     target_dir: Path | None = None,
 ) -> tuple[CapabilityEntry, list[str]]:
-    resolved_target_dir = _installed_skills_dir() if target_dir is None else target_dir
+    if target_dir is not None:
+        return _install_skills(target_dir, target_dir=target_dir)
+    with skill_folders_lock(
+        publication_lock_path(), wait_seconds=EXPLICIT_INSTALL_WAIT_SECONDS
+    ) as lock:
+        if lock is FolderLock.BUSY:
+            return _skills_are_busy()
+        return _install_skills(_installed_skills_dir(), finish_swaps=lock is FolderLock.HELD)
+
+
+def _install_skills(
+    resolved_target_dir: Path, *, target_dir: Path | None = None, finish_swaps: bool = False
+) -> tuple[CapabilityEntry, list[str]]:
     canonical_failures = _find_conflicts(resolved_target_dir)
     if canonical_failures:
         return (
@@ -256,8 +355,9 @@ def install_baseline_skills(
             ),
             [f"skills-conflict-{name}" for name in canonical_failures],
         )
-    unknown_failures = _unknown_ownership_failure_codes(resolved_target_dir)
     try:
+        _remove_links_in_a_circle(resolved_target_dir)
+        unknown_failures = _unknown_ownership_failure_codes(resolved_target_dir)
         materialize_skills_to_claude_dir(resolved_target_dir)
     except OSError:
         return (
@@ -286,7 +386,7 @@ def install_baseline_skills(
             [],
         )
     sibling_failures = _mirror_baseline_skills_to_siblings(resolved_target_dir)
-    prune_failures = _prune_user_global_skill_roots()
+    prune_failures = _prune_user_global_skill_roots(finish_swaps=finish_swaps)
     failures = _dedupe_failure_codes([*unknown_failures, *sibling_failures, *prune_failures])
     if failures:
         return (
@@ -332,6 +432,8 @@ def _conflicting_sibling_dirs(workspace_root: Path) -> list[Path]:
     conflicts: list[Path] = []
     for sibling in project_sibling_skill_roots(workspace_root):
         sibling_root = sibling.resolve(workspace_root)
+        if _takes_no_mirror(sibling_root, canonical):
+            continue
         for name in BASELINE_SKILL_NAMES:
             sibling_dir = sibling_root / name
             if _sibling_entry_conflict(sibling_dir, canonical / name):
@@ -343,62 +445,40 @@ def _materialize_project_sibling_dir(
     sibling_dir: Path, canonical_root: Path, skill_name: str
 ) -> str | None:
     canonical_target = canonical_root / skill_name
+    if _needs_no_link(sibling_dir, canonical_target):
+        return None
     if _sibling_entry_conflict(sibling_dir, canonical_target):
         return f"sibling-conflict-{skill_name}"
-
-    sibling_dir.parent.mkdir(parents=True, exist_ok=True)
-    if sibling_dir.is_symlink():
-        sibling_dir.unlink()
-    elif sibling_dir.is_dir():
-        shutil.rmtree(sibling_dir)
-    elif sibling_dir.exists():
-        sibling_dir.unlink()
-
     try:
-        resolved_target = canonical_target.resolve()
-        resolved_parent = sibling_dir.parent.resolve()
-        relative_target = os.path.relpath(resolved_target, start=resolved_parent)
-        sibling_dir.symlink_to(relative_target, target_is_directory=True)
+        target = canonical_root.resolve() / skill_name
+        link_text = Path(os.path.relpath(target, start=sibling_dir.parent.resolve()))
+        place_link(sibling_dir, canonical_target, link_text=link_text)
     except OSError:
-        try:
-            shutil.copytree(canonical_target, sibling_dir)
-        except OSError:
-            return f"sibling-materialize-failed-{skill_name}"
+        return f"sibling-materialize-failed-{skill_name}"
     return None
 
 
 def _materialize_canonical_skill(canonical: Path, skill_name: str) -> bool:
     try:
-        bundled_content = get_skill_content(skill_name)
-        bundled_sha = hashlib.sha256(bundled_content.encode("utf-8")).hexdigest()
         skill_dir = canonical / skill_name
-        skill_file = skill_dir / "SKILL.md"
-        marker_file = skill_dir / _MANAGED_MARKER
-        if not skill_dir.exists():
-            skill_dir.mkdir(parents=True, exist_ok=True)
-        elif not may_replace(skill_dir):
+        if skill_dir.is_symlink() or (skill_dir.exists() and not may_replace(skill_dir)):
             return False
-        on_disk_hash = (
-            hashlib.sha256(skill_file.read_bytes()).hexdigest() if skill_file.exists() else ""
-        )
-        if on_disk_hash == bundled_sha:
-            return False
-        write_text_if_changed(DEFAULT_FILE_BACKEND, skill_file, bundled_content, encoding="utf-8")
-        write_text_if_changed(
-            DEFAULT_FILE_BACKEND,
-            marker_file,
-            json.dumps(managed_skill_marker(skill_name, installed_sha256=bundled_sha), indent=2)
-            + "\n",
-            encoding="utf-8",
-        )
+        return write_skill_folder(skill_dir, skill_name)
     except OSError:
         return False
-    else:
-        return True
 
 
 def install_project_baseline_skills(
     workspace_root: Path,
+) -> tuple[CapabilityEntry, list[str]]:
+    with _project_skills_lock(workspace_root) as lock:
+        if lock is FolderLock.BUSY:
+            return CapabilityEntry(status=CapabilityStatus.INSTALLED_HEALTHY), []
+        return _install_project_skills(workspace_root, finish_swaps=lock is FolderLock.HELD)
+
+
+def _install_project_skills(
+    workspace_root: Path, *, finish_swaps: bool
 ) -> tuple[CapabilityEntry, list[str]]:
     containment_failure = _project_root_outside_workspace(workspace_root)
     if containment_failure is not None:
@@ -419,8 +499,9 @@ def install_project_baseline_skills(
             ),
             [f"skills-conflict-{name}" for name in canonical_failures],
         )
-    unknown_failures = _unknown_ownership_failure_codes(canonical)
     try:
+        _remove_links_in_a_circle(canonical)
+        unknown_failures = _unknown_ownership_failure_codes(canonical)
         materialize_skills_to_claude_dir(canonical)
     except OSError:
         return (
@@ -432,16 +513,20 @@ def install_project_baseline_skills(
         )
     for skill_name in BASELINE_SKILL_NAMES:
         _materialize_canonical_skill(canonical, skill_name)
-    canonical_prune = _prune_removed_baseline_skills(canonical)
+    canonical_prune = _prune_removed_baseline_skills(canonical, finish_swaps=finish_swaps)
     prune_failures = _prune_failure_codes(canonical_prune)
     removed_targets = set(canonical_prune.removed_paths)
     sibling_failures: list[str] = []
     siblings: tuple[ProjectAgentSkillRoot, ...] = project_sibling_skill_roots(workspace_root)
     for sibling in siblings:
         sibling_root = sibling.resolve(workspace_root)
+        if _takes_no_mirror(sibling_root, canonical):
+            continue
         sibling_root.mkdir(parents=True, exist_ok=True)
         sibling_prune = _prune_removed_baseline_skills(
-            sibling_root, removed_targets=frozenset(removed_targets)
+            sibling_root,
+            removed_targets=frozenset(removed_targets),
+            finish_swaps=finish_swaps,
         )
         removed_targets.update(sibling_prune.removed_paths)
         sibling_failures.extend(_prune_failure_codes(sibling_prune))
@@ -527,6 +612,8 @@ def _collect_project_skills_reasons(workspace_root: Path, reasons: list[str]) ->
     canonical_resolved = canonical.resolve()
     for sibling in project_sibling_skill_roots(workspace_root):
         sibling_root = sibling.resolve(workspace_root)
+        if _takes_no_mirror(sibling_root, canonical):
+            continue
         for name in BASELINE_SKILL_NAMES:
             sibling_dir = sibling_root / name
             if not sibling_dir.is_symlink():
@@ -609,6 +696,7 @@ __all__ = [
     "_collect_project_skills_reasons",
     "_conflicting_sibling_dirs",
     "_dirty_tracked_paths",
+    "_is_the_same",
     "_mirror_baseline_skills_to_siblings",
     "_mirror_skill_to_sibling_root",
     "_project_root_outside_workspace",

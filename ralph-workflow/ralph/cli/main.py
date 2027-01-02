@@ -458,14 +458,19 @@ def _handle_early_exit_flags(
 
 
 def _handle_force_init_skills(*, workspace_root: RuntimePath) -> None:
+    from ralph.skills._linked_skills import failures_without_a_link, linked_skills_notice
     from ralph.skills.manager import SkillManager
 
     display_context = _get_cli_context()
     manager = SkillManager()
     cap_state, failures = manager.reinstall_baseline_skills(workspace_root=workspace_root)
     print_capability_summary(display_context.console, cap_state, workspace_root=workspace_root)
+    display = resolve_active_display(None, display_context)
+    if notice := linked_skills_notice(workspace_root):
+        display.emit_warning(notice.removesuffix(" This is said once."))
+    failures = failures_without_a_link(workspace_root, failures)
     if failures:
-        resolve_active_display(None, display_context).emit_skill_failure_warning(failures)
+        display.emit_skill_failure_warning(failures)
 
 
 def _handle_retry_integration(

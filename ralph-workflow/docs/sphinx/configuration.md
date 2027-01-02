@@ -443,6 +443,33 @@ Ralph Workflow reads both upstreams inside fixed bounds:
 
 A skill the user has edited is preserved and reported, never overwritten.
 
+### Symbolic links in skill folders
+
+Ralph Workflow never writes through a symbolic link to one of its skills. This
+also holds for `--force-init-skills`:
+
+- A skill folder, its `SKILL.md`, or its `.ralph-managed.json` that is a link
+  counts as yours. Ralph Workflow names it once at a start and leaves it as it
+  is, so it can become older than the version in use. To get the shipped skill
+  back, delete the link and start again.
+- A linked `metadata.json` is not written either.
+- Several skill roots may be the same folder, for example `.claude/skills` as a
+  link to `.opencode/skills`. The skills are then installed there once.
+- Skills that link to themselves or to each other hold nothing. Ralph Workflow
+  installs them again.
+- A project skill root that leads out of the project is not used. In the home
+  folder a root may be a link, for example to a folder with your dotfiles.
+  Ralph Workflow keeps its own skills there up to date and touches no others.
+
+In the other skill roots Ralph Workflow sets links to its main copy itself. It
+points such a link to the main copy again if it leads to another copy that
+Ralph Workflow installed.
+
+Only one process at a time changes the skill folders. A start that finds
+another one at work on them leaves them as they are and goes on with the run.
+`--force-init-skills` waits up to 10 seconds and then reports
+`skills-busy-in-another-run`; run it again.
+
 ### Policy versus skills
 
 Policy states the rules; skills hold the technique. When they conflict,

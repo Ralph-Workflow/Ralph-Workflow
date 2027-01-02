@@ -71,22 +71,21 @@ def manifest_digest(recorded: dict[str, str]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _stays_inside(link: Path, skill_dir: Path) -> bool:
+    return link.resolve().is_relative_to(skill_dir.resolve())
+
+
 def managed_content_matches(skill_dir: Path, recorded: dict[str, str]) -> bool:
     on_disk: set[str] = set()
     try:
         for path in skill_dir.rglob("*"):
             relpath = path.relative_to(skill_dir).as_posix()
-            if relpath == MANAGED_MARKER_NAME:
-                continue
-            if path.is_symlink():
-                if relpath not in recorded:
-                    return False
-                on_disk.add(relpath)
-                continue
-            if not path.is_file():
+            if path.is_symlink() and not (relpath in recorded and _stays_inside(path, skill_dir)):
+                return False
+            if relpath == MANAGED_MARKER_NAME or not path.is_file():
                 continue
             on_disk.add(relpath)
-    except OSError:
+    except (OSError, RuntimeError):
         return False
     if on_disk != set(recorded):
         return False
@@ -98,6 +97,18 @@ def managed_content_matches(skill_dir: Path, recorded: dict[str, str]) -> bool:
         if actual != digest:
             return False
     return True
+
+
+def is_linked_skill(skill_dir: Path) -> bool:
+    return any(
+        path.is_symlink()
+        for path in (skill_dir, skill_dir / LEGACY_MANAGED_FILE, skill_dir / MANAGED_MARKER_NAME)
+    )
+
+
+def leads_to(link: Path, target: Path) -> bool:
+    named = link.parent.resolve() / link.readlink()
+    return named.parent.resolve() / named.name == target.parent.resolve() / target.name
 
 
 def classify_entry(entry: Path) -> Ownership:
@@ -164,6 +175,8 @@ __all__ = [
     "UNIVERSAL_MANAGED_BY",
     "Ownership",
     "classify_entry",
+    "is_linked_skill",
+    "leads_to",
     "managed_content_matches",
     "manifest_digest",
     "may_delete",

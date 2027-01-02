@@ -6,7 +6,9 @@ from typing import TYPE_CHECKING
 
 from ralph.skills._agent_paths import agent_skill_roots, canonical_agent_skill_root
 from ralph.skills._content import BASELINE_SKILL_NAMES
+from ralph.skills._folder_lock import FolderLock, publication_lock_path, skill_folders_lock
 from ralph.skills._ownership import Ownership, classify_entry
+from ralph.skills._upstream_install import finish_interrupted_swaps
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -76,10 +78,13 @@ def _prune_removed_baseline_skills(
     root: Path,
     *,
     removed_targets: frozenset[Path] = frozenset(),
+    finish_swaps: bool = False,
 ) -> _PruneResult:
     if not root.is_dir() and not root.is_symlink():
         return _PruneResult()
     try:
+        if finish_swaps:
+            finish_interrupted_swaps(root, BASELINE_SKILL_NAMES)
         entries = [entry for entry in root.iterdir() if entry.name not in BASELINE_SKILL_NAMES]
         directories = _prune_managed_directories(entries)
         links = _prune_symlink_entries(entries, removed_targets.union(directories.removed_paths))
@@ -99,7 +104,14 @@ def _prune_failure_codes(result: _PruneResult) -> list[str]:
     return codes
 
 
-def _prune_user_global_skill_roots() -> list[str]:
+def prune_home_skills_unless_busy() -> list[str]:
+    with skill_folders_lock(publication_lock_path()) as lock:
+        if lock is FolderLock.BUSY:
+            return []
+        return _prune_user_global_skill_roots(finish_swaps=lock is FolderLock.HELD)
+
+
+def _prune_user_global_skill_roots(*, finish_swaps: bool) -> list[str]:
     canonical = canonical_agent_skill_root()
     ordered = [
         canonical,
@@ -113,7 +125,9 @@ def _prune_user_global_skill_roots() -> list[str]:
         if resolved in seen:
             continue
         seen.add(resolved)
-        result = _prune_removed_baseline_skills(resolved, removed_targets=frozenset(removed))
+        result = _prune_removed_baseline_skills(
+            resolved, removed_targets=frozenset(removed), finish_swaps=finish_swaps
+        )
         removed.update(result.removed_paths)
         failures.extend(_prune_failure_codes(result))
     return failures
@@ -124,4 +138,5 @@ __all__ = [
     "_prune_failure_codes",
     "_prune_removed_baseline_skills",
     "_prune_user_global_skill_roots",
+    "prune_home_skills_unless_busy",
 ]
