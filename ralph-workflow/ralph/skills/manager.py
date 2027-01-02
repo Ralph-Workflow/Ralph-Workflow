@@ -250,8 +250,10 @@ class SkillManager:
 
     def reinstall_baseline_skills(self, workspace_root: Path) -> tuple[CapabilityState, list[str]]:
         try:
-            user_entry, user_failures = install_baseline_skills()
-            project_outcome = install_project_baseline_skills_with_diff(workspace_root)
+            user_entry, user_failures = install_baseline_skills(replace_newer=True)
+            project_outcome = install_project_baseline_skills_with_diff(
+                workspace_root, replace_newer=True
+            )
             project_entry = project_outcome.entry
             project_failures = project_outcome.failures
             if project_outcome.written_paths:

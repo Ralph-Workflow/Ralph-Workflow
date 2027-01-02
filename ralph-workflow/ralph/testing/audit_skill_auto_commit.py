@@ -4,6 +4,11 @@ import ast
 import sys
 from pathlib import Path
 
+from ralph.skills._content import BASELINE_SKILL_NAMES, get_skill_content
+from ralph.skills._shipped_texts import SHIPPED_SKILL_TEXTS
+from ralph.testing._audit_baseline import head_file
+from ralph.testing.skill_text_history import HISTORY_FILE, history_problems, parse_history
+
 _PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -321,6 +326,14 @@ def _check_skill_root_prefixes_constant_matches() -> list[str]:
     return []
 
 
+def _check_skill_text_history() -> list[str]:
+    return history_problems(
+        texts={name: get_skill_content(name) for name in BASELINE_SKILL_NAMES},
+        history=SHIPPED_SKILL_TEXTS,
+        committed=parse_history(head_file(_PACKAGE_ROOT.parent, HISTORY_FILE) or ""),
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     del argv
     problems: list[str] = []
@@ -338,6 +351,7 @@ def main(argv: list[str] | None = None) -> int:
 
     problems.extend(_check_skill_root_skip_placement())
     problems.extend(_check_skill_root_prefixes_constant_matches())
+    problems.extend(_check_skill_text_history())
 
     if problems:
         sys.stdout.write(
@@ -347,7 +361,7 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(str(problem) + "\n")
         return 1
 
-    invariants_checked = len(_INVARIANTS) + len(_FILE_EXISTENCE_CHECKS) + 2
+    invariants_checked = len(_INVARIANTS) + len(_FILE_EXISTENCE_CHECKS) + 3
     sys.stdout.write(
         f"audit_skill_auto_commit OK ({invariants_checked} invariants checked): "
         f"subject={_SKILL_AUTO_COMMIT_SUBJECT!r}, "

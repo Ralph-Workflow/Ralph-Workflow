@@ -52,6 +52,14 @@ def head_tree(package_root: Path) -> Path | None:
     return destination / package_name
 
 
+def head_file(package_root: Path, relative: str) -> str | None:
+    checkout = repo_root(package_root)
+    if checkout is None:
+        return None
+    shown = _run_git(["show", f"HEAD:{package_root.name}/{relative}"], checkout)
+    return shown.stdout.decode("utf-8", "replace") if shown.returncode == 0 else None
+
+
 def worktree_diff(package_root: Path) -> str:
     checkout = repo_root(package_root)
     if checkout is None:

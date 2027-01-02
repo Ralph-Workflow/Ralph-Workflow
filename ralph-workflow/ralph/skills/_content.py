@@ -7,7 +7,13 @@ from typing import TYPE_CHECKING
 
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import write_text_if_changed
-from ralph.skills._ownership import Ownership, classify_entry
+from ralph.skills._ownership import (
+    Ownership,
+    classify_entry,
+    may_replace,
+    newer_entry_in,
+)
+from ralph.skills._shipped_texts import own_text_number
 from ralph.skills._upstream_install import discard_tree, put_in_place, staging_path
 
 if TYPE_CHECKING:
@@ -45,11 +51,12 @@ def get_skill_content(name: str) -> str:
     return (_CONTENT_DIR / f"{name}.md").read_text(encoding="utf-8")
 
 
-def managed_skill_marker(name: str, *, installed_sha256: str) -> dict[str, str]:
+def managed_skill_marker(name: str, *, installed_sha256: str) -> dict[str, str | int]:
     return {
         "managed_by": "ralph-workflow",
         "skill": name,
         "installed_content_sha256": installed_sha256,
+        "text_number": own_text_number(name),
     }
 
 
@@ -106,28 +113,31 @@ def _holds(backend: FileBackend, path: Path, text: str) -> bool:
         return False
 
 
-def _may_materialize_skill_dir(skill_dir: Path) -> bool:
+def _may_materialize_skill_dir(skill_dir: Path, *, replace_newer: bool) -> bool:
     if skill_dir.is_symlink():
         return False
-    ownership = classify_entry(skill_dir)
-    return ownership in (Ownership.ABSENT, Ownership.MANAGED)
+    return classify_entry(skill_dir) is Ownership.ABSENT or may_replace(
+        skill_dir, replace_newer=replace_newer
+    )
 
 
 def materialize_skills_to_claude_dir(
     target: Path,
     *,
     backend: FileBackend = DEFAULT_FILE_BACKEND,
+    replace_newer: bool = False,
 ) -> list[str]:
     target.mkdir(parents=True, exist_ok=True)
     written_names: list[str] = []
     metadata = _metadata_payload()
     for name in BASELINE_SKILL_NAMES:
         skill_dir = target / name
-        if not _may_materialize_skill_dir(skill_dir):
+        if not _may_materialize_skill_dir(skill_dir, replace_newer=replace_newer):
             continue
         write_skill_folder(skill_dir, name, backend=backend)
         written_names.append(name)
-    if (target / "metadata.json").is_symlink():
+    metadata_file = target / "metadata.json"
+    if metadata_file.is_symlink() or (metadata_file.is_file() and newer_entry_in(target)):
         return written_names
     write_text_if_changed(
         backend,

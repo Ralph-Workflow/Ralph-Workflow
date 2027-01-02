@@ -612,3 +612,19 @@ def test_preexisting_copy_in_alternate_agent_root_suppresses_install(sandbox: Pa
     assert "systematic-debugging" in retry.preserved
     assert not (root / "systematic-debugging").exists()
     assert (own_debugging / "SKILL.md").read_text(encoding="utf-8") == ("# My debugging skill\n")
+
+
+def test_mirrors_that_cannot_be_restored_are_no_note(sandbox: Path) -> None:
+    client, _calls = _client_for("v-test-1", _SKILL_FILES)
+    upstream.maybe_update_universal_skills(enabled=True, now=_NOW, http=client)
+    blocked = upstream.sibling_skills_roots()[0]
+    shutil.rmtree(blocked)
+    blocked.write_text("not a folder\n", encoding="utf-8")
+
+    outcome = upstream.maybe_update_universal_skills(
+        enabled=True, now=_NOW + timedelta(hours=25), http=client
+    )
+
+    assert outcome.status == "incomplete"
+    assert any("mirrors are incomplete" in message for message in outcome.messages)
+    assert outcome.notes == ()

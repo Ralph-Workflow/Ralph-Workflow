@@ -371,6 +371,16 @@ start leaves alone. If the home copies are missing or older than the installed
 version, a start says so once per version and home folder. `ralph
 --force-init-skills` updates them, and `ralph --diagnose` always shows the state.
 
+A project or home folder can be used by two versions of Ralph Workflow. The
+`.ralph-managed.json` beside each artifact skill therefore records a
+`text_number`, which goes up with every change of that skill. A version that finds
+a higher number than its own leaves the skill as it is, makes no commit, and says
+so in one line. Update that version, or run `ralph --force-init-skills` with it to
+replace the newer skills. Two cases are not covered: version 0.9.35 and older do not
+know the number and still write their own text, and two builds from separate
+branches that changed the same skill can have the same number and still replace each
+other's text.
+
 A publication that reaches only some user-global roots reports itself as
 incomplete. A later run restores the missing skill, with its companion files,
 from the installed copy, without fetching the release archive again. A skill

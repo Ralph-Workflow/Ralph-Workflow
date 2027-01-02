@@ -5,6 +5,8 @@ import json
 from enum import StrEnum
 from typing import TYPE_CHECKING, cast
 
+from ralph.skills._shipped_texts import own_text_number, recorded_text_number
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -20,6 +22,7 @@ LEGACY_MANAGED_FILE: str = "SKILL.md"
 class Ownership(StrEnum):
     ABSENT = "absent"
     MANAGED = "managed"
+    NEWER = "newer"
     USER_EDITED = "user-edited"
     USER_OWNED = "user-owned"
     FOREIGN = "foreign"
@@ -117,8 +120,16 @@ def classify_entry(entry: Path) -> Ownership:
     return _classify_path(entry)
 
 
-def may_replace(entry: Path) -> bool:
-    return classify_entry(entry) is Ownership.MANAGED
+def may_replace(entry: Path, *, replace_newer: bool = False) -> bool:
+    ownership = classify_entry(entry)
+    return ownership is Ownership.MANAGED or (replace_newer and ownership is Ownership.NEWER)
+
+
+def newer_entry_in(root: Path) -> bool:
+    try:
+        return any(classify_entry(entry) is Ownership.NEWER for entry in root.iterdir())
+    except OSError:
+        return False
 
 
 def may_delete(entry: Path) -> bool:
@@ -130,9 +141,8 @@ def _classify_symlink(entry: Path) -> Ownership:
         resolved = entry.resolve(strict=True)
     except (OSError, RuntimeError):
         return Ownership.UNKNOWN
-    if _classify_path(resolved) is Ownership.MANAGED:
-        return Ownership.MANAGED
-    return Ownership.USER_OWNED
+    ownership = _classify_path(resolved)
+    return ownership if ownership in (Ownership.MANAGED, Ownership.NEWER) else Ownership.USER_OWNED
 
 
 def _classify_path(path: Path) -> Ownership:
@@ -159,6 +169,8 @@ def _classify_marked_path(path: Path, marker: dict[str, object]) -> Ownership:
         return Ownership.FOREIGN
     if not managed_content_matches(path, recorded):
         return Ownership.USER_EDITED
+    if recorded_text_number(marker) > own_text_number(str(marker.get("skill"))):
+        return Ownership.NEWER
     return Ownership.MANAGED
 
 
@@ -181,6 +193,7 @@ __all__ = [
     "manifest_digest",
     "may_delete",
     "may_replace",
+    "newer_entry_in",
     "read_managed_marker",
     "recorded_managed_files",
     "verified_recorded_files",

@@ -8,6 +8,7 @@ from loguru import logger
 
 from ralph.git.errors import GitOperationError
 from ralph.program_name import started_command, started_program_name
+from ralph.skills._installer import newer_skills_notice
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -60,6 +61,7 @@ def sync_shipped_skills(
     if update_available:
         dependencies.print_user_global_update_hint()
     _run_user_global_skill_stages(dependencies.emit_warning, dependencies.emit_note)
+    _name_newer_skills(target_root, dependencies.emit_warning)
     _auto_seed_project_ignores(target_root, dependencies.emit_warning)
     try:
         from ralph.git.operations import (
@@ -200,6 +202,16 @@ def _run_user_global_skill_stages(
 
 
 _UNIVERSAL_SKILL_UPDATE_THREAD_NAME = "ralph-universal-skill-update"
+
+
+def _name_newer_skills(target_root: Path, emit_warning: Callable[[str], None]) -> None:
+    try:
+        newer = newer_skills_notice(target_root)
+    except (OSError, RuntimeError) as exc:
+        logger.debug("The look for newer skills failed (non-fatal): {}", exc)
+        return
+    if newer:
+        emit_warning(newer)
 
 
 def _run_user_global_skill_migration(emit_warning: Callable[[str], None]) -> None:

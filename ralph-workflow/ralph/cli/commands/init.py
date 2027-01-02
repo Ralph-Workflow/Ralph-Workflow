@@ -232,6 +232,7 @@ def _ensure_baseline_capabilities(
 
     from ralph.skills._installer import (
         _project_skills_need_install,
+        newer_skills_notice,
     )
 
     ctx = display_context
@@ -279,6 +280,9 @@ def _ensure_baseline_capabilities(
                         "Skill content is materialized; commit manually or re-run to retry."
                     )
         display.emit_capability_summary(cap_state, workspace_root=target_root)
+        newer = newer_skills_notice(target_root)
+        if newer:
+            display.emit_warning(newer)
     except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError):
         return CapabilityState(), []
     else:
