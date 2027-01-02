@@ -22,6 +22,12 @@ if TYPE_CHECKING:
 import pytest
 from _pytest.unraisableexception import gc_collect_iterations_key
 
+from tests._agent_start_guard import (
+    prepare_agent_start_guard,
+    refuse_real_agent_start,
+    take_refused_agent_start,
+    watch_agent_starts,
+)
 from tests._real_config_guard_support import (
     _REAL_HOME,
     _REAL_XDG_CONFIG_HOME,
@@ -101,6 +107,7 @@ def _isolate_test_environment_and_globals(
         _apply_fake_claude_cli_mcp_probe(monkeypatch)
         _apply_isolate_process_home(request, monkeypatch, tmp_path_factory)
         _set_current_test_node(request.node.nodeid)
+        watch_agent_starts(request.node)
         _apply_isolate_pipeline_thread_locals()
         _apply_clear_host_contention_signals()
         _apply_reset_default_process_manager()
@@ -112,6 +119,10 @@ def _isolate_test_environment_and_globals(
             _apply_clear_host_contention_signals()
             _apply_isolate_pipeline_thread_locals()
             _reset_rich_style_color_caches()
+            watch_agent_starts(None)
+    refused = take_refused_agent_start()
+    if refused:
+        pytest.fail(refused, pytrace=False)
 
 
 def _apply_placeholder_hosted_provider_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -312,7 +323,8 @@ def _guard_real_config_files(
     tmp_path_factory: pytest.TempPathFactory,
     request: pytest.FixtureRequest,
 ) -> Generator[None, None, None]:
-    _install_config_guard_audit_hook()
+    prepare_agent_start_guard(tmp_path_factory.getbasetemp())
+    _install_config_guard_audit_hook(refuse_real_agent_start)
     _clear_recorded_read_violations()
     _clear_recorded_write_violations()
     guarded_dirs = _resolve_guarded_config_dirs()
@@ -343,6 +355,9 @@ def _guard_real_config_files(
         violations = _collect_session_guard_violations(
             guarded_dirs, before, project_local_before, extra_local_before, repo_tree_before
         )
+        refused = take_refused_agent_start()
+        if refused:
+            pytest.fail(refused, pytrace=False)
         if violations:
             msg = (
                 "Test suite touched real user configuration files in violation of isolation rules:\n"

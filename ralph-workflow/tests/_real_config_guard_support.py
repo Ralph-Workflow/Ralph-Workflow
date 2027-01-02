@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
 REAL_HOME: Path = Path(os.environ.get("HOME") or Path.home()).resolve()
 REAL_XDG_CONFIG_HOME: Path = (
@@ -90,6 +90,7 @@ class _GuardState:
     def __init__(self) -> None:
         self.scanning: bool = False
         self.audit_hook_installed: bool = False
+        self.on_program_start: Callable[[str, tuple[object, ...]], None] | None = None
         self.current_test_node: str | None = None
         self.guarded_dirs: _GuardedDirs = _GuardedDirs(None, (), ())
         self.parent_cache: dict[str, _ParentResolution] = {}
@@ -520,14 +521,24 @@ def _record_os_mutation_event(event: str, args: tuple[object, ...]) -> None:
             _record_write(destination, _MUTATION_CREATION, _MUTATION_CONTENT)
 
 
-def _install_config_guard_audit_hook() -> None:
+_PROGRAM_START_EVENTS = frozenset({"subprocess.Popen", "os.exec"})
+
+
+def _install_config_guard_audit_hook(
+    on_program_start: Callable[[str, tuple[object, ...]], None] | None = None,
+) -> None:
+    if on_program_start is not None:
+        _STATE.on_program_start = on_program_start
     if _STATE.audit_hook_installed:
         return
     _STATE.audit_hook_installed = True
 
     def _hook(event: str, args: tuple[object, ...]) -> None:
-        if event != "open" and not event.startswith("os."):
-            return
+        if event != "open":
+            if event in _PROGRAM_START_EVENTS and _STATE.on_program_start is not None:
+                _STATE.on_program_start(event, args)
+            if not event.startswith("os."):
+                return
         if _STATE.scanning or not args:
             return
         if event == "open":

@@ -265,7 +265,7 @@ tests/project_policy/test_policy_auto_commit.py|0,1,0
 tests/project_policy/test_policy_handback_channel_ledger.py|0,2,2
 tests/project_policy/test_policy_handback_ready_route.py|0,1,7
 tests/project_policy/test_policy_handback_to_pipeline.py|1,3,26
-tests/project_policy/test_policy_handback_working_tree.py|0,2,31
+tests/project_policy/test_policy_handback_working_tree.py|0,1,31
 tests/project_policy/test_policy_never_blocks_the_run.py|0,1,4
 tests/project_policy/test_prompt_ui.py|3,1,0
 tests/project_policy/test_readiness_assessment.py|0,5,0

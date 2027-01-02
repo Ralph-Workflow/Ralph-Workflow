@@ -21,6 +21,12 @@ pytestmark = [
 ]
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "_run_full_lifecycle_smoke": (
+        "the started Ralph Workflow listed the models with the installed `agy models`; it now finds a stand-in first on PATH, and every check is unchanged"
+    ),
+    "_run_negative_smoke": (
+        "the started Ralph Workflow listed the models with the installed `agy models`; it now finds a stand-in first on PATH, and every check is unchanged"
+    ),
     "test_agy_full_lifecycle_e2e_negative_selectors_fail_loudly": (
         "missing_completion ran twice: test_missing_completion_selector_produces_zero_wire_receipts "
         "already asserts the same exit code and diagnostic, and the wire ledger as well"
@@ -32,6 +38,9 @@ _AGENT = "agy/gemini-3.6-flash-low"
 _E2E_BROKER_SECRET = "test-agy-full-lifecycle-e2e-broker-secret"
 
 
+_AGY_STAND_IN = Path(__file__).resolve().parent / "_support" / "agy_stand_in"
+
+
 def _mock_agy_path() -> Path:
     return Path(__file__).resolve().parent / "_support" / "mock_agy.sh"
 
@@ -41,6 +50,7 @@ def _run_full_lifecycle_smoke(tmp_path: Path) -> tuple[int, str]:
     assert mock_path.is_file(), f"Mock AGY script not found at {mock_path}"
     env = os.environ.copy()
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+    env["PATH"] = f"{_AGY_STAND_IN}{os.pathsep}{env.get('PATH', os.defpath)}"
     env["RALPH_AGY_BINARY"] = str(mock_path)
     env["MOCK_AGY_BEHAVIOR"] = "normal"
     env["MOCK_AGY_ARTIFACT_DIR"] = str(tmp_path)
@@ -147,6 +157,7 @@ class _NegativeSelectorOutcome:
 def _run_negative_smoke(tmp_path: Path, behavior: str) -> tuple[int, str]:
     env = os.environ.copy()
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+    env["PATH"] = f"{_AGY_STAND_IN}{os.pathsep}{env.get('PATH', os.defpath)}"
     env["RALPH_AGY_BINARY"] = str(_mock_agy_path())
     env["MOCK_AGY_BEHAVIOR"] = behavior
     env["MOCK_AGY_ARTIFACT_DIR"] = str(tmp_path)

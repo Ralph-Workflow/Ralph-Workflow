@@ -147,17 +147,6 @@ This is the register of confirmed bugs in Ralph Workflow that are not fixed on `
 - **Where:** `ralph/workspace/agent_dir_retention.py` (`register_active_run`, `unregister_active_run`, `_active_run_ids`)
 - **Done when:** The next start removes ids of runs whose process is gone and keeps those of live runs.
 
-### unit-tests-start-real-agent
-
-- **Priority:** medium
-- **Area:** test suite
-- **Evidence:** reproduced
-- **State:** open
-- **User page:** none
-- **What happens:** Three unit tests reach the agent check of the recovery and start the installed `claude` program.
-- **Where:** `tests/project_policy/test_policy_handback_working_tree.py` (`test_blocked_handback_leaves_no_policy_scope_path_dirty`, `test_post_remediation_ready_handback_leaves_no_policy_scope_path_dirty`, `test_post_preflight_footer_is_neutralized_after_handback`); `ralph/recovery/canary_probe.py` (`run_canary_probe`)
-- **Done when:** With stand-ins for all agent programs first on `PATH`, the unit suite starts none of them, and a unit test that tries to start an installed agent fails by name.
-
 ## Low priority
 
 ### stopped-series-loses-commits

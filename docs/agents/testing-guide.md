@@ -450,7 +450,7 @@ The ratchet and the whole-tree reconciliation are what keep the table honest.
 | mcp-bridge | 82 | 23 | 265 | 135 | 423 | follow-up: mcp public-seam unit |
 | agents | 100 | 34 | 281 | 100 | 415 | follow-up: agent public-seam unit |
 | auto-integrate | 41 | 162 | 38 | 54 | 254 | follow-up: auto-integrate public-seam unit |
-| project-policy | 28 | 4 | 53 | 158 | 215 | follow-up: policy public-seam unit |
+| project-policy | 28 | 4 | 52 | 158 | 214 | follow-up: policy public-seam unit |
 | run-loop | 18 | 102 | 29 | 90 | 221 | follow-up: run-loop public-seam unit |
 | display | 20 | 22 | 85 | 74 | 181 | follow-up: display public-seam unit |
 | pipeline | 33 | 72 | 35 | 80 | 187 | follow-up: pipeline public-seam unit |
@@ -761,7 +761,7 @@ file; `sa` = `setattr_private`, `pi` = `private_import`, `pa` = `private_attr`.
 | `tests/project_policy/test_policy_handback_channel_ledger.py` | 0 | 2 | 2 | project-policy | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: policy public-seam unit |
 | `tests/project_policy/test_policy_handback_ready_route.py` | 0 | 1 | 7 | project-policy | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: policy public-seam unit |
 | `tests/project_policy/test_policy_handback_to_pipeline.py` | 1 | 3 | 26 | project-policy | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: policy public-seam unit |
-| `tests/project_policy/test_policy_handback_working_tree.py` | 0 | 2 | 31 | project-policy | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: policy public-seam unit |
+| `tests/project_policy/test_policy_handback_working_tree.py` | 0 | 1 | 31 | project-policy | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: policy public-seam unit |
 | `tests/project_policy/test_policy_never_blocks_the_run.py` | 0 | 1 | 4 | project-policy | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: policy public-seam unit |
 | `tests/project_policy/test_prompt_ui.py` | 3 | 1 | 0 | project-policy | mixed | split the coupling: inject the dependency, then assert the public result | follow-up: policy public-seam unit |
 | `tests/project_policy/test_readiness_assessment.py` | 0 | 5 | 0 | project-policy | private-symbol-import | publish a public accessor or promote the private symbol to a public API | follow-up: policy public-seam unit |

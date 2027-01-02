@@ -14,6 +14,12 @@ from ralph.mcp.server._wire_ledger import wire_evidence_for
 from ralph.pipeline.plumbing.smoke_plumbing import resolve_smoke_harness_spec
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "_run_wire_round_trip_smoke": (
+        "the started Ralph Workflow listed the models with the installed `agy models`; it now finds a stand-in first on PATH, and every check is unchanged"
+    ),
+    "_run_fresh_agy_smoke": (
+        "the started Ralph Workflow listed the models with the installed `agy models`; it now finds a stand-in first on PATH, and every check is unchanged"
+    ),
     "test_mock_smoke_invoking_line_uses_single_model_argv_token": (
         "the first 'Invoking agent:' line is now a display line without arguments; the test reads "
         "the logged command line, and still checks that the line exists"
@@ -24,6 +30,9 @@ pytestmark = [
     pytest.mark.subprocess_e2e,
     pytest.mark.timeout_seconds(60),
 ]
+
+
+_AGY_STAND_IN = Path(__file__).resolve().parent / "_support" / "agy_stand_in"
 
 
 def _mock_agy_path() -> Path:
@@ -38,6 +47,7 @@ def _run_wire_round_trip_smoke(tmp_path: Path, *, timeout_seconds: int = 25) -> 
     assert mock_path.is_file(), f"Mock AGY script not found at {mock_path}"
     env = os.environ.copy()
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+    env["PATH"] = f"{_AGY_STAND_IN}{os.pathsep}{env.get('PATH', os.defpath)}"
     env["RALPH_AGY_BINARY"] = str(mock_path)
     env["MOCK_AGY_BEHAVIOR"] = "normal"
     env["MOCK_AGY_ARTIFACT_DIR"] = str(tmp_path)
@@ -74,6 +84,7 @@ def _run_fresh_agy_smoke(
     assert mock_path.is_file(), f"Mock AGY script not found at {mock_path}"
     env = os.environ.copy()
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+    env["PATH"] = f"{_AGY_STAND_IN}{os.pathsep}{env.get('PATH', os.defpath)}"
     env["RALPH_AGY_BINARY"] = str(mock_path)
     env["MOCK_AGY_BEHAVIOR"] = "normal"
     env["MOCK_AGY_ARTIFACT_DIR"] = str(tmp_path)

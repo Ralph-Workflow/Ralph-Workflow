@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+if [ "$*" = "models" ]; then
+    echo "gemini-3.6-flash-low"
+    exit 0
+fi
+echo "the agy stand-in of the tests only answers: agy models" >&2
+exit 97

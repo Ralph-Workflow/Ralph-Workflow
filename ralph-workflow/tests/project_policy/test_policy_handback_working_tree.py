@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 import select
 import threading
@@ -11,7 +10,6 @@ from typing import TYPE_CHECKING
 import pytest
 from rich.console import Console
 
-from ralph.agents.timeout_clock import FakeClock
 from ralph.cli.commands import run as run_module
 from ralph.config.models import UnifiedConfig
 from ralph.display.context import make_display_context
@@ -19,28 +17,47 @@ from ralph.git.scoped_auto_commit import list_dirty_paths
 from ralph.pipeline.state import PipelineState
 from ralph.policy.loader import default_dir, load_policy
 from ralph.project_policy import cli_integration
+from ralph.project_policy.analysis import ANALYSIS_ARTIFACT_REL_PATH
+from ralph.project_policy.pipeline_graph import PHASE_ANALYSIS, PHASE_REMEDIATION
 from ralph.project_policy.policy_mode import PolicyMode
 from ralph.workspace.fs import FsWorkspace
 from ralph.workspace.scope import WorkspaceScope
+from tests.project_policy.policy_corpus import seed_complete_corpus
 
 if TYPE_CHECKING:
-    from ralph.pipeline.effects import InvokeAgentEffect
-    from ralph.pipeline.factory import PipelineDeps
+    from ralph.project_policy.analysis import InvokePolicyAgent
     from ralph.workspace.protocol import Workspace
 
 
 RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
     "test_blocked_handback_leaves_no_policy_scope_path_dirty": (
-        "project policy remediation retries honor owner cooldown waits, so "
-        "remediation failure tests patch SystemClock with FakeClock to keep "
-        "recovery cooldown fast and within the test execution budget"
+        "its remediation agent is handed in now; before, a failed attempt went through the real "
+        "recovery and started the installed claude as a probe"
     ),
     "test_post_preflight_footer_is_neutralized_after_handback": (
-        "project policy remediation retries honor owner cooldown waits, so "
-        "remediation failure tests patch SystemClock with FakeClock to keep "
-        "recovery cooldown fast and within the test execution budget"
+        "its remediation agent is handed in now; before, a failed attempt went through the real "
+        "recovery and started the installed claude as a probe"
+    ),
+    "test_post_remediation_ready_handback_leaves_no_policy_scope_path_dirty": (
+        "its remediation agent is handed in now; before, a failed attempt went through the real "
+        "recovery and started the installed claude as a probe; the review "
+        "it writes is one that Ralph Workflow can read, so the run does end ready"
     ),
 }
+
+_APPROVAL = (
+    "---\n"
+    "type: policy_remediation_analysis_decision\n"
+    "status: completed\n"
+    "---\n\n"
+    "## Summary\n\n"
+    "- [SUM-1] Policy is sound; every committed criterion is met.\n\n"
+    "## Criterion Verdicts\n\n"
+    "- [PR-001] Criterion: the declared verification command resolves. "
+    "Expected observation: `make verify` invokes a target. "
+    "Verdict: met. Evidence: make reports the rule. "
+    "Location: verification-policy.md RALPH-COMMAND.\n"
+)
 
 
 _POLICY_SCOPE_SEEDS: tuple[str, ...] = (
@@ -83,6 +100,11 @@ def _load_git_run_result(
     return workspace, workspace_scope, load_result
 
 
+def _failing_agent(*, phase: str, prompt_path: str, progress_check: object = None) -> bool:
+    del phase, prompt_path, progress_check
+    return False
+
+
 def _ensure_run_func_state_unset() -> None:
     run_module._state.run_func = run_module._RUN_FUNC_UNSET
 
@@ -92,6 +114,7 @@ def _build_handback_run_pipeline_stubs_for_git_root(
     load_result: run_module._LoadResult,
     preflight_order: list[str],
     captured_pipeline_state: list[PipelineState],
+    agent: InvokePolicyAgent,
 ) -> dict[str, object]:
     from ralph.pipeline._runner_session import apply_session_capture
 
@@ -132,6 +155,7 @@ def _build_handback_run_pipeline_stubs_for_git_root(
             display=display,
             workspace_factory=workspace_factory,
             emit_factory=emit_factory,
+            invoke_remediation_agent_factory=lambda _workspace: agent,
             is_tty=lambda: False,
         )
 
@@ -167,9 +191,7 @@ if TYPE_CHECKING:
 @pytest.mark.timeout_seconds(10)
 def test_blocked_handback_leaves_no_policy_scope_path_dirty(
     tmp_git_repo: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(cli_integration, "SystemClock", FakeClock)
     _ensure_run_func_state_unset()
     _workspace, _workspace_scope, load_result = _load_git_run_result(tmp_git_repo)
 
@@ -177,30 +199,11 @@ def test_blocked_handback_leaves_no_policy_scope_path_dirty(
     captured_pipeline_state: list[PipelineState] = []
     preflight_order: list[str] = []
 
-    def failing_execute_agent_effect(
-        effect: InvokeAgentEffect,
-        config: UnifiedConfig,
-        pipeline_deps: PipelineDeps,
-        scoped_ws: WorkspaceScope,
-        *args: object,
-        **opts: object,
-    ) -> object:
-        del config, pipeline_deps, scoped_ws, args, opts
-        from ralph.pipeline._runner_session import (
-            set_last_captured_session_id as _clear_session,
-        )
-
-        _clear_session(None)
-        from ralph.pipeline.events import PipelineEvent
-
-        return PipelineEvent.AGENT_FAILURE
-
-    monkeypatch.setattr(cli_integration, "execute_agent_effect", failing_execute_agent_effect)
-
     stubs = _build_handback_run_pipeline_stubs_for_git_root(
         load_result=load_result,
         preflight_order=preflight_order,
         captured_pipeline_state=captured_pipeline_state,
+        agent=_failing_agent,
     )
     original_readiness = run_module._run_project_policy_readiness
     original_execute = run_module._execute_pipeline
@@ -255,7 +258,6 @@ def test_blocked_handback_leaves_no_policy_scope_path_dirty(
 @pytest.mark.timeout_seconds(10)
 def test_post_remediation_ready_handback_leaves_no_policy_scope_path_dirty(
     tmp_git_repo: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _ensure_run_func_state_unset()
     workspace, _workspace_scope, load_result = _load_git_run_result(tmp_git_repo)
@@ -264,67 +266,22 @@ def test_post_remediation_ready_handback_leaves_no_policy_scope_path_dirty(
     captured_pipeline_state: list[PipelineState] = []
     preflight_order: list[str] = []
 
-    def seed_execute_agent_effect(
-        effect: InvokeAgentEffect,
-        config: UnifiedConfig,
-        pipeline_deps: PipelineDeps,
-        scoped_ws: WorkspaceScope,
-        *args: object,
-        **opts: object,
-    ) -> object:
-        del config, pipeline_deps, scoped_ws, args, opts
-        from ralph.project_policy import markers as pp_markers
-        from tests.project_policy.test_validator import _complete_policy_body
+    phases: list[str] = []
 
-        if effect.phase == "policy_remediation":
-            workspace.mkdirs(pp_markers.CANONICAL_DIR.rstrip("/"))
-            for filename in pp_markers.CORE_POLICY_FILES:
-                workspace.write(
-                    f"{pp_markers.CANONICAL_DIR}{filename}",
-                    _complete_policy_body(
-                        filename=filename,
-                        lang=None
-                        if filename
-                        not in {
-                            "typechecking-policy.md",
-                            "linting-policy.md",
-                        }
-                        else "Python",
-                    ),
-                )
-            workspace.write(
-                pp_markers.AGENTS_MD,
-                f"{pp_markers.AGENTS_BLOCK_BEGIN}\n"
-                f"See {pp_markers.CANONICAL_DIR}.\n"
-                f"{pp_markers.AGENTS_BLOCK_END}\n",
-            )
-            workspace.write(pp_markers.CLAUDE_MD, "# CLAUDE.md\n\nSee AGENTS.md.\n")
-        elif effect.phase == "policy_remediation_analysis":
-            from ralph.project_policy import analysis as policy_analysis
-
-            workspace.mkdirs(f"{pp_markers.CACHE_REL_PATH.rsplit('/', 1)[0]}/artifacts")
-            workspace.write(
-                policy_analysis.ANALYSIS_ARTIFACT_REL_PATH,
-                json.dumps(
-                    {
-                        "type": policy_analysis.ANALYSIS_ARTIFACT_TYPE,
-                        "content": {
-                            "status": "completed",
-                            "summary": "policy is sound",
-                        },
-                    }
-                ),
-            )
-        from ralph.pipeline.events import PipelineEvent
-
-        return PipelineEvent.AGENT_SUCCESS
-
-    monkeypatch.setattr(cli_integration, "execute_agent_effect", seed_execute_agent_effect)
+    def fixing_agent(*, phase: str, prompt_path: str, progress_check: object = None) -> bool:
+        del prompt_path, progress_check
+        phases.append(phase)
+        if phase == PHASE_REMEDIATION:
+            seed_complete_corpus(workspace)
+        else:
+            workspace.write(ANALYSIS_ARTIFACT_REL_PATH, _APPROVAL)
+        return True
 
     stubs = _build_handback_run_pipeline_stubs_for_git_root(
         load_result=load_result,
         preflight_order=preflight_order,
         captured_pipeline_state=captured_pipeline_state,
+        agent=fixing_agent,
     )
     original_readiness = run_module._run_project_policy_readiness
     original_execute = run_module._execute_pipeline
@@ -360,6 +317,7 @@ def test_post_remediation_ready_handback_leaves_no_policy_scope_path_dirty(
         run_module._execute_pipeline = original_execute
 
     assert rc == 0, "NORMAL-mode run must continue into the development pipeline"
+    assert phases == [PHASE_REMEDIATION, PHASE_ANALYSIS]
     assert "execute_pipeline" in preflight_order, (
         f"phase 4 was not reached after the post-remediation preflight: {preflight_order!r}"
     )
@@ -378,9 +336,7 @@ def test_post_remediation_ready_handback_leaves_no_policy_scope_path_dirty(
 @pytest.mark.timeout_seconds(10)
 def test_post_preflight_footer_is_neutralized_after_handback(
     tmp_git_repo: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(cli_integration, "SystemClock", FakeClock)
     _ensure_run_func_state_unset()
 
     workspace, _workspace_scope, load_result = _load_git_run_result(tmp_git_repo)
@@ -411,27 +367,13 @@ def test_post_preflight_footer_is_neutralized_after_handback(
 
     threading.Thread(target=_drain, name="pytest-pty-drain", daemon=True).start()
 
-    def failing_execute_agent_effect(
-        effect: InvokeAgentEffect,
-        config: UnifiedConfig,
-        pipeline_deps: PipelineDeps,
-        scoped_ws: WorkspaceScope,
-        *args: object,
-        **opts: object,
-    ) -> object:
-        del config, pipeline_deps, scoped_ws, args, opts
-        from ralph.pipeline.events import PipelineEvent
-
-        return PipelineEvent.AGENT_FAILURE
-
-    monkeypatch.setattr(cli_integration, "execute_agent_effect", failing_execute_agent_effect)
-
     try:
         rc = cli_integration.run_project_policy_readiness(
             load_result=load_result,
             display_context=make_display_context(console=console),
             workspace_factory=lambda: workspace,
             emit_factory=lambda _m: None,
+            invoke_remediation_agent_factory=lambda _workspace: _failing_agent,
             is_tty=lambda: False,
         )
     finally:
