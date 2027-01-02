@@ -35,6 +35,12 @@ _CONTAINER_COMMANDS = {"docker", "podman", "chroot", "nsenter", "unshare"}
 
 
 def check_command(command: str, args: list[str]) -> str | None:
+    return check_beside_version_control(command, args) or (
+        check_version_control(command.strip(), args) if command.strip() else None
+    )
+
+
+def check_beside_version_control(command: str, args: list[str]) -> str | None:
     cmd = command.strip()
     if not cmd:
         return None
@@ -45,7 +51,6 @@ def check_command(command: str, args: list[str]) -> str | None:
         check_network_exfiltration,
         check_container_escape,
         check_multi_file_operation,
-        check_version_control,
     ):
         reason = checker(cmd, args)
         if reason:
@@ -236,8 +241,12 @@ def _extracts_archive_in_place(key: str, args_lower: list[str]) -> bool:
     return has_extract_flag and has_archive
 
 
-def apply_exec_policy(command: str, args: list[str]) -> None:
-    reason = check_command(command, args)
+def apply_exec_policy(
+    command: str,
+    args: list[str],
+    check: Callable[[str, list[str]], str | None] = check_command,
+) -> None:
+    reason = check(command, args)
     if reason is None:
         return
     raise CapabilityDeniedError(f"Command '{command}' denied by policy: {reason}")

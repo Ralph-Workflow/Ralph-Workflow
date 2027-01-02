@@ -5,6 +5,7 @@ import shlex
 import subprocess
 from collections.abc import Mapping
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
@@ -33,6 +34,7 @@ from ralph.mcp.tools._exec_run_deps import CwdProvider, ExecRunDeps, build_effec
 from ralph.mcp.tools._exec_safety import (
     _command_key,
     apply_exec_policy,
+    check_beside_version_control,
     check_command,
     check_container_escape,
     check_destructive_system,
@@ -43,10 +45,16 @@ from ralph.mcp.tools._exec_safety import (
 )
 from ralph.mcp.tools._exec_shell_builtins import builtin_hint, lookup_shell_source, uses_variable
 from ralph.mcp.tools._exec_stringified_argv import decode_stringified_argv, require_strings
-from ralph.mcp.tools._exec_substitutions import substituted_scripts, words_after_shell_syntax
+from ralph.mcp.tools._exec_substitutions import (
+    readings_of,
+    shell_text,
+    substituted_scripts,
+    words_after_shell_syntax,
+)
 from ralph.mcp.tools._exec_vcs_scanner import (
     _GIT_BLOCKED_SUBCOMMANDS,
     _VCS_COMMANDS,
+    RUNS_ANOTHER_COMMAND,
     check_version_control,
     exec_usage_hints,
     find_vcs_usage_in_scripts,
@@ -342,6 +350,24 @@ def segments_the_shell_runs(command: str) -> list[tuple[str, list[str]]]:
     return segments + [(words[0], words[1:]) for words in called if words]
 
 
+def _segments_in_shell_texts(
+    segments: list[tuple[str, list[str]]],
+) -> list[tuple[str, list[str]]]:
+    found = list(segments)
+    for head, args in found:
+        words = [head, *args]
+        start = next((at for at in range(len(words)) if shell_text(words[at:]) is not None), 0)
+        text = shell_text(words[start:])
+        if text is None or (start and head.rsplit("/", 1)[-1] not in RUNS_ANOTHER_COMMAND):
+            continue
+        for reading in readings_of(text):
+            try:
+                found += segments_the_shell_runs(reading)
+            except InvalidParamsError:
+                found += heredoc_text_segments([reading])
+    return found[len(segments) :]
+
+
 def _env_wrapped_segment(args: list[str]) -> tuple[str, list[str]] | None:
     expanded = _expand_env_split_options(args)
     if expanded is None:
@@ -410,9 +436,13 @@ def _enforce_exec_policy(parsed: ExecParams, directory: ExecDirectory) -> str | 
         segments = segments_the_shell_runs(parsed.shell_command)
     inspected: list[tuple[str, list[str]]] = []
 
-    def check_part(command: str, args: list[str]) -> None:
+    def check_part(
+        command: str,
+        args: list[str],
+        check: Callable[[str, list[str]], str | None] = check_command,
+    ) -> None:
         inspected.append((command, args))
-        apply_exec_policy(command, args)
+        apply_exec_policy(command, args, check)
         while _command_key(command) == "env" and args:
             wrapped = _env_wrapped_segment(args)
             if wrapped is None:
@@ -421,9 +451,13 @@ def _enforce_exec_policy(parsed: ExecParams, directory: ExecDirectory) -> str | 
                 )
             command, args = wrapped
             inspected.append((command, args))
-            apply_exec_policy(command, args)
+            apply_exec_policy(command, args, check)
 
     refuse_denied_parts(segments, check_part)
+    refuse_denied_parts(
+        _segments_in_shell_texts(segments),
+        partial(check_part, check=check_beside_version_control),
+    )
     refused = refused_git_command(parsed.shell_command or [parsed.command, *parsed.args], directory)
     if refused is not None:
         raise CapabilityDeniedError(refused)

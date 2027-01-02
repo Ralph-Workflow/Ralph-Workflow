@@ -12,6 +12,10 @@ _ESCAPED_IN_BACKTICKS: Final = re.compile(r"\\([$`\\])")
 _IS_SYNTAX: Final = re.compile(
     r"if|then|elif|else|while|until|do|case|in|time|[!{]|[^()]*\)|[\w-]+\(\)"
 )
+_SHELL: Final = re.compile(r"(?:\S*/)?(?:ba|da|a|k|z)?sh")
+_TEXT_FOLLOWS: Final = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
+_VALUE_FOLLOWS: Final = re.compile(r"[-+][A-Za-z]*[oO]|--rcfile|--init-file")
+_ESCAPED_FOR_AN_OUTER_SHELL: Final = re.compile(r"\\([$`])")
 _BEFORE_A_WORD: Final = " \t\n;|&("
 
 
@@ -195,4 +199,24 @@ def words_after_shell_syntax(words: list[str]) -> list[str]:
     return [] if called == words else called
 
 
-__all__ = ["substituted_scripts", "words_after_shell_syntax"]
+def shell_text(words: list[str]) -> str | None:
+    if not words or _SHELL.fullmatch(words[0]) is None:
+        return None
+    is_next = is_value = False
+    for word in words[1:]:
+        if word.startswith(("-", "+")) and not is_value:
+            is_next = is_next or _TEXT_FOLLOWS.fullmatch(word) is not None
+            is_value = _VALUE_FOLLOWS.fullmatch(word) is not None
+        elif is_value:
+            is_value = False
+        else:
+            return word if is_next else None
+    return None
+
+
+def readings_of(text: str) -> list[str]:
+    unescaped = _ESCAPED_FOR_AN_OUTER_SHELL.sub(r"\1", text)
+    return [text] if unescaped == text else [text, unescaped]
+
+
+__all__ = ["readings_of", "shell_text", "substituted_scripts", "words_after_shell_syntax"]
