@@ -234,8 +234,10 @@ def _land_past_checkout(
     _ai._delete_rebase_backup_ref(root, backup_ref)
     release_pushed_landing(root)
     ending = None
-    if landed.pushed and not dirty_tree:
-        ending = run_advisory_publication_gate(root, landed.commit, published_tree=published_tree)
+    if landed.pushed:
+        ending = run_advisory_publication_gate(
+            root, landed.commit, published_tree=published_tree, uncommitted_work=dirty_tree
+        )
     return landed.recorded_in(record, target).model_copy(
         update={"gate_did_not_run": ending is GateEnding.NOT_RUN}
     )
@@ -451,8 +453,9 @@ def _integrate_once_owned(
                     display=display,
                 ),
             )
-    if not dirty_tree:
-        ending = run_advisory_publication_gate(root, feature_sha, published_tree=published_tree)
-        record = record.model_copy(update={"gate_did_not_run": ending is GateEnding.NOT_RUN})
+    ending = run_advisory_publication_gate(
+        root, feature_sha, published_tree=published_tree, uncommitted_work=dirty_tree
+    )
+    record = record.model_copy(update={"gate_did_not_run": ending is GateEnding.NOT_RUN})
     record = with_skip_reason(record, rebase_result.skip_reason)
     return record, False

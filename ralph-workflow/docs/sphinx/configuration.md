@@ -495,7 +495,10 @@ a new tree runs it again. The complete output, without colour codes and with
 recognised credentials redacted, is kept in `.agent/publication_gate/output.log`
 (at most 10 MiB; a longer output loses its middle, which is marked). That
 directory ignores itself in Git, so the output never enters a commit. A landing
-made while the worktree has uncommitted changes does not run the gate.
+made while the worktree has uncommitted changes, or while Ralph Workflow has set
+unfinished work aside for a policy landing, does not run the gate. A line in the
+log then names the commit that has not been checked and says that the gate runs
+with the next integrated commit.
 A landing that contains nothing but the skill update Ralph Workflow committed at
 the start of the run leaves the gate out for now, if the same command last passed
 on exactly the files before that update. An INFO line says so. The gate record

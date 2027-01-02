@@ -333,9 +333,9 @@ def finish_late_restore(root: Path, sha: str, paths: Sequence[str]) -> None:
 @contextmanager
 def development_work_set_aside(
     root: Path, resolver: RestoreConflictResolver | None = None
-) -> Iterator[None]:
+) -> Iterator[bool]:
     if not list_dirty_paths(root):
-        yield
+        yield False
         return
     earlier = _own_stashes(root)
     message = f"{_MESSAGE} ({own_identity()}) {_place(root)}"
@@ -358,7 +358,7 @@ def development_work_set_aside(
         )
         raise RuntimeError(f"could not set development work aside, {whereabouts}: {detail}")
     try:
-        yield
+        yield saved is not None
     finally:
         if saved is not None:
             _restored(root, saved, resolver)

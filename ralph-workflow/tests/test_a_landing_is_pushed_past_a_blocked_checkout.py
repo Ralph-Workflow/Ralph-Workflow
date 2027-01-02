@@ -244,6 +244,28 @@ def test_a_project_check_that_ralph_could_not_run_is_noted(
     assert outcome.gate_did_not_run is breaks
 
 
+def test_the_project_check_waits_while_the_run_has_uncommitted_work(
+    project: _Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _edit(project)
+    policy = "docs/ralph-workflow-policy/verification-policy.md"
+    (project.run / policy).parent.mkdir(parents=True)
+    project.commit(project.run, policy, "RALPH-FACT: authoritative_verify_command: `true`\n")
+    project.commit(project.run, "work.txt", "landed\n")
+    (project.run / "base.txt").write_text("not committed yet\n", encoding="utf-8")
+    checked: list[str] = []
+    monkeypatch.setattr(
+        "ralph.pipeline.publication_gate.check_publication_gate",
+        lambda _root, commit: checked.append(commit),
+    )
+
+    outcome = project.land()
+
+    assert outcome.last_pushed_sha == project.on_origin()
+    assert outcome.gate_did_not_run
+    assert checked == []
+
+
 def test_the_project_check_runs_on_a_commit_that_was_integrated_twice(
     project: _Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:

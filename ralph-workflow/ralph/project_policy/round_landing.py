@@ -14,6 +14,7 @@ from ralph.pipeline._integration_recovery_controller import (
     entry_recovery_controller,
     shared_recovery_controller,
 )
+from ralph.pipeline.advisory_gate import project_check_waits_for_work
 from ralph.pipeline.auto_integrate import auto_integrate_after_commit, resolve_integration_target
 from ralph.pipeline.auto_integrate_agent import (
     build_agent_conflict_resolver,
@@ -184,7 +185,10 @@ def _land_policy_round(
     if refusals:
         return refusals
     try:
-        with development_work_set_aside(Path(scope.root), restore_conflict_resolver):
+        with (
+            development_work_set_aside(Path(scope.root), restore_conflict_resolver) as set_aside,
+            project_check_waits_for_work(set_aside=set_aside),
+        ):
             auto_integrate_after_commit(
                 config,
                 scope,

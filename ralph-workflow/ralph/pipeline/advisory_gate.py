@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import TYPE_CHECKING, Final
 
 from loguru import logger
 
@@ -18,7 +20,19 @@ from ralph.pipeline.publication_gate import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
+
+_WORK_SET_ASIDE: Final[ContextVar[bool]] = ContextVar("work_set_aside", default=False)
+
+
+@contextmanager
+def project_check_waits_for_work(*, set_aside: bool) -> Iterator[None]:
+    token = _WORK_SET_ASIDE.set(set_aside)
+    try:
+        yield
+    finally:
+        _WORK_SET_ASIDE.reset(token)
 
 
 def _passed_before_ralphs_skill_update(root: Path, feature_sha: str, published_tree: str) -> bool:
@@ -34,8 +48,22 @@ def _passed_before_ralphs_skill_update(root: Path, feature_sha: str, published_t
     )
 
 
+def _left_to_the_next_landing(root: Path, feature_sha: str) -> GateEnding | None:
+    command = declared_publication_gate(root)
+    if command is None:
+        return None
+    logger.warning(
+        "{} has landed, but the project check has not run on it yet, because there is uncommitted "
+        "work in {}. It will run with the next integrated commit: {}",
+        feature_sha,
+        root,
+        command,
+    )
+    return GateEnding.NOT_RUN
+
+
 def run_advisory_publication_gate(
-    root: Path, feature_sha: str, *, published_tree: str = ""
+    root: Path, feature_sha: str, *, published_tree: str = "", uncommitted_work: bool = False
 ) -> GateEnding | None:
     try:
         if published_tree and commit_tree(root, feature_sha) == published_tree:
@@ -44,6 +72,8 @@ def run_advisory_publication_gate(
                 feature_sha,
             )
             return None
+        if uncommitted_work or _WORK_SET_ASIDE.get():
+            return _left_to_the_next_landing(root, feature_sha)
         if _passed_before_ralphs_skill_update(root, feature_sha, published_tree):
             note_unchecked_skill_commit(root, feature_sha)
             logger.info(
@@ -62,4 +92,4 @@ def run_advisory_publication_gate(
     return ending_of(result) if result is not None else None
 
 
-__all__ = ["run_advisory_publication_gate"]
+__all__ = ["project_check_waits_for_work", "run_advisory_publication_gate"]
