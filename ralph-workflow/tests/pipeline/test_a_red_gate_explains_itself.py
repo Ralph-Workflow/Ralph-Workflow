@@ -18,6 +18,12 @@ from ralph.pipeline.publication_gate import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_planner_hears_nothing_about_another_tree": "a red result of another tree was dropped without a word; the planner now gets a milder notice that names the state, says it was not checked on the current one and asks to check first, so the test asserts that whole meaning and that no repair is requested; renamed to test_the_planner_hears_that_a_red_result_is_of_another_tree",
+    "test_the_planner_hears_that_a_red_result_is_of_another_tree": "new name of test_the_planner_hears_nothing_about_another_tree; see there",
+    "test_an_unreadable_tree_never_stops_planning": "what the test protects is that a git error never stops planning; it still calls the notice with a failing lookup, and now asserts that the red result is not dropped but told as not checked on the current state",
+}
+
 _TREE = "a" * 40
 _PASSES = "\n".join(
     f"test_capture_fails_closed_{index} (suite.CaptureTest.test_error_{index}) ... ok"
@@ -176,11 +182,21 @@ def test_the_planner_hears_why_the_gate_is_red_in_a_few_lines(tmp_path: Path) ->
     assert len(notice.splitlines()) <= 8
 
 
-def test_the_planner_hears_nothing_about_another_tree(tmp_path: Path) -> None:
+def _assert_milder_notice(notice: str) -> None:
+    assert "## THE VERIFY COMMAND WAS RED ON ANOTHER STATE" in notice
+    assert f"on an earlier state that is no longer in the history (tree {_TREE[:12]})" in notice
+    assert "Check first: run the steps named here once on their own" in notice
+    assert "Plan the repair as an early unit" not in notice
+
+
+def test_the_planner_hears_that_a_red_result_is_of_another_tree(tmp_path: Path) -> None:
     _check(tmp_path, "3 passed\n", exit_code=0, tree="c" * 40)
     _check(tmp_path, _FAILED_EARLY)
 
-    assert red_gate_planning_notice(tmp_path, tree_of=_tree("b" * 40)) == ""
+    notice = red_gate_planning_notice(tmp_path, tree_of=_tree("b" * 40))
+
+    _assert_milder_notice(notice)
+    assert "It was not checked on the current state. " in notice
 
 
 def test_the_planner_hears_nothing_once_the_gate_passed(tmp_path: Path) -> None:
@@ -197,7 +213,10 @@ def test_an_unreadable_tree_never_stops_planning(tmp_path: Path) -> None:
     def refuse(_root: Path, _commit: str) -> str:
         raise RuntimeError("git is busy")
 
-    assert red_gate_planning_notice(tmp_path, tree_of=refuse) == ""
+    notice = red_gate_planning_notice(tmp_path, tree_of=refuse)
+
+    _assert_milder_notice(notice)
+    assert "not checked on the current state: the current state could not be read." in notice
 
 
 def test_a_record_of_an_older_version_still_reaches_the_planner(tmp_path: Path) -> None:

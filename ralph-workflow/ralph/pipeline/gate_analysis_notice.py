@@ -95,9 +95,10 @@ def gate_notice_for_analysis(
             f"{_HEADING}\nRalph has no confirmed result of the project check `{command}` for the "
             "exact tree you review."
         )
+    commit = f" (commit {result.checked_commit})" if result.checked_commit else ""
     lines = [
         f"Ralph ran `{command}` itself on tree {result.tree_sha[:12]}, exactly the one you "
-        f"review. It {_verdict(result)} (exit code {result.exit_code}) in "
+        f"review{commit}. It {_verdict(result)} (exit code {result.exit_code}) in "
         f"{result.elapsed_seconds:.0f} s{_when(result, now())}.",
         *_what_it_showed(result),
         f"Complete output: `{result.output_file}`" if result.output_file else "",

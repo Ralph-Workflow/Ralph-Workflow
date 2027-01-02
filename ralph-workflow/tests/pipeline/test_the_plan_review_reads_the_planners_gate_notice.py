@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from functools import partial
 from typing import TYPE_CHECKING
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from ralph.pipeline.publication_gate import (
     MAX_PUBLICATION_GATE_FAILURES,
     publication_gate_record_path,
+    red_gate_planning_notice,
 )
 from ralph.policy.loader import cached_default_policy_bundle
 from ralph.prompts.materialize import (
@@ -27,6 +29,7 @@ _COMMAND = "make verify"
 _RUNNABLE = f"`{_COMMAND}`"
 _BROKEN = "make verify (runs tools/check.sh .)"
 _MOVED_ON = {"pass_command": _COMMAND, "route_backs": MAX_PUBLICATION_GATE_FAILURES}
+_CURRENT_TREE = "e" * 40
 _EARLIER = {"earlier_failures": "failed step: Style: Ruby"}
 
 _ASKS = {
@@ -44,7 +47,21 @@ _ASKS = {
         "THE VERIFY COMMAND IS TOO SLOW",
         "no unit covers making the command faster",
     ),
+    "another-state": (
+        _RUNNABLE,
+        {**_MOVED_ON, "tree_sha": "a" * 40},
+        "THE VERIFY COMMAND WAS RED ON ANOTHER STATE",
+        "no unit checks whether these failures still occur",
+    ),
 }
+
+
+@pytest.fixture(autouse=True)
+def _known_current_tree(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "ralph.prompts.materialize.red_gate_planning_notice",
+        partial(red_gate_planning_notice, tree_of=lambda *_: _CURRENT_TREE),
+    )
 
 
 def _prompt(root: Path, phase: str, drain: SessionDrain) -> str:
@@ -80,7 +97,7 @@ def _set_gate(root: Path, declared: str, record: dict[str, object] | None) -> No
     path.parent.mkdir(parents=True, exist_ok=True)
     base = {
         "command": _COMMAND,
-        "tree_sha": "e" * 40,
+        "tree_sha": _CURRENT_TREE,
         "exit_code": 1,
         "timed_out": False,
         "output_tail": "[verify] FAILED: lint\n",

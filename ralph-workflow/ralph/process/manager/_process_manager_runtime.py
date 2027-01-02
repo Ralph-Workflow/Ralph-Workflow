@@ -41,6 +41,8 @@ EXPECTED_EXIT_CODES: Final[Mapping[str, frozenset[int]]] = {
     "git-deleted-conflict-version": frozenset({128}),
     "git-detached-head-branch-tip": frozenset({128}),
     "last-cycle:commits-since-analysis": frozenset({128}),
+    "gate-pass-trees": frozenset({128}),
+    "publication-gate-commit": frozenset({128}),
     "publication-gate-output-tracked": frozenset({1, 128}),
     "publication-gate-tree": frozenset({128}),
     "publication-gate-syntax": frozenset({2}),

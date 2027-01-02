@@ -379,12 +379,20 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "replaced files; every non-zero exit there is a real error, and then nothing is undone; "
         "half-rebase:tip answers 128 when HEAD has no commit, and its caller reports that itself"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.commits_of_project_checks": (
+        "Two read-only git log calls are new: one names the commit that a project check ran on, the "
+        "other finds the trees of the commits that passed in any worktree. Both have a row for rc=128."
+    ),
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "bc3cdcbe746f4a5fbf08f72b366a9db793c11236ccd394fd37af9b02bb52f7fa"
+    "3f15f992a0897047e0c2c2c831439b7f1301eaca84a5d821dad54f2c94d286ad"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
+    "The reviewed inventory adds publication-gate-commit (log of the commit a project check ran on; "
+    "rc=128 is git's answer that there is no such commit, and the text then names only the tree) and "
+    "gate-pass-trees (log of the commits with a noted pass; rc=128 is git's answer that one cannot be "
+    "read, and then no pass counts as known). "
     "The reviewed inventory adds git-no-longer-ignored (status, ls-files and diff-files before and "
     "after an update; a failure means that git did not say which files it ignored, so the update "
     "waits or no new file is committed) and a second auto-integrate:stale-resolution-status "

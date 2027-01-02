@@ -84,10 +84,12 @@ def gate_passed_since_notice(root: Path, phase: str) -> str:
     result = last_publication_gate_result(root)
     if result is None or not result.passed:
         return ""
+    at_commit = f", at commit {result.checked_commit}" if result.checked_commit else ""
     return (
         f"The project check `{result.command}` that sent this phase back has passed since, on "
-        f"tree {result.tree_sha[:12]} in {result.elapsed_seconds:.0f} s. Finish what is still "
-        "open in the plan or was left half done. If nothing is open, say so and submit the result."
+        f"tree {result.tree_sha[:12]} in {result.elapsed_seconds:.0f} s{at_commit}. "
+        "Finish what is still open in the plan or was left half done. "
+        "If nothing is open, say so and submit the result."
     )
 
 

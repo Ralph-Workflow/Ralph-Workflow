@@ -18,6 +18,7 @@ from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
 from ralph.mcp.artifacts.idempotent_write import atomic_write_text_if_changed
 from ralph.pipeline.cpu_pressure import shown_cpu_pressure
 from ralph.pipeline.events.publication_gate_failed_event import PublicationGateFailed
+from ralph.pipeline.gate_checked_commit import checked_state, commit_with_subject
 from ralph.pipeline.gate_declaration import GateDeclaration
 from ralph.pipeline.gate_ending import ending_of
 from ralph.pipeline.gate_execution import GateRunner, checkout_lease, run_declared_gate
@@ -32,7 +33,6 @@ from ralph.pipeline.gate_failure_lines import (
 )
 from ralph.pipeline.gate_fallout import digest_with_fallout
 from ralph.pipeline.gate_killed_scenarios import (
-    killed_scenarios_fact,
     without_killed_scenarios,
 )
 from ralph.pipeline.gate_loop_phase import (
@@ -45,14 +45,23 @@ from ralph.pipeline.gate_loop_phase import (
 from ralph.pipeline.gate_memory_facts import memory_notice
 from ralph.pipeline.gate_output import keep_gate_output, readable_gate_output
 from ralph.pipeline.gate_passes import note_gate_pass, passed_on_an_ancestor
+from ralph.pipeline.gate_planner_text import planner_notice_of
+from ralph.pipeline.gate_record_fields import (
+    as_memory_stall,
+    as_names,
+    as_seconds,
+    stall_payload,
+)
+from ralph.pipeline.gate_result_of_another_state import (
+    notice_for_the_current_state,
+    pass_that_allows_another_round,
+)
 from ralph.pipeline.gate_time_facts import (
     TOO_SLOW_TASK,
     UNPROVEN_TASK,
     hang_hint,
     points_to_a_hang,
     time_facts,
-    too_slow_notice,
-    unproven_notice,
 )
 from ralph.pipeline.gate_time_limit import (
     comparable_steps,
@@ -66,8 +75,7 @@ from ralph.pipeline.gate_time_limit import (
     telling_lines,
     unreported_steps,
 )
-from ralph.pipeline.gate_warnings import warn_gate_failed, why_only_told
-from ralph.pipeline.memory_stall import MemoryStall
+from ralph.pipeline.gate_warnings import warn_gate_failed
 from ralph.pipeline.own_skill_commit import (
     SKILL_UPDATE_IS_AMONG_THE_CHANGES,
     still_contains_unchecked_skill_commit,
@@ -78,12 +86,12 @@ from ralph.pipeline.publication_gate_run import PublicationGateRun
 from ralph.project_policy.verify_command import (
     GateNotice,
     declared_verify_command,
-    review_of_asked_work,
     unrunnable_command_notice,
 )
 from ralph.verify_budget import contended_step_timeout, host_load_share
 
 if TYPE_CHECKING:
+    from ralph.pipeline.memory_stall import MemoryStall
     from ralph.policy.models import PipelinePolicy
 
 PUBLICATION_GATE_TIMEOUT_SECONDS: Final[float] = 1800.0
@@ -99,11 +107,6 @@ _NO_SLOT_EXIT_CODE: Final[int] = -1
 _INVOCATION_EXIT_CODE: Final[int] = 2
 _NOTICE_LINES: Final[int] = 3
 _NOTICE_LINE_CHARS: Final[int] = 200
-_NO_MASS_CLEAN_UP: Final[str] = (
-    "The failures may be older than this run, and other runs may see the same ones: plan no mass "
-    "clean-up unless the request asks for it, and plan the repair of what this run's own work "
-    "caused."
-)
 
 
 @dataclass(frozen=True)
@@ -142,6 +145,8 @@ class PublicationGateResult:
     finished_at: float = field(default=0.0, compare=False)
     checked_exact_tree: bool = False
     has_run: bool = True
+    passed_since: str = ""
+    checked_commit: str = field(default="", compare=False)
 
     @property
     def failure_evidence(self) -> str:
@@ -225,11 +230,12 @@ class PublicationGateResult:
         memory = memory_notice(self)
         memory = f"\n{memory}" if memory else ""
         return (
-            f"{GATE_FEEDBACK_START}{self.command}` {self._verdict} on tree {self.tree_sha}; the "
-            f"run's commits already landed. {task}{self._newer_than_a_pass}"
+            f"{GATE_FEEDBACK_START}{self.command}` {self.verdict} on "
+            f"{checked_state(self.checked_commit, self.tree_sha)}; the "
+            f"run's commits already landed. {task}{self._newer_than_a_pass}{self._another_round}"
             f"{self.names_the_skill_update}{named}"
             f"{self._hang_hint}{memory}\n"
-            f"{summary}{excerpt}{self._output_location}\n\nOutput tail:\n{self.output_tail}"
+            f"{summary}{excerpt}{self.output_location}\n\nOutput tail:\n{self.output_tail}"
         )
 
     @property
@@ -243,71 +249,23 @@ class PublicationGateResult:
         )
 
     @property
+    def _another_round(self) -> str:
+        if not self.passed_since:
+            return ""
+        return (
+            " The rounds were used up; there is one more because the check passed since on "
+            f"commit {self.passed_since}."
+        )
+
+    @property
     def names_the_skill_update(self) -> str:
         return SKILL_UPDATE_IS_AMONG_THE_CHANGES if self.skill_update_unchecked else ""
 
     def planning_notice(self) -> GateNotice:
-        memory = memory_notice(self)
-        return GateNotice(
-            f"{self._planner_text}\n{memory}".rstrip(), f"{self._how_to_review} {memory}".rstrip()
-        )
+        return planner_notice_of(self)
 
     @property
-    def _only_informs(self) -> bool:
-        waits_for_a_first_pass = not self.passed_here and self.route_backs >= self.most_rounds
-        return waits_for_a_first_pass and not self.invocation_error
-
-    @property
-    def _how_to_review(self) -> str:
-        if self._only_informs:
-            return (
-                "It is only information and asks for no unit: a plan that leaves these failures "
-                "alone is not incomplete because of them. A unit that repairs what this run's own "
-                "work caused is not out of scope."
-            )
-        if self.only_time_failed:
-            return review_of_asked_work("no unit covers making the command faster")
-        if self.unproven:
-            return review_of_asked_work("no unit covers finding out why the command did not pass")
-        return review_of_asked_work("no unit covers the repair")
-
-    @property
-    def _planner_text(self) -> str:
-        why = self._failure_lines
-        what_ran = f"`{self.command}` {self._verdict} {self._checked_tree}"
-        if self._only_informs:
-            verdict = (
-                f"ended without a result (exit {self.exit_code})"
-                if self.inconclusive or (self.unproven and not self.timed_out)
-                else self._verdict
-            )
-            return (
-                "## THE VERIFY COMMAND HAS NOT PASSED HERE YET\n\n"
-                f"`{self.command}` {verdict} {self._checked_tree}. {why_only_told(self)} "
-                "The commits already landed and "
-                f"nothing is blocked. {_NO_MASS_CLEAN_UP}\n{why}{self._slow_steps}"
-                f"{self._output_location}{self._failures_before}"
-            )
-        if self.only_time_failed:
-            return too_slow_notice(
-                what_ran, f"{why}{self._slow_steps}{self._output_location}{self._failures_before}"
-            )
-        if self.unproven:
-            return unproven_notice(
-                what_ran, f"{why}{self._slow_steps}{self._output_location}{self._failures_before}"
-            )
-        before = f"{self._failures_before}\n{_NO_MASS_CLEAN_UP}" if self._failures_before else ""
-        before = f"{self.names_the_skill_update}{before}"
-        return (
-            "## THE VERIFY COMMAND IS RED\n\n"
-            f"`{self.command}` {self._verdict} {self._checked_tree}. The commits "
-            "already landed and nothing is blocked. Plan the repair as an early unit unless "
-            f"another unit already covers it.\n{why}{self._output_location}"
-            f"{before}"
-        )
-
-    @property
-    def _failure_lines(self) -> str:
+    def failure_lines(self) -> str:
         steps = failed_steps(self.failure_evidence)
         lines = [f"failed step: {step}" for step in steps]
         if not lines:
@@ -328,17 +286,13 @@ class PublicationGateResult:
 
     @property
     def open_failures(self) -> str:
-        return self._failure_lines if self._shows_failed_checks else self.earlier_failures
+        return self.failure_lines if self._shows_failed_checks else self.earlier_failures
 
     @property
-    def _failures_before(self) -> str:
+    def failures_before(self) -> str:
         if self._shows_failed_checks or not self.earlier_failures:
             return ""
         return f"\nThe last run that showed failed checks named:\n{self.earlier_failures}"
-
-    @property
-    def _checked_tree(self) -> str:
-        return f"when it last ran here, on tree {self.tree_sha[:12]}"
 
     @property
     def _round(self) -> str:
@@ -350,17 +304,11 @@ class PublicationGateResult:
         )
 
     @property
-    def _slow_steps(self) -> str:
-        slowest = f"\nSlowest steps: {self.slowest_steps}." if self.slowest_steps else ""
-        ended = killed_scenarios_fact(self.scenarios_ended_by_the_stop)
-        return f"{slowest}\n{ended}".rstrip()
-
-    @property
-    def _output_location(self) -> str:
+    def output_location(self) -> str:
         return f"\nComplete output: `{self.output_file}`" if self.output_file else ""
 
     @property
-    def _verdict(self) -> str:
+    def verdict(self) -> str:
         if not self.timed_out:
             return f"failed (exit {self.exit_code})"
         if self.elapsed_seconds <= 0 or self.limit_seconds <= 0:
@@ -438,7 +386,7 @@ def _load_record(root: Path) -> PublicationGateResult | None:
         ):
             return None
         command = as_str(fields["command"], field="command")
-        pass_seconds = _as_seconds(fields.get("pass_seconds", 0.0))
+        pass_seconds = as_seconds(fields.get("pass_seconds", 0.0))
         pass_command = str(fields.get("pass_command", command))
         if not pass_command and pass_seconds > 0:
             pass_command = command
@@ -463,28 +411,30 @@ def _load_record(root: Path) -> PublicationGateResult | None:
             passed_on_ancestor=as_bool(
                 fields.get("passed_on_ancestor", False), field="passed_on_ancestor"
             ),
-            elapsed_seconds=_as_seconds(fields.get("elapsed_seconds", 0.0)),
-            finished_at=_as_seconds(fields.get("finished_at", 0.0)),
+            elapsed_seconds=as_seconds(fields.get("elapsed_seconds", 0.0)),
+            finished_at=as_seconds(fields.get("finished_at", 0.0)),
             checked_exact_tree=fields.get("checked_exact_tree") is True,
-            limit_seconds=_as_seconds(fields.get("limit_seconds", 0.0)),
+            limit_seconds=as_seconds(fields.get("limit_seconds", 0.0)),
             only_time_failed=as_bool(
                 fields.get("only_time_failed", False), field="only_time_failed"
             ),
             slowest_steps=slowest,
-            cpu_pressure_percent=None if pressure is None else _as_seconds(pressure),
-            memory_stall=_as_memory_stall(fields.get("memory_stall")),
+            cpu_pressure_percent=None if pressure is None else as_seconds(pressure),
+            memory_stall=as_memory_stall(fields.get("memory_stall")),
             earlier_failures=str(fields.get("earlier_failures", "")),
-            pass_steps=_as_names(fields.get("pass_steps")),
-            unreported_steps=_as_names(fields.get("unreported_steps")),
-            reached_limit_seconds=_as_seconds(fields.get("reached_limit_seconds", 0.0)),
+            pass_steps=as_names(fields.get("pass_steps")),
+            unreported_steps=as_names(fields.get("unreported_steps")),
+            reached_limit_seconds=as_seconds(fields.get("reached_limit_seconds", 0.0)),
             unproven=fields.get("unproven") is True or fields.get("time_only") is True,
-            steps_passed=_as_names(fields.get("steps_passed")),
-            steps_cut_off=_as_names(fields.get("steps_cut_off")),
+            steps_passed=as_names(fields.get("steps_passed")),
+            steps_cut_off=as_names(fields.get("steps_cut_off")),
             scenarios_ended_by_the_stop=as_int(
                 fields.get("scenarios_ended_by_the_stop", 0), field="scenarios_ended_by_the_stop"
             ),
             told_development=fields.get("told_development") is True,
             skill_update_unchecked=fields.get("skill_update_unchecked") is True,
+            passed_since=str(fields.get("passed_since", "")),
+            checked_commit=str(fields.get("checked_commit", "")),
         )
     except (KeyError, TypeError, ValueError):
         return None
@@ -528,9 +478,7 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "only_time_failed": result.only_time_failed,
         "slowest_steps": result.slowest_steps,
         "cpu_pressure_percent": result.cpu_pressure_percent,
-        "memory_stall": None
-        if result.memory_stall is None
-        else _stall_payload(result.memory_stall),
+        "memory_stall": None if result.memory_stall is None else stall_payload(result.memory_stall),
         "earlier_failures": result.earlier_failures,
         "pass_steps": list(result.pass_steps),
         "unreported_steps": list(result.unreported_steps),
@@ -541,36 +489,9 @@ def _record_payload(result: PublicationGateResult) -> dict[str, object]:
         "scenarios_ended_by_the_stop": result.scenarios_ended_by_the_stop,
         "told_development": result.told_development,
         "skill_update_unchecked": result.skill_update_unchecked,
+        "passed_since": result.passed_since,
+        "checked_commit": result.checked_commit,
     }
-
-
-def _stall_payload(stall: MemoryStall) -> dict[str, object]:
-    return {
-        "seconds": stall.seconds,
-        "limit_bytes": stall.limit_bytes,
-        "limit_file": stall.limit_file,
-    }
-
-
-def _as_memory_stall(value: object) -> MemoryStall | None:
-    if value is None:
-        return None
-    fields = as_mapping(value, field="memory_stall")
-    return MemoryStall(
-        seconds=_as_seconds(fields["seconds"]),
-        limit_bytes=as_int(fields["limit_bytes"], field="limit_bytes"),
-        limit_file=as_str(fields["limit_file"], field="limit_file"),
-    )
-
-
-def _as_names(value: object) -> tuple[str, ...]:
-    return tuple(map(str, value)) if isinstance(value, list) else ()
-
-
-def _as_seconds(value: object) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return 0.0
-    return max(0.0, float(value))
 
 
 def gate_timeout_seconds(
@@ -664,6 +585,7 @@ def check_publication_gate(
             invocation_error,
         )
     report = without_passing_reports(run.output)
+    checked_commit = commit_with_subject(root, feature_sha)
     result = PublicationGateResult(
         command=command,
         tree_sha=tree_sha,
@@ -674,11 +596,13 @@ def check_publication_gate(
         failure_excerpt=excerpt_of_failures(report) if run.exit_code != 0 else "",
         output_file=keep_gate_output(
             root,
-            f"Publication gate `{command}` on tree {tree_sha}, exit {run.exit_code}",
+            f"Publication gate `{command}` on tree {tree_sha}, "
+            f"commit {checked_commit or 'unknown'}, exit {run.exit_code}",
             run.output,
         ),
         elapsed_seconds=run.elapsed_seconds,
         finished_at=time.time(),
+        checked_commit=checked_commit,
         checked_exact_tree=exact_before and holds_tree(root, tree_sha),
         limit_seconds=timeout_seconds,
         cpu_pressure_percent=run.cpu_pressure_percent,
@@ -711,7 +635,7 @@ def check_publication_gate(
         ),
     )
     if result.passed:
-        note_gate_pass(root, feature_sha, command)
+        note_gate_pass(root, feature_sha, command, clean=result.checked_exact_tree)
     elif not result.passed_here:
         result = replace(
             result, passed_on_ancestor=passed_on_an_ancestor(root, feature_sha, command)
@@ -729,11 +653,15 @@ def check_publication_gate(
         return _record_inconclusive_run(root, result, previous)
     if not result.passed and not invocation_error:
         result = _with_the_time_facts(result, lines, ended_early=bool(interrupted))
+    rounds = 0 if result.passed else _route_backs_of(previous)
+    used_up = not invocation_error and rounds >= result.most_rounds > 0
+    passed_since = _pass_since(root, feature_sha, tree_sha, previous) if used_up else ""
     failures = 0 if result.passed else (previous.consecutive_failures if previous else 0) + 1
     result = replace(
         result,
         consecutive_failures=failures,
-        route_backs=0 if result.passed else _route_backs_of(previous),
+        route_backs=result.most_rounds - 1 if passed_since else rounds,
+        passed_since=passed_since,
         invocation_error=invocation_error,
         skill_update_unchecked=not result.passed
         and still_contains_unchecked_skill_commit(root, feature_sha),
@@ -789,6 +717,16 @@ def _without_counts(result: PublicationGateResult) -> PublicationGateResult:
         inconclusive_runs=0,
         pass_seconds=0.0,
         pass_steps=(),
+    )
+
+
+def _pass_since(
+    root: Path, feature_sha: str, tree_sha: str, previous: PublicationGateResult | None
+) -> str:
+    if previous is None:
+        return ""
+    return pass_that_allows_another_round(
+        root, feature_sha, tree_sha, previous, publication_gate_record_path(root)
     )
 
 
@@ -885,12 +823,14 @@ def _gate_notice(root: Path, tree_of: TreeLookup | None) -> GateNotice | None:
         if unrunnable is not None:
             return unrunnable
         result = _red_record(root) or _record_with_earlier_failures(root)
-        if result is not None and result.has_rounds_left:
-            result = red_publication_gate(root, tree_of=tree_of)
     except (OSError, RuntimeError, ValueError) as exc:
         logger.warning("The publication gate record could not be checked for planning: {}", exc)
         return None
-    return result.planning_notice() if result is not None else None
+    if result is None:
+        return None
+    return notice_for_the_current_state(
+        root, result, publication_gate_record_path(root), tree_of or _tree_of
+    )
 
 
 def red_gate_planning_notice(root: Path, *, tree_of: TreeLookup | None = None) -> str:

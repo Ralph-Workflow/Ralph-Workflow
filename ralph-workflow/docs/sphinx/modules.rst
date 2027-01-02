@@ -2131,6 +2131,13 @@ ralph.pipeline.gate_passes
    :members:
    :show-inheritance:
 
+ralph.pipeline.gate_record_fields
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_record_fields
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.gate_repeat
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -2149,6 +2156,27 @@ ralph.pipeline.gate_wrapper_exits
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: ralph.pipeline.gate_wrapper_exits
+   :members:
+   :show-inheritance:
+
+ralph.pipeline.gate_checked_commit
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_checked_commit
+   :members:
+   :show-inheritance:
+
+ralph.pipeline.gate_planner_text
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_planner_text
+   :members:
+   :show-inheritance:
+
+ralph.pipeline.gate_result_of_another_state
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.gate_result_of_another_state
    :members:
    :show-inheritance:
 

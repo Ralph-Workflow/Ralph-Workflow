@@ -23,6 +23,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
+    "test_the_planner_still_hears_of_a_red_gate_whose_rounds_are_used_up": "the last assertion covers a red result of another tree while rounds are left; it was dropped without a word and is now told as not checked on the current state, with the request to check first and without a repair request",
+}
+
 _COMMAND = "make verify"
 _PASS = (0, "3 passed\n")
 _LANDINGS = 20
@@ -228,7 +232,12 @@ def test_the_planner_still_hears_of_a_red_gate_whose_rounds_are_used_up(tmp_path
 
     _land(tmp_path, _PASS, 101)
     _send_backs(tmp_path, _TESTS_SHRINK[:1])
-    assert _notice(tmp_path) == ""
+    notice = _notice(tmp_path)
+    assert "## THE VERIFY COMMAND WAS RED ON ANOTHER STATE" in notice
+    assert f"no longer in the history (tree {'0' * 12})" in notice
+    assert "It was not checked on the current state. " in notice
+    assert "Check first: run the steps named here once on their own" in notice
+    assert "Plan the repair as an early unit" not in notice
 
 
 def test_one_warning_says_why_nothing_is_sent_back(tmp_path: Path, warnings: list[str]) -> None:
