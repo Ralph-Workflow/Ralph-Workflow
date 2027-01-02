@@ -1567,6 +1567,13 @@ ralph.pipeline.conflict_resolution.deterministic_resolution
    :members:
    :show-inheritance:
 
+ralph.pipeline.conflict_resolution.state_before_agent
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.pipeline.conflict_resolution.state_before_agent
+   :members:
+   :show-inheritance:
+
 ralph.pipeline.conflict_resolution.stray_paths
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

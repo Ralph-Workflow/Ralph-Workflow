@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -34,6 +34,7 @@ from ralph.pipeline.conflict_resolution.rebase_loop import (
     resolve_rebase_in_progress,
 )
 from ralph.pipeline.conflict_resolution.session import ResolutionSession
+from ralph.pipeline.conflict_resolution.state_before_agent import StateBeforeAgent
 from ralph.pipeline.resolution_outcome import ResolvedOutcome, UnknownOutcome
 
 if TYPE_CHECKING:
@@ -51,6 +52,15 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "absent or unreadable progress is still asserted as None via the public "
         "_read_replay_progress(read_text=...) seam; the private setattr patch was removed "
         "to stay within the whitebox setattr_private ceiling"
+    ),
+    "test_a_resolver_that_edits_an_unrequested_path_keeps_the_in_scope_resolution": (
+        "the loop now records index and files before the agent and puts them back; the stand-in "
+        "for the two readings of dirty paths became one for the recorded state, and the same "
+        "path must be put back"
+    ),
+    "test_a_worktree_dirty_before_the_resolver_ran_is_not_blamed_on_it": (
+        "the stand-in is the recorded state instead of a set of dirty paths; the test now also "
+        "asserts that nothing was put back"
     ),
 }
 _CONFLICTED = ["src/alpha.py"]
@@ -89,12 +99,14 @@ def _install_seams(
     verified: bool = True,
     dirty_after_resolution: Sequence[str] | None = None,
     dirty_query_fails: bool = False,
+    reverted: list[tuple[str, ...]] | None = None,
     replay_progress: tuple[int, int] | None = None,
 ) -> None:
     _install_worktree_seam(
         monkeypatch,
         dirty_after_resolution=dirty_after_resolution,
         dirty_query_fails=dirty_query_fails,
+        reverted=reverted,
     )
     monkeypatch.setattr(loop_module, "rebase_in_progress_at", repo.in_progress)
     monkeypatch.setattr(loop_module, "staged_conflict_marker_paths", lambda _root: [])
@@ -150,19 +162,28 @@ def _install_worktree_seam(
     *,
     dirty_after_resolution: Sequence[str] | None,
     dirty_query_fails: bool,
+    reverted: list[tuple[str, ...]] | None,
 ) -> None:
-    reads = {"count": 0}
+    def _record(_root: Path) -> StateBeforeAgent | None:
+        return None if dirty_query_fails else _edited_before(*_CONFLICTED)
 
-    def _dirty_paths(_root: Path) -> frozenset[str] | None:
-        if dirty_query_fails:
-            return None
-        reads["count"] += 1
-        is_before_read = reads["count"] % 2 == 1
-        if is_before_read or dirty_after_resolution is None:
-            return frozenset(_CONFLICTED)
-        return frozenset(dirty_after_resolution)
+    def _put_back(
+        _root: Path, before: StateBeforeAgent, scope: Collection[str]
+    ) -> tuple[list[str], list[str], list[str]]:
+        after = set(_CONFLICTED if dirty_after_resolution is None else dirty_after_resolution)
+        unexpected = sorted(after - before.edited.keys() - set(scope))
+        if reverted is not None:
+            reverted.append(tuple(unexpected))
+        return unexpected, [], []
 
-    monkeypatch.setattr(loop_module, "_worktree_dirty_paths", _dirty_paths)
+    monkeypatch.setattr(loop_module, "record_state_before_agent", _record)
+    monkeypatch.setattr(loop_module, "put_back_unrequested", _put_back)
+
+
+def _edited_before(*paths: str) -> StateBeforeAgent:
+    return StateBeforeAgent(
+        {}, dict.fromkeys(paths, ("100644", "blob")), frozenset(), frozenset(), {}
+    )
 
 
 def _accepting_resolver(seen: list[RebaseStop]):
@@ -307,18 +328,13 @@ def test_a_resolver_that_edits_an_unrequested_path_keeps_the_in_scope_resolution
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     repo = _FakeRepo(stops=1)
+    reverted: list[tuple[str, ...]] = []
     _install_seams(
         monkeypatch,
         repo,
         dirty_after_resolution=[*_CONFLICTED, "docs/unrelated.md"],
+        reverted=reverted,
     )
-    reverted: list[tuple[str, ...]] = []
-
-    def _revert(_root: Path, paths: tuple[str, ...]) -> bool:
-        reverted.append(paths)
-        return True
-
-    monkeypatch.setattr(loop_module, "_revert_unrequested_paths", _revert)
     seen: list[RebaseStop] = []
 
     resolved = resolve_rebase_in_progress(tmp_path, _TARGET, _accepting_resolver(seen))
@@ -333,15 +349,22 @@ def test_a_worktree_dirty_before_the_resolver_ran_is_not_blamed_on_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     repo = _FakeRepo(stops=1)
-    _install_seams(monkeypatch, repo)
+    reverted: list[tuple[str, ...]] = []
+    _install_seams(
+        monkeypatch,
+        repo,
+        dirty_after_resolution=[*_CONFLICTED, "docs/already-dirty.md"],
+        reverted=reverted,
+    )
     monkeypatch.setattr(
         loop_module,
-        "_worktree_dirty_paths",
-        lambda _root: frozenset([*_CONFLICTED, "docs/already-dirty.md"]),
+        "record_state_before_agent",
+        lambda _root: _edited_before(*_CONFLICTED, "docs/already-dirty.md"),
     )
     seen: list[RebaseStop] = []
 
     assert resolve_rebase_in_progress(tmp_path, _TARGET, _accepting_resolver(seen)) is True
+    assert reverted == [()]
 
 
 def test_an_unreadable_worktree_declines_rather_than_assuming_it_is_clean(

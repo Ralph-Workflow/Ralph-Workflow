@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Final
 
 from loguru import logger
 
-from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
+from ralph.git.kept_versions import build_tree, commit_tree
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.git.worktree_snapshot import snapshot_of_changes
 
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 _LS_TREE_META_FIELDS = 3
 _REFS_SPLIT_PARTS: Final[int] = 2
+_SNAPSHOT_MESSAGE: Final = "ralph stale-resolution work snapshot\n"
 
 
 def qualified_backup_ref(owning_worktree: str | None, pre_feature_sha: str) -> str:
@@ -82,11 +83,11 @@ def create_stale_resolution_snapshot(
     )
     worktree_entries = _snapshot_worktree_entries(root, head_tree)
     untracked_entries = _snapshot_untracked_entries(root)
-    snapshot_staged_tree = _snapshot_build_tree(
+    snapshot_staged_tree = build_tree(
         root,
         [*staged_entries, *untracked_entries],
     )
-    snapshot_worktree_tree = _snapshot_build_tree(
+    snapshot_worktree_tree = build_tree(
         root,
         [*worktree_entries, *untracked_entries],
     )
@@ -96,15 +97,20 @@ def create_stale_resolution_snapshot(
             feature_sha = head_sha
             snapshot_sha = head_sha
         else:
-            feature_sha = _snapshot_commit(root, snapshot_staged_tree, (head_sha,))
+            feature_sha = commit_tree(
+                root, snapshot_staged_tree, (head_sha,), message=_SNAPSHOT_MESSAGE
+            )
             snapshot_sha = feature_sha
     else:
-        worktree_commit = _snapshot_commit(root, snapshot_worktree_tree, (head_sha,))
+        worktree_commit = commit_tree(
+            root, snapshot_worktree_tree, (head_sha,), message=_SNAPSHOT_MESSAGE
+        )
         feature_sha = worktree_commit
-        snapshot_sha = _snapshot_commit(
+        snapshot_sha = commit_tree(
             root,
             snapshot_staged_tree,
             (head_sha, worktree_commit),
+            message=_SNAPSHOT_MESSAGE,
         )
 
     backup_ref = _stale_resolution_ref_name(
@@ -277,64 +283,6 @@ def _snapshot_untracked_blob(root: Path, path: str) -> tuple[str, str, str]:
         raise RuntimeError(f"auto_integrate: snapshot could not hash {path}: {stderr}")
     mode = "100755" if os.access(absolute, os.X_OK) else "100644"
     return (mode, "blob", oid)
-
-
-def _snapshot_build_tree(
-    root: Path,
-    entries: list[tuple[str, str, str, str]],
-) -> str:
-    groups: dict[str, list[tuple[str, str, str, str]]] = {}
-    for path, mode, kind, oid in entries:
-        head, _, rest = path.partition("/")
-        groups.setdefault(head, []).append((rest, mode, kind, oid))
-    rows: list[tuple[str, str, str, str]] = []
-    for name, items in groups.items():
-        rest, mode, kind, oid = items[0]
-        if rest:
-            subtree = _snapshot_build_tree(root, items)
-            rows.append(("040000", "tree", subtree, name))
-        else:
-            rows.append((mode, kind, oid, name))
-    payload = b"".join(
-        f"{mode} {kind} {oid}\t{name}\0".encode("utf-8", errors="surrogateescape")
-        for mode, kind, oid, name in rows
-    )
-    result = run_git(
-        ("mktree", "-z"),
-        cwd=root,
-        label="auto-integrate:stale-snapshot-mktree",
-        options=GitRunOptions(input_data=payload),
-    )
-    tree = result.stdout.strip()
-    if result.returncode != 0 or not tree:
-        stderr = (result.stderr or result.stdout).strip()[:200]
-        raise RuntimeError(f"auto_integrate: snapshot tree could not be written: {stderr}")
-    return tree
-
-
-def _snapshot_commit(root: Path, tree: str, parents: tuple[str, ...]) -> str:
-    args = [*COMMIT_PIN_CONFIG_ARGS, "commit-tree", tree]
-    for parent in parents:
-        args.extend(("-p", parent))
-    result = run_git(
-        args,
-        cwd=root,
-        label="auto-integrate:stale-snapshot-commit",
-        options=GitRunOptions(
-            env={
-                "GIT_AUTHOR_NAME": "Ralph Workflow",
-                "GIT_AUTHOR_EMAIL": "noreply@ralphworkflow.com",
-                "GIT_COMMITTER_NAME": "Ralph Workflow",
-                "GIT_COMMITTER_EMAIL": "noreply@ralphworkflow.com",
-            },
-            input_data="ralph stale-resolution work snapshot\n",
-        ),
-    )
-    commit = result.stdout.strip()
-    if result.returncode != 0 or not commit:
-        stderr = (result.stderr or result.stdout).strip()[:200]
-        raise RuntimeError(f"auto_integrate: snapshot commit could not be created: {stderr}")
-    return commit
 
 
 def _stale_resolution_ref_name(

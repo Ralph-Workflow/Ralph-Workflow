@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 from datetime import UTC, date, datetime, timedelta
 from itertools import batched
 from pathlib import Path
@@ -12,6 +13,8 @@ from ralph.git.git_call_policy import GIT_CALL_FAILURES
 from ralph.git.git_file_list import without_entries_behind_links
 from ralph.git.hardening import COMMIT_PIN_CONFIG_ARGS
 from ralph.git.subprocess_runner import GitRunOptions, run_git
+from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND
+from ralph.mcp.artifacts.idempotent_write import write_bytes_if_changed
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -31,6 +34,7 @@ KEPT_FOR: Final = timedelta(days=90)
 _DATED: Final = re.compile(r"(\d{4}-\d\d-\d\d)_([0-9a-f]{40,64})")
 _PAUSED: Final = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
 _GITLINK: Final = "160000"
+_MISSING_WORKTREES: Final = "ralph-missing-worktrees"
 _STORED_AT_ONCE: Final = 500
 _IDENTITY: Final = {
     "GIT_AUTHOR_NAME": "Ralph Workflow",
@@ -86,10 +90,25 @@ def remove_old_versions(
         old = [ref for ref in listed.splitlines() if _was_kept_before(first_kept, ref)]
         if not old:
             return
-        records = _open_records(root, record_of)
+        shared = root / _answer(root, ("rev-parse", "--git-common-dir")).removesuffix("\n")
+        folders = _worktrees(root)
+        missing = [folder for folder in folders if not folder.exists()]
+        _tell_missing_worktrees(root, shared, missing)
+        if missing:
+            return
+        records = _open_records(shared, folders, record_of)
         unused = [ref for ref in old if ref.rpartition("_")[2] not in records]
         for ref in unused:
-            _answer(root, ("update-ref", "-d", ref))
+            commit = _answer(root, ("rev-parse", "--verify", ref)).removesuffix("\n")
+            _answer(root, ("update-ref", "-d", ref, commit))
+            logger.info(
+                "removed the old kept version {}; until git cleans up, "
+                "`git -C {} update-ref {} {}` brings it back",
+                ref,
+                shlex.quote(str(root)),
+                ref,
+                commit,
+            )
     except GIT_CALL_FAILURES as exc:
         logger.warning("old kept versions of {} stay for now: {}", root, exc)
         return
@@ -110,21 +129,42 @@ def _was_kept_before(day: date, ref: str) -> bool:
         return False
 
 
-def _open_records(root: Path, record_of: Callable[[Path], Path]) -> str:
-    shared = root / _answer(root, ("rev-parse", "--git-common-dir")).removesuffix("\n")
-    for git_dir in (shared, *(shared / "worktrees").glob("*")):
-        for marker in _PAUSED:
-            if (git_dir / marker).exists():
-                raise RuntimeError(f"an operation is not finished, see {git_dir / marker}")
+def _worktrees(root: Path) -> list[Path]:
     listed = _answer(root, ("worktree", "list", "--porcelain", "-z"))
-    folders = [
+    return [
         Path(line.removeprefix("worktree "))
         for line in listed.split("\0")
         if line.startswith("worktree ")
     ]
-    for folder in folders:
-        if not folder.exists():
-            raise RuntimeError(f"the worktree {folder} is not there")
+
+
+def _tell_missing_worktrees(root: Path, shared: Path, missing: list[Path]) -> None:
+    told = shared / _MISSING_WORKTREES
+    if not missing:
+        told.unlink(missing_ok=True)
+        return
+    names = "\0".join(map(str, missing)).encode("utf-8", errors="surrogateescape")
+    if told.exists() and told.read_bytes() == names:
+        return
+    for folder in missing:
+        logger.warning(
+            "the worktree {} is not there, so no old kept version of {} is removed. If the folder is "
+            "only away for now, for example on a disk that is not mounted, do nothing. Only if it was "
+            "deleted for good, run `git -C {} worktree remove {}`: it removes this one entry, and "
+            "with it what was staged there and a paused rebase. This is said once",
+            folder,
+            root,
+            shlex.quote(str(root)),
+            shlex.quote(str(folder)),
+        )
+    write_bytes_if_changed(DEFAULT_FILE_BACKEND, told, names)
+
+
+def _open_records(shared: Path, folders: list[Path], record_of: Callable[[Path], Path]) -> str:
+    for git_dir in (shared, *(shared / "worktrees").glob("*")):
+        for marker in _PAUSED:
+            if (git_dir / marker).exists():
+                raise RuntimeError(f"an operation is not finished, see {git_dir / marker}")
     records = [record_of(folder) for folder in folders]
     return "\n".join(
         record.read_text(encoding="utf-8", errors="replace")

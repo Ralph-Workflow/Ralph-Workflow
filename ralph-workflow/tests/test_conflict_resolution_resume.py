@@ -12,6 +12,7 @@ from ralph.pipeline.conflict_resolution.progress import (
     save_progress,
 )
 from ralph.pipeline.conflict_resolution.rebase_loop import RebaseStop, record_landed_stop
+from ralph.pipeline.conflict_resolution.state_before_agent import StateBeforeAgent
 
 pytestmark = pytest.mark.timeout_seconds(5)
 
@@ -204,8 +205,13 @@ def _install_current_stop_seams(
     def stop(_root: Path, index: int, _cap: int) -> RebaseStop:
         return _stop("pending-stop", index)
 
-    def dirty(_root: Path) -> frozenset[str]:
-        return frozenset({"src/alpha.py"})
+    def record(_root: Path) -> StateBeforeAgent:
+        return StateBeforeAgent(
+            {}, {"src/alpha.py": ("100644", "blob")}, frozenset(), frozenset(), {}
+        )
+
+    def put_back(*_given: object) -> tuple[list[str], list[str], list[str]]:
+        return [], [], []
 
     def completed(_root: Path, _target: str) -> bool:
         return not paused[0]
@@ -215,7 +221,8 @@ def _install_current_stop_seams(
     monkeypatch.setattr(loop, "_rebase_base_sha", base)
     monkeypatch.setattr(loop, "_is_at_the_first_replay", _decline)
     monkeypatch.setattr(loop, "_read_stop", stop)
-    monkeypatch.setattr(loop, "_worktree_dirty_paths", dirty)
+    monkeypatch.setattr(loop, "record_state_before_agent", record)
+    monkeypatch.setattr(loop, "put_back_unrequested", put_back)
     monkeypatch.setattr(loop, "_try_deterministic_resolution", _decline)
     monkeypatch.setattr(loop, "_stage_and_prove", _succeed)
     monkeypatch.setattr(loop, "_remove_ort_residue", _succeed)

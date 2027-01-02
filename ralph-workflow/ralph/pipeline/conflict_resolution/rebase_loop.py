@@ -55,10 +55,10 @@ from ralph.pipeline.conflict_resolution.progress import (
 )
 from ralph.pipeline.conflict_resolution.session import ResolutionSession
 from ralph.pipeline.conflict_resolution.sight import ConflictKind, classify_conflict_kinds
-from ralph.pipeline.conflict_resolution.stray_paths import (
-    is_ralph_workspace_path,
-    revert_unrequested_paths,
-    worktree_dirty_paths,
+from ralph.pipeline.conflict_resolution.state_before_agent import (
+    StateBeforeAgent,
+    put_back_unrequested,
+    record_state_before_agent,
 )
 from ralph.pipeline.mechanical_finish import replayed_commit_paths, unstaged_resolution_edits
 from ralph.pipeline.resolution_outcome import (
@@ -105,9 +105,6 @@ __all__ = [
 
 _try_deterministic_resolution = try_deterministic_resolution
 _remove_ort_residue = remove_ort_residue
-_is_ralph_workspace_path = is_ralph_workspace_path
-_revert_unrequested_paths = revert_unrequested_paths
-_worktree_dirty_paths = worktree_dirty_paths
 
 
 @dataclass(frozen=True)
@@ -369,7 +366,7 @@ def _resolve_one_stop(
             stop.sha,
         )
         return _continue_past(root, stop)
-    before = _worktree_dirty_paths(root)
+    before = record_state_before_agent(root)
     if before is None:
         return False
     if _try_deterministic_resolution(
@@ -384,7 +381,11 @@ def _resolve_one_stop(
             "handing the stop to the resolver",
             stop.stop_index,
         )
-    outcome = resolver(root, target, stop)
+    only_the_conflict = False
+    try:
+        outcome = resolver(root, target, stop)
+    finally:
+        only_the_conflict = _touched_nothing_unexpected(root, stop, before)
     _record_resolver_outcome_on_session(outcome, session)
     if not _resolution_succeeded(outcome):
         logger.info(
@@ -394,7 +395,7 @@ def _resolve_one_stop(
         )
         return False
     return (
-        _touched_nothing_unexpected(root, stop, before)
+        only_the_conflict
         and _stage_and_prove(root, stop)
         and _remove_ort_residue(root, stop.conflicted_files)
         and _continue_past(root, stop)
@@ -592,37 +593,33 @@ def _read_stop(root: Path, stop_index: int, stop_cap: int) -> RebaseStop | None:
     )
 
 
-def _touched_nothing_unexpected(
-    root: Path,
-    stop: RebaseStop,
-    before: frozenset[str],
-) -> bool:
-    after = _worktree_dirty_paths(root)
-    if after is None:
-        return False
-    unexpected = sorted(
-        path
-        for path in after - before - resolution_scope(stop)
-        if not _is_ralph_workspace_path(path)
-    )
-    if not unexpected:
-        return True
-    unexpected_paths = tuple(unexpected)
-    if _revert_unrequested_paths(root, unexpected_paths):
+def _touched_nothing_unexpected(root: Path, stop: RebaseStop, before: StateBeforeAgent) -> bool:
+    if not rebase_in_progress_at(root) or _rev_parse_rebase_head(root) != stop.sha:
         logger.warning(
-            "conflict_resolution: resolver edited unrequested path(s) at stop {}: {}; "
-            "reverted those paths and kept the in-scope resolution",
+            "conflict_resolution: the resolver moved the rebase past stop {} itself; its changes "
+            "outside the conflict were not checked",
             stop.stop_index,
-            unexpected,
         )
         return True
-    logger.warning(
-        "conflict_resolution: resolver edited unrequested path(s) at stop {}: {}; "
-        "rejecting the resolution",
-        stop.stop_index,
-        unexpected,
-    )
-    return False
+    put_back = put_back_unrequested(root, before, resolution_scope(stop))
+    if put_back is None:
+        return False
+    _, left, stuck = put_back
+    if left:
+        logger.warning(
+            "conflict_resolution: resolver changed submodule(s) at stop {}: {}; they were not "
+            "reverted, but the commit does not contain the change",
+            stop.stop_index,
+            left,
+        )
+    if stuck:
+        logger.warning(
+            "conflict_resolution: resolver changed unrequested path(s) at stop {}: {}; they could "
+            "not be reverted, rejecting the resolution",
+            stop.stop_index,
+            stuck,
+        )
+    return not stuck
 
 
 def _landed_shas_at_entry(root: Path) -> tuple[str, ...]:

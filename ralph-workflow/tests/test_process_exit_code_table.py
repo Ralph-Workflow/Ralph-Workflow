@@ -36,7 +36,6 @@ _ANSWER_LABELS = (
     "git-ort-residue-label",
     "git-ort-residue-tracked",
     "git-rebase:merge-base",
-    "git-stray-tracked",
     "git-symbolic-ref-head",
     "integration-ladder:ref-readable",
     "integration-observation-merge-base",
@@ -64,7 +63,6 @@ _NEW_ANSWER_LABELS = (
     "git-ort-residue-tracked",
     "git-rebase:merge-base",
     "git-remote-tracking-sha-origin",
-    "git-stray-tracked",
     "git-symbolic-ref-head",
     "integration-ladder:ref-readable",
     "integration-observation-merge-base",
@@ -340,6 +338,14 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "around it tracks files of that folder; a non-zero exit is a real error and refuses "
         "nothing, so the label-site digest is refreshed"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.state_before_agent": (
+        "git-state-before-agent replaces git-stray-tracked, git-revert-stray, "
+        "git-revert-unrequested-paths and git-worktree-dirty-paths, and git-kept-versions is new; "
+        "no exit code of the two is an answer, so the label-site digest is refreshed"
+    ),
+    "registered_label.git-stray-tracked": (
+        "the call is gone with restore_one_unrequested_path, so its label left both lists"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.capture_state_has_two_users": (
         "the call labelled git-capture-state moves unchanged into pictured_project.py, because the "
         "record of the pictured version needs it too, so the label-site digest is refreshed"
@@ -376,9 +382,12 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "f562f35006a636d0148a858eed9371a7039ac6f4a86077be863b0cbab471b87c"
+    "754bb50b4fcfb85204139c0cfa77bcac631a5f2bb8a3b09af0566fe658d2f79d"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
+    "The reviewed inventory adds git-state-before-agent, which records index and files before a "
+    "conflict agent and puts them back; every non-zero exit is an error. It replaces the four labels "
+    "of the former check for unrequested paths. "
     "The reviewed inventory adds publication-gate in fan_out.py (the check after parallel workers runs the same project command as the gate, so every failure stays loud). "
     "The reviewed inventory adds git-subfolder-project (rev-list and ls-files before a start; a "
     "failure is a real error, and the start is then not refused). "

@@ -444,11 +444,11 @@ tests/test_conflict_resolution_liveness_matrix.py|0,2,0
 tests/test_conflict_resolution_outcome_judging.py|5,0,0
 tests/test_conflict_resolution_pipeline.py|8,1,1
 tests/test_conflict_resolution_pipeline_outcome.py|5,0,0
-tests/test_conflict_resolution_rebase_loop.py|14,0,9
+tests/test_conflict_resolution_rebase_loop.py|11,0,9
 tests/test_conflict_resolution_relay_failure.py|0,1,0
-tests/test_conflict_resolution_resume.py|8,0,0
+tests/test_conflict_resolution_resume.py|7,0,0
 tests/test_conflict_resolution_shared_ledger.py|1,0,0
-tests/test_conflict_resolution_stop_evidence.py|7,0,1
+tests/test_conflict_resolution_stop_evidence.py|6,0,1
 tests/test_conflict_resolution_worktree_rescan.py|2,0,0
 tests/test_conftest_process_manager_teardown.py|4,0,2
 tests/test_cursor_concurrent_invocations.py|1,3,1

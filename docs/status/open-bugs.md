@@ -12,7 +12,7 @@ This is the register of confirmed bugs in Ralph Workflow that are not fixed on `
 - **State:** open
 - **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#conflict-clean-up-follows-symbolic-links)
 - **What happens:** Clean-up after a conflict puts back or moves aside paths that an agent changed without being asked. If a part of such a path is a symbolic link, the change is made behind the link, also outside the project.
-- **Where:** `ralph/pipeline/conflict_resolution/stray_paths.py` (`restore_one_unrequested_path`, `move_stray_aside`, `revert_unrequested_paths`)
+- **Where:** `ralph/pipeline/conflict_resolution/state_before_agent.py` (`put_back_unrequested`)
 - **Done when:** With a folder replaced by a link, a link replaced by a folder, a link in the middle of a path and a dangling link, a conflict round changes nothing behind a link and its message names what it left alone.
 
 ### conflict-agent-change-lands
@@ -23,7 +23,7 @@ This is the register of confirmed bugs in Ralph Workflow that are not fixed on `
 - **State:** open
 - **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#a-conflict-agents-extra-change-can-land)
 - **What happens:** If a conflict agent stages a change outside the conflict, the clean-up restores the file from the index, which already holds that change. The log says it was reverted, and the change is still in the commit.
-- **Where:** `ralph/pipeline/conflict_resolution/stray_paths.py` (`revert_unrequested_paths`); `ralph/pipeline/conflict_resolution/rebase_loop.py` (`_touched_nothing_unexpected`)
+- **Where:** `ralph/pipeline/auto_integrate_resolve.py` (`resolve_and_commit_with_reason`)
 - **Done when:** After a rebase stop and after a merge, an unrequested change that the agent staged is in neither the commit nor the working tree, and the replayed commit keeps all of its own changes.
 
 ### hard-stop-loses-commit

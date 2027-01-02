@@ -147,6 +147,56 @@ def test_nothing_is_removed_while_a_worktree_is_not_there(
 
     assert _refs(tmp_git_repo) == {old}
     assert f"the worktree {other} is not there" in "".join(warnings)
+    assert len(warnings) == 1
+
+    remove_old_versions(tmp_git_repo, _record, today=_DAY)
+
+    assert len(warnings) == 1
+    assert _refs(tmp_git_repo) == {old}
+    assert warnings[0].index("do nothing") < warnings[0].index("deleted for good")
+    command = warnings[0].split("`")[1]
+    assert command == f"git -C {tmp_git_repo} worktree remove {other}"
+    _git(tmp_git_repo, *command.split()[3:])
+    remove_old_versions(tmp_git_repo, _record, today=_DAY)
+
+    assert _refs(tmp_git_repo) == set()
+    assert not (tmp_git_repo / ".git/ralph-missing-worktrees").exists()
+
+
+def test_a_worktree_that_goes_missing_again_is_named_again(
+    tmp_git_repo: Path, warnings: list[str]
+) -> None:
+    other = tmp_git_repo.parent / "other"
+    away = other.with_name("unmounted")
+    _git(tmp_git_repo, "worktree", "add", "--quiet", str(other))
+    for day in (1, 2):
+        old = _keep(tmp_git_repo, "old", date(2026, 1, day))
+        other.rename(away)
+        remove_old_versions(tmp_git_repo, _record, today=_DAY)
+        assert _refs(tmp_git_repo) == {old}
+        assert len(warnings) == day
+        away.rename(other)
+        remove_old_versions(tmp_git_repo, _record, today=_DAY)
+        assert _refs(tmp_git_repo) == set()
+
+
+def test_a_removed_version_can_be_brought_back_with_the_command_in_the_log(
+    tmp_git_repo: Path,
+) -> None:
+    told: list[str] = []
+    old = _keep(tmp_git_repo, "old", date(2026, 1, 1))
+    sink = logger.add(told.append, level="INFO")
+    try:
+        remove_old_versions(tmp_git_repo, _record, today=_DAY)
+    finally:
+        logger.remove(sink)
+    assert _refs(tmp_git_repo) == set()
+    (line,) = [line for line in told if "brings it back" in line]
+
+    _git(tmp_git_repo, *line.split("`")[1].split()[3:])
+
+    assert _refs(tmp_git_repo) == {old}
+    assert _git(tmp_git_repo, "show", f"{old}:files/old") == "old"
 
 
 def test_nothing_is_removed_when_a_record_cannot_be_read(tmp_git_repo: Path) -> None:
