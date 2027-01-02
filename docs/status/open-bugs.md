@@ -2,119 +2,29 @@
 
 This is the register of confirmed bugs in Ralph Workflow that are not fixed on `main`, ordered by priority. [The status guide](README.md) explains every field and how to work on an entry. Paths are relative to `ralph-workflow/`.
 
-## High priority
-
-### conflict-cleanup-follows-links
-
-- **Priority:** high
-- **Area:** git integration
-- **Evidence:** reproduced
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#conflict-clean-up-follows-symbolic-links)
-- **What happens:** Clean-up after a conflict puts back or moves aside paths that an agent changed without being asked. If a part of such a path is a symbolic link, the change is made behind the link, also outside the project.
-- **Where:** `ralph/pipeline/conflict_resolution/state_before_agent.py` (`put_back_unrequested`)
-- **Done when:** With a folder replaced by a link, a link replaced by a folder, a link in the middle of a path and a dangling link, a conflict round changes nothing behind a link and its message names what it left alone.
-
-### conflict-agent-change-lands
-
-- **Priority:** high
-- **Area:** git integration
-- **Evidence:** reproduced
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#a-conflict-agents-extra-change-can-land)
-- **What happens:** If a conflict agent stages a change outside the conflict, the clean-up restores the file from the index, which already holds that change. The log says it was reverted, and the change is still in the commit.
-- **Where:** `ralph/pipeline/auto_integrate_resolve.py` (`resolve_and_commit_with_reason`)
-- **Done when:** After a rebase stop and after a merge, an unrequested change that the agent staged is in neither the commit nor the working tree, and the replayed commit keeps all of its own changes.
-
-### hard-stop-loses-commit
-
-- **Priority:** high
-- **Area:** git integration
-- **Evidence:** reproduced
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#a-hard-stop-during-conflict-recovery-can-lose-a-commit)
-- **What happens:** If the process is killed while `git rebase --continue` runs, the resumed rebase can finish without one of the replayed commits, or the run cannot get past the rebase.
-- **Where:** `ralph/git/rebase/rebase_continuation.py` (`continue_rebase_at`, `_continue_rebase_once`)
-- **Done when:** Killing the process at any git call during the continuation loses no commit: after a resume every replayed commit has landed with its author and message, or the run names where it is kept.
-
-### unignored-files-committed
-
-- **Priority:** high
-- **Area:** git integration
-- **Evidence:** reproduced
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#files-that-stop-being-ignored-are-committed)
-- **What happens:** When an incoming commit removes a line from `.gitignore`, the files it covered become untracked files. The next `git add -A` stages them.
-- **Where:** `ralph/git/operations.py` (`stage_all`); `ralph/git/commit_review.py` (`stage_all`)
-- **Done when:** A file that only became visible through an update stays out of Ralph Workflow's commits until a person commits it, ignores it or deletes it, and the run names it once.
-
-### linked-skills-overwritten
-
-- **Priority:** high
-- **Area:** skills
-- **Evidence:** reproduced
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#linked-skill-folders-are-overwritten)
-- **What happens:** Installing the built-in skills writes through a linked skill root, `SKILL.md`, marker or `metadata.json`. If a sibling skill root is a link to the main one, each skill is deleted and replaced by a link to itself.
-- **Where:** `ralph/skills/_installer.py` (`_mirror_skill_to_sibling_root`, `_mirror_baseline_skills_to_siblings`); `ralph/skills/_content.py` (`materialize_skills_to_claude_dir`)
-- **Done when:** An install with a linked root, a linked skill folder and a linked file leaves everything behind the links unchanged and destroys no skill.
-
-### user-edits-in-policy-commit
-
-- **Priority:** high
-- **Area:** project policy
-- **Evidence:** found in code
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#your-uncommitted-edits-can-end-up-in-a-policy-commit)
-- **What happens:** `list_dirty_paths` returns an empty set when `git status` fails. Edits from before a policy round then count as made by the round and can be committed and landed with it.
-- **Where:** `ralph/git/_dirty_paths.py` (`list_dirty_paths`); `ralph/project_policy/round_landing.py` (`_land_policy_round`)
-- **Done when:** When the status call fails, the round commits nothing that it cannot tell apart from earlier edits, says so, and lands at the next safe point.
-
-### rescue-copy-overwritten
-
-- **Priority:** high
-- **Area:** git integration
-- **Evidence:** found in code
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#a-second-rescue-can-replace-the-first-saved-copy)
-- **What happens:** The name of a saved patch and archive comes only from the paths and the commit. A second rescue of the same paths on the same commit overwrites the first. Quarantine folders are named by the clock in whole seconds and can be shared the same way.
-- **Where:** `ralph/pipeline/integration_ladder.py` (`preserve_via_temp_index`, `quarantine_and_restore`)
-- **Done when:** Two rescues of the same paths on the same commit, also within one second, leave two complete copies.
-
-### policy-kill-leaves-stash
-
-- **Priority:** high
-- **Area:** project policy
-- **Evidence:** found in code
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#a-hard-stop-during-a-policy-landing-leaves-work-in-the-stash)
-- **What happens:** Development work is stashed while a policy round lands and put back in a `finally` block. A kill skips that block. The next start names the stash and the commands to restore it, but does not restore it.
-- **Where:** `ralph/project_policy/development_set_aside.py` (`development_work_set_aside`, `warn_of_work_left_in_a_stash`)
-- **Done when:** After a kill at any point of the landing, the next start has the development work back in the working tree, or names the conflict that prevents it.
+## Medium priority
 
 ### nested-commands-not-refused
 
-- **Priority:** high
+- **Priority:** medium
 - **Area:** agent tools
 - **Evidence:** reproduced
 - **State:** open
 - **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#some-nested-commands-are-not-refused)
-- **What happens:** `exec` checks the commands of a call against its rules, but does not find every command that a shell would run inside another one.
+- **What happens:** `exec` applies its rules to most commands that a shell would run inside another one. Some nested forms are still not recognized.
 - **Where:** `ralph/mcp/tools/_exec_git_verbs.py` (`_in_shell_text`, `_substituted`, `refused_git_command`); `ralph/mcp/tools/_exec_safety.py` (`refuse_denied_parts`)
 - **Done when:** Every command that the shell would run in a call gets the same verdict as the same command on its own, and quoted text that never runs is not refused.
 
-### old-check-failure-reported
+### local-file-lost-after-abort
 
-- **Priority:** high
-- **Area:** project check
-- **Evidence:** seen in runs
+- **Priority:** medium
+- **Area:** git integration
+- **Evidence:** reproduced
 - **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#the-planner-is-asked-to-repair-an-old-check-failure)
-- **What happens:** The planner is told that the verify command is red because of an older result of this worktree, even if the same command has since passed on the current files in another worktree. The notice names a tree hash instead of a commit.
-- **Where:** `ralph/pipeline/publication_gate.py` (`_gate_notice`, `red_gate_planning_notice`)
-- **Done when:** With a newer pass of the same command on exactly the current files, the planner gets no repair request. Every notice names the commit it is about.
-
-## Medium priority
+- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#a-local-file-is-missing-after-an-aborted-rebase)
+- **What happens:** A local file that is in the way of an update is moved away first. If the update stops at a conflict, the incoming file is at its place, and the local one counts as replaced. When the rebase is then aborted, the incoming file goes away and the local one is not put back. A copy is kept and named once.
+- **Where:** `ralph/git/saved_local_files.py` (`taken_away`, `_is_replaced`)
+- **Done when:** After an aborted rebase, the local file is back if its place is empty, and otherwise both versions are named.
 
 ### agent-removes-ignore-rule
 
@@ -122,32 +32,10 @@ This is the register of confirmed bugs in Ralph Workflow that are not fixed on `
 - **Area:** git integration
 - **Evidence:** found in code
 - **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#files-that-stop-being-ignored-are-committed)
+- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#files-that-an-agent-stops-ignoring-are-committed)
 - **What happens:** If an agent of the run removes a line from `.gitignore`, the files it covered are staged like new work.
 - **Where:** `ralph/git/operations.py` (`stage_all`)
 - **Done when:** Files that became visible through the run's own change to an ignore rule are held back and named to the development agent and the commit review.
-
-### private-file-not-put-back
-
-- **Priority:** medium
-- **Area:** git integration
-- **Evidence:** reproduced
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#a-hard-stop-during-an-update-can-leave-a-local-file-away)
-- **What happens:** An ignored file that is in the way of an update is moved away first. If the process is killed during the update, the file is not put back, and the next start says it was replaced. A copy is kept.
-- **Where:** `ralph/git/saved_local_files.py` (`save_files`, `_was_put_back`)
-- **Done when:** After a kill at any git call of an update, the next start puts the file back if its place is empty and git does not track it, and otherwise names both versions.
-
-### set-aside-name-not-ignored
-
-- **Priority:** medium
-- **Area:** git integration
-- **Evidence:** reproduced
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#a-hard-stop-during-an-update-can-leave-a-local-file-away)
-- **What happens:** While a local file is moved away it has a temporary name next to its old place. Ignore rules for the old name do not match it, so after a kill its content can be committed.
-- **Where:** `ralph/git/saved_local_files.py` (`_aside`, `_took_away`)
-- **Done when:** After a kill at any point, no file with the content of an ignored file lies in the working tree under a name that git does not ignore.
 
 ### failed-git-answer-means-clean
 
@@ -167,7 +55,7 @@ This is the register of confirmed bugs in Ralph Workflow that are not fixed on `
 - **Evidence:** reproduced
 - **State:** open
 - **User page:** none
-- **What happens:** The check whether a lock file still has a live owner gets 0.5 seconds. On a busy machine it does not answer in time, and an integration can wait for minutes on a lock nobody holds.
+- **What happens:** The check whether a lock file still has a live owner gets 0.5 seconds. On a busy machine it does not answer in time, and an integration can wait for minutes on a lock nobody holds. Only `packed-refs.lock` gets more time.
 - **Where:** `ralph/git/_lock_liveness.py` (`_PROBE_TIMEOUT_S`, `_scan_proc`)
 - **Done when:** On a machine under full load, an abandoned lock is recognized in the first attempts, and a lock with a live owner is never removed.
 
@@ -226,17 +114,6 @@ This is the register of confirmed bugs in Ralph Workflow that are not fixed on `
 - **Where:** `ralph/git/proposal_seal.py` (`rollback_completed`)
 - **Done when:** A failing git call during that check stops the resume with a message and does not start a second rollback.
 
-### work-set-aside-during-check
-
-- **Priority:** medium
-- **Area:** project policy
-- **Evidence:** found in code
-- **State:** open
-- **User page:** none
-- **What happens:** The project check after a policy round runs while development work is still stashed. The work is missing for the whole check, and a kill in that time leaves it in the stash.
-- **Where:** `ralph/project_policy/round_landing.py` (`_land_policy_round`)
-- **Done when:** Development work is back in the working tree before the project check of a policy round starts.
-
 ### interrupted-tests-count-as-failures
 
 - **Priority:** medium
@@ -244,20 +121,9 @@ This is the register of confirmed bugs in Ralph Workflow that are not fixed on `
 - **Evidence:** seen in runs
 - **State:** open
 - **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#interrupted-tests-count-as-failures)
-- **What happens:** When a stop signal ends a parallel group of scenarios before its closing summary, scenarios that failed only because of the stop are reported as real failures.
-- **Where:** `ralph/pipeline/gate_killed_scenarios.py` (`without_killed_scenarios`)
+- **What happens:** When a stop signal ends a parallel group of tests before its closing summary, failures that come only from the stop are left out if the output is from Cucumber and the error is a lost connection to the same machine. For other test programs and other errors they are reported as real failures.
+- **Where:** `ralph/pipeline/gate_stopped_lanes.py` (`without_what_follows_from_a_stopped_lane`); `ralph/pipeline/gate_killed_scenarios.py` (`without_killed_scenarios`)
 - **Done when:** Failures that appear only after the group's own stop signal and come only from the stop are left out. Any failure before the signal stays a real failure, and a group without a summary never counts as passed.
-
-### full-check-repeated
-
-- **Priority:** medium
-- **Area:** project check
-- **Evidence:** seen in runs
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#agents-repeat-a-full-check-on-unchanged-code)
-- **What happens:** The development prompt forbids repeating the full check to wait for a quiet machine. A plan can still demand a green full run as the finishing condition, and the agent then follows the plan.
-- **Where:** `ralph/prompts/templates/shared/_no_exemption_for_failures.j2`; `ralph/prompts/templates/planning.jinja`; `ralph/prompts/templates/planning_analysis.jinja`
-- **Done when:** The planning prompts ask for a run of the full check and a repair of every named failure, and do not make a green run the finishing condition when steps were only cut off by time.
 
 ### reading-counts-as-activity
 
@@ -281,39 +147,6 @@ This is the register of confirmed bugs in Ralph Workflow that are not fixed on `
 - **Where:** `ralph/workspace/agent_dir_retention.py` (`register_active_run`, `unregister_active_run`, `_active_run_ids`)
 - **Done when:** The next start removes ids of runs whose process is gone and keeps those of live runs.
 
-### line-breaks-in-argument-list
-
-- **Priority:** medium
-- **Area:** agent tools
-- **Evidence:** seen in runs
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#issues-with-tools-and-display)
-- **What happens:** `exec` refuses a complete argument list sent as text if a string in it contains a raw line break or tab, and says that the list is incomplete.
-- **Where:** `ralph/mcp/tools/_exec_stringified_argv.py` (`list_written_as_text`, `_args_tokens`)
-- **Done when:** A complete list with raw line breaks and tabs runs with exactly those arguments. An incomplete list is still refused.
-
-### single-pattern-not-accepted
-
-- **Priority:** medium
-- **Area:** agent tools
-- **Evidence:** seen in runs
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#issues-with-tools-and-display)
-- **What happens:** The schema of `grep_files` shows `include` and `exclude` only as lists. Some agents then write one pattern without quotes or brackets, and their client rejects the call as invalid JSON. The handler itself accepts one plain string.
-- **Where:** `ralph/mcp/tools/bridge/_specs_file_list.py`; `ralph/mcp/tools/workspace/_path_patterns.py` (`path_patterns_param`)
-- **Done when:** The schema that each client gets offers a plain string for fields that take one pattern or path, and a broken list as text gets a message that shows the right form.
-
-### snapshot-folders-grow
-
-- **Priority:** medium
-- **Area:** run state
-- **Evidence:** seen in runs
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#issues-with-tools-and-display)
-- **What happens:** Every tool server creates a folder under `~/.cache/ralph-workflow/dev/mcp-snapshots`, and nothing removes old ones.
-- **Where:** `ralph/mcp/server/_snapshots.py` (`snapshot_dir`)
-- **Done when:** A start removes snapshot folders older than the retention setting and keeps those of live runs, also of runs on an older version.
-
 ### unit-tests-start-real-agent
 
 - **Priority:** medium
@@ -326,17 +159,6 @@ This is the register of confirmed bugs in Ralph Workflow that are not fixed on `
 - **Done when:** With stand-ins for all agent programs first on `PATH`, the unit suite starts none of them, and a unit test that tries to start an installed agent fails by name.
 
 ## Low priority
-
-### agent-probed-after-work
-
-- **Priority:** low
-- **Area:** agent supervision
-- **Evidence:** found in code
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#an-agent-is-checked-although-it-just-worked)
-- **What happens:** The probe of a failed attempt runs before the verdict. It therefore also runs for an agent that is no suspect, which [the specification](../../ralph-workflow/docs/agents/broken-agent-detection.md) excludes. Policy remediation counts its probes separately.
-- **Where:** `ralph/recovery/controller.py` (`_resolve_dead_agent_verdict`)
-- **Done when:** No probe runs after a clear provider signal or an attempt that changed files, conflict agents keep their probe, and the limit counts for the whole run.
 
 ### stopped-series-loses-commits
 
@@ -370,17 +192,6 @@ This is the register of confirmed bugs in Ralph Workflow that are not fixed on `
 - **What happens:** Branches are read from the files of the git folder. In a repository that stores refs as a reftable every branch counts as missing.
 - **Where:** `ralph/git/merge.py` (`observe_branch_sha`)
 - **Done when:** In a reftable repository, branches are found through git, or the start ends with a clear message.
-
-### read-limit-refused
-
-- **Priority:** low
-- **Area:** agent tools
-- **Evidence:** seen in runs
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#issues-with-tools-and-display)
-- **What happens:** `read_file` refuses `limit` next to `line_start` and `line_end` unless it equals the length of the range.
-- **Where:** `ralph/mcp/tools/workspace/_read_window.py` (`limit_as_lines`, `refused_combination`)
-- **Done when:** A limit next to a line range is an upper bound: a larger one gives the range, a smaller one gives the first lines and names the next call.
 
 ### search-in-chain-shown-as-failure
 
@@ -437,17 +248,6 @@ This is the register of confirmed bugs in Ralph Workflow that are not fixed on `
 - **Where:** `ralph/pipeline/publication_gate.py` (`gate_timeout_seconds`)
 - **Done when:** A longer limit declared in the verification policy applies to the project check after a landing.
 
-### older-version-replaces-skills
-
-- **Priority:** low
-- **Area:** skills
-- **Evidence:** seen in runs
-- **State:** open
-- **User page:** [known issues](../../ralph-workflow/docs/sphinx/known-issues.md#an-older-installation-replaces-newer-skills)
-- **What happens:** The marker of an installed skill holds a hash and no version. An older Ralph Workflow treats a newer skill as outdated, replaces it and commits that.
-- **Where:** `ralph/skills/_content.py` (`materialize_skills_to_claude_dir`, `managed_skill_marker`)
-- **Done when:** A version that knows the order of skill texts leaves a newer skill in place, commits nothing and says so in one line.
-
 ### skill-metadata-deleted-by-name
 
 - **Priority:** low
@@ -458,17 +258,6 @@ This is the register of confirmed bugs in Ralph Workflow that are not fixed on `
 - **What happens:** Installing skills deletes any `metadata.json` in a sibling skill root, also a folder or file that Ralph Workflow did not create.
 - **Where:** `ralph/skills/_installer.py` (`_mirror_baseline_skills_to_siblings`)
 - **Done when:** A `metadata.json` that Ralph Workflow did not create stays unchanged and is named.
-
-### tool-catalog-write-collision
-
-- **Priority:** low
-- **Area:** run state
-- **Evidence:** found in code
-- **State:** open
-- **User page:** none
-- **What happens:** Two runs that save the tool catalog of one project use the same temporary name. If one write fails, the saved catalog is deleted.
-- **Where:** `ralph/mcp/upstream/tool_catalog_cache.py` (`_write_catalog_file`)
-- **Done when:** Two writers at the same time leave one complete catalog, and a failed write leaves the previous one.
 
 ### secret-names-incomplete
 
