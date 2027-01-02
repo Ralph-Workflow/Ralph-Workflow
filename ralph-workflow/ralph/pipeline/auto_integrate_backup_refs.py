@@ -378,7 +378,9 @@ def prune_verified_landed_backup_refs(
 
 
 def delete_rebase_backup_ref(root: Path, backup_ref: str | None) -> None:
-    if backup_ref is None:
+    from ralph.pipeline._backup_ref_release import may_delete_backup_ref
+
+    if backup_ref is None or not may_delete_backup_ref(root, backup_ref):
         return
     try:
         from ralph.pipeline._auto_integrate_recovery_git_state import (

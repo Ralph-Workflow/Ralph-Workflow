@@ -8,6 +8,7 @@ from loguru import logger
 from ralph.git.merge import branch_sha
 from ralph.git.merge_obstructions import ancestry_state
 from ralph.git.remote_push import UP_TO_DATE_DETAIL, push_branch_to_single_remote
+from ralph.pipeline._commits_a_landing_lacks import commits_a_landing_lacks
 from ralph.pipeline._integration_action import RebaseOutcomeKind
 from ralph.pipeline._publication_state_machine import PublicationDecision
 from ralph.pipeline.auto_integrate_catchup import observe_remote_target_sha
@@ -163,6 +164,10 @@ def _push_past_checkout(
                 return result
             commit = result
             continue
+        lacking = commits_a_landing_lacks(root, target, commit)
+        if lacking:
+            waits = lacking
+            break
         push = push_branch_to_single_remote(root, target, remote=remote, commit=commit)
         if push.success:
             return LandedPastCheckout(commit, remote, pushed=push.detail != UP_TO_DATE_DETAIL)

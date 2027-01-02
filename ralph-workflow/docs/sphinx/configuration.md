@@ -647,7 +647,25 @@ for two seconds; otherwise the message names it. Of a program with another name 
 writes to git's index, such as an editor, Ralph Workflow only notices that the lock
 changes. If a file differs, or somebody else began the rebase, nothing is changed,
 no agent starts, and a message names the way out. A rebase that had changed nothing
-yet is simply ended. Recovery continues the owned
+yet is simply ended.
+
+If git was killed later, while it applied a commit, `git rebase --continue` can leave
+that commit out without a word. Ralph Workflow notices this. In its own rebase it puts
+the files of that commit back, after keeping what it found under
+`refs/ralph-kept/half-applied/`, and lets git apply the commit again. If git had
+finished the rebase and only its folder was left, Ralph Workflow first checks that
+every commit came along and then ends the rebase. If git was stopped between two
+commits, Ralph Workflow goes on with the rebase by itself.
+
+Before each landing, every commit the branch had before the rebase must be accounted
+for: it is in the new history, its change is already in the target, or its conflict was
+resolved to nothing. Its author and message must be unchanged. Otherwise nothing lands,
+and one message names the commit and the command that brings it back.
+`git commit --allow-empty -C <commit>` leaves a commit out for good. A backup of the branch is deleted only after the
+same check; if a commit is missing, the old branch stays for at least 90 days under
+`refs/ralph-kept/left-out/`.
+
+Recovery continues the owned
 operation using its recorded target. A completed rebase must be verified and
 its record advanced to landing; a retained resolution flag alone must not keep
 planning in a retry loop. Planning resumes only after the target fast-forward

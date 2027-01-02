@@ -23,6 +23,7 @@ from ralph.pipeline._auto_integrate_record_restamp import (
     parse_lease,
 )
 from ralph.pipeline._integration_action import RebaseOutcomeKind
+from ralph.pipeline._rebase_starts import note_rebase_start
 from ralph.pipeline.auto_integrate_transition import (
     ACCEPT_REPAIR_EDITS,
     BUMP_DIAGNOSTIC_ATTEMPT,
@@ -79,6 +80,7 @@ class IntegrationRecord(RalphBaseModel):
     rebase_continue_stop: str | None = None
     rebase_continue_tree: str | None = None
     rebase_continue_error: str | None = None
+    stops_resolved_to_nothing: tuple[str, ...] = ()
     resolving_merge: bool = False
     resolving_paths: tuple[str, ...] = ()
     resolving_stop_sha: str | None = None
@@ -296,6 +298,7 @@ def write_record(
         sync_directory=True,
         prepare_write=lambda: backend.mkdir(record_file.parent, parents=True, exist_ok=True),
     )
+    note_rebase_start(workspace_root, record, backend=backend)
 
 
 class RecordBusyError(RuntimeError):

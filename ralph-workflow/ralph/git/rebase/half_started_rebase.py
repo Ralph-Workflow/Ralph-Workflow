@@ -5,20 +5,19 @@ from typing import TYPE_CHECKING, Final
 
 from ralph.git._held_back_state import worktree_git_dir
 from ralph.git.live_git_process import name_left_locks
+from ralph.git.rebase.put_files_back import SCRATCH_PREFIX
 from ralph.git.subprocess_runner import run_git
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 __all__ = [
-    "SCRATCH_PREFIX",
     "HalfStartedRebase",
     "end_half_started_rebase",
     "half_started_rebase",
     "way_out_of_half_started_rebase",
 ]
 
-SCRATCH_PREFIX: Final = "ralph-half-rebase-"
 _ON_A_BRANCH: Final = "ref: refs/heads/"
 _FIRST_FILES: Final = {
     "rebase-merge": frozenset(

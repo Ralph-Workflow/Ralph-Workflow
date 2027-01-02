@@ -379,6 +379,13 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
         "replaced files; every non-zero exit there is a real error, and then nothing is undone; "
         "half-rebase:tip answers 128 when HEAD has no commit, and its caller reports that itself"
     ),
+    "test_every_emitted_label_has_an_exit_code_decision.unapplied_pick": (
+        "unapplied-pick:merge-tree and left-out:merge-tree answer 1 when a commit conflicts, and "
+        "landing-lacks:stop, landing-lacks:readable and backup-ref-release:commit answer 128 when there is no such commit; "
+        "landing-lacks:moves and finished-rebase:moves answer 128 when git cannot read the branch, and their callers handle that; "
+        "every other non-zero exit of the unapplied-pick, left-out, finished-rebase, landing-lacks "
+        "and backup-ref-release calls is a real error, and then nothing lands or is deleted"
+    ),
     "test_every_emitted_label_has_an_exit_code_decision.commits_of_project_checks": (
         "Two read-only git log calls are new: one names the commit that a project check ran on, the "
         "other finds the trees of the commits that passed in any worktree. Both have a row for rc=128."
@@ -386,7 +393,7 @@ RALPH_TEST_CHANGE_REASONS: dict[str, str] = {
 }
 
 _NON_BENIGN_LABEL_INVENTORY_DIGEST = (
-    "3f15f992a0897047e0c2c2c831439b7f1301eaca84a5d821dad54f2c94d286ad"
+    "20ee605e94c8bc17cb2868f41faa3011040ce2c4c05845e4fc1573674894fc95"
 )
 _NON_BENIGN_LABEL_INVENTORY_REVIEW = (
     "The reviewed inventory adds publication-gate-commit (log of the commit a project check ran on; "

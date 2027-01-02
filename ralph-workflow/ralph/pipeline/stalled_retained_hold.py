@@ -7,6 +7,7 @@ from loguru import logger
 from ralph.git.git_operation_error import GitOperationError
 from ralph.git.merge import is_ancestor, reset_keep
 from ralph.git.operations import get_head_sha
+from ralph.pipeline._commits_a_landing_lacks import commits_a_landing_lacks
 from ralph.pipeline._integration_diagnostic_handoff import ladder_terminal_state
 from ralph.pipeline._landed_predicate import landed_copy_on_target
 from ralph.pipeline._terminal_emitter import critical
@@ -127,7 +128,9 @@ def end_stalled_retained_hold(root: Path, *, checks: int) -> bool:
         return True
     if _release_if_already_settled(root, record):
         return True
-    if not _ladder_is_terminal(root, record):
+    if not _ladder_is_terminal(root, record) or commits_a_landing_lacks(
+        root, record.target, record.integrated_feature_sha or ""
+    ):
         return False
     release_stalled_record(root)
     critical(

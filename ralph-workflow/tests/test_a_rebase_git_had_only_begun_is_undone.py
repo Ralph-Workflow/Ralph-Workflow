@@ -202,7 +202,7 @@ def test_an_undo_that_was_killed_is_finished_by_the_next_start(
         return run_git(args, cwd=cwd, label=label, options=options)
 
     with monkeypatch.context() as patched:
-        for module in ("rebase.undo_half_started_rebase", "kept_versions"):
+        for module in ("rebase.put_files_back", "kept_versions"):
             patched.setattr(f"ralph.git.{module}.run_git", killed)
         patched.setattr(
             "tempfile.TemporaryDirectory", partial(tempfile.TemporaryDirectory, delete=False)
@@ -742,7 +742,7 @@ def test_an_undo_that_stops_halfway_says_so_and_names_what_it_kept(
             raise OSError("no space left")
         return run_git(args, cwd=cwd, label=label, options=options)
 
-    monkeypatch.setattr("ralph.git.rebase.undo_half_started_rebase.run_git", full)
+    monkeypatch.setattr("ralph.git.rebase.put_files_back.run_git", full)
 
     told = undo_half_started_rebase(project.run, half)
 
@@ -842,7 +842,7 @@ def test_the_undo_can_stop_at_every_git_call_and_begin_again(
             raise OSError("git could not be started")
         return run_git(args, cwd=cwd, label=label, options=options)
 
-    for module in ("undo_half_started_rebase", "half_started_rebase"):
+    for module in ("put_files_back", "half_started_rebase"):
         monkeypatch.setattr(f"ralph.git.rebase.{module}.run_git", counted)
     monkeypatch.setattr("ralph.git.kept_versions.run_git", counted)
     finished = False

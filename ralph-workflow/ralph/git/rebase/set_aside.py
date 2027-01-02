@@ -114,7 +114,9 @@ def _save(root: Path, patch: Path) -> str:
     left_out = _changed_since(root, saved)
     if left_out:
         raise RebaseContinuationError(
-            f"these files changed while they were being saved: {_shown(sorted(left_out))}"
+            f"these files changed while they were being saved: {_shown(sorted(left_out))}. "
+            f"`{shlex.join(('git', 'restore', '--', *sorted(left_out)))}` takes what is staged, "
+            f"and `{shlex.join(('git', 'add', '--', *sorted(left_out)))}` takes what is in the folder"
         )
     _git(root, "write", "diff", *APPLICABLE_PATCH_ARGS, f"--output={patch}", f"{saved}^2", saved)
     _git(root, "check", "apply", "--check", "--reverse", *APPLY_PATCH_ARGS, str(patch))

@@ -4818,6 +4818,34 @@ ralph.git.live_git_process
    :members:
    :show-inheritance:
 
+ralph.git.rebase.put_files_back
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.rebase.put_files_back
+   :members:
+   :show-inheritance:
+
+ralph.git.rebase.unapplied_pick
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.rebase.unapplied_pick
+   :members:
+   :show-inheritance:
+
+ralph.git.rebase.finished_rebase
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.rebase.finished_rebase
+   :members:
+   :show-inheritance:
+
+ralph.git.rebase.commits_left_out
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: ralph.git.rebase.commits_left_out
+   :members:
+   :show-inheritance:
+
 ralph.git.subprocess_runner
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

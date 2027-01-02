@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -26,9 +27,19 @@ if TYPE_CHECKING:
 __all__ = ["free_left_locks", "git_may_be_at_work", "name_left_locks"]
 
 _PROC: Final = Path("/proc")
-_LOCKS_OF_ONE_WORKTREE: Final = ("index.lock", "HEAD.lock")
+_LOCKS_OF_ONE_WORKTREE: Final = (
+    "index.lock",
+    "HEAD.lock",
+    "CHERRY_PICK_HEAD.lock",
+    "AUTO_MERGE.lock",
+    "REBASE_HEAD.lock",
+    "rebase-merge/git-rebase-todo.lock",
+    "rebase-merge/author-script.lock",
+    "rebase-merge/message.lock",
+    "rebase-merge/stopped-sha.lock",
+)
 _SECOND_LOOK_AFTER_SECONDS: Final = 2.0
-_CLOCK_TOLERANCE_SECONDS: Final = 1.0
+_CLOCK_TOLERANCE_SECONDS: Final = 0.1
 _NANOSECONDS: Final = 1_000_000_000
 
 
@@ -93,7 +104,8 @@ def free_left_locks(
     left = [
         (lock, identity)
         for name in _LOCKS_OF_ONE_WORKTREE
-        if (identity := lock_identity(lock := git_dir / name)) is not None
+        if not (lock := git_dir / name).is_symlink()
+        and (identity := lock_identity(lock)) is not None
         and identity.modified_ns / _NANOSECONDS < began - _CLOCK_TOLERANCE_SECONDS
     ]
     if not left or git_may_be_at_work(root, git_dir, proc_root=proc_root):
@@ -107,12 +119,17 @@ def free_left_locks(
 
 
 def name_left_locks(git_dir: Path) -> str:
-    left = [str(git_dir / name) for name in _LOCKS_OF_ONE_WORKTREE if (git_dir / name).exists()]
+    left = [
+        str(lock)
+        for folder in (git_dir, git_dir / "rebase-merge")
+        for lock in sorted(folder.glob("*.lock"))
+        if not lock.name.startswith("ralph-")
+    ]
     if not left:
         return ""
     return (
         "git also left a lock behind. If no git program works in this folder, first delete "
-        f"{' and '.join(left)}. "
+        f"{' and '.join(left)}. `rm {shlex.join(left)}` does that. "
     )
 
 

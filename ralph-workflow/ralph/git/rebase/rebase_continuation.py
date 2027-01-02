@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -8,6 +9,7 @@ from typing import TYPE_CHECKING
 from git import GitCommandError, InvalidGitRepositoryError, Repo
 
 from ralph._typed_attrs import read_attr
+from ralph.git._held_back_state import worktree_git_dir
 from ralph.git.agent_state import drop_agent_state_of_neither_side
 from ralph.git.errors import GitOperationError
 from ralph.git.hardening import PINNED_CONFIG_ARGS, scrub_git_env
@@ -19,12 +21,14 @@ from ralph.git.rebase._empty_replay_error import EmptyReplayError
 from ralph.git.rebase._no_rebase_in_progress_error import NoRebaseInProgressError
 from ralph.git.rebase._rebase_continuation_error import RebaseContinuationError
 from ralph.git.rebase._rebase_verification_error import RebaseVerificationError
+from ralph.git.rebase.finished_rebase import finished_rebase, way_out_of_finished_rebase
 from ralph.git.rebase.half_started_rebase import (
     half_started_rebase,
     way_out_of_half_started_rebase,
 )
 from ralph.git.rebase.rebase import is_empty_rebase_stop
 from ralph.git.rebase.set_aside import unstaged_changes, unstaged_changes_set_aside
+from ralph.git.rebase.unapplied_pick import unapplied_pick, way_out_of_unapplied_pick
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 
 if TYPE_CHECKING:
@@ -159,6 +163,29 @@ def continue_rebase_at(repo_root: Path | str, *, skip_empty: bool = True) -> Non
             _continue_rebase_once(repo_root, skip_empty=skip_empty)
 
 
+def _refuse_to_leave_commits_out(root: Path) -> None:
+    half = half_started_rebase(root)
+    if half is not None:
+        raise RebaseContinuationError(way_out_of_half_started_rebase(half))
+    finished = finished_rebase(root)
+    if finished is not None:
+        raise RebaseContinuationError(way_out_of_finished_rebase(finished))
+    pick = unapplied_pick(root)
+    if pick is not None:
+        raise RebaseContinuationError(way_out_of_unapplied_pick(pick))
+
+
+def _next_step(root: Path, detail: str) -> str:
+    git_dir = worktree_git_dir(root)
+    if git_dir is None or "empty commit message" not in detail:
+        return ""
+    message = shlex.quote(str(git_dir.resolve() / "rebase-merge/message"))
+    return (
+        f". `git log -1 --format=%B REBASE_HEAD > {message}` brings the message of the original "
+        "commit back, and Ralph then goes on with the rebase"
+    )
+
+
 def _continue_rebase_once(repo_root: Path | str, *, skip_empty: bool = True) -> None:
     repo = open_repo(repo_root)
     try:
@@ -169,9 +196,7 @@ def _continue_rebase_once(repo_root: Path | str, *, skip_empty: bool = True) -> 
             raise ConflictRemainingError("Conflicts still exist in the index")
     finally:
         _close_repo(repo)
-    half = half_started_rebase(Path(repo_root))
-    if half is not None:
-        raise RebaseContinuationError(way_out_of_half_started_rebase(half))
+    _refuse_to_leave_commits_out(Path(repo_root))
     drop_agent_state_of_neither_side(repo_root)
 
     try:
@@ -188,7 +213,9 @@ def _continue_rebase_once(repo_root: Path | str, *, skip_empty: bool = True) -> 
         stdout = raw_stdout if isinstance(raw_stdout, str) else ""
         if not is_empty_rebase_stop(stderr, stdout) or not rebase_in_progress_at(repo_root):
             detail = stderr.strip() or stdout.strip() or str(exc)
-            raise RebaseContinuationError(f"Failed to continue rebase: {detail}") from exc
+            raise RebaseContinuationError(
+                f"Failed to continue rebase: {detail}{_next_step(Path(repo_root), detail)}"
+            ) from exc
         if not skip_empty:
             raise EmptyReplayError(
                 "The replayed commit is empty after resolution; skipping it would "

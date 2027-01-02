@@ -211,6 +211,10 @@ def delete_rebase_backup_refs(root: Path, backup_ref: str | None) -> None:
             backup_ref,
         )
         return
+    from ralph.pipeline._backup_ref_release import may_delete_backup_ref
+
+    if not may_delete_backup_ref(root, backup_ref):
+        return
     try:
         deletion = run_git(
             ("update-ref", "-d", backup_ref),

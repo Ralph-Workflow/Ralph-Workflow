@@ -23,6 +23,7 @@ from ralph.pipeline._auto_integrate_reclaim import (
     reclaim_dirty_target_worktree,
     target_worktree_lookup,
 )
+from ralph.pipeline._commits_a_landing_lacks import commits_a_landing_lacks
 from ralph.pipeline.open_operation import HELD_BY_AN_OPERATION, held_by_an_operation
 from ralph.pipeline.resolution_outcome import (
     ResolvedOutcome,
@@ -142,6 +143,11 @@ def fast_forward_target(
     early_reason = _landing_gate_reason(repo_root, target, feature_sha)
     if early_reason:
         return fast_forward_failure(early_reason)
+    lacking = commits_a_landing_lacks(repo_root, target, feature_sha)
+    if lacking:
+        return WaitingOutcome(
+            external_condition=lacking, resumes_when="every commit of this run is in the landing"
+        )
     primary_root = find_main_worktree_root(repo_root)
     verdict, wt = worktree_lookup(primary_root, target)
     if verdict == WORKTREE_QUERY_FAILED:

@@ -112,7 +112,7 @@ def test_versions_are_removed_after_ninety_days_unless_something_names_them(
     for ref in undated:
         _git(root, "update-ref", ref, "HEAD")
     _record(root).write_text(f'{{"kept": "{named}"}}', encoding="utf-8")
-    _record(other).write_text(by_commit.rpartition("_")[2], encoding="utf-8")
+    _record(other).write_text(f'{{"commit": "{by_commit.rpartition("_")[2]}"}}', encoding="utf-8")
 
     remove_old_versions(root, _record, today=_DAY)
 
@@ -235,3 +235,23 @@ def test_no_file_behind_a_link_gets_into_gits_store(tmp_git_repo: Path) -> None:
     for path in ("link/secret", "file"):
         with pytest.raises(RuntimeError, match=f"a link leads to {path}"):
             store_files(tmp_git_repo, [path])
+
+
+@pytest.mark.parametrize("branch", ["main", "feature"])
+def test_a_reference_that_only_points_to_a_branch_never_removes_it(
+    tmp_git_repo: Path, warnings: list[str], branch: str
+) -> None:
+    _git(tmp_git_repo, "branch", "-f", "feature")
+    _git(tmp_git_repo, "checkout", "-q", "--detach")
+    _git(tmp_git_repo, "branch", "-f", "main")
+    old = _DAY - timedelta(days=91)
+    name = f"refs/ralph-kept/trial/{old.isoformat()}_{'a' * 40}"
+    _git(tmp_git_repo, "symbolic-ref", name, f"refs/heads/{branch}")
+    real = _keep(tmp_git_repo, "other", old)
+
+    remove_old_versions(tmp_git_repo, _record, today=_DAY)
+
+    assert _git(tmp_git_repo, "rev-parse", "--verify", f"refs/heads/{branch}")
+    assert name in _refs(tmp_git_repo)
+    assert real not in _refs(tmp_git_repo)
+    assert len([line for line in warnings if f"`git symbolic-ref -d {name}`" in line]) == 1

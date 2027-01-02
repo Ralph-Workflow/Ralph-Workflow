@@ -16,6 +16,7 @@ from ralph.git.rebase.rebase_continuation import (
 from ralph.git.subprocess_runner import GitRunOptions, run_git
 from ralph.mcp.artifacts.file_backend import DEFAULT_FILE_BACKEND, FileBackend
 from ralph.pipeline._commit_completion_authority import CommitCompletion, complete_commit
+from ralph.pipeline._commits_a_landing_lacks import note_a_stop_resolved_to_nothing
 from ralph.pipeline._git_operation_authority import GitOperationKind, classify_git_operation
 from ralph.pipeline._landed_predicate import (
     LandedDecision,
@@ -74,6 +75,7 @@ def prepare_pending_rebase(root: Path, target: str | None = None) -> None:
         }
     )
     write_record(root, prepared)
+    note_a_stop_resolved_to_nothing(root)
     if not all(
         (
             prepared.rebase_continue_head,
@@ -100,6 +102,20 @@ def pending_rebase_identity_matches(root: Path, record: IntegrationRecord) -> bo
     )
 
 
+def only_the_prepared_commit_was_made(root: Path, record: IntegrationRecord) -> bool:
+    tree, before = record.rebase_continue_tree, record.rebase_continue_head
+    if not (record.rebase_continue_pending and tree and before):
+        return False
+    snapshot = observe_operation_snapshot(root)
+    return (
+        snapshot.operation_state is OperationState.REBASE_PAUSED
+        and snapshot.rebase_head in (None, record.rebase_continue_stop)
+        and snapshot.index_tree == tree
+        and snapshot.stop_resolved
+        and _git_value(root, "show", "-s", "--format=%T %P", "HEAD") == f"{tree} {before}"
+    )
+
+
 def finish_pending_rebase(root: Path) -> None:
     record = read_record(root)
     if record is not None:
@@ -110,6 +126,12 @@ def finish_pending_rebase(root: Path) -> None:
             if isinstance(promoted, str):
                 raise ValueError(promoted)
             return
+        forget_pending_continuation(root)
+
+
+def forget_pending_continuation(root: Path) -> None:
+    record = read_record(root)
+    if record is not None:
         write_record(
             root,
             record.with_transition(

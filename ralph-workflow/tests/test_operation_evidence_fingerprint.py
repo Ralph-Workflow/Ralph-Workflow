@@ -296,6 +296,7 @@ def test_fingerprint_schema_immunity_and_defaulted_fields() -> None:
         "rebase_continue_stop": "stop_sha",
         "rebase_continue_tree": "tree_sha",
         "rebase_continue_error": "err",
+        "stops_resolved_to_nothing": ("stop_sha",),
         "resolving_merge": True,
         "resolving_paths": ("path1", "path2"),
         "resolving_stop_sha": "stop_sha",

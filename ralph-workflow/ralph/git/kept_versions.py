@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import shlex
 from datetime import UTC, date, datetime, timedelta
@@ -73,7 +74,7 @@ def keep_versions(
     commit = commit_tree(root, build_tree(root, entries), parents, message=text)
     day = today or datetime.now(UTC).date()
     ref = f"{KEPT_VERSIONS_PREFIX}{name}/{day.isoformat()}_{commit}"
-    _answer(root, ("update-ref", ref, commit))
+    _answer(root, ("update-ref", "--no-deref", ref, commit))
     listed = _answer(root, ("ls-tree", "-r", "-z", "--full-tree", ref))
     expected = {f"{mode} {kind} {oid}\t{path}" for path, mode, kind, oid in entries}
     if {line for line in listed.split("\0") if line} != expected:
@@ -86,8 +87,21 @@ def remove_old_versions(
 ) -> None:
     first_kept = (today or datetime.now(UTC).date()) - KEPT_FOR
     try:
-        listed = _answer(root, ("for-each-ref", "--format=%(refname)", KEPT_VERSIONS_PREFIX))
-        old = [ref for ref in listed.splitlines() if _was_kept_before(first_kept, ref)]
+        listed = _answer(
+            root, ("for-each-ref", "--format=%(refname) %(symref)", KEPT_VERSIONS_PREFIX)
+        )
+        kept = [line.partition(" ") for line in listed.splitlines()]
+        for ref, _space, points_to in kept:
+            if points_to:
+                logger.warning(
+                    "{} is no version that Ralph kept, because it only points to {}, so it stays. "
+                    "`git symbolic-ref -d {}` removes it and leaves {} alone",
+                    ref,
+                    points_to,
+                    ref,
+                    points_to,
+                )
+        old = [ref for ref, _space, to in kept if not to and _was_kept_before(first_kept, ref)]
         if not old:
             return
         shared = root / _answer(root, ("rev-parse", "--git-common-dir")).removesuffix("\n")
@@ -96,11 +110,11 @@ def remove_old_versions(
         _tell_missing_worktrees(root, shared, missing)
         if missing:
             return
-        records = _open_records(shared, folders, record_of)
+        records = _open_records(root, shared, folders, record_of)
         unused = [ref for ref in old if ref.rpartition("_")[2] not in records]
         for ref in unused:
             commit = _answer(root, ("rev-parse", "--verify", ref)).removesuffix("\n")
-            _answer(root, ("update-ref", "-d", ref, commit))
+            _answer(root, ("update-ref", "--no-deref", "-d", ref, commit))
             logger.info(
                 "removed the old kept version {}; until git cleans up, "
                 "`git -C {} update-ref {} {}` brings it back",
@@ -160,16 +174,41 @@ def _tell_missing_worktrees(root: Path, shared: Path, missing: list[Path]) -> No
     write_bytes_if_changed(DEFAULT_FILE_BACKEND, told, names)
 
 
-def _open_records(shared: Path, folders: list[Path], record_of: Callable[[Path], Path]) -> str:
+def _open_records(
+    root: Path, shared: Path, folders: list[Path], record_of: Callable[[Path], Path]
+) -> str:
     for git_dir in (shared, *(shared / "worktrees").glob("*")):
         for marker in _PAUSED:
             if (git_dir / marker).exists():
                 raise RuntimeError(f"an operation is not finished, see {git_dir / marker}")
-    records = [record_of(folder) for folder in folders]
-    return "\n".join(
-        record.read_text(encoding="utf-8", errors="replace")
-        for record in records
-        if record.exists()
+    project = _answer(root, ("rev-parse", "--show-prefix")).removesuffix("\n")
+    records = {record_of(place) for folder in folders for place in (folder, folder / project)}
+    return "\n".join(_text_of(record) for record in sorted(records))
+
+
+def _text_of(record: Path) -> str:
+    try:
+        text = record.read_text(encoding="utf-8")
+        parsed: object = json.loads(text)
+        if not isinstance(parsed, dict):
+            raise _unreadable(record, "it is damaged")
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        for place in (record, *record.parents):
+            if place.is_symlink() and not place.exists():
+                raise _unreadable(record, f"the link {place} leads nowhere") from exc
+        return ""
+    except OSError as exc:
+        raise _unreadable(record, exc.strerror or type(exc).__name__) from exc
+    except (ValueError, RecursionError) as exc:
+        raise _unreadable(record, "it is damaged") from exc
+    return text
+
+
+def _unreadable(record: Path, reason: str) -> RuntimeError:
+    return RuntimeError(
+        f"the record of a landing, {record}, cannot be read ({reason}), and it may still name one "
+        "of them. Make it readable, or move it away if no landing is open there; the next start "
+        "then removes them"
     )
 
 

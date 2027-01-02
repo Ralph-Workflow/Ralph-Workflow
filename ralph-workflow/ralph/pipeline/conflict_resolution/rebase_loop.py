@@ -27,6 +27,7 @@ from ralph.git.rebase.rebase_continuation import (
 )
 from ralph.git.resolution_failure_cause import ResolutionFailureCause
 from ralph.git.subprocess_runner import run_git
+from ralph.pipeline._commits_a_landing_lacks import note_a_stop_resolved_to_nothing
 from ralph.pipeline._pending_rebase_continue import (
     finish_pending_rebase,
     prepare_pending_rebase,
@@ -720,6 +721,7 @@ def finish_resolved_rebase_stops(root: Path, target: str) -> bool:
                 break
         if snapshot.staged_conflict_marker_paths:
             break
+        note_a_stop_resolved_to_nothing(root)
         try:
             continue_rebase_at(root, skip_empty=True)
         except NoRebaseInProgressError:
